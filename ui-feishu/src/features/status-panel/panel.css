@@ -30,3 +30,24 @@
 .sp-badge,.sp-step{display:inline-flex;align-items:center;gap:5px}.sp-step{display:flex;flex-wrap:wrap;padding:4px 0}
 .sp-badge{background:#2e3033;padding:3px 6px;border-radius:6px;font-size:12px}.sp-search,.sp-skill{color:#8ad8c1}.sp-goal,.sp-review{color:#d3b0fc}.sp-dispatch,.sp-compact{color:#f0c292}
 .sp-avatar-button{padding:0;background:none;border:0;border-radius:50%;color:inherit;cursor:pointer}
+
+.status-panel .sp-entry{gap:10px;padding:10px 0}
+.status-panel .sp-entry strong{font-size:15px}
+.status-panel .sp-entry small{font-size:13px}
+.status-panel .sp-entry time{display:block;margin-top:3px}
+/* Keep the side panel and its existing trigger. On phones, lead with activity. */
+@media(max-width:760px), (max-width:1100px) and (orientation:portrait){
+  .detail-panel.status-panel{padding-inline:16px}
+  .status-panel:not([data-tab="info"])>.profile-card,
+  .status-panel .sp-history-heading,.status-panel .sp-schedules[data-empty="true"]{display:none}
+  .status-panel[data-tab="info"]>.profile-card{padding:8px 0 16px}
+  .status-panel[data-tab="info"]>.profile-card .avatar{width:52px;height:52px;font-size:22px}
+  .status-panel nav{padding:4px;margin-bottom:18px}
+  .status-panel nav button{height:36px}
+  .status-panel nav button[aria-pressed="true"]{box-shadow:0 2px 8px #0003}
+  .status-panel .sp-section>summary{font-size:16px;padding:4px 0 8px}
+  .status-panel .sp-schedules .sp-entry>i{border-radius:50%}
+}
+
+.sp-topic-title{display:flex;align-items:baseline;gap:5px;flex-wrap:wrap}
+.sp-topic-title .conversation-origin{max-width:100%;overflow:hidden;text-overflow:ellipsis}

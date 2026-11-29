@@ -1,5 +1,5 @@
 import { shortConversationTitle } from './conversation-title.mjs';
-import { submissionIdOf, mergeIdentified } from "./message-identity.mjs";
+import { codexMessageId, submissionIdOf, mergeIdentified } from "./message-identity.mjs";
 import { latestRolloutFile, openRollout, orderedRolloutFiles } from './rollout-file.mjs';
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -20,6 +20,16 @@ const walkJsonl = async (directory) => {
 };
 
 const threadIdFromFile = (file) => path.basename(file).match(/[0-9a-f]{8}-[0-9a-f-]{27,}/iu)?.[0] || path.basename(file);
+
+export function paginateRolloutSession(session, { before, beforeMessageId, cursor, limit } = {}) {
+  if (!limit) return session;
+  const anchor = beforeMessageId ? session.messages.findIndex(message => message.id === beforeMessageId || message.itemId === beforeMessageId) : -1;
+  if (beforeMessageId && anchor < 0) throw Object.assign(new Error("历史分页位置已变化，请刷新对话后重试"), { statusCode: 409 });
+  if (cursor && !beforeMessageId) throw Object.assign(new Error("历史分页游标已变化，请刷新对话后重试"), { statusCode: 409 });
+  const end = Math.min(anchor >= 0 ? anchor : Number.isSafeInteger(before) ? before : session.messages.length, session.messages.length);
+  const start = Math.max(0, end - limit);
+  return { ...session, messages: session.messages.slice(start, end), hasMore: start > 0, nextBefore: start || null };
+}
 
 export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots = [], projectRoot, projectRoots = [projectRoot], registerMedia, onChange }) => {
   const historyRoots = [...new Set([sessionRoot, ...fallbackSessionRoots])];
@@ -70,6 +80,7 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
               file,
               cwd: item.payload?.cwd || "",
               historyMode: item.payload?.history_mode || "legacy",
+              copiedAt: !item.payload?.history_mode && item.payload?.originator === "negus" ? item.timestamp : null,
               cliVersion: item.payload?.cli_version || "",
               threadId: item.payload?.id || item.payload?.session_id || threadIdFromFile(file),
               title: item.payload?.name || item.payload?.title || null,
@@ -176,6 +187,17 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
     try {
       const item = JSON.parse(line);
       const eventType = item.payload?.type;
+      // A legacy visible event and its immediately following protocol output describe one item.
+      // Only borrow its ID; raw model output never becomes visible conversation content.
+      const legacy = state.legacyReply;
+      state.legacyReply = null;
+      if (legacy && !item.negusCopy && item.type === "response_item" && eventType === "message") {
+        const p = item.payload;
+        if (p.role === "assistant" && p.id && legacy.row.turnId && (p.phase || "final_answer") === (legacy.row.phase || "final_answer")
+          && p.content?.length === 1 && p.content[0].type === "output_text" && p.content[0].text === legacy.raw) {
+          Object.assign(legacy.row, { itemId: p.id, id: codexMessageId(legacy.row.turnId, p.id) });
+        }
+      }
       // 回执（UserMessage item_completed）只用于恢复消息时间戳，不是消息本体：
       // 必须先于下面的 legacy 跳过判断记录，否则 legacy 模式下回执永远记不上、steer 时间戳恢复失效。
       if (item.type === "event_msg" && item.payload?.type === "item_completed" && item.payload.item?.type === "UserMessage") {
@@ -189,9 +211,12 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
           }
         }
       }
+      const nativeRole = item.payload?.item?.type === "UserMessage" ? "user_message" : "agent_message";
+      const copiedNative = state.copiedAt && item.timestamp < state.copiedAt
+        && !state.copiedLegacy?.has(item.payload?.turn_id + ":" + nativeRole);
       if (item.type === "event_msg" && (state.historyMode === "paginated"
         ? ["user_message", "agent_message"].includes(eventType)
-        : eventType === "item_completed" && ["UserMessage", "AgentMessage"].includes(item.payload.item?.type))) return;
+        : !copiedNative && eventType === "item_completed" && ["UserMessage", "AgentMessage"].includes(item.payload.item?.type))) return;
       if (item.type === "event_msg" && item.payload?.item?.type === "ContextCompaction" && item.payload.type === "item_completed") {
         const { turn_id, started_at_ms, completed_at_ms } = item.payload;
         // Codex exposes this operation as ContextCompaction, not as an assistant answer.
@@ -241,7 +266,7 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
         }
       }
       const identity = itemId || `${item.timestamp || "unknown"}:${messageIndex}`;
-      message.id = itemId && turnId ? `codex:${encodeURIComponent(state.currentTurnId || turnId)}:${encodeURIComponent(String(itemId))}`
+      message.id = itemId && turnId ? codexMessageId(state.currentTurnId || turnId, itemId)
         : `jsonl:${encodeURIComponent(state.threadId)}:${encodeURIComponent(String(turnId || "unknown"))}:${encodeURIComponent(String(identity))}`;
       const event = state.userMessageEvents.get(JSON.stringify([turnId, itemId]));
       if (message.role === 'user' && event) Object.assign(message, { createdAt: event.createdAt, ...(event.submissionId ? { submissionId: event.submissionId } : {}) });
@@ -255,6 +280,7 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
       const key = `${logicalKey}:${message.blocks.map((block) => `${block.type}:${block.source || block.text || ""}`).join("|")}`;
       if (key !== state.lastKey) state.messages.push(message);
       state.lastKey = key;
+      if (eventType === "agent_message" && !itemId) state.legacyReply = { row: message, raw: item.payload.message };
     } catch (error) { throw new Error(`历史记录解析失败：${path.basename(state.file)}：${error.message}`); }
   };
 
@@ -286,6 +312,19 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
       const lines = (state.carry + state.decoder.write(appended)).split(/\r?\n/u);
       state.carry = lines.pop() || "";
       try {
+        // Old Negus copies omitted the format flag. In the frozen prefix prefer the legacy
+        // representation if it exists for this turn/role; otherwise keep its native items.
+        if (header.copiedAt && !state.copiedLegacy) {
+          state.copiedLegacy = new Set();
+          let turn;
+          for (const line of lines) {
+            if (!line.includes('"task_started"') && !line.includes('"user_message"') && !line.includes('"agent_message"')) continue;
+            const { type, timestamp, payload } = JSON.parse(line);
+            if (type !== "event_msg" || timestamp >= header.copiedAt) continue;
+            if (payload.type === "task_started") turn = payload.turn_id;
+            if (["user_message", "agent_message"].includes(payload.type)) state.copiedLegacy.add((payload.turn_id || turn) + ":" + payload.type);
+          }
+        }
         for (let index = 0; index < lines.length; index++) {
           processLine(state, lines[index]);
           if (index % 1024 === 1023) await new Promise(setImmediate);
@@ -387,13 +426,7 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
     let session = { ...parts.at(-1), messages: messages.map((message, sequence) => ({ ...message, sequence })), messageCount: messages.length, sourceRevision };
     if (source !== "all" && session.source !== source) return null;
     if (includeEventTimes) session = { ...session, userMessageEvents: ordered.flatMap(({ header }) => [...sessionCache.get(header.file).userMessageEvents.values()]) };
-    if (!limit) return session;
-    const anchor = beforeMessageId ? session.messages.findIndex(message => message.id === beforeMessageId || message.itemId === beforeMessageId) : -1;
-    if (beforeMessageId && anchor < 0) throw Object.assign(new Error("历史分页位置已变化，请刷新对话后重试"), { statusCode: 409 });
-    if (cursor && !beforeMessageId) throw Object.assign(new Error("历史分页游标已变化，请刷新对话后重试"), { statusCode: 409 });
-    const end = Math.min(anchor >= 0 ? anchor : Number.isSafeInteger(before) ? before : session.messages.length, session.messages.length);
-    const start = Math.max(0, end - limit);
-    return { ...session, messages: session.messages.slice(start, end), hasMore: start > 0, nextBefore: start || null };
+    return paginateRolloutSession(session, { before, beforeMessageId, cursor, limit });
   });
 
   const close = () => {

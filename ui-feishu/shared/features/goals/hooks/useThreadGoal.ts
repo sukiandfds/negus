@@ -66,6 +66,7 @@ export function useThreadGoal(threadId: string, store: ConversationStore) {
       if (value.revision === revision) accept(targetId, result.goal);
       return result.goal;
     } catch (reason) {
+      if (patch.submissionId) throw reason;
       if (value.mutation === mutation) {
         value.error = reason instanceof Error ? reason.message : String(reason);
         notify(targetId);

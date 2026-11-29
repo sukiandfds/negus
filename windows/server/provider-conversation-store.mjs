@@ -1,4 +1,5 @@
-import { transferConversationThread } from "./conversation-provider-handoff.mjs";
+import { startDirectHandoff, readDirectHistory } from "./conversation-provider-handoff.mjs";
+import { withCopyHistory } from './conversation-copy.mjs';
 import { readPersistedThreadGoal, expandGoalObjective } from './thread-goal-objective.mjs';
 import { backgroundTaskRoute } from './background-tasks/model-policy.mjs';
 import { isReasoningEffort } from './reasoning-efforts.mjs';
@@ -17,6 +18,13 @@ export const createProviderConversationStore = ({ current, providers, createStor
   const stores = new Map([["current", Promise.resolve(current)]]);
   const readyStores = new Map([["current", current]]);
   let routes = {};
+  const publicByNative = new Map();
+  const nativeId = id => routes[id]?.nativeThreadId || id;
+  const activeSegment = id => ({ threadId: nativeId(id), providerId: owner(id), path: routes[id]?.resumeInfo?.path });
+  const mapNative = (id, route) => {
+    for (const segment of route.historySegments || []) publicByNative.set(segment.threadId, id);
+    if (route.nativeThreadId) publicByNative.set(route.nativeThreadId, id);
+  };
   let writing = Promise.resolve();
   const save = () => {
     writing = writing.catch(() => {}).then(async () => {
@@ -26,6 +34,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
   };
   const routesLoaded = readJsonFile(stateFile, {}).then((stored) => {
     routes = stored && typeof stored === "object" ? stored : {};
+    for (const [id, route] of Object.entries(routes)) mapNative(id, route);
   });
   let preparation;
   const ready = () => preparation ||= routesLoaded.then(async () => {
@@ -98,6 +107,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
       const notice = message.role === "user" && (routes[session.threadId].switchNotices[message.submissionId] || routes[session.threadId].switchNotices[message.protocolTurnId || message.turnId]);
       return notice ? { ...message, modelSwitch: notice } : message;
     }) } : {}),
+    ...(routes[session.threadId]?.unboundCopy ? { unboundCopy: true } : {}),
     createdBy: routes[session.threadId]?.createdBy || session.createdBy,
     ...(routes[session.threadId]?.manualTitle ? { title: routes[session.threadId].manualTitle } : {}),
     model: routes[session.threadId]?.model || session.model || "",
@@ -109,7 +119,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
     if (route?.resumeInfo?.path && route.resumeInfo.cwd) {
       return { ...route.resumeInfo, path: await latestRolloutFile(route.resumeInfo.path) };
     }
-    const stored = await (await historyFor(providerId)).getSessionResumeInfo?.(id, { readOnly: true });
+    const stored = await (await historyFor(providerId)).getSessionResumeInfo?.(nativeId(id), { readOnly: true });
     if (stored?.path && stored.cwd) return stored;
     const cwd = route?.summary?.cwd;
     if (!stateFile || !cwd || providerId === 'current' || path.basename(providerId) !== providerId) return null;
@@ -122,7 +132,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
       } catch {}
       for (const entry of entries || []) {
         if (!entry.isFile() || !/\.jsonl(?:\.zst)?$/u.test(entry.name)
-          || !entry.name.includes(id)) continue;
+          || !entry.name.includes(nativeId(id))) continue;
         const file = path.join(entry.parentPath || entry.path, entry.name);
         try {
           const stat = await fs.stat(file);
@@ -136,6 +146,16 @@ export const createProviderConversationStore = ({ current, providers, createStor
       reasoningEffort: route.reasoningEffort || "", manualTitle: route.manualTitle || "", summary: route.summary };
   };
   const service = {};
+  service.publicThreadIdForNative = id => {
+    const publicId = publicByNative.get(id);
+    return !publicId ? id : nativeId(publicId) === id ? publicId : null;
+  };
+  service.publicProtocolMessage = event => {
+    const id = event?.params?.threadId;
+    const publicId = service.publicThreadIdForNative(id);
+    return publicId === id ? event : publicId
+      ? { ...event, params: { ...event.params, threadId: publicId } } : null;
+  };
   service.getRecordedProviderForThread = async id => { await routesLoaded; return routes[id]?.providerId || null; };
   service.getVerifiedProviderForThread = async id => {
     await ready();
@@ -145,7 +165,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
   };
   service.getSessionResumeInfo = async (id, options = { readOnly: true }) => {
     await ready();
-    return (await storeFor(owner(id))).getSessionResumeInfo(id, { ...options, historyFile: routes[id]?.resumeInfo?.path });
+    return (await storeFor(owner(id))).getSessionResumeInfo(nativeId(id), { ...options, historyFile: routes[id]?.resumeInfo?.path });
   };
   service.findSessionForProvider = async (providerId, ...args) => (await storeFor(providerId)).findSession(...args);
   service.getRuntimeContextForProvider = async (providerId, id) => {
@@ -162,7 +182,10 @@ export const createProviderConversationStore = ({ current, providers, createStor
       .then(conversationSourceRevision)
       .catch(() => null) : null;
   };
-  service.getSourceRevision = async id => { await routesLoaded; return service.getSourceRevisionForProvider(owner(id), id); };
+  service.getSourceRevision = async id => {
+    await routesLoaded;
+    return routes[id]?.historySegments ? (await historyInfo(id))?.sourceRevision : service.getSourceRevisionForProvider(owner(id), id);
+  };
   service.listSessionsForProvider = async (providerId, ...args) => (await historyFor(providerId || "current")).listSessions(...args);
   const rememberPreviousSettings = async id => {
     if (Object.hasOwn(routes[id] || {}, "lastSuccessfulSettings")) return;
@@ -196,6 +219,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
   const ensureRestored = async (id) => {
     const route = routes[id];
     const key = `${owner(id)}:${id}`;
+    if (route?.unboundCopy) throw Object.assign(new Error('请先选择模型并发送消息'), { statusCode: 409 });
     if (!route?.resumeInfo || restored.has(key)) return;
     if (route.pendingProviderId && !await providerConfigured(owner(id))) return;
     if (!restoring.has(key)) {
@@ -214,25 +238,41 @@ export const createProviderConversationStore = ({ current, providers, createStor
     await restoring.get(key);
   };
   const continueOnProvider = async (id, route, submissionId = "") => {
-    const previous = owner(id);
-    const source = await providerConfigured(previous) ? await storeFor(previous) : null;
+    const previous = activeSegment(id);
+    const source = await providerConfigured(previous.providerId) ? await storeFor(previous.providerId) : null;
     const target = await storeFor(route.pendingProviderId);
-    const info = source ? await source.getSessionResumeInfo(id) : await storedRouteInfo(id, previous);
-    if (!info?.path) throw Object.assign(new Error("找不到原对话记录，未切换配置"), { statusCode: 409 });
-    if (source && source !== target) await source.releaseSession(id);
-    restored.delete(`${previous}:${id}`);
-    const destination = source === target ? info : await transferConversationThread({ providers, threadId: id,
-      target: submissionId ? await providers.getClient({ modelProviderId: route.pendingProviderId }) : null,
-      sourceInfo: { ...info, path: await latestRolloutFile(info.path) },
-      route: { modelProviderId: route.pendingProviderId, model: route.runtimeModel }, reasoningEffort: route.reasoningEffort,
-      resume: (id, options) => target.resumeProviderSession(id, options) });
-    const before = routes[id];
-    routes[id] = { ...route, providerId: route.pendingProviderId, pendingProviderId: undefined, modelChange: undefined,
-      resumeInfo: destination, activeModel: route.runtimeModel,
-      ...(submissionId ? { switchNotices: { ...route.switchNotices, [submissionId]: route.model } } : {}) };
-    try { await save(); } catch (error) { routes[id] = before; throw error; }
+    if (source === target) {
+      await target.updateModel?.(previous.threadId, route.runtimeModel, { reasoningEffort: route.reasoningEffort });
+      routes[id] = { ...route, providerId: route.pendingProviderId, activeModel: route.runtimeModel, pendingProviderId: undefined, modelChange: undefined,
+        ...(submissionId ? { switchNotices: { ...route.switchNotices, [submissionId]: route.model } } : {}) };
+      await save();
+      await modelSwitchEvent(route.modelChange, 'applied');
+      return;
+    }
+    const info = !source ? await storedRouteInfo(id, previous.providerId)
+      : await source.getSessionResumeInfo(previous.threadId, { readOnly: true });
+    const summary = { ...route.summary, ...info?.summary, threadId: id };
+    const cwd = info?.cwd || summary.cwd;
+    if (!cwd) throw Object.assign(new Error("找不到原对话项目，未切换配置"), { statusCode: 409 });
+    previous.path = info?.path;
+    if (source) await source.releaseSession(previous.threadId);
+    await startDirectHandoff({
+      previous,
+      start: () => target.createSession(route.runtimeModel, cwd, {
+        handoffFrom: id, persistEmptyThread: true, title: route.manualTitle || summary.title, reasoningEffort: route.reasoningEffort,
+      }),
+      discard: threadId => target.releaseSession(threadId),
+      register: async (threadId, previousSegment) => {
+        const before = routes[id];
+        routes[id] = { ...route, summary, providerId: route.pendingProviderId, pendingProviderId: undefined, modelChange: undefined,
+          resumeInfo: undefined, activeModel: route.runtimeModel, nativeThreadId: threadId,
+          historySegments: [...(route.historySegments || []), previousSegment], firstHandoff: true,
+          ...(submissionId ? { switchNotices: { ...route.switchNotices, [submissionId]: route.model } } : {}) };
+        try { await save(); } catch (error) { routes[id] = before; throw error; }
+        mapNative(id, routes[id]);
+      },
+    });
     await modelSwitchEvent(route.modelChange, 'applied');
-    restored.add(`${owner(id)}:${id}`);
   };
   const modelSwitchEvent = (change, state) => change && providers.modelEvents?.record(change, state);
   const activatePending = async (id, submissionId = '') => {
@@ -286,7 +326,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
           await activating.get(id);
         }
         const source = await storeFor(owner(id));
-        const runtime = await source.getRuntimeContext(id);
+        const runtime = await source.getRuntimeContext(nativeId(id));
         const route = routes[id];
         route.attemptSettings = {
           model: route.model || runtime.model,
@@ -298,20 +338,13 @@ export const createProviderConversationStore = ({ current, providers, createStor
           modelProviderId: route.pendingProviderId || owner(id) });
         const effectiveModel = resolved.model || route.attemptSettings.model;
         if (attempted) attempted.model = effectiveModel;
-        args[3] = { model: effectiveModel, reasoningEffort: route.attemptSettings.reasoningEffort,
+        args[3] = { model: effectiveModel, reasoningEffort: route.attemptSettings.reasoningEffort, ...(route.nativeThreadId ? { publicThreadId: id, firstHandoff: route.firstHandoff } : {}),
           ...(providers.assertChannelAvailable ? { assertExecution: () => Object.assign(attempted, providers.assertChannelAvailable(owner(id))) } : {}) };
         if (effectiveModel !== route.attemptSettings.model && resolved.modelProviderId === owner(id)) {
           route.runtimeModel = effectiveModel;
           route.activeModel = effectiveModel;
         }
         await save();
-      }
-      if (method === 'setGoal' && (args[0]?.objective !== undefined || args[0]?.status === 'active') && routes[id]?.pendingProviderId) {
-        if (!activating.has(id)) {
-          const task = activatePending(id, submissionId).finally(() => activating.delete(id));
-          activating.set(id, task);
-        }
-        await activating.get(id);
       }
       if (method === 'updateReasoningEffort' && routes[id]?.pendingProviderId) {
         routes[id].reasoningEffort = args[0];
@@ -323,26 +356,30 @@ export const createProviderConversationStore = ({ current, providers, createStor
       if (attempted) Object.assign(attempted, providers.assertChannelAvailable?.(attempted.modelProviderId));
       if (method === 'steerMessage' && providers.assertChannelAvailable)
         args[4] = { assertExecution: () => Object.assign(attempted, providers.assertChannelAvailable(attempted.modelProviderId)) };
-      const observation = attempted && providers.executionRecords?.observe?.(attempted, await providers.getClient({ modelProviderId: owner(id) }), id);
+      const observation = attempted && providers.executionRecords?.observe?.(attempted, await providers.getClient({ modelProviderId: owner(id) }), nativeId(id));
       let result;
       try {
-        result = await source[method](id, ...args);
+        result = await source[method](nativeId(id), ...args);
         observation?.accept(result?.turn?.id || result?.turnId || (method === 'steerMessage' ? args[0] : ''), result?.turn);
       } finally { observation?.close(); }
       if (method === "renameSession") {
         routes[id] = { ...routes[id], providerId: owner(id), manualTitle: args[0], summary: { ...routes[id]?.summary, ...result, threadId: id, title: args[0] } };
         await save();
       }
-      if (method === "sendMessage" && routes[id]?.attemptSettings && result?.turn?.id) {
-        routes[id].attemptSettings.turnId = result.turn.id;
-        const notices = routes[id].switchNotices;
-        if (notices?.[args[2]]) { notices[result.turn.id] = notices[args[2]]; await save(); }
+      if (method === "sendMessage" && result?.turn?.id) {
+        const route = routes[id];
+        if (route.attemptSettings) route.attemptSettings.turnId = result.turn.id;
+        const notices = route.switchNotices;
+        const changed = route.firstHandoff || notices?.[args[2]];
+        delete route.firstHandoff;
+        if (notices?.[args[2]]) notices[result.turn.id] = notices[args[2]];
+        if (changed) await save().catch(error => console.error('[conversation-handoff] 保存受理状态失败:', error.message));
       }
       if (method === "updateReasoningEffort") {
         routes[id].reasoningEffort = args[0];
         await save();
       }
-      return result?.threadId ? decorate(result) : result;
+      return result?.threadId ? decorate({ ...result, threadId: id }) : result;
       } catch (error) {
         if (attempted && providers.executionRecords) {
           providers.executionRecords.fail(attempted, error);
@@ -356,8 +393,12 @@ export const createProviderConversationStore = ({ current, providers, createStor
     };
   }
   // FEAT-001: history owns reads; obtaining a sender belongs only to explicit actions.
+  const readHistory = async (providerId, threadId, source, options) =>
+    (await historyFor(providerId)).findSession(threadId, source, options);
   const historyInfo = async (id, providerId) => {
     await routesLoaded;
+    if (routes[id]?.historySegments)
+      return readDirectHistory(readHistory, routes[id].historySegments, activeSegment(id), 'all', { metadataOnly: true });
     return (await historyFor(providerId || owner(id))).getSessionResumeInfo(id, { readOnly: true, historyFile: routes[id]?.resumeInfo?.path });
   };
   service.getPanelHistoryInfo = historyInfo;
@@ -375,14 +416,20 @@ export const createProviderConversationStore = ({ current, providers, createStor
     const records = providers.executionRecords?.list(id);
     const recent = options.before === undefined && options.cursor === undefined && !options.beforeMessageId;
     try {
-      session = await (await historyFor(owner(id))).findSession(id, source, { ...options, ...(routes[id]?.resumeInfo?.path ? { historyFile: routes[id].resumeInfo.path } : {}) });
+      session = routes[id]?.historySegments
+        ? { ...routes[id].summary, ...await readDirectHistory(readHistory, routes[id].historySegments, activeSegment(id), source, options), threadId: id,
+            ...(routes[id].summary?.title ? { title: routes[id].summary.title } : {}) }
+        : await readHistory(owner(id), id, source, routes[id]?.resumeInfo?.path ? { ...options, historyFile: routes[id].resumeInfo.path } : options);
     } catch (error) {
       if (!recent || !records?.some(row => row.state === 'failed' && row.text !== undefined)
         || !/no persisted turns|not found|no rollout/i.test(error.message)) throw error;
     }
     if (!session && recent && records?.some(row => row.state === 'failed' && row.text !== undefined))
       session = { ...routes[id]?.summary, threadId: id, messages: [], hasMore: false };
-    return withModelFailures(decorate(session), records, { recent });
+    const route = routes[id];
+    return withModelFailures(decorate(session), records, { recent,
+      switchModel: row => route?.switchNotices?.[row.submissionId]
+        || ((route?.firstHandoff || route?.modelChange) && row.modelProviderId === (route.pendingProviderId || owner(id)) ? route.model : "") });
   };
   const readSuccessfulSettings = async (id, info, providerId) => {
     const route = routes[id];
@@ -396,17 +443,20 @@ export const createProviderConversationStore = ({ current, providers, createStor
       providerName: previous.providerName || await providerName(successfulProvider) } : null;
   };
   service.getRuntimeContext = async id => {
-    const info = await historyInfo(id);
-    const runtime = info?.path ? await latestAssistantReplyAtFromRollout(info.path, 'latest') : {};
+    await routesLoaded;
     const route = routes[id];
+    const info = route?.historySegments ? await storedRouteInfo(id, owner(id)) : await historyInfo(id);
+    if (route?.unboundCopy) return { model: '', reasoningEffort: '', lastSuccessfulSettings: null };
+    const runtime = info?.path ? await latestAssistantReplyAtFromRollout(info.path, 'latest') : {};
     const successful = await readSuccessfulSettings(id, info);
     const qualify = model => model && !model.includes('::') && owner(id) !== 'current' ? `${owner(id)}::${model}` : model || '';
     return { ...runtime, model: route?.model || qualify(runtime.model),
       reasoningEffort: route?.reasoningEffort ?? runtime.reasoningEffort ?? '', lastSuccessfulSettings: successful };
   };
   service.getModelSelection = async (id, { modelProviderId } = {}) => {
-    const info = await historyInfo(id, modelProviderId);
+    await routesLoaded;
     const route = routes[id];
+    const info = route?.historySegments ? await storedRouteInfo(id, owner(id)) : await historyInfo(id, modelProviderId);
     const runtime = info?.path ? await latestAssistantReplyAtFromRollout(info.path, 'latest') : {};
     const current = { modelProviderId: owner(id),
       model: route?.activeModel || (route?.pendingProviderId ? route?.resumeInfo?.model : route?.runtimeModel || route?.model) || runtime?.model || info?.model || route?.summary?.model || '',
@@ -416,16 +466,17 @@ export const createProviderConversationStore = ({ current, providers, createStor
     return { threadId: id, current, next, lastSuccessfulSettings: await readSuccessfulSettings(id, info, modelProviderId) };
   };
   service.getGoal = async id => {
-    const info = await historyInfo(id);
+    await routesLoaded;
+    const info = routes[id]?.historySegments ? await storedRouteInfo(id, owner(id)) : await historyInfo(id);
     if (!info?.path) return { goal: null };
     const home = info.path.split(/[/\\](?:sessions|archived_sessions)[/\\]/)[0];
     const root = path.join(home, 'attachments');
-    const result = await readPersistedThreadGoal(id, root);
+    const result = await readPersistedThreadGoal(nativeId(id), root);
     return { ...result, goal: await expandGoalObjective(result.goal, root) };
   };
   service.getPendingUserInput = async id => {
     await historyInfo(id);
-    return readyStores.get(owner(id))?.getPendingUserInput?.(id) || null;
+    return readyStores.get(owner(id))?.getPendingUserInput?.(nativeId(id)) || null;
   };
   const missingPersistedThread = (error) => /thread not loaded|session not found|no rollout found|rollout path missing/i.test(String(error?.message || ""));
   for (const [method, archived] of [["archiveSession", true], ["unarchiveSession", false]]) {
@@ -434,13 +485,13 @@ export const createProviderConversationStore = ({ current, providers, createStor
       if (switching.has(id)) await switching.get(id);
       await ensureRestored(id);
       try {
-        const result = await (await storeFor(owner(id)))[method](id);
+        const result = await (await storeFor(owner(id)))[method](nativeId(id));
         if (routes[id]?.summary) {
           routes[id].summary.archived = archived;
           if (routes[id].resumeInfo) routes[id].resumeInfo = await (await storeFor(owner(id))).getSessionResumeInfo(id);
           await save();
         }
-        return result?.threadId ? decorate(result) : result;
+        return result?.threadId ? decorate({ ...result, threadId: id }) : result;
       } catch (error) {
         if (!missingPersistedThread(error) || !routes[id]?.summary) throw error;
         routes[id].summary.archived = archived;
@@ -460,7 +511,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
       if (parentOwners.has(id)) return parentOwners.get(id);
       let providerId = routes[id]?.providerId || await providerForThread(id);
       if (!providerId) {
-        const info = await (await historyFor("current")).getSessionResumeInfo?.(id, { readOnly: true }).catch(() => null);
+        const info = await (await historyFor("current")).getSessionResumeInfo?.(nativeId(id), { readOnly: true }).catch(() => null);
         if (info?.path && info?.cwd) providerId = 'current';
       }
       parentOwners.set(id, providerId || null);
@@ -487,7 +538,14 @@ export const createProviderConversationStore = ({ current, providers, createStor
         } : session;
       });
       const knownIds = new Set(listed.map(session => session.threadId));
-      const sessions = [...listed, ...native.filter(session => !knownIds.has(session.threadId))];
+      const sessions = [...listed, ...native.filter(session => !knownIds.has(session.threadId))]
+        .flatMap(session => {
+          const id = service.publicThreadIdForNative(session.threadId);
+          if (!id) return [];
+          const parentThreadId = publicByNative.get(session.parentThreadId) || session.parentThreadId;
+          return [{ ...session, threadId: id, parentThreadId,
+            ...(id !== session.threadId && routes[id]?.summary?.title ? { title: routes[id].summary.title } : {}) }];
+        });
       for (const session of sessions) if (session.nativeSubagent && !routes[session.threadId]) {
         const parentOwner = await parentOwnerFor(session.parentThreadId);
         const matchesParent = parentOwner === providerId || (parentOwner === 'current' && providerId !== 'current')
@@ -510,7 +568,8 @@ export const createProviderConversationStore = ({ current, providers, createStor
         && (!args[0] || args[0] === "all" || session.source === args[0])) result.push(decorate(session));
     }
     await Promise.all(result.map(async (session) => {
-      const file = routes[session.threadId]?.resumeInfo?.path;
+      const route = routes[session.threadId];
+      const file = route?.resumeInfo?.path || route?.historySegments?.at(-1)?.path;
       if (!file) return;
       const assistantAt = await latestAssistantReplyAtFromRollout(file);
       if (assistantAt && Date.parse(assistantAt) > Date.parse(session.updatedAt || "")) session.updatedAt = assistantAt;
@@ -565,31 +624,48 @@ export const createProviderConversationStore = ({ current, providers, createStor
   service.forkSession = async (id, ...args) => {
     await ready();
     const providerId = owner(id);
-    const result = await (await storeFor(providerId)).forkSession(id, ...args);
+    const result = await (await storeFor(providerId)).forkSession(nativeId(id), ...args);
     // A pending provider selection belongs to the parent, not the native fork.
     const model = result.model || routes[id]?.activeModel
       || (routes[id]?.pendingProviderId ? routes[id]?.resumeInfo?.model : routes[id]?.model) || '';
     return registerSession({ ...result, forkedFromId: id }, providerId,
       providerId !== 'current' && model && !model.includes('::') ? `${providerId}::${model}` : model);
   };
-  service.createFromProvider = async (id, model, { reasoningEffort = "", copySource } = {}) => {
+  service.createReadOnlyCopy = async (id, info) => {
+    const dir = path.join(path.dirname(stateFile), 'conversation-copies');
+    await fs.mkdir(dir, { recursive: true });
+    const file = path.join(dir, path.basename(info.path));
+    await fs.copyFile(info.path, file, fs.constants.COPYFILE_EXCL);
+    try {
+      const session = await registerSession({ threadId: id, title: info.summary.title, cwd: info.cwd,
+        source: 'codex', archived: false, updatedAt: new Date().toISOString() }, 'current', '',
+        { unboundCopy: true, manualTitle: info.summary.title, lastSuccessfulSettings: null, resumeInfo: { ...info, path: file } });
+      return { session };
+    } catch (error) { await fs.rm(file, { force: true }); throw error; }
+  };
+  const createFromProvider = async (id, model, { reasoningEffort = "" } = {}, joinedHistory) => {
+    await routesLoaded;
+    if (!joinedHistory && routes[id]?.historySegments) {
+      const info = await service.getCopySource(id);
+      return withCopyHistory(info, info.cwd, (threadId, copy) =>
+        createFromProvider(id, model, { reasoningEffort }, { ...copy, threadId }));
+    }
     await ready();
     if (!isReasoningEffort(reasoningEffort)) throw new Error("无效的思考等级");
-    const target = copySource ? await backgroundTaskRoute(providers) : providers.resolveRoute({ model });
-    if (copySource) reasoningEffort = target.reasoningEffort || "";
+    const target = providers.resolveRoute({ model });
     if (!await providerConfigured(target.modelProviderId)) throw new Error('配置 Key 尚未配置');
     const sourceProviderId = owner(id);
-    let info = copySource;
+    let info = joinedHistory;
     if (!info && await providerConfigured(sourceProviderId)) {
       const source = await storeFor(sourceProviderId);
-      info = await source.getSessionResumeInfo(id, { readOnly: true, historyFile: routes[id]?.resumeInfo?.path }).catch(() => null);
+      info = await source.getSessionResumeInfo(nativeId(id), { readOnly: true, historyFile: routes[id]?.resumeInfo?.path }).catch(() => null);
       if (info?.path) info = { ...info, path: await latestRolloutFile(info.path) };
     }
     info ||= await storedRouteInfo(id, sourceProviderId);
     if (!info?.path) throw Object.assign(new Error("找不到原对话记录，未创建新对话"), { statusCode: 409 });
     const threadId = randomUUID();
     const sourceTitle = routes[id]?.manualTitle || info.summary?.title || routes[id]?.summary?.title || "对话";
-    const title = copySource ? sourceTitle : `${sourceTitle} · ${target.provider?.displayName || target.modelProviderId}`;
+    const title = `${sourceTitle} · ${target.provider?.displayName || target.modelProviderId}`;
     let targetStore = null;
     let destination = null;
     try {
@@ -598,11 +674,11 @@ export const createProviderConversationStore = ({ current, providers, createStor
         ? await providers.prepareResumeFile(target.modelProviderId, info, new Set(), { threadId })
         : info;
       const effectiveModel = target.model || model;
-      await setTransferredProvider(destination.path, info.path, id, target.modelProviderId, threadId, {
+      await setTransferredProvider(destination.path, info.path, joinedHistory?.threadId || id, target.modelProviderId, threadId, {
         model: effectiveModel, reasoningEffort,
       });
       await targetStore.resumeProviderSession(threadId, {
-        ...destination, cwd: info.cwd, model: effectiveModel, ...(copySource ? { strictPath: true } : {}),
+        ...destination, cwd: info.cwd, model: effectiveModel,
         modelProvider: target.modelProviderId === 'current' ? undefined : target.modelProviderId,
         reasoningEffort,
       });
@@ -611,11 +687,11 @@ export const createProviderConversationStore = ({ current, providers, createStor
       const registeredModel = target.modelProviderId === 'current' ? effectiveModel : `${target.modelProviderId}::${effectiveModel}`;
       const session = await registerSession({
         ...info.summary, threadId, title, cwd: info.cwd, source: "codex", archived: false,
-        updatedAt: new Date().toISOString(), model: effectiveModel, forkedFromId: copySource ? null : id,
+        updatedAt: new Date().toISOString(), model: effectiveModel, forkedFromId: id,
       }, target.modelProviderId, registeredModel,
       { createdBy: "user", manualTitle: title, reasoningEffort,
-        lastSuccessfulSettings: copySource ? null : (await service.getRuntimeContext(id)).lastSuccessfulSettings, activeModel: effectiveModel, runtimeModel: effectiveModel,
-        ...(copySource ? {} : { crossProviderCopyFrom: id }),
+        lastSuccessfulSettings: (await service.getRuntimeContext(id)).lastSuccessfulSettings, activeModel: effectiveModel, runtimeModel: effectiveModel,
+        crossProviderCopyFrom: id,
         resumeInfo: { ...destination, model: effectiveModel, reasoningEffort } });
       return { session, sourceThreadId: id, model: session.model || registeredModel, modelProvider: target.modelProviderId, reasoningEffort };
     } catch (error) {
@@ -632,21 +708,31 @@ export const createProviderConversationStore = ({ current, providers, createStor
       throw error;
     }
   };
+  service.createFromProvider = createFromProvider;
   const switching = new Map();
   service.updateModel = async (id, model, { allowProviderSwitch = false, reasoningEffort = "", allowRetired = false, continueSubmission = "", modelProviderId, modelChange } = {}) => {
     await ready();
     if (switching.has(id) || activating.has(id)) throw Object.assign(new Error("正在切换模型，请稍候"), { statusCode: 409 });
     const task = (async () => {
       await providers.refreshShared?.().catch((error) => { if (model.includes('::')) throw error; });
-      let target = providers.resolveRoute({ model, allowRetired, modelProviderId });
+      const target = providers.resolveRoute({ model, allowRetired, modelProviderId });
       const sourceProviderId = owner(id);
-      if (providers.catalogId && providers.catalogId(sourceProviderId) === providers.catalogId(target.modelProviderId)) {
-        target = providers.resolveRoute({ model: target.model, modelProviderId: sourceProviderId, allowRetired });
-        model = sourceProviderId === "current" ? target.model : `${sourceProviderId}::${target.model}`;
-      }
       if (!isReasoningEffort(reasoningEffort)) throw new Error("无效的思考等级");
       providers.assertChannelAvailable?.(target.modelProviderId);
       if (!await providerConfigured(target.modelProviderId)) throw Object.assign(new Error("所选配置缺少有效凭据，请在配置中更新后重试"), { statusCode: 503 });
+      if (routes[id]?.unboundCopy) {
+        const route = routes[id], info = route.resumeInfo;
+        const destination = await providers.prepareResumeFile(target.modelProviderId, info);
+        await setTransferredProvider(destination.path, info.path, id, target.modelProviderId, id, { model: target.model, reasoningEffort });
+        await (await storeFor(target.modelProviderId)).resumeProviderSession(id, { ...destination,
+          model: target.model, modelProvider: target.modelProviderId === 'current' ? undefined : target.modelProviderId, reasoningEffort, strictPath: true });
+        routes[id] = { ...route, unboundCopy: undefined, providerId: target.modelProviderId, model,
+          activeModel: target.model, runtimeModel: target.model, reasoningEffort, resumeInfo: { ...destination, model: target.model } };
+        await save();
+        restored.add(`${target.modelProviderId}:${id}`);
+        await fs.rm(info.path, { force: true });
+        return { threadId: id, model, modelProvider: target.modelProviderId, reasoningEffort };
+      }
       const sourceConfigured = await providerConfigured(sourceProviderId);
       const previousChange = routes[id]?.modelChange;
       if (!sourceConfigured && target.modelProviderId === sourceProviderId) {
@@ -656,7 +742,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
       await rememberPreviousSettings(id);
       if (target.modelProviderId === sourceProviderId) {
         await ensureRestored(id);
-        const result = await source.updateModel(id, target.model || model, { reasoningEffort });
+        const result = await source.updateModel(nativeId(id), target.model || model, { reasoningEffort });
         routes[id] = { ...routes[id], providerId: owner(id), pendingProviderId: undefined, modelChange: undefined, model, runtimeModel: target.model || model, activeModel: target.model || model, ...(reasoningEffort ? { reasoningEffort } : {}) };
         if (continueSubmission) routes[id].switchNotices = { ...routes[id].switchNotices, [continueSubmission]: model };
         await save();
@@ -668,7 +754,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
           runtimeModel: target.model || model, reasoningEffort }, continueSubmission);
         return { threadId: id, model, modelProvider: target.modelProviderId, reasoningEffort, switched: true };
       }
-      if (!modelChange && source?.isFreshSession?.(id)) {
+      if (!modelChange && source?.isFreshSession?.(nativeId(id)) && !routes[id]?.historySegments) {
         const targetStore = await storeFor(target.modelProviderId);
         const created = await targetStore.createSession(target.model || model, routes[id]?.summary?.cwd || "");
         await source.releaseSession?.(id);
@@ -680,13 +766,13 @@ export const createProviderConversationStore = ({ current, providers, createStor
         return { threadId: created.threadId, model, modelProvider: target.modelProviderId, reasoningEffort };
       }
       if (source) await ensureRestored(id);
-      const info = source ? await source.getSessionResumeInfo(id) : await storedRouteInfo(id, sourceProviderId);
+      const info = source ? await source.getSessionResumeInfo(nativeId(id), { readOnly: Boolean(routes[id]?.historySegments) }) : await storedRouteInfo(id, sourceProviderId);
       if (!info?.path && modelChange) throw Object.assign(new Error('原对话尚无可接续的本地历史'), { statusCode: 409 });
       const previousRoute = routes[id];
       routes[id] = { ...routes[id], providerId: owner(id), pendingProviderId: target.modelProviderId,
         modelChange: modelChange && { ...modelChange, next: { model: target.model, modelProviderId: target.modelProviderId, reasoningEffort } },
         activeModel: routes[id]?.activeModel || info?.model || routes[id]?.runtimeModel || routes[id]?.model,
-        model, runtimeModel: target.model || model, reasoningEffort, manualTitle: routes[id]?.manualTitle || info?.manualTitle || "", summary: info?.summary || routes[id]?.summary };
+        model, runtimeModel: target.model || model, reasoningEffort, manualTitle: routes[id]?.manualTitle || info?.manualTitle || "", summary: info?.summary ? { ...routes[id]?.summary, ...info.summary, threadId: id } : routes[id]?.summary };
       try { await save(); } catch (error) { routes[id] = previousRoute; throw error; }
       await modelSwitchEvent(previousChange, 'superseded');
       return { threadId: id, model, modelProvider: target.modelProviderId, reasoningEffort };

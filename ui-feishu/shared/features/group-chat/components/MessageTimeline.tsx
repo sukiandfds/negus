@@ -1,3 +1,4 @@
+import { ExecutionNotice } from "../../execution/components/ExecutionTimeline";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { JumpToLatest } from "../../../components/JumpToLatest/JumpToLatest";
 import { useReturnToBottom } from "../../../components/JumpToLatest/useReturnToBottom";
@@ -50,7 +51,7 @@ export const groupSessionMessage = (message: GroupMessage, currentMemberId: stri
 });
 
 const TimelineMessage = memo(function TimelineMessage({
-  groupMessage,
+  groupMessage, failureReported,
   currentMemberId,
   liveText,
   onQuote,
@@ -65,6 +66,7 @@ const TimelineMessage = memo(function TimelineMessage({
   retrying,
 }: {
   groupMessage: GroupMessage;
+  failureReported: boolean;
   currentMemberId: string;
   liveText: string;
   onQuote?: () => void;
@@ -81,6 +83,7 @@ const TimelineMessage = memo(function TimelineMessage({
   const pendingAgent = groupMessage.type === "agent" && groupMessage.pending;
   const executionId = groupMessage.workId || groupMessage.id;
   return <Message
+    failureReported={failureReported}
     message={groupSessionMessage(groupMessage, currentMemberId)}
     executionPlaceholder={Boolean(pendingAgent)}
     executionStatus={pendingAgent ? groupExecution(executionId, "正在回复", liveText, groupMessage.createdAt) : undefined}
@@ -99,7 +102,7 @@ const TimelineMessage = memo(function TimelineMessage({
     retrying={retrying}
     onRetry={onRetry}
   />;
-}, (previous, next) => previous.groupMessage === next.groupMessage
+}, (previous, next) => previous.groupMessage === next.groupMessage && previous.failureReported === next.failureReported
   && previous.currentMemberId === next.currentMemberId
   && previous.liveText === next.liveText
   && Boolean(previous.onQuote) === Boolean(next.onQuote)
@@ -160,6 +163,7 @@ export function MessageTimeline({
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const streams = Object.entries(streaming).filter(([, value]) => value.text);
+  const reportedFailures = new Set(messages.filter(row => row.type === "system" && row.failure).map(row => row.replyTo?.id));
   const messageWorkIds = new Set(messages.map((message) => message.workId).filter(Boolean));
   const orphanStreams = streams.filter(([workId]) => !messageWorkIds.has(workId));
   const getScrollElement = useCallback(() => scrollRef.current, []);
@@ -279,8 +283,9 @@ export function MessageTimeline({
               style={{ "--agent-color": avatarColor(message.agentId || message.authorId) } as CSSProperties}
             >
               {selectedMessages && selectable ? <label className={styles.selectMessage}><input type="checkbox" aria-label={`选择消息 ${message.id}`} checked={selectedMessages.has(message.id)} onChange={() => onSelectMessage?.(message.id)} />选择</label> : null}
-              <TimelineMessage
+              {message.type === "system" && message.failure ? <ExecutionNotice text={message.text} /> : <TimelineMessage
                 groupMessage={message}
+                failureReported={reportedFailures.has(message.id)}
                 currentMemberId={currentMemberId}
                 liveText={liveStream?.text || message.text}
                 onQuote={onQuote && hasContent ? () => onQuote(message) : undefined}
@@ -293,7 +298,7 @@ export function MessageTimeline({
                 onRetry={onRetry && message.type === "human" && message.failure === true ? () => onRetry(message) : undefined}
                 retrying={retryingMessageId === message.id}
                 shareableRoomId={roomId}
-              />
+              />}
             </div>
           );
         })}

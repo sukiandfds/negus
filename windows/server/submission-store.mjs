@@ -56,11 +56,11 @@ export const createSubmissionStore = ({ stateFile = "", ttlMs = defaultTtlMs } =
     return cloneJson(submissions.get(String(submissionId || "")));
   };
 
-  const begin = (entry) => {
+  const begin = (entry, { retryUnaccepted = false } = {}) => {
     const submissionId = String(entry?.submissionId || "");
     if (!submissionId) return null;
     const existing = submissions.get(submissionId);
-    if (existing) return cloneJson(existing);
+    if (existing && !(retryUnaccepted && existing.state === "failed")) return cloneJson(existing);
     const createdAt = String(entry.createdAt || new Date().toISOString());
     const next = {
       submissionId,

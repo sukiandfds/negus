@@ -1,5 +1,6 @@
-import { topicWriter } from './status-panel/topics.mjs';
-import { startConversationThread, resumeConversationThread, startTurn, steerTurn, interruptTurn } from "./execution/protocol.mjs";
+import { startDirectTurn } from './conversation-provider-handoff.mjs';
+import { topicWriter, updateTopicFromEvent } from './status-panel/topics.mjs';
+import { startConversationThread, resumeConversationThread, steerTurn, interruptTurn } from "./execution/protocol.mjs";
 import { receiptMatches } from "./message-identity.mjs";
 import { latestRolloutFile, openRollout } from './rollout-file.mjs';
 import fs from "node:fs/promises";
@@ -10,7 +11,7 @@ import { messageFromItem, messagePreview, previewText } from "./content-blocks.m
 import { createAppServerClient } from "./app-server-client.mjs";
 import { messagesFromTurns, readRecentThreadPage } from "./codex-thread-history.mjs";
 import { conversationPrompt, modelContext } from "./conversation-prompt.mjs";
-import { readJsonFile, writeJsonFileAtomic } from "./persistence/json-file.mjs";
+import { readJsonFile } from "./persistence/json-file.mjs";
 import { conversationSourceRevision } from "./conversation-version-store.mjs";
 
 const sourceFromThread = (thread) => thread.source === "cli" && thread.cliVersion === "0.122.0" ? "happy" : "codex";
@@ -32,16 +33,6 @@ const latestIsoFromEpochMilliseconds = (values, fallback = "") => {
   const date = new Date(latest);
   return Number.isFinite(date.getTime()) ? date.toISOString() : fallback;
 };
-
-const AUTO_TITLE_MODEL = "gpt-5.6-terra";
-const AUTO_TITLE_TIMEOUT_MS = 60000;
-const AUTO_TITLE_SCHEMA = {
-  type: "object",
-  properties: { title: { type: "string", minLength: 1, maxLength: 36 } },
-  required: ["title"],
-  additionalProperties: false,
-};
-
 
 const isAssistantReplyRecord = (item) => {
   const payload = item?.payload || {};
@@ -193,16 +184,6 @@ const cleanAutoTitle = (value) => {
   return [...title].slice(0, 36).join("");
 };
 
-const titlePromptFrom = (text) => [
-  "请为用户请求生成简洁的对话标题。",
-  "使用用户的语言，尽量不超过 5 个词或 20 个汉字，最多 36 个字符。",
-  "标题应概括实际主题，不要回答问题，不要使用引号、Markdown 或结尾标点。",
-  "只填写结构化 title 字段。",
-  "",
-  "用户请求：",
-  String(text || "").slice(0, 2000),
-].join("\n");
-
 export const inputFromAttachments = async (text, attachments = []) => {
   const files = attachments.filter((attachment) =>
     attachment.name && attachment.path
@@ -234,8 +215,7 @@ export const inputFromAttachments = async (text, attachments = []) => {
 export const createAppServerConversationStore = ({
   projectRoot, projectRoots = [projectRoot], registerMedia, onProtocolMessage, onSubmitted, onFailed, onHealthState,
   goalAttachmentRoot = path.join(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "attachments"),
-  autoTitleStateFile = "", onAutoTitleChanged,
-  autoTitleEnabled = true, onTopicChanged,
+  autoTitleStateFile = "", onTopicChanged, topicRecords, publicThreadIdForNative = id => id,
   historyFallback,
   nativeSubagents,
   attachmentContent,
@@ -244,7 +224,7 @@ export const createAppServerConversationStore = ({
   client = createAppServerClient(),
   supervision = {},
 }) => {
-  const topics = topicWriter(projectRoot,onTopicChanged);
+  const topics = topicRecords || topicWriter(projectRoot,onTopicChanged);
   const isAllowedProjectRoot = (cwd) => {
     if (!cwd) return false;
     try {
@@ -268,8 +248,6 @@ export const createAppServerConversationStore = ({
     try { return path.resolve(left).toLowerCase() === path.resolve(right).toLowerCase(); } catch { return false; }
   };
   const activeRuns = new Map();
-  const autoTitleAttempts = new Set();
-  const autoTitleThreads = new Map();
   const autoTitles = new Map();
   let autoTitlesLoaded = false;
   let autoTitlesLoading = null;
@@ -296,26 +274,10 @@ export const createAppServerConversationStore = ({
     await autoTitlesLoading;
   };
 
-  const saveAutoTitle = async (threadId, title) => {
-    await loadAutoTitles();
-    autoTitles.set(threadId, { title, updatedAt: new Date().toISOString() });
-    if (!autoTitleStateFile) return;
-    const state = { version: 1, titles: Object.fromEntries(autoTitles) };
-    await writeJsonFileAtomic(autoTitleStateFile, state);
-  };
-
   const handleProtocolMessage = (message) => {
     const { method, params = {} } = message || {};
     const threadId = params.threadId;
-    const autoTitleThread = autoTitleThreads.get(threadId);
-    if (autoTitleThread) {
-      if (method === "item/completed" && params.item?.type === "agentMessage" && params.item?.phase !== "commentary") {
-        autoTitleThread.text = String(params.item.text || "");
-      }
-      if (method === "turn/completed") autoTitleThread.resolve(autoTitleThread.text);
-      return;
-    }
-    if (method === 'turn/completed' && threadId) void topics.finish(threadId, params.turn?.id || params.turnId, params.turn?.status || 'completed');
+    updateTopicFromEvent(topics, publicThreadIdForNative(threadId), method, params);
     if (threadId) {
       const current = activeRuns.get(threadId) || {};
       const eventTurnId = String(params.turnId || params.turn?.id || params.item?.turnId || params.item?.turn?.id || "");
@@ -370,14 +332,19 @@ export const createAppServerConversationStore = ({
   // running is lost, not only the one whose health check noticed it.
   const processLostPhases = new Set(["recovered", "failed", "exited"]);
 
+  const reportHealth = event => {
+    const id = publicThreadIdForNative(event.threadId);
+    if (event.threadId && !id) return;
+    onHealthState?.(id === event.threadId ? event : { ...event, threadId: id });
+  };
   const handleHealthState = (event) => {
     if (!processLostPhases.has(event?.phase)) {
-      onHealthState?.(event);
+      reportHealth(event);
       return;
     }
     const threadIds = new Set([...activeRuns.keys(), event.threadId].filter(Boolean));
     activeRuns.clear();
-    for (const threadId of threadIds) onHealthState?.({ ...event, threadId });
+    for (const threadId of threadIds) reportHealth({ ...event, threadId });
   };
 
   const unsubscribe = client.subscribe(handleProtocolMessage);
@@ -402,7 +369,7 @@ export const createAppServerConversationStore = ({
             { timeoutMs: 5000, threadId },
           );
           const status = result.thread?.status || null;
-          onHealthState?.({
+          reportHealth({
             phase: "authoritative",
             threadId,
             status,
@@ -522,6 +489,13 @@ export const createAppServerConversationStore = ({
       ...runtimeOptions?.resume,
     }, { role: options.managed ? "" : ordinaryRole });
     if (model) params.model = model;
+    if (options.handoffFrom) {
+      const permissions = await fs.readFile(path.join(projectRoot, "runtime", "thread-permissions.json"), "utf8")
+        .then(JSON.parse, error => { if (error.code === "ENOENT") return {}; throw error; });
+      if (permissions[options.handoffFrom] && permissions[options.handoffFrom] !== "full-access") delete params.sandbox;
+      if (options.reasoningEffort) params.config = { ...params.config, model_reasoning_effort: options.reasoningEffort };
+      params.persistExtendedHistory = true;
+    }
     const result = await startConversationThread(client, params);
     let thread = result.thread;
     if (!thread?.id) throw new Error("Codex did not return the newly created Thread.");
@@ -533,7 +507,7 @@ export const createAppServerConversationStore = ({
       throw Object.assign(new Error("新对话未创建在所选项目中，请检查项目路径后重试。"), { statusCode: 502 });
     }
     // Native empty threads otherwise have no rollout to resume after a restart.
-    if (options.persistEmptyThread) await client.request("thread/name/set", { threadId: thread.id, name: summaryFromThread(thread).title });
+    if (options.persistEmptyThread) await client.request("thread/name/set", { threadId: thread.id, name: options.title || summaryFromThread(thread).title });
     runtimeOptions?.bindThread?.(thread.id);
     threadCache.set(thread.id, thread);
     freshThreadRuntime.set(thread.id, {
@@ -550,69 +524,6 @@ export const createAppServerConversationStore = ({
     const thread = result?.thread || { ...cached, name };
     threadCache.set(threadId, thread);
     return summaryFromThread(thread, archivedFromThread(thread));
-  };
-
-  const generateAutoTitle = async (text, cwd) => {
-    const started = await client.request("thread/start", {
-      model: AUTO_TITLE_MODEL,
-      cwd,
-      approvalPolicy: "never",
-      config: {
-        model_reasoning_effort: "low",
-        web_search: "disabled",
-        "features.enable_fanout": false,
-        "features.multi_agent": false,
-        "features.multi_agent_v2": false,
-        "features.plugins": false,
-      },
-      ephemeral: true,
-      threadSource: "system",
-      experimentalRawEvents: false,
-    }, { timeoutMs: AUTO_TITLE_TIMEOUT_MS });
-    const titleThreadId = started.thread.id;
-    let timer;
-    const response = new Promise((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error("Automatic title generation timed out")), AUTO_TITLE_TIMEOUT_MS);
-      timer.unref?.();
-      autoTitleThreads.set(titleThreadId, { resolve, text: "" });
-    });
-    // turn/start can still be pending when the response deadline expires.
-    void response.catch(() => {});
-    try {
-      await startTurn(client, {
-        threadId: titleThreadId,
-        input: [{ type: "text", text: titlePromptFrom(text), text_elements: [] }],
-        outputSchema: AUTO_TITLE_SCHEMA,
-      }, { timeoutMs: AUTO_TITLE_TIMEOUT_MS });
-      return cleanAutoTitle(await response);
-    } finally {
-      clearTimeout(timer);
-      autoTitleThreads.delete(titleThreadId);
-      void client.request("thread/unsubscribe", { threadId: titleThreadId }, { timeoutMs: 2000 }).catch(() => {});
-    }
-  };
-
-  const autoTitleSession = async (threadId, text) => {
-    await loadAutoTitles();
-    if (autoTitleAttempts.has(threadId) || autoTitles.has(threadId)) return;
-    const cached = threadCache.get(threadId);
-    const initialTitle = `新对话 · ${threadId.slice(-6)}`;
-    if (cached?.name?.trim() && cached.name.trim() !== initialTitle) return;
-    autoTitleAttempts.add(threadId);
-    try {
-      const generatedTitle = await generateAutoTitle(text, cached?.cwd || projectRoot);
-      if (!generatedTitle) return;
-      const current = await client.request("thread/read", { threadId, includeTurns: false });
-      const name = String(current.thread?.name || "").trim();
-      if (name && name !== initialTitle) return;
-      if (name === initialTitle) await renameSession(threadId, generatedTitle);
-      await saveAutoTitle(threadId, generatedTitle);
-      onAutoTitleChanged?.(threadId);
-    } catch (error) {
-      console.warn(`[auto-title] generation failed for ${threadId}: ${error.message}`);
-    } finally {
-      autoTitleAttempts.delete(threadId);
-    }
   };
 
   const listModels = async () => {
@@ -772,7 +683,7 @@ export const createAppServerConversationStore = ({
   const getThread = async (threadId) => threadCache.get(threadId)
     || (await client.request("thread/read", { threadId, includeTurns: false })).thread;
 
-  const ensureProjectThread = async (threadId) => {
+  const ensureProjectThread = async (threadId, publicThreadId = threadId) => {
     const thread = await getThread(threadId);
     const belongsToProject = isAllowedProjectRoot(thread?.cwd);
     let runtimeOptions = await threadRuntimeOptions(thread);
@@ -782,7 +693,7 @@ export const createAppServerConversationStore = ({
       let permissions = {};
       try { permissions = JSON.parse(await fs.readFile(path.join(projectRoot, "runtime", "thread-permissions.json"), "utf8")); }
       catch (error) { if (error.code !== "ENOENT") throw error; }
-      if (!permissions[threadId] || permissions[threadId] === "full-access") runtimeOptions = {
+      if (!permissions[publicThreadId] || permissions[publicThreadId] === "full-access") runtimeOptions = {
         resume: { sandbox: "danger-full-access", approvalPolicy: "never" },
         turn: { sandboxPolicy: { type: "dangerFullAccess" }, approvalPolicy: "never" },
       };
@@ -791,11 +702,11 @@ export const createAppServerConversationStore = ({
     return { thread, runtimeOptions, managed };
   };
 
-  const resumeThread = async (threadId) => {
-    const { thread, runtimeOptions } = await ensureProjectThread(threadId).catch(async error => {
+  const resumeThread = async (threadId, publicThreadId = threadId) => {
+    const { thread, runtimeOptions } = await ensureProjectThread(threadId, publicThreadId).catch(async error => {
       if (!threadNotLoaded(error)) throw error;
       await loadThreadForResume(threadId);
-      return ensureProjectThread(threadId);
+      return ensureProjectThread(threadId, publicThreadId);
     });
     const freshRuntime = freshThreadRuntime.get(threadId);
     // New threads already start with their requested policy;
@@ -842,34 +753,30 @@ export const createAppServerConversationStore = ({
   };
 
   const sendMessage = async (threadId, text, attachments = [], submissionId = "", settings = {}) => {
-    onSubmitted?.(threadId);
+    const publicId = settings.publicThreadId || threadId;
+    onSubmitted?.(publicId);
     try {
-      const runtime = await resumeThread(threadId);
-      const { runtimeOptions, managed } = await ensureProjectThread(threadId);
-      const topic = managed ? null : await topics.prepare(threadId);
+      const runtime = await resumeThread(threadId, publicId);
+      const { runtimeOptions, managed } = await ensureProjectThread(threadId, publicId);
       const input = await withDeveloperInstructions({
         threadId,
         input: await inputFromAttachments(text, attachments, attachmentContent),
         ...(submissionId ? { clientUserMessageId: submissionId } : {}),
         ...(runtimeOptions?.turn || {}),
-        additionalContext: { ...(topic && { "negus.topics": topic.context, "negus.topicRecall":topic.recall }), ...modelContext(settings.model || runtime?.model), ...runtimeOptions?.turn?.additionalContext },
+        additionalContext: { ...modelContext(settings.model || runtime?.model), ...runtimeOptions?.turn?.additionalContext },
         ...(settings.model ? { model: settings.model } : {}),
         ...(settings.reasoningEffort ? { effort: settings.reasoningEffort } : {}),
       });
-      settings.assertExecution?.();
-      const result = await startTurn(client, input);
-      if(topic) topics.bind(threadId,result?.turn?.id,topic.draft);
+      const result = await startDirectTurn(client, input, { topics: managed ? null : topics,
+        publicThreadId: publicId, firstHandoff: settings.firstHandoff, assertExecution: settings.assertExecution });
       freshThreadRuntime.delete(threadId);
       const cached = threadCache.get(threadId);
       if (cached && !cached.preview) {
         cached.preview = text.trim() || attachments.map((item) => item.name).filter(Boolean).join("、");
       }
-      if (autoTitleEnabled) void autoTitleSession(threadId, text).catch((error) => {
-        console.warn(`[auto-title] failed for ${threadId}: ${error.message}`);
-      });
       return result;
     } catch (error) {
-      onFailed?.(threadId, error);
+      onFailed?.(publicId, error);
       throw error;
     }
   };
@@ -1089,8 +996,6 @@ export const createAppServerConversationStore = ({
     if (monitorTimer) clearInterval(monitorTimer);
     unsubscribe();
     unsubscribeHealth();
-    for (const pending of autoTitleThreads.values()) pending.resolve(pending.text);
-    autoTitleThreads.clear();
     client.close();
   };
 

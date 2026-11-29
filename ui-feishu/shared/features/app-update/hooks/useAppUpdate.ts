@@ -3,7 +3,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { registerServiceWorker, type ServiceWorkerUpdateHandle } from "../../../pwa/registerServiceWorker";
 import { fetchWebVersion, type WebVersion } from "../data/versionApi";
 
-const CHECK_INTERVAL_MS = 30_000;
+const IDLE_MS = 3000;
+function safeToReload() {
+  return document.visibilityState === "visible" && navigator.onLine &&
+    !document.querySelector('[data-update-blocked="true"], [role="dialog"], dialog[open]') &&
+    !Array.from(document.querySelectorAll("[data-reading-history]")).some(node => node.getClientRects().length > 0);
+}
 const CLIENT_BUILD_ID = __APP_BUILD_ID__;
 
 export function useAppUpdate() {
@@ -11,6 +16,9 @@ export function useAppUpdate() {
   const [availableVersion, setAvailableVersion] = useState<WebVersion | null>(null);
   const [serviceWorkerUpdate, setServiceWorkerUpdate] = useState(false);
   const [applying, setApplying] = useState(false);
+
+  const busy = useRef(false);
+  const lastActivity = useRef(0);
 
   useEffect(() => {
     if (import.meta.env.DEV) return;
@@ -50,7 +58,7 @@ export function useAppUpdate() {
     };
 
     void check();
-    const interval = window.setInterval(() => { void check(); }, CHECK_INTERVAL_MS);
+    window.addEventListener("negus:server-reconnected", checkWhenVisible);
     window.addEventListener("focus", checkWhenVisible);
     window.addEventListener("online", checkWhenVisible);
     document.addEventListener("visibilitychange", checkWhenVisible);
@@ -58,7 +66,7 @@ export function useAppUpdate() {
     return () => {
       disposed = true;
       controller.abort();
-      window.clearInterval(interval);
+      window.removeEventListener("negus:server-reconnected", checkWhenVisible);
       window.removeEventListener("focus", checkWhenVisible);
       window.removeEventListener("online", checkWhenVisible);
       document.removeEventListener("visibilitychange", checkWhenVisible);
@@ -67,20 +75,38 @@ export function useAppUpdate() {
     };
   }, []);
 
-  const applyUpdate = useCallback(async () => {
-    if (applying) return;
+  const apply = useCallback(async (automatic: boolean) => {
+    const idle = () => safeToReload() && Date.now() - lastActivity.current >= IDLE_MS;
+    if (busy.current || (automatic && !idle())) return;
+    busy.current = true;
     setApplying(true);
     try {
       await serviceWorker.current?.activateUpdate(availableVersion?.buildId);
-    } finally {
       await flushConversationSnapshot();
-      window.location.reload();
+      if (!automatic || idle()) window.location.reload();
+    } finally {
+      busy.current = false;
+      setApplying(false);
     }
-  }, [applying, availableVersion?.buildId]);
+  }, [availableVersion?.buildId]);
+
+  useEffect(() => {
+    if (!availableVersion) return;
+    const activity = () => { lastActivity.current = Date.now(); };
+    activity();
+    const events = ["input", "keydown", "pointerdown", "scroll", "visibilitychange"];
+    events.forEach(event => document.addEventListener(event, activity, true));
+    // Only inspect local idle state while a confirmed new build is pending.
+    const timer = window.setInterval(() => { void apply(true); }, 1000);
+    return () => {
+      window.clearInterval(timer);
+      events.forEach(event => document.removeEventListener(event, activity, true));
+    };
+  }, [availableVersion, apply]);
 
   return {
     updateAvailable: Boolean(availableVersion) || serviceWorkerUpdate,
     applying,
-    applyUpdate,
+    applyUpdate: () => apply(false),
   };
 }

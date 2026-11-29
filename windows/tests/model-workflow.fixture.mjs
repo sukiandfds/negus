@@ -13,6 +13,9 @@ import { createConversationRoutes } from '../server/routes/conversation-routes.m
 import { createFollowUpQueueRoutes } from '../server/routes/follow-up-queue-routes.mjs';
 import { createSystemRoutes } from '../server/routes/system-routes.mjs';
 import { createModelDefaultsStore } from '../server/model-defaults-store.mjs';
+import { createAppServerConversationStore } from '../server/app-server-conversation-store.mjs';
+import { createSubmissionStore } from '../server/submission-store.mjs';
+import { topicWriter } from '../server/status-panel/topics.mjs';
 import { createProviderConversationStore } from '../server/provider-conversation-store.mjs';
 import { createJsonlConversationStore } from '../server/jsonl-conversation-store.mjs';
 import { externalRoutes } from '../server/external-assistant/routes.mjs';
@@ -40,7 +43,7 @@ export async function modelWorkflow(t, serve = () => false) {
     models:['fixture-a','fixture-b'].map(model=>({id:model,model}))}));
   shared.push({id:vip,displayName:'VIP',baseUrl:'https://vip.invalid/v1',key:'fake-vip',defaultModel:'gpt-6.1-terra',
     models:migrationTargets.slice(0,2).map(({model})=>({id:model,model}))});
-  const controls = { failStart:null, failCompact:null, earlyError:null, starts:[], active:new Map(), turns:0 };
+  const controls = { failStart:null, failCompact:null, failThreadStart:null, dropStartResponse:false, earlyError:null, starts:[], created:[], compacts:[], turnsByThread:new Map(), active:new Map(), turns:0 };
   const home = id=>id==='current'?currentHome:path.join(runtimeRoot,id,'codex-home');
   const files = new Map();
   const encode = rows => rows.map(r=>JSON.stringify(r)).join('\n')+'\n';
@@ -52,15 +55,25 @@ export async function modelWorkflow(t, serve = () => false) {
     const client={subscribe(fn){subs.add(fn);return ()=>subs.delete(fn);},close(){},async request(method,p){
       if(method==='config/read')return {config:{model_provider:'current'}};
       if(method==='thread/resume'){ if(p.path)files.set(p.threadId,p.path); return {thread:{id:p.threadId,cwd:root,path:files.get(p.threadId)}}; }
-      if(method==='thread/read')return {thread:{id:p.threadId,cwd:root,path:files.get(p.threadId),turns:[],status:{type:controls.active.has(p.threadId)?'active':'idle'}}};
+      if(method==='thread/read')return {thread:{id:p.threadId,cwd:root,path:files.get(p.threadId),turns:controls.turnsByThread.get(p.threadId)||[],status:{type:controls.active.has(p.threadId)?'active':'idle'}}};
+      if(method==='thread/start') {
+        if(controls.failThreadStart===id)throw Error('fixture timeout');
+        const threadId=randomUUID(), file=path.join(home(id),'sessions',`rollout-2026-11-29T00-00-00-${threadId}.jsonl`);
+        await mkdir(path.dirname(file),{recursive:true});
+        await writeFile(file,encode([{type:'session_meta',payload:{id:threadId,cwd:root,model_provider:id}}]));
+        files.set(threadId,file);controls.created.push({provider:id,threadId,...p});
+        return {thread:{id:threadId,cwd:root,path:file},model:p.model};
+      }
       if(method==='thread/compact/start') {
+        controls.compacts.push(p.threadId);
         const turn={id:randomUUID(),status:controls.failCompact===id?'failed':'completed',...(controls.failCompact===id?{error:{message:'fixture timeout'}}:{})};
         queueMicrotask(()=>emit('turn/completed',p.threadId,turn)); return {};
       }
       if(method==='turn/start') {
         controls.starts.push({provider:id,...p});
         if(controls.failStart)throw controls.failStart;
-        const turn={id:'turn-'+(++controls.turns),status:'inProgress'};
+        const turn={id:'turn-'+(++controls.turns),status:'inProgress',items:[{type:'userMessage',clientUserMessageId:p.clientUserMessageId}]};
+        controls.turnsByThread.set(p.threadId,[...controls.turnsByThread.get(p.threadId)||[],turn]);
         controls.active.set(p.threadId,turn.id);
         if(controls.earlyError) notify('error',{threadId:p.threadId,turnId:turn.id,willRetry:false,error:controls.earlyError});
         emit('turn/started',p.threadId,turn);
@@ -71,6 +84,7 @@ export async function modelWorkflow(t, serve = () => false) {
           {timestamp:ts,type:'turn_context',payload:{model:p.model,turn_id:turn.id}},
           {timestamp:ts,type:'event_msg',payload:{type:'user_message',message:text,client_user_message_id:p.clientUserMessageId,turn_id:turn.id}},
         ]));
+        if (controls.dropStartResponse) throw Error('fixture lost native response after acceptance');
         return {turn};
       }
       return {};
@@ -94,8 +108,7 @@ export async function modelWorkflow(t, serve = () => false) {
     currentApiConfiguration:async()=>({baseUrl:shared[0].baseUrl,key:shared[0].key}),
     sharedConfig:{runtimeProviders:async()=>shared,readCredential:async id=>shared.find(p=>p.id===id).key,
       list:async()=>shared.map(p=>({id:p.id.slice(9),name:p.displayName,configured:true,switchable:true})),credentialCommand:()=>['fixture-only']}};
-  let providers, bindings, registry, runtime, queue, execution, ordinary;
-  let unbindOrdinary=[];
+  let providers, bindings, registry, runtime, queue, execution, ordinary, submissions;
   const stores=new Map();
   const saved = (id,...args) => {
     if(!stores.has(id))stores.set(id,createJsonlConversationStore({sessionRoot:path.join(home(id),'sessions'),projectRoot:root,onChange(){}}));
@@ -118,6 +131,8 @@ export async function modelWorkflow(t, serve = () => false) {
       {timestamp:stamp,type:'event_msg',payload:{type:'task_started',turn_id:'original'}},
       {timestamp:stamp,type:'turn_context',payload:{model:'fixture-a',turn_id:'original'}},
       {timestamp:stamp,type:'event_msg',payload:{type:'user_message',message:'原历史 '+employee.name,turn_id:'original'}},
+      {timestamp:stamp,type:'event_msg',payload:{type:'agent_message',message:'员工原中途回复',phase:'commentary',turn_id:'original'}},
+      {timestamp:stamp,type:'event_msg',payload:{type:'user_message',message:'> 引用 员工原中途回复\n> 原引用内容\n\n员工旧引用',turn_id:'original'}},
       {timestamp:stamp,type:'event_msg',payload:{type:'agent_message',message:'原回复 '+employee.name,phase:'final_answer',turn_id:'original'}},
       {timestamp:stamp,type:'event_msg',payload:{type:'task_complete',turn_id:'original'}},
     ]));
@@ -132,6 +147,8 @@ export async function modelWorkflow(t, serve = () => false) {
     {type:'event_msg',payload:{type:'task_started',turn_id:'old-ordinary'}},
     {type:'turn_context',payload:{model:'fixture-a',turn_id:'old-ordinary'}},
     {timestamp:'2026-11-25T00:00:00.000Z',type:'event_msg',payload:{type:'user_message',message:'普通对话保留此历史',turn_id:'old-ordinary'}},
+    {timestamp:'2026-11-25T00:00:00.000Z',type:'event_msg',payload:{type:'agent_message',message:'普通原中途回复',phase:'commentary',turn_id:'old-ordinary'}},
+    {timestamp:'2026-11-25T00:00:00.000Z',type:'event_msg',payload:{type:'user_message',message:'> 引用 普通原中途回复\n> 原引用内容\n\n普通旧引用',turn_id:'old-ordinary'}},
     {timestamp:'2026-11-25T00:00:00.000Z',type:'event_msg',payload:{type:'agent_message',message:'原回答',phase:'final_answer',turn_id:'old-ordinary'}},
     {type:'event_msg',payload:{type:'task_complete',turn_id:'old-ordinary'}},
   ]));
@@ -149,26 +166,26 @@ export async function modelWorkflow(t, serve = () => false) {
     await providers.refreshShared();
     execution=createExecutionTracker({broadcast(){}});
     const metadata=(id,threadId,options)=>saved(id,threadId,'all',{...options,metadataOnly:true});
-    const clientStore=(client,id)=>({
-      close(){},listModels:async()=>[{model:'fixture-a'}],
-      getSessionResumeInfo:threadId=>metadata(id,threadId),
-      getRuntimeContext:async()=>({model:id==='current'?'fixture-a':'fixture-b'}),
-      releaseSession:threadId=>client.request('thread/unsubscribe',{threadId}),
-      resumeProviderSession:(threadId,options)=>client.request('thread/resume',{...options,threadId}),
-      sendMessage:(threadId,text,_attachments,submissionId,settings)=>client.request('turn/start',
-        {threadId,model:settings.model,effort:settings.reasoningEffort,clientUserMessageId:submissionId,input:[{type:'text',text}]}),
+    submissions = createSubmissionStore({ stateFile:path.join(root,'runtime','submissions.json') });
+    const topics = topicWriter(root);
+    const clientStore=(client,id)=>createAppServerConversationStore({
+      client, projectRoot:root, historyFallback:(...args)=>saved(id,...args), topicRecords:topics,
+      onSubmitted:execution.markSubmitted, onFailed:execution.markFailed,
+      publicThreadIdForNative:id=>runtime?.ownsThread(id) ? null : ordinary.publicThreadIdForNative(id),
+      onProtocolMessage: event=>{
+        if (runtime?.ownsThread(event.params.threadId) || runtime?.publicThreadIdForNative(event.params.threadId) !== event.params.threadId) return;
+        event=ordinary.publicProtocolMessage(event);
+        if(!event || event.params.threadId!==ordinaryId)return;
+        void ordinary.handleProtocolMessage(event);
+        execution.handleProtocolMessage(event);
+      },
     });
     ordinary=createProviderConversationStore({current:clientStore(clientFor('current'),'current'),providers,
       stateFile:path.join(root,'runtime','ordinary-routes.json'),createStore:clientStore,
       historyFor:id=>({findSession:(...args)=>saved(id,...args),getSessionResumeInfo:(threadId,options)=>metadata(id,threadId,options)})});
-    unbindOrdinary=[clientFor('current'),clientFor('ccswitch_b')].map(c=>c.subscribe(event=>{
-      if(event.params.threadId!==ordinaryId)return;
-      void ordinary.handleProtocolMessage(event);
-      execution.handleProtocolMessage(event);
-    }));
     const conversations={...ordinary};
     runtime=createEmployeeRuntimeService({registry,conversationStore:bindings,projectRoot:root,client:clientFor('current'),modelProviders:providers,
-      execution,readHistory:saved,readSavedHistory:saved,onTurnCompleted:event=>queue.handleTurnTerminal(event)});
+      execution,topicRecords:topics,readRevision:async(id,threadId)=>(await metadata(id,threadId))?.sourceRevision,readHistory:saved,readSavedHistory:saved,onTurnCompleted:event=>queue.handleTurnTerminal(event)});
     const employeeFor=threadId=>workers.find(e=>ids[e.id]===threadId).id;
     queue=createFollowUpQueueService({stateFile:path.join(root,'runtime','queue.json'),execution,media,publishThreadEvent:execution.publishThreadEvent,
       sourceActorFor:museMessages.actorFor,conversations:{
@@ -178,14 +195,20 @@ export async function modelWorkflow(t, serve = () => false) {
     const ex=externalRoutes({projectRoot:root,directory:{list:async()=>({projects:projects()})},conversations,media,modelProviders:providers,modelDefaults:defaults,
       employeeRuntime:runtime,events:providers.modelEvents.events,followUpQueue:queue,execution,museMessages,
       ownerOptions:{configured:'fixture-owner',request:async()=>Response.json({user:{id:'fixture-owner',email:'fixture@example.invalid',emailVerified:true}})}});
+    const contextManagement={load:async threadId=>{
+      const employee=workers.find(e=>ids[e.id]===threadId);
+      const pick=employee ? await runtime.getModelSelection(employee.id) : await ordinary.getModelSelection(threadId);
+      return {threadId,model:pick.lastSuccessfulSettings?.model||pick.current.model,reasoningEffort:pick.current.reasoningEffort,
+        lastSuccessfulSettings:pick.lastSuccessfulSettings,phase:'idle',updatedAt:'2026-11-29T00:00:00.000Z',autoCompactThreshold:80};
+    }};
     endpoints={...ex,routes:[
-      ex.admin,createConversationRoutes({projectRoot:root,conversations,execution,followUpQueue:queue,media,museMessages,
-        agentConversationStore:bindings,employeeRuntime:runtime,modelProviders:providers}),
+      ex.admin,createConversationRoutes({projectRoot:root,conversations,contextManagement,execution,followUpQueue:queue,media,museMessages,
+        agentConversationStore:bindings,employeeRuntime:runtime,modelProviders:providers,submissionStore:submissions}),
       createFollowUpQueueRoutes({queue,media}),
       createSystemRoutes({projectRoot:root,modelProviders:providers,modelDefaults:defaults}),
     ]};
   };
-  const stop=async()=>{ await queue.close(); runtime.close(); unbindOrdinary.forEach(fn=>fn()); ordinary.close();
+  const stop=async()=>{ await queue.close(); await submissions.close(); runtime.close(); ordinary.close();
     await registry.close(); await execution.close(); providers.close(); };
   await initialize();
   const host=createServer(async(req,res)=>{

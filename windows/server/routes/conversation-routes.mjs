@@ -40,7 +40,7 @@ const publicUserInputRequest = (message) => {
 export const createConversationRoutes = ({
   projectRoot, museMessages, conversations, execution, followUpQueue, contextManagement, media, submissionStore,
   broadcast = () => {}, publishThreadEvent = (_threadId, event) => broadcast(event), agentConversationStore,
-  employeeRuntime, roomDirectory, modelProviders, agentTasks, readAutomations, externalDispatch,
+  employeeRuntime, roomDirectory, modelProviders, agentTasks, readAutomations,
 }) => {
   const authorizeAgentThread = async ({ threadId, conversationId, allowGroup = false }) => {
     if (!agentConversationStore) return null;
@@ -61,6 +61,7 @@ export const createConversationRoutes = ({
       : boundByThread;
     const allowed = binding.runtimeSessionId === cleanThreadId;
     if (!allowed) throw Object.assign(new Error("conversationId 与 threadId 不匹配"), { statusCode: 409 });
+    if (employeeRuntime?.ownsThread?.(cleanThreadId) && isEmployeeDirectBinding({ ...binding, runtimeSessionId: cleanThreadId })) return binding;
     if (binding.conversationKind === "group" && allowGroup) return binding;
     if (binding.conversationKind === "task" && agentTasks?.ownsThread(cleanThreadId)) return binding;
     if (binding.conversationKind !== "direct") {
@@ -102,9 +103,9 @@ export const createConversationRoutes = ({
     return agentTasks?.decorateConversationSession?.(threadId, session) ?? session;
   };
 
-  const context = { projectRoot, museMessages, externalDispatch, conversations, execution, followUpQueue, contextManagement, media, submissionStore, publishThreadEvent, agentConversationStore, employeeRuntime, roomDirectory, modelProviders, agentTasks, authorizeAgentThread, isEmployeeDirectBinding, sessionSource, readAgentSession, readOrdinarySession, publicUserInputRequest, publicAttachment };
+  const context = { projectRoot, museMessages, conversations, execution, followUpQueue, contextManagement, media, submissionStore, publishThreadEvent, agentConversationStore, employeeRuntime, roomDirectory, modelProviders, agentTasks, authorizeAgentThread, isEmployeeDirectBinding, sessionSource, readAgentSession, readOrdinarySession, publicUserInputRequest, publicAttachment };
   const routes = [
-    statusPanelRoute({ projectRoot, conversations, agentTasks, readAutomations, authorizeAgentThread }),
+    statusPanelRoute({ projectRoot, conversations, employeeRuntime, agentTasks, readAutomations, authorizeAgentThread }),
     createConversationMessageRoutes(context),
     createConversationHistoryRoutes(context),
     createConversationSettingsRoutes(context),

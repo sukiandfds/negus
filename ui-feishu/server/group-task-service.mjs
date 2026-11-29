@@ -229,7 +229,7 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, emp
     }
     if (input.action === 'background') {
       if (!registerSession || !queue || !execution) throw Object.assign(Error('后台任务服务未连接'), { statusCode: 503 });
-      const selection = await routeForTask(modelProviders, room.getAgent(source.agentId), input, kernel.list());
+      const selection = await routeForTask(modelProviders, null, input, kernel.list());
       const reasoningEffort = input.reasoningEffort || selection?.reasoningEffort || '';
       const conversationId = `handoff-${createHash('sha256').update(`${sourceId}:${input.requestId}`).digest('hex').slice(0, 32)}`;
       const task = await kernel.delegate(sourceId, { requestId: input.requestId, agentId: source.agentId, background: true,

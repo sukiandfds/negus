@@ -78,12 +78,15 @@ export const createConversationMessageRoutes = ({ conversations, execution, foll
       sendJson(response, cachedResult.body, cachedResult.statusCode);
       return true;
     }
+    const retryUnaccepted = body.retryUnaccepted === true;
     const storedSubmission = submissionStore?.get(submissionId);
     if (storedSubmission) {
       assertSameRequest(storedSubmission, fingerprint);
-      const resolved = await resolveStoredSubmission(storedSubmission);
-      sendJson(response, resolved.body, resolved.statusCode);
-      return true;
+      if (!(retryUnaccepted && storedSubmission.state === "failed")) {
+        const resolved = await resolveStoredSubmission(storedSubmission);
+        sendJson(response, resolved.body, resolved.statusCode);
+        return true;
+      }
     }
     const run = async () => {
       const status = execution.getStatus(threadId);
@@ -130,7 +133,7 @@ export const createConversationMessageRoutes = ({ conversations, execution, foll
       fingerprint,
       messageId,
       createdAt,
-    });
+    }, { retryUnaccepted });
     if (persistentEntry?.state === "accepted" && persistentEntry.result) {
       sendJson(response, persistentEntry.result.body, persistentEntry.result.statusCode);
       return true;

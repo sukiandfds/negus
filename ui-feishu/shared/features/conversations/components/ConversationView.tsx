@@ -8,7 +8,7 @@ import type { ContentSyncState, SessionDetail, SessionMessage } from "../model/t
 import { MessageActions } from "./MessageActions";
 import { CollapsedMarkdown, ContentRenderer } from "../rendering/ContentRenderer";
 import { presentConversationMessage } from "../rendering/heartbeatMessage";
-import { ExecutionTimeline } from "../../execution/components/ExecutionTimeline";
+import { ExecutionNotice, ExecutionTimeline } from "../../execution/components/ExecutionTimeline";
 import type { ExecutionStatus } from "../../execution/model/types";
 import type { ContextStatus } from "../../context-management/model/types";
 import { formatConversationTimestamp } from "../../../shared/format/dateTime";
@@ -47,6 +47,7 @@ export function Message({
   executionStatus,
   contextStatus,
   executionPlaceholder = false,
+  failureReported = false,
   completedGoal,
   queued = false,
   actions,
@@ -74,6 +75,7 @@ export function Message({
   executionStatus?: ExecutionStatus;
   contextStatus?: ContextStatus;
   executionPlaceholder?: boolean;
+  failureReported?: boolean;
   completedGoal?: ThreadGoal | null;
   queued?: boolean;
   actions?: ReactNode;
@@ -90,7 +92,7 @@ export function Message({
   const reserveTimestamp = !executionPlaceholder && (message.role === "assistant" || Boolean(message.displaySourceAgentId));
   if (assistantText === "" && !streaming && !executionStatus && !executionPlaceholder && !richBlocks) return null;
   return (
-    <article className={`${styles.message} ${message.role === "user" && !message.displaySourceAgentId ? styles.user : styles.assistant}`}>
+    <><article className={`${styles.message} ${message.role === "user" && !message.displaySourceAgentId ? styles.user : styles.assistant}`}>
       {message.authorName ? <span className={styles.authorName}>{message.authorName}</span> : null}
       {formattedTime || reserveTimestamp ? (
         <time className={styles.timestamp} dateTime={queued ? undefined : message.createdAt} aria-hidden={!formattedTime}>
@@ -107,7 +109,7 @@ export function Message({
         {!queued && message.modelSwitchState !== "switching" && message.deliveryState === "pending" ? <Clock3 className={styles.waiting} role="status" aria-label="正在确认指令是否已送达" /> : null}
         {message.modelSwitchState !== "switching" && message.deliveryState === "sending" ? <LoaderCircle className={styles.sending} role="status" aria-label="发送中" /> : null}
         {streaming ? <><ContentRenderer message={shown} threadId={threadId} /><i className={styles.cursor} /></> : heartbeatUser ? <CollapsedMarkdown text={heartbeatUser.instructions} /> : <ContentRenderer message={shown} threadId={threadId} />}
-        {message.deliveryState === "occupied" ? <CircleAlert className={styles.waiting} color="var(--color-danger, #e86262)" role="img" aria-label="未发送" /> : message.deliveryState === "failed" && message.modelSwitchState !== "failed" ? <small>{message.deliveryError || "发送失败"}</small> : null}
+        {message.deliveryState === "occupied" ? <CircleAlert className={styles.waiting} color="var(--color-danger, #e86262)" role="img" aria-label="未发送" /> : null}
       </div> : null}
       {!executionPlaceholder ? (
         <div className={styles.actionRow}>
@@ -141,6 +143,10 @@ export function Message({
         <ExecutionTimeline status={executionStatus} contextStatus={contextStatus} />
       ) : null}
     </article>
+    {message.deliveryState === "failed" && !failureReported && message.modelSwitchState !== "failed"
+      ? <ExecutionNotice text={message.deliveryError || "发送失败"} /> : null}
+    {message.blocks?.map(block => block.type === "file" && block.file?.readStatus === "failed"
+      ? <ExecutionNotice key={block.id} text={block.file.readError || "读取失败"} /> : null)}</>
   );
 }
 
@@ -387,6 +393,10 @@ export function ConversationView({
                   {selectedMessages && !item.executionPlaceholder && forwardableMessage(item.message).text.trim() ? <label className={styles.selectMessage}><input type="checkbox" aria-label={`选择消息 ${item.message.id}`} checked={selectedMessages.has(item.id)} onChange={() => onSelectMessage?.(item.id)} />选择</label> : null}
                   {item.content ?? <Message
                         message={item.message}
+                        failureReported={showExecution && Boolean(executionStatus.turnId)
+                          && executionStatus.turnId === (item.message.protocolTurnId || item.message.turnId)
+                          && (executionStatus.phase === "failed" || executionStatus.phase === "systemError")
+                          && Boolean(executionStatus.detail || executionStatus.notices?.length)}
                         onSelect={!selectedMessages && !item.executionPlaceholder && forwardableMessage(item.message).text.trim() ? () => onSelectMessage?.(item.id) : undefined}
                         onQuote={!session.archived && onQuoteMessage ? () => onQuoteMessage(item.message) : undefined}
                         completedGoal={item.message.id === goalMessageId ? completedGoal : null}

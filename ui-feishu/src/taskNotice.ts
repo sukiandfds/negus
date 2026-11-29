@@ -1,3 +1,4 @@
+import { contentPreview } from "../../windows/server/content-preview.mjs";
 const uuid = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
 const resultHeader = `\\[Negus任务结果 ${uuid}\\]\\s+任务：[^\\n]+?\\s+状态：(completed|failed|interrupted)`;
 const legacyHeader = `Negus 后台任务通知（已有任务，请勿重新委派）\\s+任务：[^\\n]+?\\s+任务编号：${uuid}\\s+任务链接：/\\?agent=`;
@@ -17,10 +18,10 @@ export function isVisibleTaskMessage(message: { role: string; text: string }): b
 }
 
 export function visibleTaskPreview(text?: string): string {
-  return text && !isInternalTaskResult(text, true) ? text : '';
+  return text && !isInternalTaskResult(text, true) ? contentPreview({text}) : '';
 }
 
 export function latestMessagePreview(messages: { role: string; text: string; authorName?: string; createdAt?: string }[] = []) {
   const last = messages.filter(isVisibleTaskMessage).reduce<typeof messages[number] | undefined>((latest, message) => !latest || (Date.parse(message.createdAt || '') || 0) >= (Date.parse(latest.createdAt || '') || 0) ? message : latest, undefined);
-  return last ? { latestMessageAt: last.createdAt, latestMessage: `${last.authorName || (last.role === 'user' ? '用户' : '助手')}：${last.text || '[附件]'}`.replace(/\s+/g, ' ').slice(0, 260) } : undefined;
+  return last ? { latestMessageAt: last.createdAt, latestMessage: `${last.authorName || (last.role === 'user' ? '用户' : '助手')}：${contentPreview(last) || '[附件]'}`.replace(/\s+/g, ' ').slice(0, 260) } : undefined;
 }

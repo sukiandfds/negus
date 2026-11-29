@@ -15,6 +15,17 @@ const createProviderConversationStore = options => createStoreUnderTest({
   ...options,
 });
 
+const routingFixture = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-routing-defaults-'));
+const previousInstallRoot = process.env.NEGUS_INSTALL_ROOT;
+process.env.NEGUS_INSTALL_ROOT = routingFixture;
+await fs.mkdir(path.join(routingFixture, 'runtime'));
+await fs.writeFile(path.join(routingFixture, 'runtime/model-defaults.json'), JSON.stringify({ providerId: 'ccswitch_deepseek', model: 'deepseek-flash', effort: 'high' }));
+test.after(async () => {
+  if (previousInstallRoot === undefined) delete process.env.NEGUS_INSTALL_ROOT;
+  else process.env.NEGUS_INSTALL_ROOT = previousInstallRoot;
+  await fs.rm(routingFixture, { recursive: true, force: true });
+});
+
 test('source revision follows the compacted continuation rollout', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-provider-revision-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
@@ -251,22 +262,22 @@ test("channel switching preserves the thread and sends only the next user messag
     assert.equal((await restored.listSessions())[0].title, "手动标题");
     await restored.updateModel(next.threadId, "grok-4.5");
     assert.equal(calls.at(-1).providerId, "fusheng-grok");
-    assert.equal(sessions.size, 1);
+    assert.equal((await restored.listSessions()).length, 1);
     const back = await restored.updateModel(next.threadId, "gpt-6-astra", {allowProviderSwitch:true});
     assert.equal(back.modelProvider, "current");
     assert.equal(back.threadId, 'original');
-    assert.equal(sessions.size, 1);
+    assert.equal((await restored.listSessions()).length, 1);
     await restored.sendMessage('original', '切回后继续');
     assert.equal(calls.at(-1).providerId, 'current');
     assert.equal((await restored.findSession(next.threadId)).model, "gpt-6-astra");
     sessions.get("original").messages = [{role:"user",text:"x".repeat(100001)}];
     await restored.updateModel("original", "grok-4.6", {allowProviderSwitch:true});
-    assert.equal(sessions.size, 1);
-    const failing = createProviderConversationStore({ ...options, createStore: () => ({ ...store('fusheng-grok'), resumeProviderSession: async () => { throw Error('resume failed'); } }) });
+    assert.equal((await restored.listSessions()).length, 1);
+    const failing = createProviderConversationStore({ ...options, createStore: () => ({ ...store('fusheng-grok'), createSession: async () => { throw Error('start failed'); } }) });
     const sendsBeforeFailure = calls.filter((call) => call.text).length;
-    await assert.rejects(failing.sendMessage('original', '失败时不能发送'), /resume failed/);
+    await assert.rejects(failing.sendMessage('original', '失败时不能发送'), /start failed/);
     assert.equal(calls.filter((call) => call.text).length, sendsBeforeFailure);
-    assert.equal(sessions.size, 1);
+    assert.equal((await restored.listSessions()).length, 1);
   } finally { await fs.rm(root, { recursive:true, force:true }); }
 });
 
@@ -288,7 +299,7 @@ test("sorts a switched channel by the latest assistant reply instead of the stal
   };
   const store = (providerId) => ({
     findSession: async () => stale,
-    createSession: async () => stale,
+    createSession: async () => ({ ...stale, threadId: 'fresh-id' }),
     sendMessage: async () => {},
     updateModel: async () => ({ model: "gpt-6-astra" }),
     getSessionResumeInfo: async () => ({ path: rollout, cwd: root, model: "gpt-6-astra", summary: stale }),
@@ -505,7 +516,7 @@ test('assistant background creation records the actual provider, model and effor
   assert.equal(route.summary.threadId, 'background');
 });
 
-test('new user conversation with an empty route starts on DeepSeek Flash High', async t => {
+test('new user conversation with an empty route starts on the saved Negus selection', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-user-default-route-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const stateFile = path.join(root, 'routes.json');

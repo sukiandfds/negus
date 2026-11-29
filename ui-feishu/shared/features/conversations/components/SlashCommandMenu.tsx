@@ -32,8 +32,8 @@ export function SlashCommandMenu({ options, collapsedGroups, activeIndex, onActi
   let visibleIndex = 0;
 
   return (
-    <div className={styles.menu} data-capability-menu role="listbox" aria-label="选择 Codex 命令">
-      <div className={styles.heading}>命令</div>
+    <div className={styles.menu} data-skill-panel role="listbox" aria-label="技能面板">
+      <div className={styles.heading}>技能面板</div>
       {groups.map((group) => {
         const GroupIcon = iconForGroup[group] || Bot;
         const collapsed = Boolean(collapsedGroups[group]);

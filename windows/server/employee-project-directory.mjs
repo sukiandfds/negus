@@ -1,3 +1,4 @@
+import { contentPreview } from "./content-preview.mjs";
 import { previewText } from "./content-blocks.mjs";
 import { createNativeSubagentResolver } from "./native-subagent-source.mjs";
 
@@ -105,9 +106,9 @@ export const createEmployeeProjectDirectory = ({
         });
       } catch {}
     }
-    const latest = messages.filter((message) => String(message.text || "").trim())
+    const latest = messages.filter((message) => (message.text || message.blocks?.length || message.attachments?.length))
       .sort((left, right) => (Date.parse(right.createdAt || "") || 0) - (Date.parse(left.createdAt || "") || 0))[0];
-    return { lastActivityAt: latestTimestamp(timestamps), latestMessage: previewText(latest?.text || "", 260), latestMessageAt: latest?.createdAt || null };
+    return { lastActivityAt: latestTimestamp(timestamps), latestMessage: previewText(contentPreview(latest), 260), latestMessageAt: latest?.createdAt || null };
   };
 
   const groupConversationsFor = async (employee, identity, conversationStatuses) => {
@@ -122,7 +123,7 @@ export const createEmployeeProjectDirectory = ({
       const messages = roomStore.snapshot().messages
         .filter((message) => message?.type === "agent"
           && (message.agentId === employee.id || message.authorId === employee.id)
-          && String(message.text || "").trim());
+          && (message.text || message.blocks?.length || message.attachments?.length));
       const lastActivityAt = latestTimestamp(messages.map((message) => message.createdAt));
       const status = publicStatus(agent);
       const statusKey = clean(binding.runtimeSessionId, 120);

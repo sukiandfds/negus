@@ -19,6 +19,10 @@ const elapsedText = (durationMs: number) => {
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 };
 
+export function ExecutionNotice({ text }: { text: string }) {
+  return <div className={styles.failureDetail} role="status"><CircleAlert aria-hidden="true" /><span>{text}</span></div>;
+}
+
 export function ExecutionTimeline({
   status,
   contextStatus, compactSummary = false,
@@ -93,7 +97,7 @@ export function ExecutionTimeline({
         </div>
         </div>
       )}
-      {notices.map(notice => <div className={styles.failureDetail} role="status" key={notice}><CircleAlert aria-hidden="true" /><span>{notice}</span></div>)}
+      {notices.map(notice => <ExecutionNotice key={notice} text={notice} />)}
     </section>
   );
 }

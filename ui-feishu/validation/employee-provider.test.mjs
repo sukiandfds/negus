@@ -22,7 +22,9 @@ async function fixture(t, { defaultModelSettings = null, initialEmployee = null 
   await registry.bindMainThread('researcher', 'original-thread');
   await registry.bindConversation('researcher', 'original-conversation');
   const histories = new Map([['current', ['old question', 'old answer']]]);
+  const nativeHistory = new Map([['original-thread', histories.get('current')]]);
   const calls = [];
+  let newThreads = 0;
   const clients = new Map();
   const events = [];
   let failTarget = false;
@@ -42,8 +44,15 @@ async function fixture(t, { defaultModelSettings = null, initialEmployee = null 
         const thread = { id: params.threadId, cwd: root, path: params.path || path.join(root, id, `rollout-${params.threadId}.jsonl`), status: { type: active ? 'active' : 'idle' } };
         if (method === 'config/read') return { config: { model_provider: id === 'current' ? 'native-current' : id } };
         if (method === 'thread/read') return { thread };
-        if (method === 'thread/resume') {
+        if (method === 'thread/start') {
           if (failTarget && id !== 'current') throw Error('target unavailable');
+          const nativeId = 'replacement-'+(++newThreads);
+          const messages = [];
+          nativeHistory.set(nativeId,messages);
+          histories.set(id,messages);
+          return {thread:{...thread,id:nativeId,path:path.join(root,id,'rollout-'+nativeId+'.jsonl')},model:params.model};
+        }
+        if (method === 'thread/resume') {
           runtime.model = params.model || runtime.model;
           runtime.effort = params.config?.model_reasoning_effort || runtime.effort;
           return { thread, model: runtime.model, reasoningEffort: runtime.effort };
@@ -76,19 +85,18 @@ async function fixture(t, { defaultModelSettings = null, initialEmployee = null 
       return { modelProviderId: modelProviderId || prefix || 'current', model: name };
     },
     async getClient(route) { return client(route.modelProviderId); },
-    async prepareResumeFile(id, info, _, { threadId } = {}) {
-      const source = path.basename(path.dirname(info.path));
-      histories.set(id, [...histories.get(source)]);
-      await fs.mkdir(path.join(root, id), { recursive: true });
-      const target = path.join(root, id, `rollout-${threadId || info.id}.jsonl`);
-      await fs.writeFile(target, JSON.stringify({ type: 'session_meta', payload: { id: info.id, model_provider: source } }) + '\n');
-      return { ...info, path: target };
-    },
+
   };
   const binding = { conversationId: 'original-conversation', runtimeSessionId: 'original-thread', runtimeKind: 'codex', conversationKind: 'direct', agentId: 'researcher' };
   const options = { registry, projectRoot: root, client: client('current'), modelProviders: providers,
     conversationStore: { findByAgentKind: () => binding, readMessages: async () => [], recordRuntimeEvent: async () => {} },
     broadcast: e => events.push(e),
+    readHistory: async (_provider, id, _source, page) => {
+      const messages=nativeHistory.get(id);
+      if (!messages) return null;
+      if (page.metadataOnly) return {cwd:root};
+      return {messages:messages.map((text,index)=>({id:id+':'+index,text,role:text==='old answer'?'assistant':'user'}))};
+    },
   };
   let service = createEmployeeRuntimeService(options);
   t.after(async () => { service.close(); await registry.close(); await fs.rm(root, { recursive: true, force: true }); });
@@ -135,14 +143,16 @@ test('employee switches providers and returns with full history and stable conve
   assert.equal(context.model, 'ccswitch_vip::model-b');
   assert.equal(context.modelProvider, 'ccswitch_vip');
   await f.service.sendMessage({ employeeId: 'researcher', text: 'new message on vip' });
-  assert.deepEqual(f.histories.get('ccswitch_vip'), ['old question', 'old answer', 'new message on vip']);
+  assert.deepEqual(f.histories.get('ccswitch_vip'), ['new message on vip']);
   f.complete('ccswitch_vip');
   await f.service.updateModelSettings('researcher', { model: 'model-a' });
   await f.service.sendMessage({ employeeId: 'researcher', text: 'back to current' });
-  assert.deepEqual(f.histories.get('current'), ['old question', 'old answer', 'new message on vip', 'back to current']);
+  assert.deepEqual(f.histories.get('current'), ['back to current']);
   assert.equal(f.registry.get('researcher').mainThreadId, 'original-thread');
   assert.equal(f.registry.get('researcher').conversationId, 'original-conversation');
-  assert.equal(f.calls.filter(c => c.id === 'current' && c.method === 'thread/resume' && c.params.path).at(-1).params.modelProvider, 'native-current');
+  assert.equal(f.calls.some(c => c.method==='thread/compact/start' || c.params.path),false);
+  assert.deepEqual((await f.service.readSession('researcher',{readOnly:true})).messages.map(m=>m.text),
+    ['old question','old answer','new message on vip','back to current']);
   assert.equal(await fs.readFile(ordinaryRoutes, 'utf8'), ordinaryState, '员工切换只迁移自己的 thread');
 });
 
@@ -182,7 +192,7 @@ test('switching away from an unavailable old provider does not resume it before 
   };
   await f.service.updateModelSettings('researcher', { model: 'ccswitch_deepseek::deepseek-flash', reasoningEffort: 'high' });
   await f.service.sendMessage({ employeeId: 'researcher', text: 'continue on DeepSeek' });
-  assert.deepEqual(f.histories.get('ccswitch_deepseek'), ['old question', 'old answer', 'continue on DeepSeek']);
+  assert.deepEqual(f.histories.get('ccswitch_deepseek'), ['continue on DeepSeek']);
   const employee = f.registry.get('researcher');
   assert.equal(employee.modelProviderId, 'ccswitch_deepseek');
   assert.equal(employee.reasoningEffort, 'high');
@@ -270,8 +280,8 @@ test('all subscribed providers reach employee runtime; only the current turn can
 test('sending waits for a concurrent provider change, and busy employee rejects switching', async t => {
   const f = await fixture(t);
   let release; const gate = new Promise(resolve => { release = resolve; });
-  const copy = f.providers.prepareResumeFile;
-  f.providers.prepareResumeFile = async (...args) => { await gate; return copy(...args); };
+  const target=f.client('ccswitch_vip'), request=target.request.bind(target);
+  target.request=async(method,params)=>{if(method==='thread/start')await gate;return request(method,params);};
   const switching = f.service.updateModelSettings('researcher', { model: 'ccswitch_vip::model-b' });
   const sending = f.service.sendMessage({ employeeId: 'researcher', text: 'after switch' });
   release(); await switching; await sending;
@@ -290,7 +300,9 @@ test('a completed native task with stale employee status does not block the next
   assert.equal(f.calls.some(c => c.params.path), false);
   assert.equal(f.histories.has('ccswitch_vip'), false);
   await f.service.sendMessage({ employeeId: 'researcher', text: 'third' });
-  assert.deepEqual(f.histories.get('ccswitch_vip'), ['old question', 'old answer', 'first', 'second', 'third']);
+  assert.deepEqual(f.histories.get('ccswitch_vip'), ['third']);
+  assert.deepEqual((await f.service.readSession('researcher',{readOnly:true})).messages.map(m=>m.text),
+    ['old question','old answer','first','second','third']);
 });
 
  test('migration updates only destination provider metadata, preserving source and message bytes', async t => {
@@ -334,7 +346,7 @@ test('migration creates a new compressed thread without modifying the source', a
   assert.deepEqual(await fs.readFile(source), compressed);
 });
 
-test('migration recovers an unloaded source before reading its history', async t => {
+test('switch preserves read-side history even when the source runtime is unloaded', async t => {
   const f = await fixture(t), source = f.client('current'), request = source.request.bind(source);
   let loaded = false;
   source.request = async (method, params) => {
@@ -345,6 +357,8 @@ test('migration recovers an unloaded source before reading its history', async t
   await f.service.updateModelSettings('researcher', { model: 'ccswitch_vip::model-b' });
   await f.service.sendMessage({ employeeId: 'researcher', text: 'after unloaded source' });
   assert.equal(f.histories.get('ccswitch_vip').at(-1), 'after unloaded source');
+  assert.equal(f.calls.some(c=>c.id==='current'&&c.method==='thread/resume'),false);
+  assert.ok((await f.service.readSession('researcher',{readOnly:true})).messages.some(m=>m.text==='old answer'));
 });
 
 test('migration corrects an existing native index only for the destination thread', async t => {

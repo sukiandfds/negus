@@ -1,6 +1,7 @@
 import { acceptedInputEvent } from "./conversation-input.mjs";
-import { startConversationThread, resumeConversationThread, turnCompletion, waitingPhaseFor, startTurn, steerTurn, interruptTurn } from "./execution/protocol.mjs";
-import { transferConversationThread } from "./conversation-provider-handoff.mjs";
+import { startConversationThread, resumeConversationThread, turnCompletion, waitingPhaseFor, steerTurn, interruptTurn } from "./execution/protocol.mjs";
+import { topicWriter, updateTopicFromEvent } from './status-panel/topics.mjs';
+import { startDirectHandoff, startDirectTurn, readDirectHistory } from "./conversation-provider-handoff.mjs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import os from "node:os";
@@ -54,6 +55,7 @@ export const createEmployeeRuntimeService = ({
   readRevision,
   projectRoot,
   broadcast = () => {},
+  topicRecords = topicWriter(projectRoot, (threadId, version) => broadcast({ type: "topic_updated", threadId, version })),
   growthService = null,
   attachmentContent = null,
   taskService = null,
@@ -77,6 +79,8 @@ export const createEmployeeRuntimeService = ({
   const modelChanges = new Map();
   const nativeThreads = new Map();
   const nativeThreadId = employee => employee.runtimeThreadIds?.at(-1) || employee.mainThreadId;
+  const activeSegment = employee => ({ threadId: nativeThreadId(employee), providerId: routeForEmployee(employee).modelProviderId });
+  const directHistory = (employee, page) => readDirectHistory(readSavedHistory, employee.historySegments, activeSegment(employee), "all", page);
   let closed = false;
 
   // A dead app-server never sends turn/completed for the turns it was
@@ -167,14 +171,18 @@ export const createEmployeeRuntimeService = ({
   }
 
   // The employee's public thread stays stable across native runs.
+  const publicThreadIdForNative = id => {
+    const employeeId = nativeThreads.get(id) || threadEmployees.get(id);
+    if (!employeeId) return id;
+    const employee = registry.get(employeeId);
+    return employee && nativeThreadId(employee) === id ? employee.mainThreadId : null;
+  };
+
   const publicProtocolMessage = message => {
     const id = message?.params?.threadId;
-    const employeeId = nativeThreads.get(id) || threadEmployees.get(id);
-    if (!employeeId) return message;
-    const employee = registry.get(employeeId);
-    if (!employee || nativeThreadId(employee) !== id) return null;
-    return employee.mainThreadId === id ? message
-      : { ...message, params: { ...message.params, threadId: employee.mainThreadId } };
+    const publicId = publicThreadIdForNative(id);
+    return publicId === id ? message : publicId
+      ? { ...message, params: { ...message.params, threadId: publicId } } : null;
   };
 
   const statusFor = (employeeId) => statuses.get(employeeId) || {
@@ -470,7 +478,9 @@ export const createEmployeeRuntimeService = ({
 
   const sessionFor = async (employeeId) => {
     const { employee, binding, threadId } = await ensureOpen(employeeId);
-    let messages = await conversationStore.readMessages(binding.conversationId);
+    const current = registry.require(employeeId);
+    let messages = current.historySegments?.length ? (await directHistory(current))?.messages || []
+      : await conversationStore.readMessages(binding.conversationId);
     if (!messages.length) {
       try {
         messages = await readNativeMessages(threadId, registry.require(employeeId));
@@ -508,7 +518,8 @@ export const createEmployeeRuntimeService = ({
     const attempts = records?.list(threadId);
     let session;
     try {
-      session = await (readOnly ? readSavedHistory : readHistory)(routeForEmployee(employee).modelProviderId, nativeThreadId(employee), "all", page);
+      session = employee.historySegments?.length ? await directHistory(employee, page)
+        : await (readOnly ? readSavedHistory : readHistory)(routeForEmployee(employee).modelProviderId, nativeThreadId(employee), "all", page);
     } catch (error) {
       if (!recent || !attempts?.some(row => row.state === 'failed' && row.text !== undefined)
         || !/no persisted turns|not found|no rollout/i.test(error.message)) throw error;
@@ -534,7 +545,13 @@ export const createEmployeeRuntimeService = ({
       archived: employee.conversationArchived === true,
       conversationKind: "direct",
       conversationId: binding.conversationId,
-    }, attempts, { recent });
+    }, attempts, { recent, switchModel: row => {
+      const pending = employee.pendingModelSettings;
+      const selected = pending || employee;
+      if (!(employee.modelSwitchPending || pending && pending.modelProviderId !== employee.modelProviderId)
+        || row.modelProviderId !== selected.modelProviderId || row.model !== selected.model) return "";
+      return selected.modelProviderId === CURRENT_MODEL_PROVIDER_ID ? selected.model : `${selected.modelProviderId}::${selected.model}`;
+    } });
   };
 
   const withEmployeeThread = async (employeeId, operation) => {
@@ -602,6 +619,7 @@ export const createEmployeeRuntimeService = ({
     if (!employeeId) return;
     const params = message.params || {};
     const method = message.method || "";
+    if (!alreadyPublic) updateTopicFromEvent(topicRecords, threadId, method, params);
     const initialStatus = statusFor(employeeId);
     const initialSubmission = sendLocks.get(employeeId);
     const bufferingStart = initialStatus.active
@@ -845,12 +863,6 @@ export const createEmployeeRuntimeService = ({
         await modelSwitchEvent(pending.modelChange, 'applied');
       }
       assertSubmissionOpen();
-      if (employee.mainThreadId && employee.modelSwitchPending) {
-        execution?.publishThreadEvent?.(employee.mainThreadId, {
-          type: "employee_model_switched", threadId: employee.mainThreadId, submissionId: cleanRequestId,
-          model: employee.modelSwitchPending, modelProviderId: routeForEmployee(employee).modelProviderId,
-        });
-      }
       const { binding, threadId } = await ensureOpen(employee.id);
       attempted.threadId = threadId;
       assertSubmissionOpen();
@@ -897,20 +909,22 @@ export const createEmployeeRuntimeService = ({
           turnId: requestMethod === "turn/steer" ? expectedTurnId : "",
         });
         const requestTurn = method => {
-          Object.assign(attempted, modelProviders?.assertChannelAvailable?.(attempted.modelProviderId));
-          return (method === "turn/steer" ? steerTurn : startTurn)(runtimeClient, {
-          threadId,
-          input,
-          clientUserMessageId: cleanRequestId,
-          ...(method === "turn/start" ? {
+          const assertExecution = () => Object.assign(attempted, modelProviders?.assertChannelAvailable?.(attempted.modelProviderId));
+          const params = { threadId, input, clientUserMessageId: cleanRequestId };
+          if (method === "turn/steer") {
+            assertExecution();
+            return steerTurn(runtimeClient, params, expectedTurnId);
+          }
+          return startDirectTurn(runtimeClient, {
+            ...params,
             cwd: clean(employee.projectRoot, 400) || projectRoot,
             ...turnPolicyFor(),
             developerInstructions: conversationPrompt(employee.instructions),
             ...(employee.model ? { model: employee.model } : {}),
             ...(employee.reasoningEffort ? { effort: employee.reasoningEffort } : {}),
             additionalContext: modelContext(employee.model),
-          } : {}),
-          }, expectedTurnId);
+          }, { topics: topicRecords, nativeThreadId: nativeThreadId(employee),
+            firstHandoff: Boolean(employee.historySegments?.length && employee.modelSwitchPending), assertExecution });
         };
         let result;
         try {
@@ -1001,10 +1015,11 @@ export const createEmployeeRuntimeService = ({
               id: `model-switch:${completedTurnId}`, role: "system", text: model,
               submissionId: cleanRequestId, turnId: completedTurnId, source: "employee-model-switch",
             } });
-            await registry.clearModelSwitchNotice(employee.id);
           } catch (error) {
             console.warn("[employee-runtime] model switch notice storage failed:", error.message);
           }
+          await registry.clearModelSwitchNotice(employee.id)
+            .catch(error => console.warn("[employee-runtime] model switch receipt storage failed:", error.message));
           execution?.publishThreadEvent?.(threadId, acceptedInputEvent(threadId, cleanRequestId, completedTurnId, { modelSwitch: model }));
         }
         if (currentStatus.active && (!currentStatus.turnId || currentStatus.turnId === completedTurnId)) {
@@ -1100,11 +1115,7 @@ export const createEmployeeRuntimeService = ({
       const employee = registry.require(employeeId);
       const selected = { ...employee, ...employee.pendingModelSettings, ...settings };
       await modelProviders.refreshShared?.();
-      let route = modelProviders.resolveRoute({ model: selected.model, modelProviderId: Object.hasOwn(settings, "model") ? settings.modelProviderId || "" : selected.modelProviderId });
-      const originalId = routeForEmployee(employee).modelProviderId;
-      if (modelProviders.catalogId && modelProviders.catalogId(originalId) === modelProviders.catalogId(route.modelProviderId)) {
-        route = modelProviders.resolveRoute({ model: route.model, modelProviderId: originalId });
-      }
+      const route = modelProviders.resolveRoute({ model: selected.model, modelProviderId: Object.hasOwn(settings, "model") ? settings.modelProviderId || "" : selected.modelProviderId });
       modelProviders.assertChannelAvailable?.(route.modelProviderId);
       const next = { modelProviderId: route.modelProviderId, model: route.model, reasoningEffort: selected.reasoningEffort };
       const pending = { ...next, modelSelectionSource: "explicit", ...(modelChange ? { modelChange: { ...modelChange, next } } : {}) };
@@ -1151,51 +1162,69 @@ export const createEmployeeRuntimeService = ({
       : clean(employee.reasoningEffort, 40);
     const nextSettings = { modelProviderId: requestedRoute.modelProviderId, model: requestedRoute.model, reasoningEffort };
     const threadId = employee.mainThreadId;
-    let replacementId;
-    let replacement;
-    try {
-      if (threadId && switchingProvider && modelProviders) {
-        const previous = records && (await getModelSelection(employeeId)).lastSuccessfulSettings;
-        if (previous) records.rememberSuccess(threadId, previous, true);
-        const originalAvailable = modelProviders.channelAvailability?.(currentRoute.modelProviderId)?.available !== false;
-        const sourceInfo = !originalAvailable && await readSavedHistory(currentRoute.modelProviderId, nativeThreadId(employee), 'all', { metadataOnly: true });
-        if (!originalAvailable && !sourceInfo?.path) throw statusError('找不到原对话记录，未切换配置', 409);
-        const original = originalAvailable ? await clientForThread(threadId, employee) : null;
-        replacementId = randomUUID();
-        nativeThreads.set(replacementId, employee.id);
-        replacement = await transferConversationThread({ source: original?.nativeClient || original, sourceInfo, target: runtimeClient, providers: modelProviders,
-          threadId: nativeThreadId(employee), nextThreadId: replacementId, route: requestedRoute, reasoningEffort,
-          config: { ...taskService?.leaderConfig(employee.id), ...(reasoningEffort ? { model_reasoning_effort: reasoningEffort } : {}) },
-          instructions: conversationPrompt(employee.instructions),
-          policy: policyFor(employee),
-        });
-      } else if (threadId && (switchingModel || reasoningEffort !== clean(employee.reasoningEffort, 40))) {
-        await resumeThread(threadId, employee);
+    if (threadId && switchingProvider && modelProviders) {
+      const previous = records && (await getModelSelection(employeeId)).lastSuccessfulSettings;
+      if (previous) records.rememberSuccess(threadId, previous, true);
+      const original = activeSegment(employee);
+      const originalAvailable = modelProviders.channelAvailability?.(currentRoute.modelProviderId)?.available !== false;
+      if (originalAvailable) {
         const currentClient = await clientForThread(threadId, employee);
-        const updatedSettings = {
-          ...(switchingModel ? { model: requestedRoute.model } : {}),
-          ...(reasoningEffort && reasoningEffort !== clean(employee.reasoningEffort, 40) ? { effort: reasoningEffort } : {}),
-        };
-        if (Object.keys(updatedSettings).length) await currentClient.request("thread/settings/update", { threadId, ...updatedSettings });
-        freshThreads.delete(threadId);
+        const reply = await currentClient.request('thread/read', { threadId, includeTurns: false }).catch(error => {
+          if (!/thread not loaded/i.test(error.message)) throw error;
+          return null;
+        });
+        if (reply?.thread?.status?.type === 'active') throw statusError('员工正在处理消息，不能修改配置', 409);
+        original.path = reply?.thread?.path;
       }
-      const updated = await registry.setModelSettings(employee.id, nextSettings, {
-        source: options.source || "explicit",
-        runtimeThreadId: replacementId,
-        ...(switchingProvider && threadId ? { modelSwitchPending: requestedRoute.model } : {}),
+      if (!original.path) {
+        const info = await readSavedHistory?.(original.providerId, original.threadId, 'all', { metadataOnly: true });
+        original.path = info?.path;
+      }
+      await startDirectHandoff({
+        previous: original,
+        start: async () => {
+          const result = await startConversationThread(runtimeClient, {
+            cwd: clean(employee.projectRoot, 400) || projectRoot,
+            model: requestedRoute.model,
+            developerInstructions: conversationPrompt(employee.instructions),
+            config: { ...taskService?.leaderConfig(employee.id), ...(reasoningEffort ? { model_reasoning_effort: reasoningEffort } : {}) },
+            serviceName: `negus-${employee.projectKey}`,
+            ephemeral: false,
+            persistExtendedHistory: true,
+            ...policyFor(employee),
+          });
+          if (result.thread?.id)
+            await runtimeClient.request('thread/name/set', { threadId: result.thread.id, name: employee.conversationTitle || `${employee.name} · 长期主对话` });
+          return result;
+        },
+        discard: nativeId => runtimeClient.request('thread/unsubscribe', { threadId: nativeId }),
+        register: async (nativeId, previousSegment, runtime) => {
+          await registry.setModelSettings(employee.id, nextSettings, {
+            source: options.source || "explicit",
+            runtimeThreadId: nativeId,
+            modelSwitchPending: requestedRoute.model,
+            historySegments: [...(employee.historySegments || []), previousSegment],
+          });
+          nativeThreads.set(nativeId, employee.id);
+          const scoped = scopedClient(runtimeClient, nativeId);
+          threadClients.set(threadId, scoped);
+          freshThreads.set(threadId, runtime);
+          taskConfiguredClients.set(threadId, scoped);
+        },
       });
-      if (replacementId) {
-        const scoped = scopedClient(runtimeClient, replacementId);
-        threadClients.set(threadId, scoped);
-        freshThreads.delete(threadId);
-        taskConfiguredClients.set(threadId, scoped);
-      }
-      return { employee: updated, status: statusFor(employee.id) };
-    } catch (error) {
-      if (replacementId) nativeThreads.delete(replacementId);
-      await replacement?.discard();
-      throw error;
+      return { employee: registry.get(employee.id), status: statusFor(employee.id) };
+    } else if (threadId && (switchingModel || reasoningEffort !== clean(employee.reasoningEffort, 40))) {
+      await resumeThread(threadId, employee);
+      const currentClient = await clientForThread(threadId, employee);
+      const updatedSettings = {
+        ...(switchingModel ? { model: requestedRoute.model } : {}),
+        ...(reasoningEffort && reasoningEffort !== clean(employee.reasoningEffort, 40) ? { effort: reasoningEffort } : {}),
+      };
+      if (Object.keys(updatedSettings).length) await currentClient.request("thread/settings/update", { threadId, ...updatedSettings });
+      freshThreads.delete(threadId);
     }
+    const updated = await registry.setModelSettings(employee.id, nextSettings, { source: options.source || "explicit" });
+    return { employee: updated, status: statusFor(employee.id) };
 
   };
 
@@ -1331,6 +1360,7 @@ export const createEmployeeRuntimeService = ({
     readSession,
     copyHistory: async employeeId => {
       const employee = registry.require(employeeId);
+      if (employee.historySegments?.length) return directHistory(employee, { metadataOnly: true });
       const history = await readSavedHistory(routeForEmployee(employee).modelProviderId, nativeThreadId(employee), "all", { metadataOnly: true });
       if (history) return history;
       const binding = conversationStore.findByAgentKind(employeeId, "direct");
@@ -1338,7 +1368,8 @@ export const createEmployeeRuntimeService = ({
     },
     getSourceRevision: (threadId) => {
       const employee = registry.require(threadEmployees.get(threadId));
-      return readRevision(routeForEmployee(employee).modelProviderId, nativeThreadId(employee));
+      return employee.historySegments?.length ? directHistory(employee, { metadataOnly: true }).then(info => info?.sourceRevision)
+        : readRevision(routeForEmployee(employee).modelProviderId, nativeThreadId(employee));
     },
     renameSession,
     forkSession,
@@ -1352,6 +1383,7 @@ export const createEmployeeRuntimeService = ({
     getStatus,
     acceptsProtocolMessage,
     publicProtocolMessage,
+    publicThreadIdForNative,
     updateModelSettings,
     getRuntimeContext: runtimeContextForThread,
     getThreadStatus: threadStatus,

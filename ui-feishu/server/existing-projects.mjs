@@ -1,3 +1,4 @@
+import { topicWriter } from '../../windows/server/status-panel/topics.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -68,16 +69,21 @@ export async function withExistingConversations(current, options) {
     if (!histories.has(id)) histories.set(id, createJsonlConversationStore({
       sessionRoot: path.join(id === 'current' ? home : path.join(installationRoot, 'runtime/model-providers', id, 'codex-home'), 'sessions'),
       projectRoot: installationRoot, projectRoots: projects.map(project => project.root), registerMedia: options.registerMedia,
-      onChange: options.onAutoTitleChanged ? event => options.onAutoTitleChanged(event.threadId) : () => {},
+      onChange: options.onSessionListChanged ? event => options.onSessionListChanged(event.threadId) : () => {},
     }));
     return histories.get(id);
   };
   const listHistory = async (...args) => {
     const savedRoutes = await readJson(routesFile, {});
     const ids = new Set(['current', ...Object.values(savedRoutes).map(route => route.providerId).filter(Boolean)]);
+    const hidden = new Set(Object.values(savedRoutes).flatMap(route => (route.historySegments || []).map(segment => segment.threadId)));
+    const publicByNative = new Map(Object.entries(savedRoutes).filter(([, route]) => route.nativeThreadId).map(([id, route]) => [route.nativeThreadId, id]));
     const lists = await Promise.all([...ids].map(id => historyFor(id).listSessions(...args)));
     const nativeSessions = currentStore ? await currentStore.summarizeThreads(await readLocalThreadIndex(home, projects.map(project => project.root), args[1]), ...args) : [];
-    const sessions = new Map([...lists.flat(), ...nativeSessions].map(session => [session.threadId, session]));
+    const sessions = new Map([...lists.flat(), ...nativeSessions].filter(session => !hidden.has(session.threadId)).map(session => {
+      const id = publicByNative.get(session.threadId) || session.threadId;
+      return [id, { ...session, threadId: id }];
+    }));
     for (const [id, route] of Object.entries(savedRoutes)) {
       const session = sessions.get(id) || route.summary;
       if (!session || Boolean(session.archived) !== Boolean(args[1])) continue;
@@ -89,12 +95,19 @@ export async function withExistingConversations(current, options) {
     return [...sessions.values()];
   };
   await Promise.all([listHistory('all', false), listHistory('all', true)]);
+  const topics = topicWriter(installationRoot, options.onTopicChanged);
   const makeStore = (client, id) => createAppServerConversationStore({ ...options, client,
     projectRoot: installationRoot, projectRoots: projects.map(project => project.root),
+    topicRecords: topics, publicThreadIdForNative: id => native.publicThreadIdForNative(id),
     threadRuntimeOptions: async () => null,
     autoTitleStateFile: path.join(installationRoot, 'runtime/conversation-display-titles.json'),
     historyFallback: (...args) => historyFor(id).findSession(...args),
-    onProtocolMessage: event => { options.onProtocolMessage?.(event); void native.handleProtocolMessage(event); },
+    onProtocolMessage: event => {
+      event = native.publicProtocolMessage(event);
+      if (!event) return;
+      options.onProtocolMessage?.(event);
+      void native.handleProtocolMessage(event);
+    },
   });
   currentStore = makeStore(clients, 'current');
   const native = createProviderConversationStore({ current: currentStore, providers, historyFor, stateFile: routesFile, createStore: makeStore });

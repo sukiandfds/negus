@@ -11,14 +11,16 @@
 | 本地/公网只读检查 | `node scripts/negus-watchdog.mjs check` |
 | 恢复已退出的服务 | `node scripts/negus-watchdog.mjs recover` |
 | 准备新版及验证回退版本 | `node scripts/negus-supervisor.mjs prepare` |
-| 后端重启，直接中断交接 | `node scripts/negus-supervisor.mjs restart` |
-| 兼容原中断交接命令 | `node scripts/negus-supervisor.mjs restart --handoff` |
+| 包含后端的发布或重启（同时发布快照前端） | `node scripts/negus-supervisor.mjs restart` |
+| 低风险更新，等后台安全才重启 | `node scripts/negus-supervisor.mjs restart --when-idle` |
 | 查看任务与最终结果 | `node scripts/negus-supervisor.mjs status` |
-| 前端重新构建并发布 | `node scripts/negus.mjs rebuild` |
+| 只有前端更新时发布 | `node scripts/negus.mjs rebuild` |
 | 前端静态文件回退 | `node scripts/negus-frontend.mjs rollback` |
 | 定时检查状态 | `node scripts/negus-watchdog-macos.mjs status` |
 
 `pnpm negus:restart`、`pnpm negus:backend:restart`、旧 `node scripts/negus-backend.mjs restart` 统一转入独立管理器。另有 `negus:release:prepare`、`negus:restart:status`、`negus:rebuild`。没有准备版本时，restart 会先准备；没有首个回退版本时拒绝停止服务。
+
+发布从安装目录执行，显式设置 `NEGUS_SOURCE_ROOT="$PWD"` 指向当前 develop 完整工作区。前后端一起更新只走 restart，不先 rebuild。若已有预备快照且准备后工作区又有变化，先重新 prepare。
 
 ## 首次从旧部署切换
 

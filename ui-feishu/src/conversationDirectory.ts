@@ -108,7 +108,7 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
       const activeCount = Number(mainActive) + activeWork.length;
       const employee = {
         ...main,
-        active: activeCount > 0,
+        active: mainActive,
         label: activeCount > 1 ? `正在进行 ${activeCount} 项工作`
           : mainActive ? '正在主对话工作'
             : groupRows.some(row => row.active) ? '正在群聊工作'
@@ -118,7 +118,7 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
       };
       employees.push(employee);
       const employeeRows = rows.map(row => row.main
-        ? { ...row, active: employee.active, label: employee.label, time: employee.time }
+        ? { ...row, label: employee.label, time: employee.time }
         : row);
       all.push(...employeeRows);
       if (!employeeRows.some(row => conversationKey(row) === conversationKey(main)) && main.threadId) all.push(main);
@@ -127,7 +127,7 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
       const main = rows.find(row => row.main || row.threadId === project.mainThreadId);
       projects.push({ id: `project:${project.id}`, kind: 'project', name: project.name,
         subtitle: '项目', projectId: project.projectId || project.id, time: project.lastActivityAt,
-        threadId: main?.threadId, conversationId: main?.conversationId, children: rows.filter(row => row !== main),
+        active: main?.active, threadId: main?.threadId, conversationId: main?.conversationId, children: rows.filter(row => row !== main),
       });
     }
   }

@@ -1,3 +1,4 @@
+import { fileLabel } from "../../../../../windows/server/content-preview.mjs";
 import { retainSentImage, sentImage } from "../../attachments/data/sentImagePreviews";
 import { createContext, useContext, Children, isValidElement, forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -192,6 +193,7 @@ export const MarkdownContent = forwardRef<HTMLDivElement, { text: string; classN
   const conversation = conversationQuery(currentConversationId(threadId));
   const content = useMemo(() => {
     const urlTransform = (url: string, key: string) => {
+      if (url.startsWith("/?thread=")) return defaultUrlTransform(url);
       if (key !== "href" || !threadId || /^(?:https?:|mailto:|tel:|#|\/\/|\/api\/)/i.test(url)) return defaultUrlTransform(url);
       if (/^(?!file:|[a-z]:[\\/])[a-z][a-z0-9+.-]*:/i.test(url)) return defaultUrlTransform(url);
       const query = new URLSearchParams({ threadId, messageId, href: url });
@@ -279,16 +281,14 @@ function Block({ block }: { block: ContentBlock }) {
   if (block.type === "audio") return <audio className={styles.audio} controls preload="metadata" src={withAccessToken(block.source)} />;
   if (block.type === "video") return <video className={styles.video} controls preload="metadata" src={withAccessToken(block.source)} />;
 
-  const name = block.name || block.file?.name || "附件";
+  const name = fileLabel(block) || "附件";
   const readStatus = block.file?.readStatus === "ready"
     ? "已读取"
     : block.file?.readStatus === "native"
       ? "原生附件"
       : block.file?.readStatus === "unsupported"
         ? "暂未解析"
-        : block.file?.readStatus === "failed"
-          ? "读取失败"
-          : "";
+        : "";
   return (
     <div className={styles.file}>
       <FileText aria-hidden="true" />

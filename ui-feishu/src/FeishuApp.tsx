@@ -187,7 +187,7 @@ export function FeishuApp() {
     setAgentId(''); autoOpenedAgent.current = ''; setLegacyGroup(false); setDetails(false);
     c.openNewSession(root, '', '', { deferred: true }); setRoomId(''); setMobileChat(true); setSection('messages'); setTab('messages');
   };
-  return <div className={`feishu-app ${mobileChat ? 'show-chat' : ''} ${railOpen ? 'rail-open' : ''} ${section === 'border' ? 'border-tool-open' : ''}`} style={{ '--agent-initial': JSON.stringify(selectedName.slice(0, 1)), '--agent-color': avatarColor(employee?.employeeId || agentId) } as CSSProperties}>
+  return <div data-update-blocked={Boolean(!page.committed || !c.connected || c.executionStatus.active || settings || creatingGroup || sharing || details || query || section !== 'messages' || tab !== 'messages') || undefined} className={`feishu-app ${mobileChat ? 'show-chat' : ''} ${railOpen ? 'rail-open' : ''} ${section === 'border' ? 'border-tool-open' : ''}`} style={{ '--agent-initial': JSON.stringify(selectedName.slice(0, 1)), '--agent-color': avatarColor(employee?.employeeId || agentId) } as CSSProperties}>
     <ChatSkin />
     <AppUpdateNotice surface="conversation" />
     <AppRail section={section} connected={c.connected} open={railOpen && !mobileChat} onClose={() => setRailOpen(false)}
@@ -198,7 +198,7 @@ export function FeishuApp() {
       onQueryChange={setQuery} onFilterChange={next => { setFilter(next); setSection('messages'); setOpenError(''); }} onRefresh={() => { void viewC.refresh(); void directory.refresh(undefined, true); void groups.refresh(); }}
       onCreate={create} onCreateGroup={() => setCreatingGroup(true)} pinned={pins.pinned} onTogglePin={pins.toggle} onRenameRoom={(id, name) => groups.update(id, { name }).then(() => undefined)} onArchiveRoom={async (id, archived) => { await groups.update(id, { archived }); if (archived && roomId === id) { setRoomId(''); setLegacyGroup(false); setMobileChat(false); const url = new URL(location.href); url.searchParams.delete('roomId'); if (url.searchParams.get('view') === 'group') url.searchParams.set('view', 'conversation'); history.replaceState({}, '', `${url.pathname}${url.search}`); } }} selectedRoomId={roomId} onOpen={item => void open(item)} />
     <div className="chat-surface" style={{ display: roomId ? 'none' : undefined }}><ChatWorkspace visible={mobileChat || window.innerWidth > 760} c={singleChat.current} usage={usage} initialReady={page.committed} tab={tab} setTab={setTab}
-      details={details} setDetails={setDetails} agentId={employee?.employeeId || agentId} selectedName={selectedName} selected={selected}
+      details={details} setDetails={setDetails} agentId={employee?.employeeId || agentId} conversationId={selected?.conversationId || employee?.mainConversationId || ''} selectedName={selectedName} selected={selected}
       targets={forwardTargets} onOpenTarget={open}
       onBack={() => setMobileChat(false)} onShare={() => setSharing(true)} /></div>
     {roomId && <GroupWorkspace key={roomId} room={groupRoom || { id: roomId, name: '群聊', projectId: '' }} projectName={directory.projects.find(project => project.projectId === groupRoom?.projectId)?.name || ''}

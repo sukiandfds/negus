@@ -1,7 +1,5 @@
 {
   "version": 1,
-  "defaultModel": "deepseek-flash",
-  "reasoningEffort": "high",
   "channels": [
     { "name": "DeepSeek" },
     { "name": "vip" },

@@ -47,6 +47,7 @@ export interface SessionMessage {
 }
 
 export interface SessionSummary {
+  unboundCopy?: boolean;
   nativeSubagent?: boolean;
   sourceRevision?: string;
   model?: string;
@@ -71,7 +72,6 @@ export interface SessionSummary {
 }
 
 export interface SessionDetail extends SessionSummary {
-  externalWork?: ExternalWorkRecord[];
   historyFormatVersion?: number;
   sourceSignature?: string;
   messages: SessionMessage[];

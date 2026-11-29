@@ -1,9 +1,10 @@
 import {readTopics} from './topics.mjs';
+import {topicCalendar} from './topic-projection.mjs';
 import {digest,taskRows} from './resources.mjs';
 import { readJson, sendJson } from '../http/request-utils.mjs';
 import { panelHistory } from './activity.mjs';
 import { approveProfileCandidate, listProfileCandidates, rejectProfileCandidate } from '../profile-service.mjs';
-export function statusPanelRoute({projectRoot,conversations, agentTasks, readAutomations, authorizeAgentThread}) {
+export function statusPanelRoute({projectRoot,conversations,employeeRuntime, agentTasks, readAutomations, authorizeAgentThread}) {
   const recent = new Map(), versions=new Map();
   return async (req,res,url)=>{
     // Profile candidates are global (not per-thread); the upstream token check
@@ -28,7 +29,8 @@ export function statusPanelRoute({projectRoot,conversations, agentTasks, readAut
     if(url.pathname!=='/api/session/status-panel')return false;
     const threadId=url.searchParams.get('threadId');
     if(!threadId)throw Object.assign(Error('请选择对话'),{statusCode:400});
-    await authorizeAgentThread({threadId});
+    const conversationId=url.searchParams.get("conversationId") || "";
+    const binding=await authorizeAgentThread({threadId, conversationId});
     const scope=url.searchParams.get('section');
     if(scope==='tasks' && req.method==='POST'){
       const id=url.searchParams.get('stop');
@@ -38,10 +40,10 @@ export function statusPanelRoute({projectRoot,conversations, agentTasks, readAut
     }
     if(req.method!=='GET')return false;
     // Old clients keep their original response. New clients receive only changed rows.
-    const reply=(data)=>{
+    const reply=(data,topics)=>{
       if(!url.searchParams.has('delta')){sendJson(res,data);return;}
       const field=scope==='activity'?'activities':scope==='schedules'?'items':'';
-      const rows=field?data[field]:data, meta=scope==='schedules'?{warnings:data.warnings}:{};
+      const rows=field?data[field]:data, meta=scope==='schedules'?{warnings:data.warnings}:topics||{};
       const key=JSON.stringify([threadId,scope,url.searchParams.get('turnId')]), base=url.searchParams.get('base');
       const hashes=new Map(rows.map(row=>[row.id,digest(row)])),order=[...hashes.keys()],version=digest([[...hashes],meta]);
       const prior=versions.get(key), known=prior?.find(x=>x.version===base);
@@ -52,11 +54,13 @@ export function statusPanelRoute({projectRoot,conversations, agentTasks, readAut
       const signal=['tasks','schedules'].includes(scope)?(rows.length?digest(rows):'-')+':'+(meta.warnings?.length?digest(meta.warnings):''):undefined;
       sendJson(res,{version,order,meta,signal,rows:known?rows.filter(row=>known.hashes.get(row.id)!==hashes.get(row.id)):rows});
     };
-    if(scope==='topics'){reply(await readTopics(projectRoot,threadId));return true;}
+    if(scope==='topics'){const now=new Date();reply(await readTopics(projectRoot,threadId,now),topicCalendar(now));return true;}
     if(scope==='outputs'){
       const turnId=url.searchParams.get('turnId');
       if(!turnId)throw Object.assign(Error('请选择活动'),{statusCode:400});
-      const session=await conversations.findSession(threadId,'all');
+      const session=binding?.agentId && employeeRuntime?.ownsConversation?.(binding)
+        ? await employeeRuntime.readSession(binding.agentId)
+        : await conversations.findSession(threadId,'all');
       const outputs=(session?.messages || []).filter(m=>m.role==='assistant' && (m.protocolTurnId||m.turnId)===turnId)
         .flatMap(m=>{
           const blocks=(m.blocks||[]).filter(b=>b.type!=='markdown' && b.type!=='options');
@@ -71,7 +75,9 @@ export function statusPanelRoute({projectRoot,conversations, agentTasks, readAut
     if(scope==='tasks'){
       reply(taskRows(agentTasks?.tasks?.()).filter(t=>t.threadId===threadId));return true;
     }
-    const info=await conversations.getPanelHistoryInfo(threadId);
+    const info=binding?.agentId && employeeRuntime?.ownsConversation?.(binding)
+      ? null
+      : await conversations.getPanelHistoryInfo(threadId);
     if(!info){reply({activities:[]});return true;}
     const cached=recent.get(threadId);
     if(cached && cached.revision===info.sourceRevision){reply(cached.value);return true;}

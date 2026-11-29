@@ -4,7 +4,7 @@ import {fetchJson} from '../../../shared/shared/api/http';
 import {observeProjectStream} from '../../projectEvents';
 
 type Row={id:string};
-type Entry={version:string;revision:string;rows:Row[];meta:{warnings?:string[]}};
+type Entry={version:string;revision:string;rows:Row[];meta:{warnings?:string[];today?:string;validUntil?:number}};
 type Delta={version:string;signal?:string;order:string[];rows:Row[];meta:Entry['meta']};
 const memory=new Map<string,Entry>(),pending=new Map<string,Promise<Entry>>();
 const indexes=new Map<string,{versions:Record<string,string>;warnings:string}>(),callbacks=new Set<()=>void>();
@@ -39,20 +39,26 @@ function save(key:string,value:Entry){
     db.transaction('metadata','readwrite').objectStore('metadata').put(value,key);
   }).catch(()=>{});
 }
-export function usePanelRows<T extends Row>(thread:string,section:string,revision:string,turn=''){
-  const key=JSON.stringify([section==='activity'?'panel-v2':'panel-v1',thread,section,turn]);
-  const [entry,set]=useState<Entry|undefined>(()=>memory.get(key)),[error,fail]=useState('');
+export function usePanelRows<T extends Row>(thread:string,section:string,revision:string,turn='',conversationId=''){
+  const key=JSON.stringify([section==='topics'?'panel-v3':section==='activity'?'panel-v2':'panel-v1',thread,conversationId,section,turn]);
+  const [entry,set]=useState<Entry|undefined>(()=>memory.get(key)),[error,fail]=useState(''),[period,refreshPeriod]=useState(0);
+  useEffect(()=>{
+    const validUntil=entry?.meta.validUntil;
+    if(section!=='topics'||!validUntil||validUntil<=Date.now())return;
+    const timer=window.setTimeout(()=>refreshPeriod(value=>value+1),validUntil-Date.now()+1);
+    return ()=>window.clearTimeout(timer);
+  },[entry?.meta.validUntil,section]);
   useEffect(()=>{let active=true;
     async function read(){
       const cached=memory.get(key)||await restore(key);
       if(!active)return;
       if(cached){set(cached);remember(key,cached);}
       fail('');
-      if(cached && (!revision || cached.revision===revision))return;
+      if(cached && (!revision || cached.revision===revision) && (section!=='topics'||(cached.meta.validUntil??0)>Date.now()))return;
       const requestKey=JSON.stringify([key,revision]);
       let request=pending.get(requestKey);
       if(!request){
-        const params=new URLSearchParams({threadId:thread,section,delta:'1'});
+        const params=new URLSearchParams({threadId:thread,conversationId,section,delta:'1'});
         if(turn)params.set('turnId',turn);if(cached)params.set('base',cached.version);
         request=fetchJson<Delta>('/api/session/status-panel?'+params).then(delta=>{
           const items=new Map(cached?.rows.map(row=>[row.id,row]));for(const row of delta.rows)items.set(row.id,row);
@@ -63,6 +69,6 @@ export function usePanelRows<T extends Row>(thread:string,section:string,revisio
       const next=await request;if(active){save(key,next);set(next);}
     }
     if(thread)void read().catch(e=>{if(active)fail(e.message);});return ()=>{active=false;};
-  },[key,thread,section,turn,revision]);
-  return {data:entry?.rows as T[]|undefined,warnings:entry?.meta.warnings||[],error};
+  },[key,thread,conversationId,section,turn,revision,period]);
+  return {data:entry?.rows as T[]|undefined,warnings:entry?.meta.warnings||[],today:entry?.meta.today,error};
 }

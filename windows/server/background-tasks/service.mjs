@@ -1,5 +1,5 @@
 import { conversationPrompt, workerInstructions } from '../conversation-prompt.mjs';
-import { backgroundTaskRoute } from './model-policy.mjs';
+import { requestedBackgroundRoute } from './model-policy.mjs';
 import http from 'node:http';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -60,7 +60,7 @@ export async function createBackgroundTaskService({ stateFile, registry, modelPr
         ...(task.reasoningEffort ? { effort: task.reasoningEffort } : {}) },
     };
   };
-  const create = async (employeeId, { title, instructions }) => {
+  const create = async (employeeId, { title, instructions, model, modelProviderId, reasoningEffort }) => {
     if (closed) throw fail('后台任务服务已关闭');
     if (!enabledEmployees.includes(employeeId)) throw fail('该员工尚未启用后台任务', 403);
     if (typeof title !== 'string' || !title.trim() || title.length > 120
@@ -76,16 +76,16 @@ export async function createBackgroundTaskService({ stateFile, registry, modelPr
     const task = { id: randomUUID(), employeeId, parentThreadId, requestKey: key, title: title.trim(),
       allowChanges: true, instructions: `来自（${employee.name}）的新任务：${title.trim()}\n${instructions.trim()}\n完成后将最终结果返回来源员工主对话。`, state: 'starting', threadId: '', conversationId: '',
       reasoningEffort: employee.reasoningEffort || '', updatedAt: new Date().toISOString(), notifications: [], seenUserItems: [] };
-    tasks.push(task);
     const work = (async () => {
+      const route = await requestedBackgroundRoute(modelProviders, { model, modelProviderId, reasoningEffort });
+      tasks.push(task);
       await persist();
       const start = (async () => {
         try {
-          const route = await backgroundTaskRoute(modelProviders);
           task.modelProviderId = route.modelProviderId;
           task.model = route.model;
           task.billingChannelId = modelProviders.channelAvailability?.(route.modelProviderId)?.billingChannelId;
-          task.reasoningEffort = route.reasoningEffort || task.reasoningEffort;
+          task.reasoningEffort = route.reasoningEffort;
           const session = await conversations.createSession(route.model, employee.projectRoot, route.modelProviderId, {
             managed: true, sandbox: 'danger-full-access', approvalPolicy: 'never', additionalDeveloperInstructions: workerInstructions,
             createdBy: 'assistant', reasoningEffort: task.reasoningEffort,

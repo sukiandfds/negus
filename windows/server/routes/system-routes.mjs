@@ -38,16 +38,13 @@ export const createSystemRoutes = ({ token, project, projectRoot, device, observ
     await modelProviders.refreshShared?.({ force });
     const shared = await modelProviders.sharedConfig.list(includePricing ? entries => fushengUsage?.readChannelRatios(entries, { force }) || {} : undefined, { force });
     const providers = modelProviders.providers?.() || [];
-    const native = providers.find(entry => entry.id === "current");
-    const rows = shared.map(entry => ({ ...entry, owner: "shared", codexInUse: native?.sharedConfigId === entry.id }));
+    const rows = shared.map(entry => ({ ...entry, owner: "shared", codexInUse: Boolean(modelProviders.usesDefaultHome?.("ccswitch_" + entry.id)) }));
     await Promise.all(providers.filter(entry => !entry.id.startsWith("ccswitch_") &&
-      !(entry.id === "current" && native.sharedConfigId)).map(async provider => {
-      const isNative = provider.id === "current";
-      const configured = isNative ? Boolean(await modelProviders.currentConfiguration?.())
-        : await modelProviders.isProviderConfigured?.(provider.id);
+      entry.id !== "current").map(async provider => {
+      const configured = await modelProviders.isProviderConfigured?.(provider.id);
       rows.unshift({ id: provider.id, name: provider.displayName, baseUrl: provider.baseUrl,
-        model: provider.defaultModel, owner: isNative ? "native" : "builtin", editable: false,
-        configured: Boolean(configured), switchable: Boolean(configured || isNative) });
+        model: provider.defaultModel, owner: "builtin", editable: false,
+        configured: Boolean(configured), switchable: Boolean(configured) });
     }));
     return rows.map(entry => {
       const health = modelProviders.channelAvailability?.(providerIdOf(entry));
@@ -57,10 +54,9 @@ export const createSystemRoutes = ({ token, project, projectRoot, device, observ
   };
   const refreshChannelCatalog = async (providerId) => {
     const entries = await listChannels(true, false);
-    const canonical = providerId && (modelProviders.catalogId?.(providerId) || providerId);
     const targets = entries.filter(entry => entry.configured && entry.switchable !== false &&
-      (!canonical || providerIdOf(entry) === canonical));
-    if (canonical && !targets.length) throw Object.assign(new Error("此配置没有可查询的供应商目录"), { statusCode: 400 });
+      (!providerId || providerIdOf(entry) === providerId));
+    if (providerId && !targets.length) throw Object.assign(new Error("此配置没有可查询的供应商目录"), { statusCode: 400 });
     for (const [key, ticket] of emptyTickets) if (ticket.expires < Date.now()) emptyTickets.delete(key);
     const results = [];
     for (let i = 0; i < targets.length; i += 5) {
@@ -138,7 +134,7 @@ export const createSystemRoutes = ({ token, project, projectRoot, device, observ
         }
         if (body.id) {
           await modelProviders.refreshShared?.({ force: true });
-          if (modelProviders.catalogId?.("current") === "ccswitch_" + body.id) {
+          if (modelProviders.usesDefaultHome?.("ccswitch_" + body.id)) {
             throw Object.assign(new Error("Codex 正在使用此配置"), { statusCode: 409 });
           }
         }

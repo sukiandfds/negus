@@ -1,3 +1,4 @@
+import { contentPreview } from "../../../../../windows/server/content-preview.mjs";
 import { toolOptions } from "./toolOptions";
 import { MessageInput } from "./MessageInput";
 import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
@@ -134,7 +135,7 @@ export function ConversationComposer({
     quoteMessage: message => {
       if (!selected || archived) return;
       onCancelEdit();
-      setQuote({ id: message.id, authorName: message.authorName || (message.role === "user" ? "我" : "助手"),
+      setQuote({ id: message.id, preview: contentPreview(message), authorName: message.authorName || (message.role === "user" ? "我" : "助手"),
         text: visibleMessageText(message) || message.blocks?.map(block => "file" in block && block.file ? block.file.name : `[${block.type}]`).join(" ") || "附件" });
       requestAnimationFrame(() => textareaRef.current?.focus({ preventScroll: true }));
     },
@@ -215,7 +216,7 @@ export function ConversationComposer({
   useDismissibleLayer({
     active: Boolean(slash),
     onDismiss: () => setSlash(null),
-    isInside: target => target instanceof Element && Boolean(target.closest("[data-capability-menu]")),
+    isInside: target => target instanceof Element && Boolean(target.closest("[data-skill-panel]")),
   });
 
   useEffect(() => {
@@ -329,7 +330,7 @@ export function ConversationComposer({
   }, [text]);
 
   return (
-      <div className={styles.positioner}>
+      <div className={styles.positioner} data-update-blocked={Boolean(text || draft.attachments.length || quote || editing || sendingDraft || draft.uploading || queueing || goalConfirmation) || undefined}>
         {desktopContext}
         <GoalControl goal={goal} busy={goalBusy} error={goalError}
           disabled={!connected || !selected || archived}
@@ -421,9 +422,9 @@ export function ConversationComposer({
             <button
               className={styles.commandButton}
               type="button"
-              aria-label="打开能力菜单"
-              title="打开能力菜单"
-              data-capability-menu
+              aria-label="打开技能面板"
+              title="打开技能面板"
+              data-skill-panel
               aria-expanded={Boolean(slash)}
               aria-haspopup="listbox"
               onMouseDown={(event) => event.preventDefault()}

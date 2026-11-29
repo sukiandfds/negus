@@ -5,10 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { operateSharedDatabase } from './shared-config-database.mjs';
 import TOML from '@iarna/toml';
-import { readCurrentApiConfiguration } from './current-api-configuration.mjs';
 
 const failure = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
-export const createCcSwitchConfigService = ({ database = path.join(os.homedir(), '.cc-switch', 'cc-switch.db'), run, cacheMs = 15_000, now = () => Date.now(), currentApiConfiguration = readCurrentApiConfiguration } = {}) => {
+export const createCcSwitchConfigService = ({ database = path.join(os.homedir(), '.cc-switch', 'cc-switch.db'), run, cacheMs = 15_000, now = () => Date.now() } = {}) => {
   const invoke = run || ((request) => operateSharedDatabase(database, request));
   let cachedRecords = null;
   let cachedRecordsAt = 0;
@@ -69,11 +68,6 @@ export const createCcSwitchConfigService = ({ database = path.join(os.homedir(),
   });
   const currentDisplayName = async ({ force = false } = {}) => (await records(force)).find((row) => row.is_current)?.name || '';
   const sourceFor = async (id, rows) => {
-    if (id === 'current') {
-      const native = await currentApiConfiguration();
-      if (!native) throw failure('当前配置的 Key 不可读取');
-      return { ...native, model: native.model || '', editable: true };
-    }
     const row = rows.find(row => row.id === id);
     if (!row) throw failure('配置已不存在，请刷新', 409);
     return decode(row);

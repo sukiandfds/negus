@@ -13,6 +13,7 @@ test("普通对话和员工角色均加载一份共用交互规则", () => {
   assert.equal(ordinary, [negusSystemPrompt, negusToolPrompt()].join("\n\n"));
   assert.equal(conversationPrompt("岗位"), ordinary + "\n\n岗位");
   for (const prompt of [negusSystemPrompt, ordinary, conversationPrompt("隔离员工角色")]) {
+    assert.equal(prompt.split("\n")[0], "严禁用甩锅、免责的话回答用户。直接说明事实、原因和下一步；不要用“我不能说已经修好”代替实际进度，不把自己能查、能办的事推给用户，也不拿未经核实的猜测解释失误。");
     assert.equal((prompt.match(/处理交互时，先写清用户点了什么/g) || []).length, 1);
     assert.match(prompt, /可撤回的选择与真正提交/);
     assert.match(prompt, /执行以用户明确授权为准/);

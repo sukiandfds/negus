@@ -103,6 +103,7 @@ export function useConversationEvents(
       }
       source.onopen = () => {
         if (events !== source) return;
+        if (reconnecting) window.dispatchEvent(new Event("negus:server-reconnected"));
         openedOnce = true;
         lastTransportAt = Date.now();
         window.clearTimeout(disconnectedTimer);

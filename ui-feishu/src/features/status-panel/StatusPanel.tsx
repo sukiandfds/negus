@@ -1,6 +1,6 @@
 import {usePanelRows,usePanelSignal} from './panelCache';
 import { useEffect, useState, useRef, type ReactNode } from 'react';
-import { BadgeCheck, Bolt, CalendarClock, ChevronDown, ChevronRight, Fingerprint, List, X } from 'lucide-react';
+import { Code2, GitCommitHorizontal, MessageCircle, MessagesSquare, Rocket, Search, TestTubeDiagonal, Bolt, CalendarClock, ChevronDown, ChevronRight, Fingerprint, List, X } from 'lucide-react';
 import { postJson } from '../../../shared/shared/api/http';
 import { ExecutionTimeline } from '../../../shared/features/execution/components/ExecutionTimeline';
 import { scheduleLabel } from '../../../shared/features/desktop/AutomationsWidget';
@@ -12,16 +12,61 @@ import { Avatar } from '../../components/Avatar';
 import { WorkOutputs } from './WorkOutputs';
 import './panel.css';
 
-import { ActivitySteps, Badge, icons, time, type Step } from './ActivitySteps';
+import { ActivitySteps, Badge, time, type Step } from './ActivitySteps';
 type Work = {id:string;steps:Step[]};
-type Topic = {id:string;title:string;summary:string;mainline:string;at:string;turnIds?:string[]};
+type TopicAction = {kind:'change'|'commit';text:string;ref:string;at:string|null};
+type TopicSource = {id:string;at?:string;day?:string;turnId?:string;summary?:string;requirement?:string};
+type TopicItem = {id:string;title:string;stage?:string;decisions:string[];results:string[];pending:string[];requirements:string[];actions:TopicAction[];sources:TopicSource[]};
+type Topic = {id:string;title:string;summary:string;mainline:string;at?:string;kind?:'daily'|'weekly'|'monthly';day?:string;period?:{key:string;end?:string};category?:string;stage?:string;requirement?:string;actions?:TopicAction[];turnIds?:string[];items?:TopicItem[]};
+function TopicActions({actions}:{actions?:TopicAction[]}){
+  return actions?.map((a,i)=><p key={i}><strong>{a.kind==='commit'?'提交':'代码改动'}</strong>{a.at&&<> · {time(a.at)}</>}<br/>{a.text}<br/><code>{a.ref}</code></p>);
+}
+function PeriodTopics({items}:{items:TopicItem[]}){
+  return items.map(item=><section key={item.id}>
+    <h4>{item.title}{item.stage&&<> · {item.stage}</>}</h4>
+    {([['关键决定',item.decisions],['进展与结果',item.results],['待办',item.pending]] as const).map(([label,facts])=>facts.length>0&&
+      <div key={label}><strong>{label}</strong><ul>{facts.map(fact=><li key={fact}>{fact}</li>)}</ul></div>)}
+    {item.requirements.length>0&&<p>关联需求：{item.requirements.join('、')}</p>}
+    <details><summary>查看来源（{item.sources.length} 条）</summary>
+      {item.sources.map((source,i)=><p key={i}>
+        {source.at&&Number.isFinite(Date.parse(source.at))?<time dateTime={source.at} title={source.at}>{new Date(source.at).toLocaleString('zh-CN')}</time>:source.day||'日期未记录'} · <code>{source.id}</code>
+        {source.turnId&&<> · 轮次 <code>{source.turnId}</code></>}
+        {source.summary&&<><br/>{source.summary}</>}{source.requirement&&<><br/>关联需求：{source.requirement}</>}
+      </p>)}
+      <TopicActions actions={item.actions}/>
+    </details>
+  </section>);
+}
+const localDay=(value:Date)=>Number.isNaN(value.getTime())?'':`${value.getFullYear()}-${String(value.getMonth()+1).padStart(2,'0')}-${String(value.getDate()).padStart(2,'0')}`;
+function topicGroup(topic:Topic,today:string){
+  if(topic.kind==='weekly'&&topic.period)return `周结 · ${topic.period.key} 至 ${topic.period.end}`;
+  if(topic.kind==='monthly'&&topic.period){const [year,month]=topic.period.key.split('-');return `月结 · ${year}年${Number(month)}月`;}
+  const day=topic.day??(topic.at?localDay(new Date(topic.at)):'');
+  if(!day)return '日期未记录';
+  if(day===today)return '今天';
+  const yesterday=new Date(today+'T12:00:00');yesterday.setDate(yesterday.getDate()-1);
+  if(day===localDay(yesterday))return '昨天';
+  return new Date(day+'T12:00:00').toLocaleDateString('zh-CN',{month:'long',day:'numeric',...(day.slice(0,4)!==today.slice(0,4)?{year:'numeric'}:{})});
+}
+// Use the stated phase, never infer a successful release from the topic title.
+function topicIcon(stage: string) {
+  switch(stage) {
+    case '已上线': case '已发布': return Rocket;
+    case '已提交': case '已推送': return GitCommitHorizontal;
+    case '分析': case '分析中': case '排查': case '排查中': return Search;
+    case '测试': case '测试中': case '验证中': return TestTubeDiagonal;
+    case '开发': case '开发中': case '实现中': return Code2;
+    case '闲聊': case '聊天': case '': return MessageCircle;
+    default: return MessagesSquare;
+  }
+}
 type Schedule = {id:string;name:string;schedule:string;status:string;nextRunAt:number|null;runs:{createdAt:number;status:string}[]};
 type Task = {id:string;title:string;state:string;result:string;at:string;check?:{next:number;last?:number;text?:string;error?:string}};
 type PanelProps = {
-  thread: string; revision: string; name: string; connected: boolean; status: ExecutionStatus; context: ContextStatus;
+  thread: string; conversationId?: string; revision: string; name: string; connected: boolean; status: ExecutionStatus; context: ContextStatus;
   goal: ThreadGoal | null; onStop: () => Promise<boolean>; onClose: () => void; controls: ReactNode;
 };
-export function StatusPanel({thread,revision,name,connected,status,context,goal,onStop,onClose,controls}:PanelProps){
+export function StatusPanel({thread,conversationId='',revision,name,connected,status,context,goal,onStop,onClose,controls}:PanelProps){
   const [tab,select]=useState('activity'),[limit,more]=useState(30);
   const [opened,setOpened]=useState<Set<string>>(()=>new Set());
   const panel=useRef<HTMLElement>(null);
@@ -33,31 +78,36 @@ export function StatusPanel({thread,revision,name,connected,status,context,goal,
   },[onClose]);
   const current=!!thread && status.threadId===thread, compact=context.threadId===thread && context.phase==='compacting';
   const topicSignal=usePanelSignal(thread,'topics');
-  const topics=usePanelRows<Topic>(thread,'topics',revision+topicSignal);
-  const history=usePanelRows<Work>(thread,'activity',revision);
+  const topics=usePanelRows<Topic>(thread,'topics',revision+topicSignal,'',conversationId);
+  const history=usePanelRows<Work>(thread,'activity',revision,'',conversationId);
   const taskSignal=usePanelSignal(thread,'tasks'),scheduleSignal=usePanelSignal(thread,'schedules');
   const [stopError,setStopError]=useState('');
-  const tasks=usePanelRows<Task>(thread,'tasks',taskSignal);
+  const tasks=usePanelRows<Task>(thread,'tasks',taskSignal,'',conversationId);
   async function stopTask(task:Task){
     if(!window.confirm('停止后台任务「'+task.title+'」？'))return;
-    try{await postJson('/api/session/status-panel?'+new URLSearchParams({threadId:thread,section:'tasks',stop:task.id}),{});setStopError('');}
+    try{await postJson('/api/session/status-panel?'+new URLSearchParams({threadId:thread,conversationId,section:'tasks',stop:task.id}),{});setStopError('');}
     catch(e){setStopError(e instanceof Error?e.message:String(e));}
   }
-  const schedules=usePanelRows<Schedule>(thread,'schedules',scheduleSignal);
+  const schedules=usePanelRows<Schedule>(thread,'schedules',scheduleSignal,'',conversationId);
   const allWorks=history.data||[];
   const live=current && status.active ? allWorks.find(w=>w.id===status.turnId) : undefined;
-  const works=topics.data||[];
+  const allTopics=topics.data||[];
+  const currentDay=topics.today||localDay(new Date());
+  const details=allTopics.filter(topic=>!topic.kind);
+  const visibleDetails=new Set(details.slice(0,limit).map(topic=>topic.id));
+  const works=allTopics.filter(topic=>topic.kind||visibleDetails.has(topic.id));
   const byTurn=new Map(allWorks.map(w=>[w.id,w]));
   const liveSteps=new Map((live?.steps||[]).map(s=>[s.id,s]));
   for(const step of current && status.active ? status.activities||[] : []){
     if(step.capabilities?.length)liveSteps.set(step.id,{id:step.id,at:step.updatedAt,tags:step.capabilities,command:step.command||liveSteps.get(step.id)?.command});
   }
   const groups=new Map<string,Topic[]>();
-  const yesterday=new Date(); yesterday.setDate(yesterday.getDate()-1);
-  for(const work of works.slice(0,limit)){const day=work.at?new Date(work.at).toLocaleDateString():'日期未记录';
-    const label=day===new Date().toLocaleDateString()?'今天':day===yesterday.toLocaleDateString()?'昨天':work.at?new Date(work.at).toLocaleDateString('zh-CN',{month:'long',day:'numeric',...(new Date(work.at).getFullYear()!==new Date().getFullYear()?{year:'numeric'}:{})}):day;const group=groups.get(label)||[];group.push(work);groups.set(label,group);}
+  for(const work of works){
+    const label=topicGroup(work,currentDay), group=groups.get(label)||[];
+    group.push(work);groups.set(label,group);
+  }
 
-  return <aside ref={panel} className="detail-panel status-panel" aria-label="对话详情">
+  return <aside ref={panel} className="detail-panel status-panel" data-tab={tab} aria-label="对话详情">
     <header><button className="icon-button" aria-label="关闭对话详情" onClick={onClose}><X size={18}/></button></header>
     <div className="profile-card"><Avatar name={name} size="large"/><h3>{name}</h3><span className="sp-connection"><Bolt size={15} color={connected?'#55b947':undefined}/>{connected?'已连接':'正在连接'}</span></div>
     <nav aria-label="助手状态"><button aria-label="活动" title="活动" aria-pressed={tab==='activity'} onClick={()=>select('activity')}><List size={16}/></button><button aria-label="日程" title="日程" aria-pressed={tab==='schedule'} onClick={()=>select('schedule')}><CalendarClock size={16}/></button><button aria-label="会话信息" title="会话信息" aria-pressed={tab==='info'} onClick={()=>select('info')}><Fingerprint size={16}/></button></nav>
@@ -66,19 +116,22 @@ export function StatusPanel({thread,revision,name,connected,status,context,goal,
       {current && status.active && <section><h3>正在运行</h3><ExecutionTimeline status={status} contextStatus={context} compactSummary/><ActivitySteps steps={[...liveSteps.values()]}/><button onClick={()=>void onStop()}>停止本轮</button></section>}
       {compact && <Badge kind="compact" label="正在压缩上下文"/>}
       {goal?.threadId===thread && <p><Badge kind="goal" label={goalStatusLabels[goal.status]}/> {goal.displayObjective||goal.objective}</p>}
-      {schedules.data && <details className="sp-section" open><summary>{schedules.data.length} 项日程<ChevronDown size={16}/></summary>{schedules.data.map(s=><div className="sp-entry" key={s.id}><i><CalendarClock size={17}/></i><div>{s.name}<small>{scheduleLabel(s.schedule)}</small></div></div>)}<button className="sp-all" onClick={()=>select('schedule')}>查看全部日程</button></details>}
+      {schedules.data && <details className="sp-section sp-schedules" data-empty={!schedules.data.length} open><summary>{schedules.data.length} 项日程<ChevronDown size={16}/></summary>{schedules.data.map(s=><div className="sp-entry" key={s.id}><i><CalendarClock size={17}/></i><div>{s.name}<small>{scheduleLabel(s.schedule)}</small></div></div>)}<button className="sp-all" onClick={()=>select('schedule')}>查看全部日程</button></details>}
       {(tasks.error||stopError) && <p role="alert">{tasks.error||stopError}</p>}
       {tasks.data?.map(t=><details key={t.id}><summary><Badge kind="dispatch" label="后台任务"/><strong>{t.title}</strong>{t.check && t.state==='running' && <small>最迟 {time(t.check.next)} 确认后台任务状态</small>}</summary>
         <p>{({queued:'等待派发',starting:'正在启动',running:'已派发后台任务',completed:'已完成',failed:'失败',interrupted:'已中断'} as Record<string,string>)[t.state]||t.state}</p>
         {['queued','starting','running'].includes(t.state)&&<button type="button" disabled={!connected} onClick={()=>void stopTask(t)}>停止此任务</button>}{t.result&&<p>{t.result}</p>}{t.check && t.state==='running' && <p>{t.check.error||t.check.text}{t.check.last?' · '+time(t.check.last)+' 已检查':''}</p>}</details>)}
       {history.error?<p role="alert">{history.error}</p>:!topics.data&&!topics.error?<p>正在读取话题…</p>:topics.data&&!works.length?<p>暂无话题总结</p>:null}
-      {!!works.length && <h3>话题记录</h3>}
+      {!!works.length && <h3 className="sp-history-heading">话题记录</h3>}
       {[...groups].map(([day,group])=><details className="sp-section" open key={day}><summary>{day}<ChevronDown size={16}/></summary>{group.map(w=>{
-        const turns=w.turnIds||[w.id],kind=byTurn.get(turns[turns.length-1])?.steps[0]?.tags[0]?.kind;
-        const Icon=icons[kind as keyof typeof icons]||BadgeCheck;
-        return <details className="sp-work" key={w.id} onToggle={event=>{if(event.target!==event.currentTarget)return;const open=event.currentTarget.open;setOpened(ids=>{const next=new Set(ids);if(open)next.add(w.id);else next.delete(w.id);return next;});}}><summary className="sp-entry"><i><Icon size={18}/></i><span><strong>{w.title}</strong><small>{w.summary}</small><time>{w.at&&time(w.at)}</time></span></summary>
-        {opened.has(w.id)&&<div className="sp-expanded">{w.summary&&<p>{w.summary}</p>}{turns.map(id=><div key={id}><ActivitySteps steps={byTurn.get(id)?.steps||[]}/><WorkOutputs revision={revision} thread={thread} turn={id}/></div>)}</div>}</details>})}</details>)}
-      {works.length>limit&&<button onClick={()=>more(limit+30)}>查看更多活动 <ChevronRight size={14}/></button>}
+        const turns=w.kind?[]:w.turnIds||[w.id], stage=w.stage?.trim()||'';
+        const Icon=topicIcon(stage);
+        return <details className="sp-work" key={w.id} onToggle={event=>{if(event.target!==event.currentTarget)return;const open=event.currentTarget.open;setOpened(ids=>{const next=new Set(ids);if(open)next.add(w.id);else next.delete(w.id);return next;});}}><summary className="sp-entry"><i><Icon size={18}/></i><span><span className="sp-topic-title"><strong>{w.title}</strong>{stage && stage!=='闲聊' && stage!=='聊天' && <span className="conversation-origin">{stage}</span>}</span><small>{w.summary}</small>{!w.period&&w.at&&<time>{time(w.at)}</time>}</span></summary>
+        {opened.has(w.id)&&<div className="sp-expanded">{w.items?<PeriodTopics items={w.items}/>:<>
+          {w.summary&&<p>{w.summary}</p>}{w.requirement&&<p>关联需求：{w.requirement}</p>}<TopicActions actions={w.actions}/>
+          {turns.map(id=><div key={id}><ActivitySteps steps={byTurn.get(id)?.steps||[]}/><WorkOutputs revision={revision} thread={thread} turn={id} conversationId={conversationId}/></div>)}
+        </>}</div>}</details>})}</details>)}
+      {details.length>limit&&<button onClick={()=>more(limit+30)}>查看更多活动 <ChevronRight size={14}/></button>}
     </>:tab==='schedule'?<section><h3>当前对话的日程</h3>{schedules.error&&<p role="alert">{schedules.error}</p>}{schedules.warnings.map(w=><p key={w}>{w}</p>)}
       {!schedules.error&&!schedules.data?<p>正在读取日程…</p>:null}
       {schedules.data&&!schedules.data.length&&!schedules.warnings.length&&<p>暂无日程</p>}

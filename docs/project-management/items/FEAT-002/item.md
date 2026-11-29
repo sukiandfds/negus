@@ -1550,3 +1550,35 @@ taskId + artifactId
 2026-11-26 用户原话：“员工之间不应该有权限限制！”替代 11-23 的直属员工限制。前台员工可直接派给其他在册员工，后台执行者不得再派工。
 
 2026-11-26 · [正式员工派工与原助手回传：流程定义及未接单案例](员工派工与回传.md)。
+
+<a id="group-send-failure-01"></a>
+
+## 群聊对话框 → 发送／加入等候／重新确认指令
+
+**2026-11-29 当前定义与发布状态：** 错误位置统一按[系统提示需求表](../FEAT-001/对话框—系统提示.md)，不在气泡正文显示；下方 11-27 的“待确认”和气泡小字调查保留为当时记录。该展示修改已发布，未新增线上界面验收。
+
+- **序号：** GROUP-SEND-FAILURE-01（FEAT-002 共用发送和消息操作补充）。
+- **功能入口：** 群聊输入框点“发送”或群内忙时的“加入等候”，失败后从自己的消息点重试。此处是群聊消息提交，不是单聊等候队列或从其他会话分享。
+- **前端文件：** [GroupWorkspace.tsx:161–174](../../../../ui-feishu/src/components/GroupWorkspace.tsx#L161)、[GroupComposer.tsx:85–97、120、166、200](../../../../ui-feishu/shared/features/group-chat/components/GroupComposer.tsx#L85)、[MessageTimeline.tsx:39–101、282–294](../../../../ui-feishu/shared/features/group-chat/components/MessageTimeline.tsx#L39)。
+- **用户原话：** “能共用的尽量都共用，不好共用的就先放一放，然后用户的体验要基本一致。”；本次按 [CHAT-BUBBLE-01](../FEAT-001/对话消息气泡内的状态提示.md#bubble-source-audit) 核查。
+- **原话日期：** 2026-11-22 [共用发送规则](item.md#L1531)；2026-11-27 本轮。
+- **产品预期体验：** 同一条消息即时反馈，真实失败可从原处重新确认。同义呈现共用单聊组件，成员与受众仍取群聊。气泡内展示受 CHAT-BUBBLE-01 约束。
+- **产品逻辑流程：** 按 [11 月 18 日群聊操作定义](item.md#L1379) 使用原 clientMessageId 重试且不重复消息；该决定已补回 11 月 7 日曾移除的失败重试（位置为共享操作区）。群聊消息接收与点名成员的工作调度分开。
+- **涉及文件：** [useGroupRoom.ts:295–377、403–415](../../../../ui-feishu/shared/features/group-chat/hooks/useGroupRoom.ts#L295)、[groupApi.ts:36–40](../../../../ui-feishu/shared/features/group-chat/data/groupApi.ts#L36)、[group-routes.mjs:188–290](../../../../windows/server/routes/group-routes.mjs#L188)、[group-room-store.mjs:272–317、453–459](../../../../windows/server/group-room-store.mjs#L272)。
+- **最后代码更新日期：** `useGroupRoom` 发送共用代码最后提交 2026-11-22 `8429143`；输入框最后提交同日 `ee4b55c`，本次按现工作区复核。
+- **助手检查代码评价：** 2026-11-27，真实发送失败可在输入区与群消息小字两处出现，服务端群派工失败另有独立系统消息；历史可能仅保留共用默认。
+- **用户体验评价：** 2026-11-27，本轮无群聊小字的新增线上证据；[11 月 18 日隔离验证](item.md#L1402)支持重试、权限与控件行为，不证明下列每条动态原因在当前线上显示。
+
+**收到 HTTP 前。** `GroupComposer.submit` 在禁用、上传忙、空输入或重复操作时结束；`useGroupRoom.send` 还要求有成员、未重复发送、引用乐观消息已确认。引用未确认只写输入区，不创建失败行。已创建乐观行后，未能返回最新历史尾端、上传异常或换群时不发 POST；当前发送代次的准备错误移除本地行并写输入区。编辑走 PATCH，失败也只进表单反馈。
+
+**收到 HTTP 后。** [deliver:295–332](../../../../ui-feishu/shared/features/group-chat/hooks/useGroupRoom.ts#L295) → `groupApi.send` → [POST group/message:209–290](../../../../windows/server/routes/group-routes.mjs#L209)。成员或群校验、[云附件接收](../FEAT-003/item.md#chat-attachment-send-01)、内容无效、消息持久化、实际提交调度异常等可把运行时原因交给 [共用 HTTP](../FEAT-001/发送与历史的失败提示.md#chat-send-failure-01)。无目标员工会以 202 接收消息而非失败；同 ID 已创建且没有派工失败关联时 202 去重。项目群实际装配 [group-extension.mjs:35–42、57–60](../../../../ui-feishu/server/group-extension.mjs#L35) → [group-task-service.enqueueDiscussion:565–623](../../../../ui-feishu/server/group-task-service.mjs#L565)：新任务选路／入队可失败，运行中的补充请求可因原输入仍在核对、附件已不可用、渠道停用或原生 steer 拒绝而失败并重抛。遗留服务 [multi-agent-service.enqueueDiscussion:528–570](../../../../windows/server/multi-agent-service.mjs#L528) 在排入前也可能拒绝，例如已经没有可用受众；已经返回 202 后的后台执行失败不反向修改本次 HTTP。群聊没有单聊的旧回执 GET，当前群和代次仍匹配时 `deliver.catch` 写 `failure=true, pending=false, deliveryError`，并把同一文本放进 [GroupComposer:120](../../../../ui-feishu/shared/features/group-chat/components/GroupComposer.tsx#L120) 的 alert。输入区另会接收历史、编辑及停止错误，不因此进入失败气泡。操作切群或旧代次不写当前失败。重试按成员、本人、人类消息、失败、真实编号和发送锁守门。
+
+**重新打开时。** 如果人类消息已经入群、随后目标调度抛错，群路由 [268–287](../../../../windows/server/routes/group-routes.mjs#L268) 保存人类消息的 `failure=true`，另存一条关联的系统正文，返回非 2xx 原因。持久人类行只存布尔标记 [markMessageFailure:453–459](../../../../windows/server/group-room-store.mjs#L453)，没有把 HTTP 原文写成 deliveryError；没有保存人类行的失败只可能保留在客户端失败行／缓存。[useGroupRoom.refresh:96–109](../../../../ui-feishu/shared/features/group-chat/hooks/useGroupRoom.ts#L96)、[groupSnapshot:40–68](../../../../ui-feishu/shared/features/group-chat/data/groupSnapshot.ts#L40) 和 [群事件:83–113](../../../../ui-feishu/shared/features/group-chat/realtime/useGroupEvents.ts#L83) 按身份合并，正式消息可替换本地版本。如果正式行已在内存中，`mergeMessageList` 也不会用同编号的乐观失败行覆盖它，因此发送当下也可能只从输入区看到原文。
+
+**最终显示。** `groupSessionMessage:39–50` 只把 human 的 pending／failure 转成共用发送状态；human 失败无原文沿用[共用默认](../FEAT-001/发送与历史的失败提示.md#plain-send-fallback)，匹配占用时保留图标。员工／系统消息不是这个失败态，独立系统消息内的文字是该消息正文，不属于这次气泡小字，也不借此实现新的系统提示。
+
+### 2026-11-29 员工主对话侧栏复用公共话题详情
+
+用户原话：“员工主对话已写详情并交接，侧栏却只出资料/能力/成长。复用普通对话已有话题展示，让员工侧栏可查看该公共员工会话自己的话题、阶段、时间、需求、关键结果；保留员工能力、资料、成长入口。”
+
+员工主对话详情现复用 FEAT-001 普通对话的 `StatusPanel` 话题展示，保留员工能力、资料、成长入口。所有话题、活动和展开产物读取携带当前公共员工会话的 `conversationId`，服务端先核对员工绑定再读取，避免跨员工。滚动、同配置、交接链、日周分期和视觉重设计不在本次范围。

@@ -59,7 +59,7 @@ export function GroupComposer({ disabled, busy = false, error, notice = "", quot
   useDismissibleLayer({
     active: capabilityOpen,
     onDismiss: () => setCapabilityOpen(false),
-    isInside: target => target instanceof Element && Boolean(target.closest("[data-capability-menu]")),
+    isInside: target => target instanceof Element && Boolean(target.closest("[data-skill-panel]")),
   });
 
   const insertCapability = (option: SlashCommandOption) => {
@@ -116,7 +116,7 @@ export function GroupComposer({ disabled, busy = false, error, notice = "", quot
   }, [editingMessage?.id]);
 
   return (
-    <div className={composerStyles.positioner}>
+    <div className={composerStyles.positioner} data-update-blocked={Boolean(text || draft.attachments.length || quote || editingMessage || disabled || busy || draft.uploading) || undefined}>
       {error ? <div className={styles.errorText} role="alert">{error}</div> : notice ? <div className={styles.noticeText} role="status">{notice}</div> : null}
       <div
         className={composerStyles.composer}
@@ -172,9 +172,9 @@ export function GroupComposer({ disabled, busy = false, error, notice = "", quot
             <button
               className={composerStyles.commandButton}
               type="button"
-              aria-label="打开能力菜单"
-              title="打开能力菜单"
-              data-capability-menu
+              aria-label="打开技能面板"
+              title="打开技能面板"
+              data-skill-panel
               aria-expanded={capabilityOpen}
               aria-haspopup="listbox"
               onMouseDown={(event) => event.preventDefault()}

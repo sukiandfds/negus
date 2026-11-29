@@ -4,6 +4,7 @@ import { Archive, CheckSquare, Square, ListFilter, Menu, Plus, RefreshCw, Search
 import syncStyles from '../../shared/features/conversations/components/MessageActions.module.css';
 import { ConversationRows } from './ConversationRows';
 import { DropdownMenu } from './DropdownMenu';
+import { useThreadResidency } from '../useThreadResidency';
 import type { Conversation, ConversationFilter, ConversationState, Section } from '../types';
 
 type Props = {
@@ -34,9 +35,10 @@ type Props = {
 
 export function ConversationList({ c, section, query, filter, origins, onOriginsChange, opening, openError, hasRoster, initialReady, visibleRoster, onQueryChange, onFilterChange, onRefresh, onCreate, onCreateGroup, pinned, onTogglePin, onRenameRoom, onArchiveRoom, selectedRoomId, onOpen, onOpenNavigation }: Props) {
   const [archiveRange, setArchiveRange] = useState(false);
+  const residency = useThreadResidency();
   return <aside className="message-list" aria-label="员工、项目和任务对话列表">
       <header className="list-heading"><button className="icon-button mobile-navigation" aria-label="打开功能菜单" onClick={onOpenNavigation}><Menu size={21} /></button><h2>{section === 'employees' ? '工作伙伴' : section === 'tasks' ? '任务' : '消息'}</h2><div>
-        <button className="icon-button" title="刷新会话" aria-label="刷新会话" aria-busy={c.syncing} onClick={onRefresh}><RefreshCw size={16} className={c.syncing ? syncStyles.spinning : undefined} /></button>
+        <button className="icon-button" title="刷新会话" aria-label="刷新会话" aria-busy={c.syncing} onClick={() => { residency.refresh(); onRefresh(); }}><RefreshCw size={16} className={c.syncing ? syncStyles.spinning : undefined} /></button>
         <DropdownMenu label="添加" icon={<Plus size={19} />} items={[{ label: '新建对话', icon: <MessageCircle />, onClick: onCreate, disabled: c.creating }, { label: '创建群聊', icon: <Users />, onClick: onCreateGroup }]} /></div></header>
       <label className="list-search"><Search size={15} /><input id="conversation-search" placeholder="搜索联系人、对话" value={query} onChange={e => onQueryChange(e.target.value)} /></label>
       {section !== 'tasks' && <div className="list-filters"><DropdownMenu label="筛选会话" title="展示会话" align="start" icon={<ListFilter size={15} />} items={[
@@ -47,7 +49,7 @@ export function ConversationList({ c, section, query, filter, origins, onOrigins
         <button className={`archive-filter ${c.archivedView ? 'active' : ''}`} title={c.archivedView ? '返回活动对话' : '查看已归档对话'} aria-label={c.archivedView ? '返回活动对话' : '查看已归档对话'} onClick={() => void c.setArchiveViewMode(!c.archivedView)}><Archive size={15} /></button></div>}
       {openError && <p role="alert">{openError}</p>}
       <div className="contacts-scroll">
-        {(initialReady || hasRoster) ? <ConversationRows items={visibleRoster} c={c} opening={opening} query={query} onOpen={onOpen} pinned={filter === 'all' || filter === 'background' ? pinned : undefined} onTogglePin={filter === 'all' || filter === 'background' ? onTogglePin : undefined} onRenameRoom={onRenameRoom} onArchiveRoom={onArchiveRoom} selectedRoomId={selectedRoomId} /> : null}
+        {(initialReady || hasRoster) ? <ConversationRows items={visibleRoster} loadedThreads={residency.loaded} c={c} opening={opening} query={query} onOpen={onOpen} pinned={filter === 'all' || filter === 'background' ? pinned : undefined} onTogglePin={filter === 'all' || filter === 'background' ? onTogglePin : undefined} onRenameRoom={onRenameRoom} onArchiveRoom={onArchiveRoom} selectedRoomId={selectedRoomId} /> : null}
 
       </div>
       <footer className="list-footer"><ListFilter size={14} />{filter === 'employees' ? '员工人数' : filter === 'projects' ? '项目数' : c.archivedView ? '已归档对话' : '对话数'}<span>{initialReady ? visibleRoster.length : '同步中…'}</span></footer>

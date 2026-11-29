@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronDown, ChevronRight, Folder, Clock3, Pin, Users } from 'lucide-react';
 import { ConversationActions } from './ConversationActions';
 import { ConversationOrigin } from './ConversationOrigin';
-import { Avatar } from './Avatar';
+import { Avatar, AvatarDot } from './Avatar';
 import { compactTime } from '../presentation';
 import { conversationKey } from '../conversationDirectory';
 import { pinKey } from '../usePinnedConversations';
@@ -12,7 +12,7 @@ import type { Conversation, ConversationState } from '../types';
 type Props = { items: Conversation[]; c: Pick<ConversationState, 'project' | 'selectedId' | 'archivedView' | 'archiveBusyIds' | 'archiveSession' | 'unarchiveSession'>; opening: string; query: string; onOpen: (item: Conversation) => void; pinned?: Pick<ReadonlySet<string>, 'has'>; onTogglePin?: (item: Conversation) => void; onRenameRoom?: (roomId: string, name: string) => Promise<void>; onArchiveRoom?: (roomId: string, archived: boolean) => Promise<void>; selectedRoomId?: string };
 
 // Shared flat/tree rows for recent chats, employees, projects and task conversations.
-export function ConversationRows({ items, c, opening, query, onOpen, pinned, onTogglePin, onRenameRoom, onArchiveRoom, selectedRoomId }: Props) {
+export function ConversationRows({ items, c, opening, query, onOpen, pinned, onTogglePin, onRenameRoom, onArchiveRoom, selectedRoomId, loadedThreads }: Props & { loadedThreads?: ReadonlySet<string> }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const matches = (item: Conversation): boolean => `${item.name} ${item.subtitle} ${visibleTaskPreview(item.preview)} ${visibleTaskPreview(item.session?.latestAssistant)} ${visibleTaskPreview(item.session?.latestUser)}`.toLowerCase().includes(query.toLowerCase()) || Boolean(item.children?.some(matches));
   const render = (item: Conversation) => {
@@ -22,10 +22,11 @@ export function ConversationRows({ items, c, opening, query, onOpen, pinned, onT
     const expandable = item.children !== undefined;
     const group = item.kind === 'group' && Boolean(item.roomId);
     const employeeMain = Boolean(item.main && item.agentId);
+    const resident = Boolean(item.threadId && !item.roomId && loadedThreads?.has(item.threadId));
     return <div className="conversation-branch" key={key}>
       <div className={`contact-row ${expandable ? 'expandable' : ''} ${(item.roomId ? item.roomId === selectedRoomId : !selectedRoomId && item.threadId && item.threadId === c.selectedId) ? 'current' : ''}`}>
         <button className="contact-main" disabled={Boolean(opening)} onClick={() => onOpen(item)} aria-label={`打开${item.name}${item.main ? '单聊' : ''}`} aria-current={item.threadId && item.threadId === c.selectedId ? 'true' : undefined}>
-          {item.kind ? <span className="avatar" aria-hidden="true" style={{ background: item.kind === 'project' ? '#54778b' : '#7465a6' }}>{item.kind === 'project' ? <Folder size={21} /> : item.kind === 'group' ? <Users size={21} /> : <Clock3 size={21} />}</span> : <Avatar name={item.name} projectRoot={item.session?.cwd} agentId={item.agentId} active={item.active} />}
+          {item.kind ? <span className="avatar" aria-hidden="true" style={{ background: item.kind === 'project' ? '#54778b' : '#7465a6' }}>{item.kind === 'project' ? <Folder size={21} /> : item.kind === 'group' ? <Users size={21} /> : <Clock3 size={21} />}{resident && <AvatarDot pulsing={item.active} />}</span> : <Avatar name={item.name} projectRoot={item.session?.cwd} agentId={item.agentId} active={resident} pulsing={Boolean(item.active)} />}
           <span className="contact-text"><span className="contact-top"><strong>{item.name}</strong><ConversationOrigin origin={item.origin} nativeSubagent={item.nativeSubagent} />{item.main && <em>Agent</em>}{pinned?.has(pinKey(item)) && <Pin size={12} aria-label="已置顶" />}<time>{compactTime(item.time)}</time></span>
             <span className="contact-preview">{opening === item.id ? '正在进入…' : item.label || visibleTaskPreview(item.preview) || visibleTaskPreview(item.session?.latestAssistant) || visibleTaskPreview(item.session?.latestUser) || (item.main ? '点击开始交流' : item.subtitle)}</span>
           </span>

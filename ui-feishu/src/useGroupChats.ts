@@ -1,3 +1,4 @@
+import { contentPreview } from "../../windows/server/content-preview.mjs";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { observeProjectStream } from './projectEvents';
 import { groupApi } from '../shared/features/group-chat/data/groupApi';
@@ -50,7 +51,7 @@ export function useGroupChats() {
     const trackMessage = (roomId: string, message: GroupMessage) => {
       const activity: RoomActivity = { lastActivityAt: message.createdAt,
         latestMessage: { id: message.id, sequence: message.sequence,
-          text: (message.text?.trim().replace(/\s+/g, ' ') || '[附件]').slice(0, 260) } };
+          text: (contentPreview(message) || '[附件]').slice(0, 260) } };
       const previous = observedActivity.current.get(roomId);
       if (previous && compareActivity(activity, previous.activity) < 0) return;
       observedActivity.current.set(roomId, { activity, version: ++eventVersion.current });

@@ -11,6 +11,17 @@ import {
   requestedBackgroundRoute,
 } from '../server/background-tasks/model-policy.mjs';
 
+const routingFixture = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-routing-defaults-'));
+const previousInstallRoot = process.env.NEGUS_INSTALL_ROOT;
+process.env.NEGUS_INSTALL_ROOT = routingFixture;
+await fs.mkdir(path.join(routingFixture, 'runtime'));
+await fs.writeFile(path.join(routingFixture, 'runtime/model-defaults.json'), JSON.stringify({ providerId: 'ccswitch_deepseek', model: 'deepseek-flash', effort: 'high' }));
+test.after(async () => {
+  if (previousInstallRoot === undefined) delete process.env.NEGUS_INSTALL_ROOT;
+  else process.env.NEGUS_INSTALL_ROOT = previousInstallRoot;
+  await fs.rm(routingFixture, { recursive: true, force: true });
+});
+
 test('routing config loads without models and ignores legacy model lists', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-routing-policy-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
@@ -23,16 +34,17 @@ test('routing config loads without models and ignores legacy model lists', async
     channels: base.channels.map(channel => ({ ...channel, models: ['removed-from-policy'] })) }));
   const currentPolicy = await loadTaskRoutingPolicy({ file: current });
   const legacyPolicy = await loadTaskRoutingPolicy({ file: legacy });
-  assert.deepEqual(currentPolicy, { version: 1, defaultModel: 'deepseek-flash', reasoningEffort: 'high',
-    channels: base.channels });
   assert.deepEqual(legacyPolicy, currentPolicy);
-  for (const channel of currentPolicy.channels) assert.equal('models' in channel, false);
-  const bundled = JSON.parse(await fs.readFile(path.resolve('windows/server/model-routing.default.json'), 'utf8'));
-  assert.ok(bundled.channels.every(channel => !('models' in channel)));
-  await fs.writeFile(current, JSON.stringify({ ...base, defaultModel: '' }));
-  await assert.rejects(loadTaskRoutingPolicy({ file: current }), /默认模型或思考等级/);
-  await fs.writeFile(current, JSON.stringify({ ...base, reasoningEffort: '' }));
-  await assert.rejects(loadTaskRoutingPolicy({ file: current }), /默认模型或思考等级/);
+  assert.equal(currentPolicy.defaultModel, '');
+  const providers = { providers: () => [{ id: 'vip', models: [{model:'a'}, {model:'b'}] }],
+    isProviderConfigured: async () => true, resolveRoute: r => r };
+  await assert.rejects(backgroundTaskRoute(providers, currentPolicy), /请指定/);
+  for (const model of ['a','b']) {
+    await fs.writeFile(path.join(root, 'model-defaults.json'), JSON.stringify({providerId:'vip',model,effort:'medium'}));
+    const policy = await loadTaskRoutingPolicy({file:current});
+    assert.equal((await backgroundTaskRoute(providers, policy)).model, model);
+    assert.equal((await requestedBackgroundRoute(providers,{model:'a'},[],policy)).model,'a');
+  }
 });
 
 test('default background route selects the configured DeepSeek provider at high effort', async () => {

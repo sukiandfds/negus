@@ -143,7 +143,7 @@ test('three isolated employee migrations and failed handoff preserve thread, ide
       .some(e=>e.callId===displaced.callId&&e.state==='superseded'));
     const attempt=submissionId=>f.api('/api/session/message',{threadId:thread,conversationId:original.conversationId,text:'续聊 '+employee.name,submissionId});
     if(i===1) {
-      f.controls.failCompact=vip;
+      f.controls.failThreadStart=vip;
       assert.ok((await attempt('handoff-failed')).status>=400);
       const failed=await f.call('conversation_model_get',args);
       assert.equal(failed.current.modelProviderId,'current');
@@ -151,7 +151,7 @@ test('three isolated employee migrations and failed handoff preserve thread, ide
       assert.equal(f.registry.require(employee.id).runtimeThreadIds.length,0);
       assert.ok((await read(project,thread)).messages.some(m=>m.text==='原历史 '+employee.name));
       assert.ok((await f.providers.modelEvents.events.history(project)).some(e=>e.state==='apply_failed'));
-      f.controls.failCompact=null;
+      f.controls.failThreadStart=null;
     }
     const sent=await attempt('after-'+i);
     assert.equal(sent.status,202);
@@ -202,7 +202,7 @@ test('three isolated employee migrations and failed handoff preserve thread, ide
   }
 });
 
-test('ordinary existing conversation through MCP then the normal send route keeps its native ID and last good model', async t=>{
+test('ordinary existing conversation through MCP then the normal send route keeps its public ID and last good model', async t=>{
   const f=await modelWorkflow(t), thread=f.ordinaryId, args={project:'ordinary',thread};
   const get=()=>f.call('conversation_model_get',args);
   const before=await get();
@@ -210,7 +210,7 @@ test('ordinary existing conversation through MCP then the normal send route keep
   assert.equal(before.lastSuccessfulSettings.model,'fixture-a');
   assert.equal((await f.call('conversation_model_set',{...args,model:'fixture-b',modelProviderId:'ccswitch_b',effort:'high'})).state,'pending_application');
   const submit=(submissionId,text)=>f.api('/api/session/message',{threadId:thread,submissionId,text});
-  f.controls.failCompact='ccswitch_b';
+  f.controls.failThreadStart='ccswitch_b';
   assert.ok((await submit('ordinary-failure','普通接续失败')).status>=400);
   assert.equal((await get()).current.modelProviderId,'current');
   assert.equal((await get()).lastSuccessfulSettings.model,'fixture-a');
@@ -218,15 +218,121 @@ test('ordinary existing conversation through MCP then the normal send route keep
   const failed=(await f.call('message_list',{...args,submissionId:'ordinary-failure'})).messages[0];
   assert.equal(failed.failure.code,'timeout');
   assert.equal(f.providers.channelAvailability('ccswitch_b').available,true);
-  f.controls.failCompact=null;
+  f.controls.failThreadStart=null;
   const sent=await submit('ordinary-success','继续原对话');
   assert.equal(sent.status,202);
   assert.equal(sent.body.threadId,thread);
-  assert.equal(f.controls.starts.at(-1).threadId,thread);
+  assert.notEqual(f.controls.starts.at(-1).threadId,thread);
   assert.equal(f.controls.starts.at(-1).provider,'ccswitch_b');
   assert.equal(f.controls.starts.at(-1).model,'fixture-b');
   assert.equal((await get()).lastSuccessfulSettings.model,'fixture-a');
   assert.ok((await f.call('message_list',args)).messages.some(m=>m.text==='普通对话保留此历史'));
-  await f.clients.get('ccswitch_b').finish(thread);
+  await f.clients.get('ccswitch_b').finish(f.controls.starts.at(-1).threadId);
   assert.equal((await get()).lastSuccessfulSettings.model,'ccswitch_b::fixture-b');
+});
+
+test('browser send routes: public history stays readable and only the first accepted turn receives details', async t => {
+  const { mkdir, writeFile, readFile } = await import('node:fs/promises');
+  const { createHash } = await import('node:crypto');
+  const path = await import('node:path');
+  const f = await modelWorkflow(t);
+  const fixtureEmployee = f.workers[0].id;
+  const employeeThread = f.ids[fixtureEmployee];
+  const conversationId = f.registry.require(fixtureEmployee).conversationId;
+  const detail = { id:'old-topic', at:'2026-11-29T00:02:00.000Z', title:'隔离事项', stage:'已验证',
+    summary:'定向验证通过', mainline:'这里不自动发送', requirement:'FEAT-001#model',
+    actions:[{kind:'change',text:'保留历史',ref:'route.mjs:read'},{kind:'commit',text:'提交已完成',ref:'abc1234'},
+      {kind:'command',text:'DO_NOT_SEND_COMMAND_LOG',ref:'raw-command'}], turnIds:['old-ordinary'] };
+  const topicPath = id => path.join(f.root,'runtime','conversation-topics',createHash('sha256').update(id).digest('hex'),'topics.json');
+  const topicFile=topicPath(f.ordinaryId);
+  await mkdir(path.dirname(topicFile),{recursive:true}); await writeFile(topicFile,JSON.stringify([detail]));
+  const cases = [
+    {id:f.ordinaryId, label:'普通', query:'', scope:{}, project:'ordinary', expected:[{
+      at:detail.at,title:'产品推进',kind:'daily',day:'2026-11-29',category:'product',stage:detail.stage,summary:detail.summary,requirement:detail.requirement,actions:detail.actions.slice(0,2).map(action=>({...action,at:detail.at})),
+    },{
+      at:detail.at,title:detail.title,stage:detail.stage,summary:detail.summary,requirement:detail.requirement,actions:detail.actions.slice(0,2),
+    }]},
+    {id:employeeThread, label:'员工', query:'&conversationId='+conversationId, scope:{conversationId}, project:'worker-0', expected:[]},
+  ];
+  for (const {id,label,query,scope,project,expected} of cases) {
+    const model='ccswitch_b::fixture-b', submissionId=label+'-handoff';
+    const select=()=>f.api('/api/session/model',{threadId:id,model,reasoningEffort:'high',...scope,...(!query && {continueSubmission:submissionId})});
+    const send=(text,submissionId,retryUnaccepted=false)=>f.api('/api/session/message',{threadId:id,text,submissionId,...scope,retryUnaccepted});
+    const read=(suffix='')=>f.api('/api/session?threadId='+id+query+suffix);
+    const text=label+'：本次输入';
+    const firstSettings=await select();
+    assert.equal(firstSettings.status,200, JSON.stringify(firstSettings.body));
+    if (!query) assert.equal(firstSettings.body.switched,true);
+    f.controls.failStart=Error('fixture acceptance rejected');
+    const rejected=await send(text,submissionId);
+    assert.ok(rejected.status>=400);
+    f.controls.failStart=null;
+    const first=f.controls.starts.at(-1);
+    assert.notEqual(first.threadId,id);
+    await f.restart();
+    const pending=(await read()).body.messages.find(m=>m.submissionId===submissionId);
+    assert.equal(pending?.deliveryState,'failed');
+    assert.equal(pending?.modelSwitch,model);
+    assert.equal((await send(text,submissionId)).status,409,'ordinary replay of failed receipt does not run');
+    assert.equal((await select()).status,200);
+    f.controls.dropStartResponse=true;
+    const receipts=await Promise.all([send(text,submissionId,true),send(text,submissionId,true)]);
+    f.controls.dropStartResponse=false;
+    assert.deepEqual(receipts.map(r=>r.status),[202,202]);
+    assert.deepEqual(receipts[0].body,receipts[1].body);
+    const accepted=f.controls.starts.at(-1);
+    assert.equal(accepted.threadId,first.threadId);
+    assert.equal(accepted.provider,'ccswitch_b');
+    for (const attempt of [first,accepted]) {
+      assert.deepEqual(attempt.input,[{type:'text',text,text_elements:[]}]);
+      assert.deepEqual(JSON.parse(attempt.additionalContext['negus.conversationHandoff'].value),expected);
+      const serialized=JSON.stringify(attempt);
+      assert.doesNotMatch(serialized,/原中途回复|原引用内容|DO_NOT_SEND_COMMAND_LOG|这里不自动发送|最近话题/);
+    }
+    assert.equal(f.controls.starts.filter(turn=>turn.clientUserMessageId===submissionId).length,2);
+    const access=JSON.parse(accepted.additionalContext['negus.topicRecall'].value);
+    assert.equal(access.已有话题路径,topicPath(id));
+    const draft=JSON.parse(accepted.additionalContext['negus.topics'].value).本轮话题草稿路径;
+    if (query) await writeFile(draft,JSON.stringify({title:'员工新话题',mainline:'稳定作用域',summary:'完成首轮'}));
+    await f.clients.get('ccswitch_b').finish(accepted.threadId);
+    if (query) {
+      const rows=await Promise.race([readFile(topicPath(id),'utf8').catch(async error=>{
+        if(error.code!=='ENOENT') throw error;
+        for(let i=0;i<30;i++) {
+          await new Promise(r=>setTimeout(r,5));
+          const content=await readFile(topicPath(id),'utf8').catch(()=>null);
+          if(content)return content;
+        }
+        throw Error('话题未写入公共会话');
+      })]);
+      assert.equal(JSON.parse(rows)[0].title,'员工新话题');
+      const details=await f.api('/api/session/status-panel?threadId='+id+query+'&section=topics');
+      assert.equal(details.body[0].title,'员工新话题');
+    }
+    await f.restart();
+    const repeated=await send(text,submissionId,true);
+    assert.equal(repeated.body.turnId,receipts[0].body.turnId);
+    assert.equal(f.controls.starts.filter(turn=>turn.clientUserMessageId===submissionId).length,2);
+    const refreshed=await read();
+    assert.equal(refreshed.status,200);
+    assert.equal(refreshed.body.threadId,id);
+    assert.equal(refreshed.body.messages.filter(m=>m.text===text).length,1);
+    assert.ok(refreshed.body.messages.some(m=>m.phase==='commentary' && m.text===label+'原中途回复'));
+    assert.ok(refreshed.body.messages.some(m=>m.role==='user' && m.text.includes('> 原引用内容')));
+    const latest=await read('&limit=2');
+    assert.equal(latest.body.hasMore,true);
+    const older=await read('&limit=10&beforeMessageId='+encodeURIComponent(latest.body.messages[0].id));
+    assert.ok(older.body.messages.some(m=>m.phase==='commentary' && m.text===label+'原中途回复'));
+    await select();
+    const again=await send(label+'：同线程下一条',label+'-same');
+    assert.equal(again.status,202,JSON.stringify(again.body));
+    const next=f.controls.starts.at(-1);
+    assert.equal(next.threadId,accepted.threadId);
+    assert.equal(next.additionalContext['negus.conversationHandoff'],undefined);
+    await f.clients.get('ccswitch_b').finish(next.threadId);
+    assert.equal((await f.call('conversation_model_get',{project,thread:id})).current.modelProviderId,'ccswitch_b');
+  }
+  assert.equal(f.controls.created.length,2);
+  assert.deepEqual(f.controls.compacts,[]);
+  assert.ok(f.controls.created.every(params=>!params.path && !params.threadId.includes('old-')));
 });

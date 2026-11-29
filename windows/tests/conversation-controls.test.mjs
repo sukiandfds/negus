@@ -92,51 +92,28 @@ test("creates a persisted project thread and exposes the real model catalog", as
   assert.equal(calls.filter((call) => call.method === "model/list").length, 2);
 });
 
-test("keeps automatic titles local to Negus without renaming the Codex thread", async () => {
+test("sending the first message starts only the requested conversation and turn", async () => {
   const calls = [];
-  let protocolHandler = () => {};
-  let resolveTitleChanged;
-  const titleChanged = new Promise((resolve) => { resolveTitleChanged = resolve; });
-  const sourceThread = { id: "source-thread", cwd: "D:\\project", source: "appServer", name: "", updatedAt: 100 };
-  let startCount = 0;
-  const client = {
-    subscribe: (handler) => { protocolHandler = handler; return () => {}; },
-    close: () => {},
-    request: async (method, params) => {
-      calls.push({ method, params });
-      if (method === "thread/start") {
-        startCount += 1;
-        return { thread: startCount === 1 ? sourceThread : { id: "title-thread", cwd: "D:\\project" } };
-      }
-      if (method === "turn/start" && params.threadId === "source-thread") return { turn: { id: "source-turn" } };
-      if (method === "turn/start" && params.threadId === "title-thread") {
-        queueMicrotask(() => {
-          protocolHandler({ method: "item/completed", params: { threadId: "title-thread", item: { type: "agentMessage", text: '{"title":"自动标题"}' } } });
-          protocolHandler({ method: "turn/completed", params: { threadId: "title-thread", turn: { id: "title-turn", status: "completed" } } });
-        });
-        return { turn: { id: "title-turn" } };
-      }
-      if (method === "thread/read") return { thread: sourceThread };
-      if (method === "thread/list") return { data: [sourceThread], nextCursor: null };
-      if (method === "thread/unsubscribe") return {};
-      throw new Error(`Unexpected request: ${method}`);
-    },
-  };
+  const thread = { id: "source-thread", cwd: process.cwd(), name: "" };
   const store = createAppServerConversationStore({
-    projectRoot: "D:\\project",
-    registerMedia: () => null,
-    client,
-    onAutoTitleChanged: resolveTitleChanged,
+    projectRoot: thread.cwd,
+    client: {
+      subscribe: () => () => {}, close() {},
+      async request(method, params) {
+        calls.push([method, params.threadId]);
+        if (method === "turn/start") return { turn: { id: "source-turn" } };
+        if (["thread/start", "thread/read"].includes(method)) return { thread };
+        throw Error(method);
+      },
+    },
   });
-
-  await store.createSession();
-  await store.sendMessage("source-thread", "请排查自动标题问题");
-  await titleChanged;
-  const [session] = await store.listSessions();
-  store.close();
-
-  assert.equal(session.title, "自动标题");
-  assert.equal(calls.some((call) => call.method === "thread/name/set"), false);
+  try {
+    await store.createSession();
+    await store.sendMessage(thread.id, "检查技能面板");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls.filter(([method]) => ["thread/start", "turn/start", "thread/name/set"].includes(method)),
+      [["thread/start", undefined], ["turn/start", thread.id]]);
+  } finally { store.close(); }
 });
 
 test("historical unnamed threads use previews without model calls and preserve manual names", async () => {

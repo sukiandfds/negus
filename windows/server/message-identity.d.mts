@@ -1,3 +1,4 @@
+export function codexMessageId(turnId: string, itemId: string): string;
 export function optimisticMessageId(submissionId: string): string;
 export function isOptimisticId(id: string | undefined): boolean;
 export function optimisticSubmissionId(id: string | undefined): string;

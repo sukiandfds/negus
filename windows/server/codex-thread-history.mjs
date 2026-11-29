@@ -1,5 +1,7 @@
 import { dedupeAssistantMediaMessages, messageFromThreadItem } from "./content-blocks.mjs";
 
+import { codexMessageId } from "./message-identity.mjs";
+
 const cursorValue = (value) => typeof value === "string" && value ? value : null;
 
 // With descending history, nextCursor advances toward older entries. The
@@ -12,7 +14,7 @@ const unsupportedMethodPattern = /(?:method\s+not\s+found|unknown\s+method|unsup
 
 const stableMessageId = (turnId, itemId, index, message) => {
   const identity = itemId || `${message.id}:${index}`;
-  return `codex:${encodeURIComponent(String(turnId || "unknown"))}:${encodeURIComponent(String(identity))}`;
+  return codexMessageId(turnId, identity);
 };
 
 const timestampFromValue = (value) => {

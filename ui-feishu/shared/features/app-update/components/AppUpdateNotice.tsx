@@ -42,7 +42,7 @@ export function AppUpdateNotice({ surface }: AppUpdateNoticeProps) {
     <RefreshNotice
       surface={surface}
       title="网页已更新"
-      detail="不会自动刷新；刷新后会重新连接当前任务。"
+      detail="空闲时自动刷新，您也可以现在刷新。"
       actionLabel={update.applying ? "正在刷新…" : "刷新网页"}
       actionPending={update.applying}
       onAction={update.applyUpdate}

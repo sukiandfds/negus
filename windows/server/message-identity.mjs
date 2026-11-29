@@ -1,4 +1,5 @@
 // Compare messages inside one conversation/room. Text and turn ID alone are never identities.
+export const codexMessageId = (turnId, itemId) => `codex:${encodeURIComponent(turnId || "unknown")}:${encodeURIComponent(itemId)}`;
 const prefix = "optimistic-";
 export const optimisticMessageId = submissionId => prefix + submissionId;
 export const isOptimisticId = id => typeof id === "string" && id.startsWith(prefix);

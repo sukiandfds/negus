@@ -38,7 +38,7 @@ export const createRequestHandler = ({
   const connectPanel=panelSignals({readAutomations,agentTasks});
   const externalEvents = modelProviders?.modelEvents?.events || projectEvents(projectRoot);
   const modelDefaults = createModelDefaultsStore(path.join(projectRoot, 'runtime/model-defaults.json'));
-  const externalDispatch = employeeProjectDirectory && scopedDispatch({projectRoot, directory:employeeProjectDirectory, events:externalEvents, broadcast:realtime.broadcast});
+  const externalDispatch = employeeProjectDirectory && scopedDispatch({projectRoot});
   const maintenance = createMaintenanceGate({
     projectRoot,
     isBusy: () => {
@@ -63,6 +63,15 @@ export const createRequestHandler = ({
     },
     ...(conversationForward ? [createConversationForwardRoutes({ service: conversationForward })] : []),
     createVersionRoutes({ readWebVersion }),
+    async (request, response, url) => {
+      if (url.pathname !== "/api/thread-residency" || request.method !== "GET" || !modelProviders?.listLoadedThreadIds) return false;
+      const nativeIds = await modelProviders.listLoadedThreadIds();
+      const threadIds = (employeeRuntime?.publicThreadIdForNative
+        ? nativeIds.map(employeeRuntime.publicThreadIdForNative).filter(Boolean) : nativeIds);
+      response.setHeader("Cache-Control", "no-store");
+      sendJson(response, { threadIds: [...new Set(threadIds)] });
+      return true;
+    },
     createArtifactRoutes({ groupRoom, roomDirectory, artifacts, webOutputs }),
     createAgentPublicationRoutes({
       conversationStore: agentConversationStore,
@@ -75,7 +84,7 @@ export const createRequestHandler = ({
     ...(projectActivityIndex ? [createProjectReviewRoutes({ activityIndex: projectActivityIndex, projectStatus, projectActivity:external.projectActivity })] : []),
     createGroupRoutes({ groupRoom, roomDirectory, media, multiAgent, multiAgentDirectory, webOutputs }),
     createFollowUpQueueRoutes({ queue: followUpQueue, media }),
-    createConversationRoutes({ projectRoot, museMessages, externalDispatch, readAutomations,
+    createConversationRoutes({ projectRoot, museMessages, readAutomations,
       conversations, execution, followUpQueue, contextManagement, media, submissionStore: submissions,
       broadcast: realtime.broadcast,
       publishThreadEvent: execution.publishThreadEvent,

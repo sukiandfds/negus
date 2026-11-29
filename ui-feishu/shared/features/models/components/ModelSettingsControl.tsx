@@ -38,14 +38,14 @@ export function ModelSettingsControl({
   const current = models.find(entry => entry.model === currentModel);
   const buttonLabel = [currentModel ? formatModelDisplayName(currentModel, current?.displayName?.split(" · ").at(-1)) : "选择模型",
     formatReasoningEffort(currentEffort)].filter(Boolean).join(" · ");
-  const { channelOptions, canonical, managed } = useChannelCatalog(models, currentModel, open);
+  const { channelOptions, managed } = useChannelCatalog(models, currentModel, open);
   useEffect(() => {
     if (open) void refreshModelCatalog("", undefined, false).catch(() => {});
   }, [open]);
   const providerOf = (model: string) => providerIdForModel(models, model);
   const provider = providerOf(currentModel);
-  const selectedProvider = canonical(provider);
-  const candidates = models.filter(model => canonical(providerOf(model.model)) === selectedProvider);
+  const selectedProvider = provider;
+  const candidates = models.filter(model => providerOf(model.model) === selectedProvider);
   const local = candidates.filter(model => providerOf(model.model) === provider);
   const visibleModels = local.length ? local : candidates;
   const busy = changing || refreshing;
@@ -56,8 +56,8 @@ export function ModelSettingsControl({
     return onModelChange(model, chooseEffort(models.find(entry => entry.model === model), currentEffort));
   };
   const stageChannel = async (providerId: string) => {
-    const entry = channelOptions.find(item => canonical(channelProviderId(item)) === providerId);
-    const option = entry?.availableModel || entry?.modelKey || models.find(model => canonical(providerOf(model.model)) === providerId)?.model;
+    const entry = channelOptions.find(item => channelProviderId(item) === providerId);
+    const option = entry?.availableModel || entry?.modelKey || models.find(model => providerOf(model.model) === providerId)?.model;
     return option ? stageModel(option) : false;
   };
   const refresh = async () => {
@@ -147,9 +147,9 @@ export function ModelSettingsControl({
           <div className={styles.settingRow}>
             <div className={styles.modelPicker}>配置{usageControl}</div>
             <div className={styles.modelPicker}>
-              <select className={styles.select} aria-label="配置" value={channelOptions.some((entry) => canonical(channelProviderId(entry)) === selectedProvider) ? selectedProvider : ""} disabled={disabled || busy || !channelOptions.length} onChange={(event) => void stageChannel(event.target.value)}>
-                {channelOptions.some((entry) => canonical(channelProviderId(entry)) === selectedProvider) ? null : <option value="">{current?.providerDisplayName || "选择配置"}</option>}
-                {channelOptions.map((entry) => <option key={channelProviderId(entry)} value={canonical(channelProviderId(entry))}>{entry.name}</option>)}
+              <select className={styles.select} aria-label="配置" value={channelOptions.some((entry) => channelProviderId(entry) === selectedProvider) ? selectedProvider : ""} disabled={disabled || busy || !channelOptions.length} onChange={(event) => void stageChannel(event.target.value)}>
+                {channelOptions.some((entry) => channelProviderId(entry) === selectedProvider) ? null : <option value="" disabled>选择配置</option>}
+                {channelOptions.map((entry) => <option key={channelProviderId(entry)} value={channelProviderId(entry)}>{entry.name}</option>)}
               </select>
               <button className={styles.refreshButton} type="button" title="编辑配置" aria-label="编辑配置" disabled={busy} onClick={() => setChannelsOpen(true)}>
                 <Pencil size={14} aria-hidden="true" />

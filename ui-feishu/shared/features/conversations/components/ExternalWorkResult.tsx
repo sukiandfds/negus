@@ -10,11 +10,3 @@ export function ExternalWorkResult({work:w}:{work:ExternalWorkRecord}) {
     <small>调用 {w.callId} · 工作 {w.id}</small>
   </article>;
 }
-
-export function ThreadExternalWork({rows}:{rows?:ExternalWorkRecord[]}) {
-  if(!rows?.length)return null;
-  return <details style={{maxHeight:'35vh',overflow:'auto'}}>
-    <summary>本会话的外部派活（{rows.length}）</summary>
-    {rows.map(work=><ExternalWorkResult key={work.id} work={work}/>)}
-  </details>;
-}

@@ -4,6 +4,7 @@ import type { FollowUpQueueItem } from "../model/followUpQueue";
 import styles from "./FollowUpQueue.module.css";
 import actions from "./MessageActions.module.css";
 import { MessageActions } from "./MessageActions";
+import { ExecutionNotice } from "../../execution/components/ExecutionTimeline";
 import { Message } from "./ConversationView";
 import { deliveryPatch, queuedTranscriptMessage } from "../state/optimisticMessage";
 
@@ -28,7 +29,7 @@ export function FollowUpQueue({ items, onlyId, compacting, isHidden, busy, error
   return (
     <section aria-label="指令等候中">
       {notice > 0 && <span key={notice} role="status" className={styles.notice} onAnimationEnd={() => setNotice(0)}>正在压缩，结束后发送</span>}
-      {error && <p className={styles.error}>{error}</p>}
+      {error && <ExecutionNotice text={error} />}
       {items.map((item, index) => {
         if ((onlyId && item.id !== onlyId) || isHidden?.(item)) return null;
         const locked = busy || item.state === "dispatching";

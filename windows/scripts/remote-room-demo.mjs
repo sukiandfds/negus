@@ -1,3 +1,4 @@
+import { topicWriter } from '../server/status-panel/topics.mjs';
 import {sendQueuedConversation} from '../server/conversation-input.mjs';
 import {externalMessages} from '../server/external-assistant/messages.mjs';
 import { conversationPrompt } from "../server/conversation-prompt.mjs";
@@ -117,15 +118,18 @@ const modelProviders = createModelProviderService({
   defaultClient: appServerClient,
 });
 const employeeDefinitions = await loadEmployeeDefinitions(employeesRoot);
+const topicRecords = topicWriter(projectRoot, (threadId, version) => realtime.broadcast({ type: 'topic_updated', threadId, version }));
 const conversationStoreOptions = {
+  topicRecords,
+  onTopicChanged: (threadId, version) => realtime.broadcast({ type: 'topic_updated', threadId, version }),
+  publicThreadIdForNative: id => employeeRuntime?.ownsThread?.(id) ? null : appServerConversations.publicThreadIdForNative(id),
   ordinaryRole: employeeDefinitions.find(employee => employee.id === "negus-assistant")?.instructions,
   historyFallback: (...args) => jsonlConversations.findSession(...args),
   nativeSubagents: archived => jsonlConversations.listNativeSubagents(archived),
   projectRoot,
   projectRoots,
   autoTitleStateFile: path.join(projectRoot, "runtime", "conversation-display-titles.json"),
-  onTopicChanged: (threadId,version) => realtime.broadcast({type:'topic_updated',threadId,version}),
-  onAutoTitleChanged: (threadId) => realtime.broadcast({ type: "sessions_changed", threadId }),
+  onSessionListChanged: (threadId) => realtime.broadcast({ type: "sessions_changed", threadId }),
   attachmentContent,
   registerMedia: media.register,
   onProtocolMessage: (message) => {
@@ -138,6 +142,8 @@ const conversationStoreOptions = {
         return;
       }
     }
+    message = appServerConversations.publicProtocolMessage(message);
+    if (!message) return;
     void appServerConversations.handleProtocolMessage(message).catch((error) => {
       console.error("[model-settings] Could not save successful selection:", error.message);
     });
@@ -214,7 +220,6 @@ const appServerConversations = createProviderConversationStore({
     goalAttachmentRoot: path.join(projectRoot, "runtime", "model-providers", providerId, "codex-home", "attachments"),
     historyFallback: (...args) => history.findSession(...args),
     autoTitleStateFile: path.join(projectRoot, "runtime", `conversation-titles-${providerId}.json`),
-    autoTitleEnabled: false,
     });
     return { ...store, listNativeSubagents: history.listNativeSubagents };
   },
@@ -469,6 +474,7 @@ agentTasks = await extendEmployeeTasks(agentTasks, {
       execution, queue: followUpQueue, broadcast: realtime.broadcast,
     });
 employeeRuntime = createEmployeeRuntimeService({
+  topicRecords,
   readHistory: appServerConversations.findSessionForProvider,
   readSavedHistory: (id, ...args) => localFiles(id).findSession(...args),
   readRuntimeContext: appServerConversations.getRuntimeContextForProvider,

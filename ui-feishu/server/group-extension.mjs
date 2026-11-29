@@ -1,3 +1,4 @@
+import { contentPreview } from "../../windows/server/content-preview.mjs";
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -18,7 +19,7 @@ export async function extendGroupRooms({ stateRoot, roomDirectory, services, pro
     const last = messages.at(-1);
     return last ? { ...room, lastActivityAt: last.createdAt,
       latestMessage: { id: last.id, sequence: last.sequence,
-        text: (last.text?.trim().replace(/\s+/g, ' ') || '[附件]').slice(0, 260) } } : room;
+        text: (contentPreview(last) || '[附件]').slice(0, 260) } } : room;
   };
   const decorate = () => {
     Object.assign(roomDirectory, createGroupRoomDirectory({ rooms }));

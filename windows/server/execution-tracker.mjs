@@ -1,4 +1,4 @@
-import { protocolUserSubmission } from "./message-identity.mjs";
+import { codexMessageId, protocolUserSubmission } from "./message-identity.mjs";
 import { acceptedInputEvent } from "./conversation-input.mjs";
 import { threadPhase, turnCompletion, waitingPhaseFor } from "./execution/protocol.mjs";
 import fs from "node:fs";
@@ -367,7 +367,7 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
           const createdAt = messageTimes.get(key) || new Date().toISOString();
           messageTimes.set(key, createdAt);
           const turnId = eventTurnId || statuses.get(threadId)?.turnId || "";
-          const message = { ...parsed, id: `codex:${encodeURIComponent(turnId || "unknown")}:${encodeURIComponent(itemId)}`,
+          const message = { ...parsed, id: codexMessageId(turnId, itemId),
             itemId, turnId, role: "assistant", text: parsed?.text || "", phase: params.item.phase || "final_answer", createdAt, serverTimestamp: true };
           completedMessages.set(key, { threadId, message });
           historyChanged(threadId);

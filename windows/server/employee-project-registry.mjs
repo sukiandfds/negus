@@ -44,6 +44,7 @@ const normalize = (definition, saved = {}, workspaceRoot, defaultModelSettings =
     mainThreadId: clean(saved.mainThreadId, 120) || null,
     runtimeThreadIds: (Array.isArray(saved.runtimeThreadIds) ? saved.runtimeThreadIds : []).map(id => clean(id, 120)).filter(Boolean),
     modelSwitchPending: clean(saved.modelSwitchPending, 120),
+    historySegments: Array.isArray(saved.historySegments) ? saved.historySegments : [],
     conversationId: clean(saved.conversationId, 120) || null,
     conversationTitle: clean(saved.conversationTitle, 240) || null,
     conversationArchived: saved.conversationArchived === true,
@@ -73,7 +74,7 @@ export const createEmployeeProjectRegistry = async ({ stateFile, workspaceRoot, 
   };
   const publicEmployee = (employee) => {
     if (!employee) return null;
-    const { instructions, ...publicValue } = employee;
+    const { instructions, historySegments, ...publicValue } = employee;
     return cloneJson(publicValue);
   };
   const requireEmployee = (employeeId) => {
@@ -85,7 +86,10 @@ export const createEmployeeProjectRegistry = async ({ stateFile, workspaceRoot, 
     const current = requireEmployee(employeeId);
     const next = { ...current, ...patch, updatedAt: new Date().toISOString() };
     employees.set(current.id, next);
-    await persist();
+    try { await persist(); } catch (error) {
+      if (employees.get(current.id) === next) employees.set(current.id, current);
+      throw error;
+    }
     return publicEmployee(next);
   };
   await persist();
@@ -98,18 +102,19 @@ export const createEmployeeProjectRegistry = async ({ stateFile, workspaceRoot, 
     get: (employeeId) => publicEmployee(employees.get(clean(employeeId, 80))),
     require: requireEmployee,
     listRuntimeProfiles: () => [...employees.values()].map(cloneJson),
-    bindMainThread: (employeeId, mainThreadId) => update(employeeId, { mainThreadId: clean(mainThreadId, 120) || null, runtimeThreadIds: [] }),
+    bindMainThread: (employeeId, mainThreadId) => update(employeeId, { mainThreadId: clean(mainThreadId, 120) || null, runtimeThreadIds: [], historySegments: [] }),
     bindConversation: (employeeId, conversationId) => update(employeeId, { conversationId: clean(conversationId, 120) || null }),
     setConversationTitle: (employeeId, conversationTitle) => update(employeeId, { conversationTitle: clean(conversationTitle, 240) || null }),
     setConversationArchived: (employeeId, conversationArchived) => update(employeeId, { conversationArchived: conversationArchived === true }),
     setPendingModelSettings: (employeeId, settings) => update(employeeId, { pendingModelSettings: settings }),
-    setModelSettings: (employeeId, settings, { source = 'explicit', runtimeThreadId = "", modelSwitchPending } = {}) => update(employeeId, {
+    setModelSettings: (employeeId, settings, { source = 'explicit', runtimeThreadId = "", modelSwitchPending, historySegments } = {}) => update(employeeId, {
       pendingModelSettings: null,
       modelSelectionSource: source === 'default' ? 'default' : 'explicit',
       modelProviderId: clean(settings?.modelProviderId, 80) || CURRENT_MODEL_PROVIDER_ID,
       model: clean(settings?.model, 120),
       reasoningEffort: clean(settings?.reasoningEffort, 40),
       ...(runtimeThreadId ? { runtimeThreadIds: [...requireEmployee(employeeId).runtimeThreadIds, runtimeThreadId] } : {}),
+      ...(historySegments && { historySegments }),
       ...(modelSwitchPending !== undefined ? { modelSwitchPending } : {}),
     }),
     clearModelSwitchNotice: employeeId => update(employeeId, { modelSwitchPending: "" }),

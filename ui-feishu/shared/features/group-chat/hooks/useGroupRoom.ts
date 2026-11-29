@@ -321,7 +321,7 @@ export function useGroupRoom(initialRoomId = "current-project") {
         ...current,
         messages: mergeMessageList(current.messages, failedMessage),
       });
-      setError(failedMessage.deliveryError || "发送失败");
+
       return false;
     } finally {
       if (sendGeneration === sendGenerationRef.current) {

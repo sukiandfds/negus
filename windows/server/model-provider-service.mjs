@@ -62,11 +62,6 @@ const normalizeProvider = (value) => {
 
 export const defaultModelProviders = () => [
   normalizeProvider({
-    id: CURRENT_MODEL_PROVIDER_ID,
-    mode: "current",
-    displayName: "当前运行配置",
-  }),
-  normalizeProvider({
     id: GROK_MODEL_PROVIDER_ID,
     displayName: "Fusheng Grok",
     baseUrl: "https://fushengyunsuan.cn/v1",
@@ -246,11 +241,9 @@ export const createModelProviderService = ({
   executionRecords = createModelExecutionRecords(path.join(projectRoot, 'runtime', 'model-execution.sqlite')),
 } = {}) => {
   if (!projectRoot) throw new Error("Project root is required for model provider routing.");
-  const providerMap = new Map(providers.map(normalizeProvider).map((provider) => [provider.id, provider]));
-  const currentProvider = providerMap.get(CURRENT_MODEL_PROVIDER_ID);
-  if (!currentProvider || currentProvider.mode !== "current") {
-    throw new Error(`Provider ${CURRENT_MODEL_PROVIDER_ID} must use the current runtime.`);
-  }
+  const providerMap = new Map(providers.filter(provider => provider.id !== CURRENT_MODEL_PROVIDER_ID).map(normalizeProvider).map((provider) => [provider.id, provider]));
+  // Historic threads may belong to the host client, which is not a selectable configuration.
+  const currentProvider = normalizeProvider({ id: CURRENT_MODEL_PROVIDER_ID, mode: "current" });
   const nativeConfiguration = Promise.resolve().then(currentApiConfiguration).catch(() => null);
   const events = projectEvents(projectRoot);
   const modelEvents = { events, record: (change, state) => events.append(change.project,
@@ -259,7 +252,7 @@ export const createModelProviderService = ({
   const removing = new Set();
   const activeUses = new Map();
   const assertAvailable = id => {
-    if (removing.has(id) || !providerMap.has(id)) throw statusError("配置正在删除或已不存在", 409);
+    if (removing.has(id) || (id !== CURRENT_MODEL_PROVIDER_ID && !providerMap.has(id))) throw statusError("配置正在删除或已不存在", 409);
   };
   const withProviderUse = async (id, run) => {
     assertAvailable(id);
@@ -274,7 +267,7 @@ export const createModelProviderService = ({
   const usesDefaultHome = id => Boolean(defaultClient) &&
     path.resolve(runtimeRoot, id, 'codex-home') === path.resolve(defaultCodexHome);
   const isInUse = id => activeUses.has(id) || clientPromises.has(id)
-    || id.startsWith('ccswitch_') && (catalogId("current") === id || usesDefaultHome(id));
+    || id.startsWith('ccswitch_') && usesDefaultHome(id);
   const ownedClients = new Map();
   let refreshing = null;
   let sharedConfigRefreshedAt = 0;
@@ -283,17 +276,12 @@ export const createModelProviderService = ({
   const catalogFile = path.join(runtimeRoot, 'model-catalog.json');
   let catalogs = {};
   const catalogReady = fs.readFile(catalogFile, 'utf8').then((text) => { catalogs = JSON.parse(text); }).catch(() => {});
-  const catalogId = (id) => id === "current" && currentProvider.sharedConfigId
-    ? `ccswitch_${currentProvider.sharedConfigId}` : id;
   let sharedBillingAliases = new Map();
   let billingAccounts = new Map();
   const billingAccountId = (baseUrl, key) => 'account:' + createHash('sha256')
     .update(JSON.stringify([baseUrl.replace(/\/$/u, ''), key])).digest('hex');
   const billingChannelId = id => {
-    const nativeId = catalogId("current");
-    const actual = id === 'current'
-      ? (nativeId !== id ? nativeId : [...providerMap.keys()].find(usesDefaultHome) || id)
-      : usesDefaultHome(id) && nativeId !== "current" ? nativeId : id;
+    const actual = id === 'current' ? [...providerMap.keys()].find(usesDefaultHome) || id : id;
     return sharedBillingAliases.get(actual) || actual;
   };
   const channelContext = id => {
@@ -315,7 +303,7 @@ export const createModelProviderService = ({
     return status;
   };
   const applyCatalog = (provider) => {
-    const cached = catalogs?.[catalogId(provider.id)];
+    const cached = catalogs?.[provider.id];
     if (cached?.baseUrl !== provider.baseUrl || !Array.isArray(cached.models)) return;
     const previous = new Map(provider.models.map((model) => [model.model, model]));
     // A completed supplier read is authoritative: keep local capability
@@ -342,16 +330,6 @@ export const createModelProviderService = ({
       if (native?.baseUrl && native.key) accounts.set('current', billingAccountId(native.baseUrl, native.key));
       billingAccounts = accounts;
       sharedBillingAliases = aliases;
-      if (native) {
-        const match = entries.find(entry => entry.baseUrl.replace(/\/$/u, "") === native.baseUrl && entry.key === native.key);
-        currentProvider.sharedConfigId = match?.id?.replace(/^ccswitch_/u, '') || '';
-        currentProvider.displayName = match?.displayName || native.name || "当前运行配置";
-        currentProvider.baseUrl = native.baseUrl;
-        // The active shared configuration is authoritative. The native Codex
-        // file can retain a model from a previously selected channel.
-        currentProvider.activeModel = match?.defaultModel || "";
-        applyCatalog(currentProvider);
-      }
       for (const entry of entries) {
         // Running clients retain their configuration until the service is safely restarted.
         if (removing.has(entry.id) || clientPromises.has(entry.id)) continue;
@@ -374,27 +352,22 @@ export const createModelProviderService = ({
   const catalogRequests = new Map();
   let catalogWrite = Promise.resolve();
   const refreshProviderModels = async (providerId) => {
-    const requestedId = requireProviderId(providerId);
-    if (requestedId === "current" || requestedId.startsWith("ccswitch_")) {
-      await refreshShared({ force: true }).catch(error => { if (requestedId !== "current") throw error; });
-    } else await catalogReady;
-    const id = catalogId(requestedId);
+    const id = requireProviderId(providerId);
+    if (id === CURRENT_MODEL_PROVIDER_ID) throw statusError("请选择已有配置", 400);
+    if (id.startsWith("ccswitch_")) await refreshShared({ force: true });
+    else await catalogReady;
     if (catalogRequests.has(id)) return catalogRequests.get(id);
     const request = withProviderUse(id, async () => {
       const provider = providerMap.get(id);
       if (!provider) throw statusError("配置不存在，请刷新配置列表", 404);
-      const native = requestedId === "current" ? await nativeConfiguration : null;
-      if (requestedId === "current" && !native) return { count: null };
-      if (native && id === "current") provider.baseUrl = native.baseUrl;
       const baseUrl = provider.baseUrl;
       const sourceFor = async () => {
         if (id.startsWith("ccswitch_") && sharedConfig.readCatalogConfig) return sharedConfig.readCatalogConfig(id);
-        if (native) return native;
         const key = id.startsWith("ccswitch_") ? await sharedConfig.readCredential(id) : await credentialStore.read(id);
         return { key, baseUrl };
       };
       const { key: credential, baseUrl: configuredUrl, version } = await sourceFor();
-      if (configuredUrl?.replace(/\/$/, "") !== baseUrl.replace(/\/$/, "") || (native && native.key !== credential)) {
+      if (configuredUrl?.replace(/\/$/, "") !== baseUrl.replace(/\/$/, "")) {
         throw statusError("配置已变更，请重新刷新", 409);
       }
       let modelIds;
@@ -418,14 +391,12 @@ export const createModelProviderService = ({
           throw statusError("配置在刷新期间已变更，请重新刷新", 409);
         }
         const next = { ...catalogs, [id]: { baseUrl, models } };
-        if (id === catalogId("current") && id !== "current") delete next.current;
         await fs.mkdir(runtimeRoot, { recursive: true });
         const temporary = `${catalogFile}.tmp`;
         await fs.writeFile(temporary, JSON.stringify(next), "utf8");
         await fs.rename(temporary, catalogFile);
         catalogs = next;
         applyCatalog(providerMap.get(id));
-        if (id === catalogId("current")) applyCatalog(currentProvider);
       });
       catalogWrite = write;
       await write;
@@ -447,17 +418,17 @@ export const createModelProviderService = ({
     const parts = String(model).split('::');
     const requestedModel = clean(parts.length === 2 ? parts[1] : model, 120);
     const requestedProviderId = modelProviderId ? requireProviderId(modelProviderId) : parts.length === 2 ? requireProviderId(parts[0]) : "";
-    const requestedProvider = requestedProviderId ? providerMap.get(requestedProviderId) : null;
+    const requestedProvider = requestedProviderId === CURRENT_MODEL_PROVIDER_ID ? currentProvider : providerMap.get(requestedProviderId);
     if (requestedProviderId && !requestedProvider) throw statusError("Model provider is not registered.", 400);
     const inferred = modelOwner(requestedModel);
     const provider = requestedProvider || inferred;
     if (!provider) throw statusError("Model provider is not registered.", 400);
-    const currentCatalog = catalogs[catalogId(provider.id)];
+    const currentCatalog = catalogs[provider.id];
     const activeCatalog = currentCatalog?.baseUrl === provider.baseUrl ? currentCatalog : null;
     if (!allowRetired && requestedModel && activeCatalog?.baseUrl === provider.baseUrl && !provider.models.some(entry => entry.model === requestedModel)) {
       throw statusError(`模型 ${requestedModel} 已不在此配置目录，请换一个模型`, 400);
     }
-    const modelId = requestedModel || (!activeCatalog && provider.mode === "current" && provider.activeModel)
+    const modelId = requestedModel
       || (provider.models.some(entry => entry.model === provider.defaultModel) ? provider.defaultModel : provider.models[0]?.model) || "";
     if (!allowRetired && provider.mode !== 'current' && modelId && !provider.models.some((entry) => entry.model === modelId)) {
       throw statusError(`Model ${modelId || "(default)"} does not belong to provider ${provider.id}.`, 400);
@@ -467,8 +438,7 @@ export const createModelProviderService = ({
 
   const isProviderConfigured = async (providerId) => {
     const provider = providerMap.get(requireProviderId(providerId));
-    if (!provider) return false;
-    if (provider.mode === "current") return true;
+    if (!provider) return providerId === CURRENT_MODEL_PROVIDER_ID;
     if (provider.id.startsWith('ccswitch_')) {
       try { await sharedConfig.readCredential(provider.id); return true; } catch { return false; }
     }
@@ -477,31 +447,12 @@ export const createModelProviderService = ({
 
   const listModels = async (currentModels = []) => {
     await refreshShared().catch(() => {});
-    const native = await nativeConfiguration;
-    await catalogReady;
-    if (native) { currentProvider.baseUrl = native.baseUrl; applyCatalog(currentProvider); }
-    const nativeModels = Array.isArray(currentModels) ? currentModels : [];
-    const currentCatalog = catalogs[catalogId(CURRENT_MODEL_PROVIDER_ID)]?.baseUrl === native?.baseUrl
-      ? catalogs[catalogId(CURRENT_MODEL_PROVIDER_ID)]?.models : null;
-    const nativeByModel = new Map(nativeModels.map(entry => [entry.model, entry]));
-    const visibleCurrent = currentCatalog
-      ? currentCatalog.map(entry => ({ ...entry, ...(nativeByModel.get(entry.model) || {}) }))
-      : nativeModels;
-    const current = visibleCurrent.filter((model) => !model.modelProviderId || model.modelProviderId === CURRENT_MODEL_PROVIDER_ID).map((model) => ({
-      ...withVerifiedReasoning(model),
-      ...(modelOwner(model.model).id !== CURRENT_MODEL_PROVIDER_ID
-        ? { id: `current::${model.model}`, model: `current::${model.model}` } : {}),
-      modelProviderId: CURRENT_MODEL_PROVIDER_ID,
-      providerDisplayName: currentProvider.displayName,
-      available: channelAvailability(CURRENT_MODEL_PROVIDER_ID).available,
-      experimental: Boolean(model?.experimental),
-    }));
+    const nativeByModel = new Map((Array.isArray(currentModels) ? currentModels : []).map(entry => [entry.model, entry]));
     const external = [];
     for (const provider of providerMap.values()) {
-      if (provider.mode === "current") continue;
       const available = channelAvailability(provider.id).available && await isProviderConfigured(provider.id);
       external.push(...provider.models.map((storedModel) => {
-        const nativeEfforts = provider.id === `ccswitch_${currentProvider.sharedConfigId}` || /^gpt-/u.test(storedModel.model)
+        const nativeEfforts = /^gpt-/u.test(storedModel.model)
           ? nativeByModel.get(storedModel.model)?.supportedReasoningEfforts : null;
         const model = withVerifiedReasoning({ ...storedModel,
           supportedReasoningEfforts: storedModel.supportedReasoningEfforts?.length ? storedModel.supportedReasoningEfforts : nativeEfforts || [],
@@ -515,7 +466,7 @@ export const createModelProviderService = ({
         };
       }));
     }
-    return [...current, ...external];
+    return external;
   };
 
   const getClient = async (routeInput = {}) => {
@@ -673,7 +624,7 @@ export const createModelProviderService = ({
   };
 
   return {
-    catalogId,
+    usesDefaultHome,
     channelAvailability,
     assertChannelAvailable,
     executionRecords,
@@ -698,12 +649,16 @@ export const createModelProviderService = ({
       } finally { removing.delete(providerId); }
     },
     isInUse,
-    currentConfiguration: () => nativeConfiguration,
     providers: () => [...providerMap.values()].map((provider) => ({ ...provider })),
     resolveRoute,
     listModels,
     isProviderConfigured,
     getClient,
+    listLoadedThreadIds: async () => {
+      const clients = new Set([defaultClient, ...ownedClients.values()]);
+      const results = await Promise.allSettled([...clients].map(client => client?.listLoadedThreadIds?.() ?? []));
+      return [...new Set(results.flatMap(result => result.status === "fulfilled" ? result.value : []))];
+    },
     complete,
     credentials: credentialStore,
     sharedConfig,

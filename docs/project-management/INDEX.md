@@ -2,7 +2,7 @@
 document_type: project_management_index
 schema_version: 1
 project_id: negus
-last_updated: "2026-11-19"
+last_updated: "2026-11-30"
 ---
 
 # 项目管理目录
@@ -15,8 +15,17 @@ last_updated: "2026-11-19"
 
 | 功能 | 阅读入口 |
 | --- | --- |
+| 消息列表 → 正在运行的线程头像绿点 | [CHAT-LIST-RUNNING-01](items/FEAT-001/消息列表运行绿点.md) |
+| 对话框 → 系统提示（余额不足、员工切换模型、重启中断） | [CHAT-SYSTEM-NOTICE-01](items/FEAT-001/对话框—系统提示.md) |
+| 对话消息气泡内出现渠道失败等状态提示 | [气泡内的状态提示及逐项对照](items/FEAT-001/对话消息气泡内的状态提示.md#bubble-source-audit) |
+| 发送、插入发送、队列派发、重开历史中的失败原因 | [单聊操作及历史源码核查](items/FEAT-001/发送与历史的失败提示.md) |
+| 群聊发送失败、回执与重试 | [GROUP-SEND-FAILURE-01](items/FEAT-002/item.md#group-send-failure-01) |
+| 发送 /goal 设置目标的反馈 | [GOAL-SET-FEEDBACK-01](items/FEAT-018/item.md#goal-set-feedback-01) |
+| 已发送附件卡的小字及悬停 | [CHAT-ATTACHMENT-CARD-01](items/FEAT-003/item.md#chat-attachment-card-01) |
 | 要求风控本人完成、不要再次派工、一单变两单 | [HANDOFF-05 · 指定员工不转派](items/FEAT-002/员工派工与回传.md#handoff-05) |
 | 员工没接单、来源任务已经结束、原助手收不到结果 | [FEAT-002 · 员工派工与回传](items/FEAT-002/员工派工与回传.md) |
+| 对话详情：话题切换、阶段小结、需求与代码改动 | [FEAT-001 · 对话详情](items/FEAT-001/对话详情.md) |
+| 员工主对话侧栏 → 话题、阶段、时间、需求与关键结果 | [FEAT-001 · 对话详情](items/FEAT-001/对话详情.md)；员工归属与公共会话见 [FEAT-002](items/FEAT-002/item.md) |
 | 单聊需求检索：发送、历史、模型、压缩、详情、列表、派工 | [按操作找定义](items/FEAT-001/按操作找定义.md) |
 | 员工切换模型、跨渠道切换慢；切换模型后，下条消息用谁？上次成功的模型显示在哪里？ | [FEAT-001 · 对话模型切换](items/FEAT-001/对话模型切换.md) |
 | 用户原话、纠正与冲突处理 | [PM-004](items/PM-004/item.md) |
@@ -27,11 +36,16 @@ last_updated: "2026-11-19"
 | 派工分组错误、启动确认与优先 Negus 后台任务（严重问题） | [FEAT-002](items/FEAT-002/item.md#2026-11-17-严重问题派工渠道错误启动未核对和后台任务入口优先级) |
 | 员工与群聊设计 | [FEAT-002](items/FEAT-002/item.md)；近期单聊派工澄清同时见FEAT-001功能导航 |
 | 多业务项目、员工会话与工作项目的归属 | [FEAT-017](items/FEAT-017/item.md) |
+| 摘要、引用预览、正文里的链接／附件／代码 | [CONTENT-PREVIEW-01](items/FEAT-003/item.md#content-preview) |
 | 图片、附件与内容渲染 | [FEAT-003](items/FEAT-003/item.md) |
+| 对话框 → 发送附件（含“附件已过期”子项） | [CHAT-ATTACHMENT-SEND-01](items/FEAT-003/item.md#chat-attachment-send-01) |
+| 列表复制后看历史、同一回复重复 | [旧副本与消息身份](items/FEAT-001/item.md#copy-history-identity) |
 | 消息复制、分支、归档 | [FEAT-012](items/FEAT-012/item.md)、[FEAT-013](items/FEAT-013/item.md)、[FEAT-014](items/FEAT-014/item.md)；近期澄清见FEAT-001 |
 | 对话转发与独立摘要 | [FEAT-024](items/FEAT-024/item.md) |
 | 项目经理入口与项目记忆 | [FEAT-019](items/FEAT-019/item.md)、[FEAT-021](items/FEAT-021/item.md) |
+| 保存 Negus 默认配置 → 新后台任务未指定模型时用谁 | [MODEL-DEFAULT-TASK-01](items/FEAT-022/item.md#negus-default-task) |
 | 模型配置与共享渠道 | [FEAT-022](items/FEAT-022/item.md) |
+| 网页更新、重连检查、空闲自动刷新 | [WEB-UPDATE-01](items/FEAT-009/item.md#web-update-01) |
 | 桌面工作空间 | [FEAT-023](items/FEAT-023/item.md) |
 | 固定公网入口、分享链接与访问控制 | [FEAT-006](items/FEAT-006/item.md)、[FEAT-020](items/FEAT-020/item.md) |
 | 系统使用日志与内部错误记录 | [RESEARCH-005](items/RESEARCH-005/item.md) |

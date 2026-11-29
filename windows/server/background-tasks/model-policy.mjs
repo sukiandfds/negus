@@ -1,4 +1,5 @@
 import { turnOutcomes } from "../execution/protocol.mjs";
+import { createModelDefaultsStore } from '../model-defaults-store.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,17 +20,16 @@ const normalizeRoutingPolicy = value => {
     names.add(name.toLowerCase());
     channels.push({ name });
   }
-  const defaultModel = String(value.defaultModel || '').trim();
-  const reasoningEffort = String(value.reasoningEffort || '').trim();
-  if (!channels.length || !defaultModel || !reasoningEfforts.has(reasoningEffort))
-    throw new Error('任务模型路由配置没有有效的默认模型或思考等级');
-  return { version: 1, defaultModel, reasoningEffort, channels };
+  if (!channels.length) throw new Error('任务模型路由配置没有有效渠道');
+  return { version: 1, channels };
 };
 
-export const loadTaskRoutingPolicy = async ({ file = TASK_ROUTING_CONFIG_FILE } = {}) => {
+export const loadTaskRoutingPolicy = async ({ file = process.env.NEGUS_INSTALL_ROOT ? path.join(process.env.NEGUS_INSTALL_ROOT, 'runtime/model-routing.json') : TASK_ROUTING_CONFIG_FILE } = {}) => {
   for (const candidate of [file, bundledRoutingConfig]) {
     try {
-      return normalizeRoutingPolicy(JSON.parse(await fs.readFile(candidate, 'utf8')));
+      const policy = normalizeRoutingPolicy(JSON.parse(await fs.readFile(candidate, 'utf8')));
+      const defaults = await createModelDefaultsStore(path.join(path.dirname(file), 'model-defaults.json')).read();
+      return { ...policy, defaultModel: defaults.model, defaultProviderId: defaults.providerId, reasoningEffort: defaults.effort };
     } catch (error) {
       if (error.code === 'ENOENT' && candidate === file) continue;
       if (error.code === 'ENOENT') throw new Error('任务模型路由配置缺失');
@@ -99,7 +99,7 @@ export const selectTaskRoute = async (providers, request = {}, {
   const recentFailures = new Map([...latestTerminalRoutes]
     .filter(([, task]) => task.state !== 'completed' && routeFailurePattern.test(String(task.error || '')))
     .map(([key, task]) => [key, task.error]));
-  const routeRequest = requestedRouteRequest(request, routing);
+  const routeRequest = requestedRouteRequest(request.model || request.modelProviderId ? request : { model: routing.defaultModel, modelProviderId: routing.defaultProviderId }, routing);
   const preferredProviderId = routeRequest.preferredProviderId;
   const configuredChannels = routing.channels.map(channel => channel.name);
   const rank = provider => {
@@ -125,7 +125,7 @@ export const selectTaskRoute = async (providers, request = {}, {
     attempted.push({ providerId: preferredProvider.id, displayName: preferredProvider.displayName || preferredProvider.id,
       model: '', reason: '渠道没有默认模型' });
   }
-  requestedModel ||= routing.defaultModel;
+  if (!requestedModel && !preferredProviderId) throw Object.assign(new Error('请指定本次任务模型，或先保存 Negus 默认配置'), { statusCode: 409 });
   const modelOrder = [];
   const addModel = model => {
     const value = String(model || '').trim();
@@ -231,12 +231,7 @@ export const employeeTaskRoute = async (providers, employee, tasks = [], policy 
 };
 
 export const backgroundTaskRoute = async (providers, policy = null) => {
-  const selectedPolicy = policy || await loadTaskRoutingPolicy();
-  const route = await selectTaskRoute(providers, { model: selectedPolicy.defaultModel }, {
-    policy: selectedPolicy,
-    unavailableMessage: `默认模型 ${selectedPolicy.defaultModel} 不可用：`,
-  });
-  return { ...route, reasoningEffort: route.reasoningEffort || selectedPolicy.reasoningEffort };
+  return selectTaskRoute(providers, {}, { policy });
 };
 
 export const routeForTask = (providers, employee, input, tasks) => input.modelProviderId || input.model

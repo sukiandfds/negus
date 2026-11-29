@@ -117,7 +117,7 @@ export async function extendEmployeeTasks(original, { stateRoot, registry, model
     if (!background && source.agentId === agentId && agentId) throw Object.assign(Error('不能派给自己'), { statusCode: 400 });
     if (agentId) registry.require(agentId);
     else if (source.source?.kind !== 'conversation' || !background) throw Object.assign(Error('执行员工不存在'), { statusCode: 400 });
-    const selection = await routeForTask(modelProviders, agentId ? registry.require(agentId) : null, input, kernel.list());
+    const selection = await routeForTask(modelProviders, null, input, kernel.list());
     const reasoningEffort = input.reasoningEffort || selection?.reasoningEffort || '';
     const conversationId = `handoff-${createHash('sha256').update(`${source.id}:${input.requestId}`).digest('hex').slice(0,32)}`;
     const handoff = { requestId: input.requestId, agentId, background, title: input.title, instructions: input.instructions,

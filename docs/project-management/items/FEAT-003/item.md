@@ -89,3 +89,91 @@ related: [FEAT-001, FEAT-002]
 ### 2026-11-20 新对话图片发送反馈
 
 用户在本次对话要求「创建新对话，然后附加图片，然后分别在上传时和上传完成后点击发送，看看乐观消息有没有立刻显示在对话框」，并要求「你修复，让别的助手验收找问题」。普通直接发送应在点击后同时显示文字和草稿图片预览；上传和新会话创建继续进行，服务器确认时仍显示同一条消息。上传失败时恢复原草稿供重发。验收从点击计时到图文首帧，并观察正式消息交接有无重复或短暂消失。
+
+<a id="chat-attachment-send-01"></a>
+
+## 对话框 → 发送附件
+
+**2026-11-29 当前定义与发布状态：** 错误位置统一按[系统提示需求表](../FEAT-001/对话框—系统提示.md)，不在气泡正文显示；下方 11-27 的“待确认”和气泡小字调查保留为当时记录。该展示修改已发布，未新增线上界面验收。
+
+- **序号：** CHAT-ATTACHMENT-SEND-01（FEAT-003）。本次样例只核查子项“附件已过期，请重新选择文件”。
+- **功能入口：** 普通单聊或员工主对话 → 输入框的“添加文件” → 选文件 → 点“发送”（有任务运行时为“插入发送”）。仅用同一输入框的“加入等候队列”分支对照提示位置。
+- **前端文件：** [ChatWorkspace.tsx](../../../../ui-feishu/src/components/ChatWorkspace.tsx#L156) 将 `prepareSend` / `sendMessage` / `queueMessage` 传给 [ConversationComposer.tsx](../../../../ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L420)；选档入口 [AttachmentDraft.tsx](../../../../ui-feishu/shared/features/attachments/components/AttachmentDraft.tsx#L15)，草稿与上传入口 [useAttachmentDraft.ts](../../../../ui-feishu/shared/features/attachments/hooks/useAttachmentDraft.ts#L71)、[attachmentApi.ts](../../../../ui-feishu/shared/features/attachments/data/attachmentApi.ts#L4)。
+- **用户原话：** “重点不是复现，而是看看目前涉及的触发代码，更相关其他涉及代码，有没有让这段报错提示的代码生效。”
+- **原话日期：** 2026-11-27，本次任务转述的用户澄清；明确本次凭源码核查可达性，无需造过期实测。未替代既有产品决定。
+- **产品预期体验：** 已确认：公网选文件即直传，仍可输入或移除；点发送即显示正文及草稿图片，确认后沿用同一气泡；上传失败可回到原草稿；本地入口点发送才保存。原件继续按本页 11 月 9 日和 11 月 20 日决定交付。按 [CHAT-BUBBLE-01](../FEAT-001/对话消息气泡内的状态提示.md)，正文气泡内不应附加提示；过期后应在哪个气泡外位置告知、是否沿用现有文案，待确认。
+- **产品逻辑流程：** 选文件 → 按入口选择公网直传或本地发送时上传 → 用户发送 → 电脑接收、校验和保存原件 → 按既有协议交给助手。普通对话运行中默认插入发送，显式选队列才入队；参见 [11 月 18 日发送决定](../FEAT-001/item.md#f001-696b7ed44)。取消跨配置发送保留草稿；明确失败后的内容、附件和失败原因保留规则见 [11 月 1 日决定](../FEAT-001/item.md#f001-540c4e6ae)，失败原因的保留不决定它的展示位置。
+- **涉及文件：** 前端发送与回执见 `useProjectConversations.ts`、`executionApi.ts`、`http.ts`、`useCodexExecution.ts`、`optimisticMessage.ts`、`useConversationSession.ts`、`ConversationView.tsx`；后端见 `remote-room-demo.mjs`、`system-routes.mjs`、`cos-attachments.mjs`、`media-service.mjs`、`conversation-message-routes.mjs`、`request-handler.mjs`。关键函数、行号及分支见下表。
+- **最后代码更新日期：** 2026-11-27，`39f0f61d` 调整发送前模型校验和后端运行前检查；过期判断本身为 2026-11-20 的 `93db32a5`，气泡失败小字的当前分支为 2026-11-23 的 `6d1573c2`。本次只补文档。
+- **助手检查代码评价：** 2026-11-27，核对 `develop@39f0f61d` 及当时工作区。**公网单聊直接发送：源码可生效**，真实控件能生成并保留符合条件的云附件编号，接收端 410 可传到气泡小字。**本地直传、已命中本地原件、未发出消息请求：到不了该过期分支**；模型切换失败和不确定回执等条件会挡住气泡小字。源码中的气泡位置与已确认的气泡展示定义不符。
+- **用户体验评价：** 2026-11-27，本次有核查范围澄清，无这句过期提示的用户体验记录。11 月 20 日用户反馈过公网附图点击发送的体验割裂，见[相关复盘](../../reviews/傻逼程序员表.md#L13)；[同日验证记录](updates.md#L55)中的真实 COS 群聊交付和公网普通新对话图片发送只支持正常上传、发送路径。11 月 27 日的[气泡截图](../FEAT-001/对话消息气泡内的状态提示.md)记录的是渠道错误。当前线上是否已实际显示这句过期提示，证据不足。
+
+### 子项：“附件已过期，请重新选择文件”源码证据
+
+| 核查步骤 | 函数与行号 | 本步如何影响提示 |
+| --- | --- | --- |
+| 1. 实际选择 | [AttachmentDraft.tsx:15–29](../../../../ui-feishu/shared/features/attachments/components/AttachmentDraft.tsx#L15) `AttachmentButton`；[ConversationComposer.tsx:420、495](../../../../ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L420)；[useAttachmentDraft.ts:39–68、71–91](../../../../ui-feishu/shared/features/attachments/hooks/useAttachmentDraft.ts#L39) `start`、`addFiles` | 文件控件的 `onChange` 进入 `addFiles`；最多 6 个、每个不超过 20 MiB。选中即启动上传任务；已存在的任务直接返回原 Promise。 |
+| 2. 是否走云附件 | [attachmentApi.ts:4–30](../../../../ui-feishu/shared/features/attachments/data/attachmentApi.ts#L4) `uploadAttachment`；[remote-room-demo.mjs:83](../../../../windows/scripts/remote-room-demo.mjs#L83)；[cos-attachments.mjs:10–23、39–47](../../../../windows/server/cos-attachments.mjs#L10) `loadCosAttachments`、`plan`；[system-routes.mjs:239–250](../../../../windows/server/routes/system-routes.mjs#L239) `createSystemRoutes` | HTTPS 且有 `crypto.subtle` 才会算 SHA-256 并请求上传计划；服务端加载 COS 且请求 `Origin` 精确匹配才签发含 `issued=Date.now()` 的 `cos.` 编号。浏览器 PUT 成功才交还该编号。HTTP、无加密 API 或计划返回 `direct: true` 时，等点击发送再 POST 到本机上传，返回本地编号。计划或 PUT 抛错不会自动改走本机。 |
+| 3. 上游能否交出过期编号 | [useAttachmentDraft.ts:30–44、57–69、93–98、124–145、153–178](../../../../ui-feishu/shared/features/attachments/hooks/useAttachmentDraft.ts#L39) `start`、`uploadAll`、`prepareMessageAttachments`；[ConversationComposer.tsx:277–296](../../../../ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L277) `submit` | 能：页面与该草稿仍保留时，PUT 可以在刚选文件时成功，超过 24 小时才点发送。`uploadAll` 复用已完成的上传任务，不查编号年龄也不重新签发；服务器拒绝发送后，`restoreFiles` 还会把已上传的 `MediaFile` 原样回填。关闭或卸载草稿会清理任务。签名 PUT 的时限约 15 分钟（`cos-attachments.mjs:26–28`），和已经成功 PUT 后的 24 小时接收门限是两件事。 |
+| 4. 是否真的发出消息请求 | [ConversationComposer.tsx:115–122、234–242、265–308、488–495](../../../../ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L234) `submit`；[useProjectConversations.ts:224–242、279–295、328–425、453–472](../../../../ui-feishu/shared/features/conversations/hooks/useProjectConversations.ts#L328) `prepareSend`、`sendDirectMessage`、`sendMessage`；[useCodexExecution.ts:157–182](../../../../ui-feishu/shared/features/execution/hooks/useCodexExecution.ts#L157)；[executionApi.ts:31–39](../../../../ui-feishu/shared/features/execution/data/executionApi.ts#L31) | 禁用、无内容、重复提交、未选中对话、发送准备被拒或跨配置取消都会挡在请求前；入队、`/goal` 走各自入口，编辑需先通过撤销检查。直接发送先建本地消息，等真实线程及上传，必要时提交模型设置，成功后用上传返回的 ID 请求 `POST /api/session/message`。线程创建或上传在 `finishUpload` 尚未完成时抛错，会移除本地气泡并回到输入区报错；模型准备拒绝也可能在请求前结束。 |
+| 5. 接收与提前返回 | [conversation-message-routes.mjs:48–65、88–106、127–150](../../../../windows/server/routes/conversation-message-routes.mjs#L48)；[cos-attachments.mjs:49–85](../../../../windows/server/cos-attachments.mjs#L49) `resolveIncoming`、`resolve`、`receive`；[media-service.mjs:217–226、299–304](../../../../windows/server/media-service.mjs#L299) `findUpload`、`resolveMany` | 路由先接收附件，随后才分普通发送、插入及员工发送。ID 去重并最多取 6 个；没有 `cos.` 直接查本地。云服务未配置、编号验签不通过会先拒绝；相同文件名和摘要命中已登记且仍在磁盘的原件则提前返回。因此必须是有效签名的云编号、本地未命中且 `Date.now() - issued > 86400000`，才抛 410 和目标原文。过期判断早于 COS GET；未过期才取回并校验保存（`media-service.mjs:193–207`）。 |
+| 6. 异常、HTTP 与回执 | [conversation-routes.mjs:108–115](../../../../windows/server/routes/conversation-routes.mjs#L108)；[request-handler.mjs:101–120](../../../../windows/server/request-handler.mjs#L101) `createRequestHandler`；[conversation-message-routes.mjs:153–175](../../../../windows/server/routes/conversation-message-routes.mjs#L153)；[http.ts:69–77](../../../../ui-feishu/shared/shared/api/http.ts#L69) `requestJson`；[useCodexExecution.ts:213–240](../../../../ui-feishu/shared/features/execution/hooks/useCodexExecution.ts#L213) `sendMessage` | 410 在 `submissionStore.begin`、`publishSubmitted` 和发送内层捕获之前抛出；外层返回 HTTP 410 和 JSON `error` 原文。这次首次提交没有服务端回执记录，查询返回 `unknown`。前端 POST 将原文作为 `Error`；查回执后，`unknown`（或回执查询失败）且请求未中止、异常不是 `TypeError` 时，仍返回 `failed` 和原文。若已有接受回执则按接受处理，失败回执可提供自己的原因；回执 pending、请求已中止或网络 `TypeError` 在没有失败回执时走不确定确认，先不写此提示。 |
+| 7. 写入和最终可见 | [useProjectConversations.ts:298–324、355–361、397–425、740–746](../../../../ui-feishu/shared/features/conversations/hooks/useProjectConversations.ts#L355) `updateDelivery`、`reconcileMessage`；[optimisticMessage.ts:49–51](../../../../ui-feishu/shared/features/conversations/state/optimisticMessage.ts#L49) `deliveryPatch`；[useConversationSession.ts:103–104](../../../../ui-feishu/shared/features/conversations/hooks/useConversationSession.ts#L103)；[ConversationView.tsx:91–111、147–153、380–389](../../../../ui-feishu/shared/features/conversations/components/ConversationView.tsx#L106) `Message` | 确定失败时按本地消息 ID 写入 `deliveryState=failed` 和 `deliveryError`；本句不符合占用分类。消息页实际渲染此消息，且不是执行占位、`modelSwitchState !== "failed"`，就显示为正文下方的小字。仍在切换的状态可被 [settleSwitch](../../../../ui-feishu/shared/features/conversations/model/providerSwitch.ts#L5) 置为失败并隐藏小字；已被接受事件处理的提交不再打失败补丁。失败后输入框恢复已上传附件和文字；[原消息重试](../../../../ui-feishu/shared/features/conversations/hooks/useProjectConversations.ts#L443)也沿用原附件 ID，未命中本地时重试本身不会刷新过期编号。 |
+| 8. 同一错误的其他入口或位置 | [follow-up-queue-routes.mjs:25–39、54–60](../../../../windows/server/routes/follow-up-queue-routes.mjs#L25)；[useFollowUpQueue.ts:21–41、49–66](../../../../ui-feishu/shared/features/conversations/hooks/useFollowUpQueue.ts#L21) `run`、`enqueue`；[ChatWorkspace.tsx:134–142](../../../../ui-feishu/src/components/ChatWorkspace.tsx#L134)；[system-routes.mjs:252–259](../../../../windows/server/routes/system-routes.mjs#L252) | 显式入队也先解析云附件：过期则不入队，清除临时队列项，同一对话的当前请求可在队列区域显示错误，不写直接发送的 `deliveryError`。读取云附件预览或下载也可进入同一接收函数：若提前取回并保存成功，后来发送会命中本地而跳过过期判断；读取失败本身没有写入消息发送状态的路径。正常图片草稿、发送缩略图优先用[本地预览](../../../../ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L64)，所以预览并不必然提前下载。 |
+
+**执行详情也有展示门槛。** [useCodexExecution.ts:14–28、220–234](../../../../ui-feishu/shared/features/execution/hooks/useCodexExecution.ts#L220) 在执行状态版本仍匹配时也写入 `detail`。空闲发送失败以 `idleStatus` 为底，既没有开始时间也没有 notices；[executionHandoff.ts:4–7](../../../../ui-feishu/shared/features/conversations/state/executionHandoff.ts#L4) 因此不显示工作过程。运行中插入确定失败只更新 detail、保留原阶段；[ExecutionTimeline.tsx:44–47、96](../../../../ui-feishu/shared/features/execution/components/ExecutionTimeline.tsx#L44) 只有终止异常状态才从 detail 生成提示。执行详情因此不是气泡小字被抑制时必定可见的替代入口。
+
+**本次审核终点：** 从“添加文件”核对到点击“发送”后是否能显示这句原文；以各分支的可达性和最终渲染条件为证据。核对了两张复盘表中的公网附图、从点击发送一路查结果和气泡范围案例（含 BUBBLE-20261127-01）。无产品代码改动，本次未造过期附件、未发布。
+
+<a id="chat-attachment-receive-failures"></a>
+
+### 2026-11-27 补充核查：发送附件的其余接收失败
+
+沿用上面十一项原话、产品定义和[真实选择／上传／发送链路](#chat-attachment-send-01)。本次扩展的是源码证据，过期子项沿用已验收样例。**最后代码更新：** 下列 COS 接收条件见 2026-11-20 `93db32a5`；消费它的发送显示分支见各操作。**助手检查代码评价（2026-11-27）：** 下表。**用户体验评价（2026-11-27）：** 无下列三句的当期线上体验反馈；历史正常上传的证据不能替代这些失败场景。
+
+| 子项 | 上游、条件与结论 |
+| --- | --- |
+| “电脑未配置云附件接收服务” | [resolveIncoming:78–85](../../../../windows/server/cos-attachments.mjs#L78) 在收到 `cos.` ID、而启动时 [loadCosAttachments:10–18](../../../../windows/server/cos-attachments.mjs#L10) 因缺配置得到 null 时先抛 503。**同一未配置服务的正常新选档被挡住**：上传计划直接返回 `direct: true`，只产生本机 ID。**旧草稿可生效**：早先计划和 PUT 在 COS 启用时完成，页面保留该编号，后来接收请求由无 COS 的新服务处理。没有配置变化后的线上体验证据。 |
+| “附件编号无效” | [plan:39–47、receive:49–53](../../../../windows/server/cos-attachments.mjs#L39) 计划签发、浏览器只在 PUT 成功后原样交回编号，格式或签名不符抛 400 并早于过期／本地命中。**正常同一配置被挡住**；若先前保留的是旧签名，但后端使用另一签名配置接收，真实草稿仍能触发。无旧草稿配合变化的线上证据。 |
+| “电脑取回附件失败，请重试发送” | [receive:54–69](../../../../windows/server/cos-attachments.mjs#L54)：验签通过、未命中本地、未超过过期门限时才 GET。**可生效**：真实 PUT 曾成功，但后续对象不可取、GET 非 2xx 或 `content-length` 与签发大小不同。GET 自身抛出的超时／网络异常不经过此固定句；后续 [media.upload:193–214](../../../../windows/server/media-service.mjs#L193) 内容摘要错误也走自己的异常。云端 PUT 阶段失败只到上传反馈，未产生发送所需 ID。 |
+
+单聊 POST 接收在登记回执前抛出，按[单聊传播与显示门槛](../FEAT-001/发送与历史的失败提示.md#chat-send-failure-01)可写气泡；队列在入队前抛出，只走[队列区域](../FEAT-001/发送与历史的失败提示.md#chat-queue-dispatch-01)；群聊在保存人类消息前抛出，由[群聊发送](../FEAT-002/item.md#group-send-failure-01)的本地失败行及输入区承接。目标附件走 [Goal 自己的反馈](../FEAT-018/item.md#goal-set-feedback-01)。取回预览失败不写发送状态；见上方样例。动态接收异常沿同一接口传播，仍受各操作的回执、线程和渲染门槛约束。
+
+<a id="chat-attachment-card-01"></a>
+
+## 消息页（或“对话文件”）→ 查看已发送附件卡
+
+- **序号：** CHAT-ATTACHMENT-CARD-01（FEAT-003 附件展示补充）。
+- **功能入口：** 从“添加文件”发送实际文件，随后在该消息或“对话文件”看附件卡；桌面悬停可看到原生 title。
+- **前端文件：** [ConversationComposer.tsx:277–308、420](../../../../ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L277)、[ChatWorkspace.tsx:151](../../../../ui-feishu/src/components/ChatWorkspace.tsx#L151)、[ContentRenderer.tsx:262–341](../../../../ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L262) 的 `Block` 和 `ContentRenderer`。
+- **用户原话：** 本页 2026-11-09 原始文件传递：“可以接受到我的服务器端，再对其进行分析。你理解吗？而不是直接提取内容”（节录）；提示范围按 [CHAT-BUBBLE-01](../FEAT-001/对话消息气泡内的状态提示.md#bubble-source-audit)。
+- **原话日期：** 2026-11-09、2026-11-27。
+- **产品预期体验：** 保存并交付原文件，附件正文、文件名与下载入口照常；气泡内附加提示遵守 CHAT-BUBBLE-01。是否另有位置保留附件检查信息、是否对“对话文件”页另行展示待确认。四种固定小字为源码观察。
+- **产品逻辑流程：** 选文件、发送，原件交模型按需要读取；阅读时保持附件的正文类型、原件链接及下载。上传扫描的状态既不证明助手已读，也不是消息送达反馈。
+- **涉及文件：** [attachment-content-service.mjs:57–98](../../../../windows/server/attachment-content-service.mjs#L57)、[media-service.mjs:136–214](../../../../windows/server/media-service.mjs#L136)、[optimisticMessage.ts:13–24](../../../../ui-feishu/shared/features/conversations/state/optimisticMessage.ts#L13)、[content-blocks.mjs:134–142、226–244](../../../../windows/server/content-blocks.mjs#L134)，以及下述传递分支。
+- **最后代码更新日期：** 检查服务最后提交 2026-08-10 `2e07ffb`；相邻媒体与发送预览路径最后更新 2026-11-20 `0a9ed5a`。本轮只记录。
+- **助手检查代码评价：** 2026-11-27，四个状态由真实上传检测产生；是否进小字取决于媒体类型、产生时是否为本机元数据、历史重建是否仍能取到状态。
+- **用户体验评价：** 2026-11-27，无四种小字的独立线上体验证据；先前附件交付验收只证明原件路径与预览。
+
+**数据如何到卡片。** [真实附件入口](#chat-attachment-send-01) → 本机 `POST /api/uploads` 或 COS 取回 → [media.upload:193–214](../../../../windows/server/media-service.mjs#L193) 读字节、保存、调用 `inspect`，将 `status/error` 写为 `readStatus/readError` 并公开。直接本地上传返回带状态的 MediaFile，`finishUpload` 更新本地乐观 blocks；[messageContentBlocks:13–24](../../../../ui-feishu/shared/features/conversations/state/optimisticMessage.ts#L13) 按 MIME 选渲染类型。COS 浏览器得到的 plan.file 无这些字段；服务端取回后才有，单聊 [publicAttachment:7–15](../../../../windows/server/routes/conversation-routes.mjs#L7) 与 [publishSubmitted:93](../../../../windows/server/routes/conversation-message-routes.mjs#L93) 会带给其他监听页面。发送页面 [useProjectConversations.ts:750–761](../../../../ui-feishu/shared/features/conversations/hooks/useProjectConversations.ts#L750) 先只更新时间，再尝试同 ID add；[conversationStore.ts:362–367](../../../../ui-feishu/shared/features/conversations/state/conversationStore.ts#L362) 已有同 ID 或提交号会跳过 add，因此发送端乐观卡不靠 SSE 补状态。队列 [publicAttachment:6–12](../../../../windows/server/routes/follow-up-queue-routes.mjs#L6) 和群聊 [送入仓库:234–244](../../../../windows/server/routes/group-routes.mjs#L234) 会去掉该字段；本地上传时的群聊／队列待发送草稿可短暂有它，正式消息或队列项不靠这些接口带回。
+
+| 子项 | 上游能否产生，最终能否显示 |
+| --- | --- |
+| “已读取” | **可生效**：已保存非空 Markdown／文本符合扩展名及大小、内容检查，或 DOCX 解析有正文；[inspect:84–90](../../../../windows/server/attachment-content-service.mjs#L84) 返回 ready。普通文件卡可见，表示 Negus 附件检查读到了文本；[inputFromAttachments:186–209](../../../../windows/server/app-server-conversation-store.mjs#L186) 仍只给普通文件引用，不将检查生成的正文拼给助手。 |
+| “原生附件” | **生产者可生效，常规即时渲染被挡住**：[inspect:69–76](../../../../windows/server/attachment-content-service.mjs#L69) 按原生扩展名或 image MIME 设 native；常见图/音/视频 MIME 由前端输出 image/audio/video，`Block:269–280` 提前返回，故不显示小字。**历史有条件可生效**：普通视频可由 `inputFromAttachments` 以文件引用写入原生历史（它只排除图、音），旧记录复原时 [userBlocksFromContent:238–243](../../../../windows/server/content-blocks.mjs#L238) 明确生成 file block；同进程此前已检查且 `register` 命中带 native 的原媒体元数据时，就会进入文件卡小字。 |
+| “暂未解析” | **可生效**：例如普通 PDF 或 ZIP 通过上传，但扩展名不在检查的文本、DOCX、原生集合；[inspect:78–81](../../../../windows/server/attachment-content-service.mjs#L78) 返回 unsupported，文件卡显示，悬停为检查理由。附件仍可按普通文件引用交给助手。 |
+| “读取失败” | **可生效**：文件先成功上传，检查时空正文、超出检查上限、非可读文本、DOCX 解析失败、或检查文件状态异常时返回 failed [readText:50–54、inspect:58–67、84–94](../../../../windows/server/attachment-content-service.mjs#L50)。例如小于上传上限但超过 8 MiB 的文本能到这里；上传过早失败没有这张状态卡。`path.resolve("")` 也会返回当前目录，所以不能用“附件路径为空”的固定分支证明正常上传可达，实际会先走 stat／文件判断。 |
+
+**重开和悬停。** [mediaBlock、userBlocksFromContent](../../../../windows/server/content-blocks.mjs#L226) 从历史文件引用重新调用 `registerMedia`；[media-service.mjs:136–186](../../../../windows/server/media-service.mjs#L136) 仅在同 ID、签名和 MIME 匹配缓存时可复用已检查状态；重启 `restoreUploads`、登记新媒体不重新检查，缺字段时无小字。模型失败账本 [messageAttachments:29–35](../../../../windows/server/model-execution-records.mjs#L29) 不保留检查状态或错误，补出的发送失败记录也不是附件小字来源。[ContentRenderer:282–299](../../../../ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L282) 须实际进入普通文件分支且匹配四种 readStatus 才渲染 `<small>`；同一元素的 title 优先用动态 readError，否则用状态文案。展开图片、音频、视频或无状态时没有该悬停元素；这些路径和 `deliveryError` 独立。
+
+<a id="content-preview"></a>
+
+### 消息列表摘要、输入框预览、对话正文（CONTENT-PREVIEW-01，2026-11-30）
+
+| 操作入口 | 当前有效定义 | 界面文件 |
+|---|---|---|
+| 在消息列表看最新消息 | 保留正文、链接标题及按顺序出现的 [图片]、[文件] 文件名、[代码块]；转换后才截断。 | ConversationRows.tsx、taskNotice.ts |
+| 引用、附图或选文件后看输入框 | 引用显示可读预览，实际引用不因显示而改写；选中的附件继续使用上方现有预览区。代码在编辑时保留原文和缩进。 | QuoteDraft.tsx、ConversationComposer.tsx、AttachmentDraft.tsx |
+| 发送后看对话正文 | 使用原链接、图片、文件卡及已有 Markdown 代码渲染；带标题的任务链接可打开。 | ContentRenderer.tsx |
+
+用户原话：“图片对应图片，然后文件也对应文件，然后甚至我觉得代码块也可以对应代码块。”“这个位置就是我们的文件预览区。”11-30 确认先不做富文本代码编辑器。本条补充列表最新摘要及附件展示，不替代原始文件传递和已有摘要优先级。共用涉及文件：windows/server/content-blocks.mjs（消息内容块）、windows/server/content-preview.mjs（可读文本和文件名称）；最后代码更新、助手验收与用户体验分别记录在 updates.md。

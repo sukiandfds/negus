@@ -184,7 +184,7 @@ export const createConversationService = ({ primary, fallback, contentVersionSto
     createSession: (...args) => primary.createSession(...args),
     renameSession: (...args) => primary.renameSession(...args),
     findSession,
-    createCopy: (_ownerId, id, copySource) => primary.createFromProvider(id, "", { copySource }),
+    createCopy: (_ownerId, id, copySource) => primary.createReadOnlyCopy(id, copySource),
     copyHistory: async id => {
       const history = await primary.getCopySource(id);
       const messages = await supplementalMessages?.list(id) || [];

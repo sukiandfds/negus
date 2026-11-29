@@ -10,7 +10,7 @@ import { ModelCatalogFeedback } from './ModelCatalogFeedback';
 import { refreshConfiguredModels, refreshModelCatalog, type CatalogResult } from '../data/modelCatalogRefresh';
 import type { CodexModel } from '../model/types';
 
-export type Channel = { owner?: "shared" | "native" | "builtin"; codexInUse?: boolean; hasCredential?: boolean; configured?: boolean; reasoningEffort?: string; sharedConfigId?: string; id: string; name: string; baseUrl?: string; model?: string; availableModel?: string; multiplier?: string; editable: boolean; switchable?: boolean; priceRatio?: number; priceGroup?: string; modelKey?: string; isCurrent?: boolean };
+export type Channel = { owner?: "shared" | "native" | "builtin"; codexInUse?: boolean; hasCredential?: boolean; configured?: boolean; reasoningEffort?: string; id: string; name: string; baseUrl?: string; model?: string; availableModel?: string; multiplier?: string; editable: boolean; switchable?: boolean; priceRatio?: number; priceGroup?: string; modelKey?: string; isCurrent?: boolean };
 const channelCacheKey = 'negus-model-channels-v2';
 const validChannels = (value: unknown): value is Channel[] => Array.isArray(value)
   && value.every((entry) => Boolean(entry) && typeof entry === 'object'
@@ -19,11 +19,6 @@ type ChannelList = { channels: Channel[]; pricing?: Record<string, number> };
 const channelCatalog = createCachedResource<ChannelList>(channelCacheKey + ':metadata', (value): value is ChannelList =>
   Boolean(value) && validChannels((value as ChannelList).channels),
   (next, previous) => ({ ...next, pricing: next.pricing || previous?.pricing }));
-export const canonicalChannelId = (id: string) => {
-  const rows = channelCatalog.getSnapshot().data?.channels || [];
-  const linked = rows.find(row => row.codexInUse)?.id || rows.find(row => row.id === "current")?.sharedConfigId;
-  return id === "current" && linked ? "ccswitch_" + linked : id;
-};
 let channelRevalidated = false;
 const refreshChannels = (force = false) => {
   return channelCatalog.refresh(async () => {
@@ -41,12 +36,12 @@ export const readChannels = (force = false) => {
   return refreshChannels(force);
 };
 export const buildBuiltInChannels = (models: CodexModel[], currentModel: string, channels: Channel[] = []): Channel[] => [...new Set(models.map((entry) => entry.modelProviderId || 'current'))]
-  .filter((id) => !id.startsWith('ccswitch_'))
+  .filter((id) => id !== 'current' && !id.startsWith('ccswitch_'))
   .flatMap((id) => {
     const available = models.filter((entry) => (entry.modelProviderId || 'current') === id && entry.available !== false);
     const model = available.find((entry) => entry.model === currentModel) || available.find((entry) => entry.isDefault) || available[0];
     const pricing = channels.find((entry) => entry.id === id);
-    return model ? [{ configured: pricing?.configured, reasoningEffort: pricing?.reasoningEffort, sharedConfigId: pricing?.sharedConfigId, baseUrl: pricing?.baseUrl, priceRatio: pricing?.priceRatio, priceGroup: pricing?.priceGroup, multiplier: pricing?.multiplier, id, name: model.providerDisplayName || (id === 'current' ? '当前运行配置' : id),
+    return model ? [{ configured: pricing?.configured, reasoningEffort: pricing?.reasoningEffort, baseUrl: pricing?.baseUrl, priceRatio: pricing?.priceRatio, priceGroup: pricing?.priceGroup, multiplier: pricing?.multiplier, id, name: model.providerDisplayName || id,
       model: pricing?.model || model.model, availableModel: model.model, modelKey: model.model, editable: false, switchable: true }] : [];
   });
 
@@ -66,8 +61,7 @@ export function useChannelCatalog(models: CodexModel[], currentModel: string, ac
     window.addEventListener('negus-channels-updated', refresh);
     return () => window.removeEventListener('negus-channels-updated', refresh);
   }, [active]);
-  const currentLink = channels.find(c => c.id === 'current')?.sharedConfigId;
-  const sharedChannels = channels.filter((entry) => !entry.modelKey && entry.id !== currentLink).map((entry) => {
+  const sharedChannels = channels.filter((entry) => !entry.modelKey && entry.id !== 'current').map((entry) => {
     const providerId = channelProviderId(entry);
     const available = models.filter((model) => model.available !== false && (model.modelProviderId || 'current') === providerId);
     const model = available.find((item) => item.model === currentModel)
@@ -75,24 +69,23 @@ export function useChannelCatalog(models: CodexModel[], currentModel: string, ac
       || available.find((item) => item.isDefault) || available[0];
     return { ...entry, availableModel: model?.model };
   });
-  const canonical = canonicalChannelId;
   const managed = channels.some(entry => entry.owner);
-  const allChannels = managed ? channels.map(entry => {
+  const allChannels = managed ? channels.filter(entry => entry.id !== 'current').map(entry => {
     const id = channelProviderId(entry);
-    const available = models.filter(model => model.available !== false && canonical(model.modelProviderId || 'current') === canonical(id));
+    const available = models.filter(model => model.available !== false && (model.modelProviderId || 'current') === id);
     const preferred = available.find(model => model.model.split('::').at(-1) === entry.model)
       || available.find(model => model.isDefault) || available[0];
     return { ...entry, availableModel: preferred?.model };
   }) : [...builtInChannels, ...sharedChannels];
-  const archived = defaults.archivedProviderIds.map(canonical);
-  const managementChannels = allChannels.filter(entry => entry.switchable !== false && !archived.includes(canonical(channelProviderId(entry))) && (entry.availableModel || entry.configured));
+  const archived = defaults.archivedProviderIds;
+  const managementChannels = allChannels.filter(entry => entry.switchable !== false && !archived.includes(channelProviderId(entry)) && (entry.availableModel || entry.configured));
   const channelOptions = managementChannels.filter(entry => entry.availableModel);
-  return { channels, managementChannels, channelOptions, load, canonical, managed, defaults };
+  return { channels, managementChannels, channelOptions, load, managed, defaults };
 }
 
 export function ChannelManager({ onClose, currentModel, models }: { onClose: () => void; currentModel: string; models: CodexModel[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { channels, managementChannels, load, canonical, managed, defaults } = useChannelCatalog(models, currentModel);
+  const { channels, managementChannels, load, managed, defaults } = useChannelCatalog(models, currentModel);
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState('');
   const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 });
@@ -120,13 +113,12 @@ export function ChannelManager({ onClose, currentModel, models }: { onClose: () 
   const [emptyResults, setEmptyResults] = useState<CatalogResult[]>([]);
   const [notice, setNotice] = useState('');
   const dirty = editing && !testing && JSON.stringify(draft) !== initial;
-  const defaultDirty = Boolean(pendingDefault && canonical(channelProviderId(pendingDefault)) !== canonical(defaults.providerId));
+  const defaultDirty = Boolean(pendingDefault && channelProviderId(pendingDefault) !== defaults.providerId);
   const currentProvider = providerIdForModel(models, currentModel);
-  const currentLink = channels.find(c => c.id === 'current')?.sharedConfigId;
-  const matches = (entry: Channel, id: string) => canonical(channelProviderId(entry)) === canonical(id);
+  const matches = (entry: Channel, id: string) => channelProviderId(entry) === id;
   const selectedEntry = channels.find(c => c.id === draft.id);
   const protectedEntry = Boolean(draft.id && (selectedEntry?.codexInUse || selectedEntry?.isCurrent || selectedEntry?.editable === false));
-  const draftProvider = draft.id ? 'ccswitch_' + draft.id : draft.sourceId === 'current' ? 'current' : 'ccswitch_' + draft.sourceId;
+  const draftProvider = draft.id ? 'ccswitch_' + draft.id : 'ccswitch_' + draft.sourceId;
   const sourceChannel = channels.find(channel => channel.id === (draft.id || draft.sourceId));
   const sameEndpoint = sourceChannel?.baseUrl?.replace(/\/$/u, '') === draft.baseUrl.replace(/\/$/u, '');
   const discoveredEfforts = capabilities.find(m => m.model === draft.model)?.supportedReasoningEfforts;
@@ -143,11 +135,9 @@ export function ChannelManager({ onClose, currentModel, models }: { onClose: () 
   }, [dirty, defaultDirty]);
   useEffect(() => { setChoices([]); setCapabilities([]); if (editing) setNotice(''); }, [draft.baseUrl, draft.apiKey, draft.keyMode, draft.sourceId, draft.id]);
   useEffect(() => { if (editing) setNotice(''); }, [testModel, draft.model]);
-  const open = (entry?: Channel, copy = false, test = false) => {
+  const open = (source?: Channel, copy = false, test = false) => {
     if (!confirmLeave()) return;
     setMenu(''); resetFeedback(); setPendingDefault(null);
-    const linked = entry?.id === 'current' && currentLink ? channels.find(c => c.id === currentLink) : entry;
-    const source = linked || entry;
     const next = {
       ...empty, id: copy ? '' : source?.modelKey || (source?.owner && source.owner !== 'shared') ? '' : source?.id || '',
       sourceId: copy || source?.modelKey || (source?.owner && source.owner !== 'shared') ? source?.id || '' : '',
@@ -204,8 +194,7 @@ export function ChannelManager({ onClose, currentModel, models }: { onClose: () 
     if (!window.confirm('删除「' + entry.name + '」？')) return;
     setBusy(true); resetFeedback();
     try {
-      const id = entry.id === 'current' ? currentLink : entry.id;
-      await postJson('/api/model-channels', { action: 'delete', id });
+      await postJson('/api/model-channels', { action: 'delete', id: entry.id });
       await load(true); await refreshModelDefaults();
       window.dispatchEvent(new CustomEvent('negus-channels-updated'));
       setNotice('已删除');
@@ -237,11 +226,10 @@ export function ChannelManager({ onClose, currentModel, models }: { onClose: () 
     {!editing ? <div className={styles.channels}>{managementChannels.map(entry => {
       const active = Boolean(currentModel) && matches(entry, currentProvider);
       const isDefault = matches(entry, pendingDefault ? channelProviderId(pendingDefault) : defaults.providerId);
-      const linked = entry.id === 'current' ? channels.find(c => c.id === currentLink) : entry;
       return <div key={entry.id} className={styles.channel} >
         <div className={styles.channelInfo}><div className={styles.nameRow}><strong>{entry.name}</strong>
           {entry.owner === 'builtin' ? <span className={styles.badge}>Negus 内建</span> : null}
-          {entry.codexInUse ? <span className={styles.badge}>ccswitch供codex使用中</span> : linked?.isCurrent ? <span className={styles.badge}>CC Switch 占用中</span> : null}
+          {entry.codexInUse ? <span className={styles.badge}>ccswitch供codex使用中</span> : entry.isCurrent ? <span className={styles.badge}>CC Switch 占用中</span> : null}
           {isDefault ? <span className={styles.badge}>默认配置</span> : null}</div>
           <small>{entry.availableModel?.split('::').at(-1) || '无可用模型'}</small></div>
         {entry.priceRatio !== undefined ? <span className={styles.ratio} title={entry.priceGroup}>{entry.priceRatio.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 20 })}×</span> : null}
@@ -252,7 +240,7 @@ export function ChannelManager({ onClose, currentModel, models }: { onClose: () 
             <button role="menuitem" onClick={() => open(entry, true)}>复制</button>
             <button role="menuitem" disabled={managed && !entry.availableModel} onClick={() => setDefault(entry)}>设为默认</button>
             <button role="menuitem" onClick={() => open(entry, false, true)}>测试配置</button>
-            <button role="menuitem" className={styles.danger} disabled={active || linked?.codexInUse || linked?.isCurrent || !linked || Boolean(linked.modelKey) || Boolean(entry.owner && entry.owner !== 'shared')} title={active || linked?.isCurrent ? '正在使用的配置暂不删除' : undefined} onClick={() => void remove(entry)}>删除</button>
+            <button role="menuitem" className={styles.danger} disabled={active || entry.codexInUse || entry.isCurrent || Boolean(entry.modelKey) || Boolean(entry.owner && entry.owner !== 'shared')} title={active || entry.isCurrent ? '正在使用的配置暂不删除' : undefined} onClick={() => void remove(entry)}>删除</button>
           </div> : null}
         </div>
       </div>;

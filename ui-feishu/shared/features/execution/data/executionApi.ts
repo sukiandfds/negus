@@ -29,9 +29,9 @@ interface InterruptResult {
 }
 
 export const executionApi = {
-  sendMessage: (threadId: string, text: string, attachmentIds: string[] = [], submissionId = "", signal?: AbortSignal, conversationId = currentConversationId()) => postJson<SendMessageResult>(
+  sendMessage: (threadId: string, text: string, attachmentIds: string[] = [], submissionId = "", signal?: AbortSignal, conversationId = currentConversationId(), retryUnaccepted = false) => postJson<SendMessageResult>(
     "/api/session/message",
-    withConversation({ threadId, text, attachmentIds, submissionId }, conversationId),
+    withConversation({ threadId, text, attachmentIds, submissionId, ...(retryUnaccepted && { retryUnaccepted }) }, conversationId),
     signal,
   ),
   submissionStatus: (threadId: string, submissionId: string, signal?: AbortSignal, conversationId = currentConversationId()) => fetchJson<SubmissionStatusResult>(

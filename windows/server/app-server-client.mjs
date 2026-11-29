@@ -327,8 +327,12 @@ export const createAppServerClient = ({
     });
   };
 
-  const requestRaw = (method, params = {}, timeoutMs = requestTimeoutMs) => {
-    start();
+  const requestRaw = (method, params = {}, timeoutMs = requestTimeoutMs, runningChild) => {
+    if (runningChild) {
+      if (child !== runningChild || child.killed || child.exitCode !== null || restartPromise) {
+        throw new Error("Codex app-server instance changed");
+      }
+    } else start();
     return new Promise((resolve, reject) => {
       const id = nextId++;
       const timer = setTimeout(() => {
@@ -337,7 +341,12 @@ export const createAppServerClient = ({
       }, timeoutMs);
       timer.unref?.();
       pending.set(id, { resolve, reject, timer });
-      writeMessage({ method, id, params });
+      try { writeMessage({ method, id, params }); }
+      catch (error) {
+        clearTimeout(timer);
+        pending.delete(id);
+        reject(error);
+      }
     });
   };
 
@@ -361,6 +370,26 @@ export const createAppServerClient = ({
     await initialize();
     return promptContext.send(method, params, (method, params) => requestWithNeutralIdentity(method, params,
       (method, params) => requestRaw(method, executionParams(method, params), options.timeoutMs), neutralThreads));
+  };
+
+  // Query only the process already attached to this client. A read must not
+  // start a replacement process (or trip the recovery path used by probe).
+  const listLoadedThreadIds = async () => {
+    const runningChild = child, initialized = initializePromise;
+    if (!runningChild || !initialized || restartPromise) return [];
+    await initialized;
+    const ids = [];
+    const seen = new Set();
+    let cursor = null;
+    do {
+      const page = await requestRaw("thread/loaded/list", cursor ? { cursor } : {}, 2000, runningChild);
+      if (!Array.isArray(page?.data) || child !== runningChild || restartPromise) return [];
+      ids.push(...page.data.filter(id => typeof id === "string" && id));
+      cursor = page.nextCursor;
+      if (cursor && (typeof cursor !== "string" || seen.has(cursor))) return [];
+      if (cursor) seen.add(cursor);
+    } while (cursor);
+    return ids;
   };
 
   const restart = (reason = "health check failed", threadId = "") => {
@@ -446,7 +475,7 @@ export const createAppServerClient = ({
   };
 
   return {
-    request, probe, restart, subscribe, subscribeHealth,
+    request, probe, restart, subscribe, subscribeHealth, listLoadedThreadIds,
     getPendingUserInput, respondToUserInput, close,
   };
 };

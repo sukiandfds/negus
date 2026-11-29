@@ -69,9 +69,11 @@ test('普通对话：当前助手写草稿，完成后才发布；续谈、无�
  const {createAppServerConversationStore}=await import('../server/app-server-conversation-store.mjs');
  const {readTopics}=await import('../server/status-panel/topics.mjs');
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'panel-topics'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
- let emit,turn=0,context;
+ const listeners=new Set();
+ const emit=event=>{for(const listen of listeners)listen(event);};
+ let turn=0,context;
  const changed=[];
- const client={subscribe:fn=>(emit=fn,()=>{}),close(){},request:async(method,p)=>{
+ const client={subscribe:fn=>(listeners.add(fn),()=>listeners.delete(fn)),close(){},request:async(method,p)=>{
    if(method==='turn/start'){context={...JSON.parse(p.additionalContext['negus.topics'].value),...JSON.parse(p.additionalContext['negus.topicRecall'].value)};
      assert.match(context.记录要求,/同话题沿用已有 id/);return {turn:{id:String(++turn)}};}
    return {thread:{id:'a',cwd:root,turns:[]}};
@@ -81,14 +83,31 @@ test('普通对话：当前助手写草稿，完成后才发布；续谈、无�
  const send=()=>store.sendMessage('a','继续');const end=status=>emit({method:'turn/completed',params:{threadId:'a',turn:{id:String(turn),status}}});
  const note=async(id,title,summary)=>{await fs.mkdir(path.dirname(context.本轮话题草稿路径),{recursive:true});await fs.writeFile(context.本轮话题草稿路径,JSON.stringify({id,title,mainline:'统一对话体验',summary}));};
  await send();await note('','置顶','正在验证');assert.deepEqual(await readTopics(root,'a'),[]);end('completed');
- await send();assert.equal(context.当前主线,'统一对话体验');const id=context.最近话题[0].id;
- await note(id,'置顶','跨设备验证通过');end('completed');await send();assert.equal(context.最近话题.length,1);assert.equal(context.最近话题[0].summary,'跨设备验证通过');
+ await send();assert.equal(context.最近话题,undefined);assert.equal(context.当前主线,undefined);
+ const lookup=()=>fs.readFile(context.已有话题路径,'utf8').then(JSON.parse);const id=(await lookup())[0].id;
+ await note(id,'置顶','跨设备验证通过');end('completed');await send();assert.equal((await lookup()).length,1);assert.equal((await lookup())[0].summary,'跨设备验证通过');
  end('completed');await send();await note('','噪声','中断');end('interrupted');await send();await note('','模型','保留配置');end('completed');
- await send();assert.deepEqual(context.最近话题.map(r=>r.title),['模型','置顶']);assert.deepEqual(changed,['a','a','a']);
+ await send();assert.deepEqual((await lookup()).map(r=>r.title),['模型','置顶']);assert.deepEqual(changed,['a','a','a']);
  assert.deepEqual(await readTopics(root,'b'),[]);
  let body;await statusPanelRoute({projectRoot:root,authorizeAgentThread:async()=>null})({method:'GET'},{writeHead(){},end(v){body=JSON.parse(v)}},new URL('http://localhost/api/session/status-panel?threadId=a&section=topics&delta=1'));
- assert.deepEqual(body.order,context.最近话题.map(r=>r.id));
+ assert.deepEqual(body.order,(await lookup()).map(r=>r.id));
  await fs.writeFile(context.本轮话题草稿路径,JSON.stringify(['复制确认','占用提示'].map(title=>({id:'',title,summary:title+'验收',mainline:'对话操作'}))));
  end('completed');await send();const rows=await readTopics(root,'a');
  assert.equal(new Set(rows.map(r=>r.id)).size,4);assert.deepEqual(rows.slice(0,2).map(r=>[r.title,r.turnIds]),[['复制确认',[String(turn-1)]],['占用提示',[String(turn-1)]]]);end('completed');
+ await send();
+ const entry={id,title:'置顶',summary:'跨设备验证通过',mainline:'统一对话体验',confirmed:true,stage:'分析',requirement:'FEAT-001#model'};
+ const write=()=>fs.writeFile(context.本轮话题草稿路径,JSON.stringify(entry));
+ const checkpoint=async()=>{
+   const count=changed.length;await write();emit({method:'item/completed',params:{threadId:'a',turnId:String(turn),item:{type:'commandExecution'}}});
+   for(let i=0;i<100 && changed.length===count;i++)await new Promise(r=>setTimeout(r,5));
+   assert.ok(changed.length>count);return (await readTopics(root,'a'))[0];
+ };
+ assert.equal((await checkpoint()).id,id);
+ entry.actions=[{kind:'change',text:'保留配置',ref:'a.mjs:restore'}];await checkpoint();
+ entry.actions.push({kind:'change',text:'显示配置',ref:'b.tsx:render'},{kind:'commit',text:'保留并显示配置',ref:'abc1234'});
+ assert.equal((await checkpoint()).actions.length,3);
+ end('interrupted');await send();
+ assert.equal((await lookup())[0].stage,'分析');assert.equal((await lookup())[0].requirement,'FEAT-001#model');
+ const saved=await readTopics(root,'a');assert.equal(saved.filter(r=>r.id===id).length,1);assert.equal(saved[0].actions.length,3);
+ end('completed');
 });

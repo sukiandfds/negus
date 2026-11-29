@@ -4,11 +4,91 @@ import fs from 'node:fs/promises';
 import { removeTransferredThread, setTransferredProvider } from './provider-transfer.mjs';
 import { latestRolloutFile } from './rollout-file.mjs';
 import { finalModelError } from './model-execution-records.mjs';
+import { containsSubmittedInput, mergeIdentified } from './message-identity.mjs';
+import { paginateRolloutSession } from './jsonl-conversation-store.mjs';
+import { startTurn } from './execution/protocol.mjs';
+import { updateTopicFromEvent } from './status-panel/topics.mjs';
+
+// Both public single-chat entrances start without a rollout or inherited input.
+export async function startDirectHandoff({ previous, start, discard, register }) {
+  const fresh = await start();
+  const id = fresh?.threadId || fresh?.thread?.id;
+  if (!id || id === previous.threadId) throw Error('未创建新的运行会话，请重试');
+  try { await register(id, previous, fresh); }
+  catch (error) {
+    await discard(id).catch(() => {});
+    throw error;
+  }
+}
+
+// History is a read-side view. No old rollout path is used to start a turn.
+export async function readDirectHistory(read, segments, active, source, options = {}) {
+  const all = [...segments, active];
+  const parts = (await Promise.all(all.map(({ providerId, threadId, path }) =>
+    read(providerId, threadId, source, { metadataOnly: options.metadataOnly, historyFile: path })))).filter(Boolean);
+  if (!parts.length) return null;
+  const last = parts.at(-1);
+  const sourceRevision = parts.map(part => part.sourceRevision).filter(Boolean).join('|') || null;
+  if (options.metadataOnly) return { ...last, paths: parts.flatMap(part => part.paths || [part.path].filter(Boolean)), sourceRevision };
+  const messages = mergeIdentified(parts.flatMap(part => part.messages), (previous, latest) =>
+    previous.submissionId && !latest.submissionId ? { ...latest, submissionId: previous.submissionId } : latest)
+    .map((message, sequence) => ({ ...message, sequence }));
+  return paginateRolloutSession({ ...last, messages, messageCount: messages.length, sourceRevision }, options);
+}
+
+// On a brand-new thread, a turn/started event proves native acceptance even
+// when the RPC response is lost. Only observe while its first input is issued.
+export async function startDirectTurn(client, params, { topics, publicThreadId = params.threadId,
+  firstHandoff, nativeThreadId = params.threadId, assertExecution } = {}) {
+  if (!topics) {
+    assertExecution?.();
+    return startTurn(client, params);
+  }
+  if (firstHandoff) {
+    const { thread } = await client.request('thread/read', { threadId: params.threadId, includeTurns: true });
+    const previous = thread?.turns || [];
+    const duplicate = previous.find(turn => containsSubmittedInput(turn.items, params.clientUserMessageId));
+    if (duplicate) return { turn: duplicate };
+    // Also covers a restart between native acceptance and saving its receipt.
+    if (previous.some(turn => turn.items?.some(item => item.type === 'userMessage'))) firstHandoff = false;
+  }
+  const topic = await topics.prepare(publicThreadId, firstHandoff);
+  params.additionalContext = {
+    ...params.additionalContext,
+    'negus.topics': topic.context,
+    'negus.topicRecall': topic.recall,
+    ...(firstHandoff && { 'negus.conversationHandoff': topic.handoff }),
+  };
+  let accepted, result;
+  const early = [];
+  const unsubscribe = (client.nativeClient || client).subscribe(({ method, params: event }) => {
+    if (event?.threadId !== nativeThreadId) return;
+    if (firstHandoff && event.turn?.id && ['turn/started', 'turn/completed'].includes(method)) accepted = event.turn;
+    if (method === 'item/completed' || method === 'turn/completed') early.push({ method, event });
+  });
+  try {
+    assertExecution?.();
+    try { result = await startTurn(client, params); }
+    catch (error) {
+      if (!accepted) throw error;
+      result = { turn: accepted };
+    }
+    const turnId = result?.turn?.id || result?.turnId;
+    topics.bind(publicThreadId, turnId, topic.draft);
+    for (const { method, event } of early) {
+      if (turnId && (event.turn?.id || event.turnId || event.item?.turnId) === turnId)
+        updateTopicFromEvent(topics, publicThreadId, method, event);
+    }
+    return result;
+  } catch (error) {
+    await topics.abandon(topic.draft);
+    throw error;
+  } finally { unsubscribe(); }
+}
 
 const canonicalPath = async file => file && fs.realpath(file).catch(() => path.resolve(file));
 
-// Reuse the native rollout for provider changes. Employee main chats supply
-// a fresh runtime ID and keep their public thread ID separately.
+// Legacy group runtime transfer. Direct conversations use startDirectHandoff.
 export async function transferConversationThread({ source, target, providers, threadId, nextThreadId = threadId, route, reasoningEffort = "", config, instructions, policy, sourceInfo, resume }) {
   let thread = sourceInfo;
   if (!thread) try { ({ thread } = await source.request('thread/read', { threadId, includeTurns: false })); }

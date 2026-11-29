@@ -12,8 +12,9 @@ export async function withCopyHistory(session, cwd, create) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-copy-'));
   const file = path.join(dir, 'rollout-' + timestamp.slice(0,19).replaceAll(':','-') + '-' + id + '.jsonl');
   try {
-    const lines = [JSON.stringify({ timestamp, type: 'session_meta', payload: { id, timestamp, cwd,
-      originator: 'negus', cli_version: '0.1.0', source: 'cli' } })];
+    const header = { timestamp, type: 'session_meta', payload: { id, timestamp, cwd,
+      originator: 'negus', cli_version: '0.1.0', source: 'cli' } };
+    const lines = [];
     // Freeze the length on open: ignore an unfinished trailing record from a live writer.
     for (const file of session.paths || (session.path ? [session.path] : [])) {
       const handle = await openRollout(file);
@@ -27,8 +28,10 @@ export async function withCopyHistory(session, cwd, create) {
           pos += bytesRead;
         }
         const first = buf.indexOf(10), end = buf.lastIndexOf(10, pos - 1);
-        if (first < 0 || JSON.parse(buf.subarray(0, first).toString()).type !== 'session_meta')
+        const original = first < 0 ? null : JSON.parse(buf.subarray(0, first).toString());
+        if (original?.type !== 'session_meta')
           throw Error('原对话缺少历史文件头，未创建副本');
+        if (original.payload?.history_mode) header.payload.history_mode = original.payload.history_mode;
         if (end > first) lines.push(buf.subarray(first + 1, end).toString('utf8'));
       } finally { await handle.close(); }
     }
@@ -43,6 +46,7 @@ export async function withCopyHistory(session, cwd, create) {
           ...(role === 'assistant' ? { phase: msg.phase || 'final_answer' } : {}) },
         negusCopy: { text: msg.text, blocks: msg.blocks, authorName: msg.authorName, modelSwitch: msg.modelSwitch } }));
     }
+    lines.unshift(JSON.stringify(header));
     await fs.writeFile(file, lines.join('\n') + '\n', { mode: 0o600 });
     return await create(id, { path: file, cwd, summary: { title: session.title } });
   } finally { await fs.rm(dir, { recursive: true, force: true }); }

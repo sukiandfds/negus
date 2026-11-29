@@ -132,12 +132,16 @@ export function createModelExecutionRecords(file) {
     close: () => { if (db) { db.close(); db = null; } } };
 }
 
-export function withModelFailures(session, records, { recent = false } = {}) {
+export function withModelFailures(session, records, { recent = false, switchModel } = {}) {
   if (!session || !records?.length || !Array.isArray(session.messages)) return session;
   const failures = records.filter(row => row.state === 'failed' && row.submissionId && !row.taskId);
   if (!failures.length) return session;
   const bySubmission = new Map(failures.map(row => [row.submissionId, row]));
-  const mark = (message, row) => ({ ...message, deliveryState: 'failed', deliveryError: row.reason });
+  const mark = (message, row) => {
+    const model = !row.turnId && switchModel?.(row);
+    return { ...message, deliveryState: 'failed', deliveryError: row.reason,
+      ...(model && { modelSwitch: model, modelSwitchState: 'failed' }) };
+  };
   const messages = session.messages.map(message => {
     const row = message.role === 'user' && bySubmission.get(submissionIdOf(message));
     if (!row) return message;

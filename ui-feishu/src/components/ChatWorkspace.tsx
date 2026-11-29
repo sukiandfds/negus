@@ -1,4 +1,3 @@
-import {ThreadExternalWork} from '../../shared/features/conversations/components/ExternalWorkResult';
 import { UsageSummaryControl } from '../../shared/features/usage-monitor/components/UsageSummaryControl';
 import { isOptimisticId } from "../../../windows/server/message-identity.mjs";
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -28,12 +27,12 @@ type Props = {
   initialReady: boolean;
   tab: ChatTab; setTab: (tab: ChatTab) => void;
   details: boolean; setDetails: (open: boolean) => void;
-  agentId: string; selectedName: string; selected?: Conversation;
+  agentId: string; conversationId?: string; selectedName: string; selected?: Conversation;
   onBack: () => void; onShare: () => void;
   targets: Conversation[]; onOpenTarget: (item: Conversation) => Promise<boolean>;
 };
 
-export function ChatWorkspace({ visible, c, usage, initialReady, tab, setTab, details, setDetails, agentId, selectedName, selected, onBack, onShare, targets, onOpenTarget }: Props) {
+export function ChatWorkspace({ visible, c, usage, initialReady, tab, setTab, details, setDetails, agentId, conversationId, selectedName, selected, onBack, onShare, targets, onOpenTarget }: Props) {
   const composers = useRef(new Map<string, { threadId: string; state: ConversationState }>());
   const composerRefs = useRef(new Map<string, ConversationComposerHandle>());
   const viewRef = useRef<ConversationViewHandle>(null);
@@ -128,7 +127,6 @@ export function ChatWorkspace({ visible, c, usage, initialReady, tab, setTab, de
           <button className={`icon-button ${details ? 'pressed' : ''}`} title="对话详情" aria-label="对话详情" aria-expanded={details} onClick={() => setDetails(!details)}><PanelRight size={17} /></button>
         </>} />
       {renaming && <form className="rename-bar" onSubmit={e => { e.preventDefault(); void saveName(); }}><input aria-label="对话名称" value={renameDraft} maxLength={120} onChange={e => setRenameDraft(e.target.value)} autoFocus /><button className="icon-button" aria-label="保存对话名称" disabled={!renameDraft.trim() || c.renaming}><Check size={17} /></button><button type="button" className="icon-button" aria-label="取消重命名" onClick={() => setRenaming(false)}><X size={17} /></button></form>}
-      {c.session?.threadId===c.selectedId && <ThreadExternalWork key={c.selectedId} rows={c.session?.externalWork}/>}
       <div className="chat-content-row">
         <div className="chat-primary">
           <div className="chat-messages" style={{ display: tab === 'messages' ? undefined : 'none' }}>
@@ -164,7 +162,7 @@ export function ChatWorkspace({ visible, c, usage, initialReady, tab, setTab, de
             </div>)}
           </div>
         </div>
-        {details && <ConversationDetails c={c} agentId={agentId} selectedName={selectedName} onClose={() => setDetails(false)} />}
+        {details && <ConversationDetails c={c} agentId={agentId} conversationId={conversationId} selectedName={selectedName} onClose={() => setDetails(false)} />}
       </div>
       <ForwardMessageDialog open={forwardDialog} targets={targets} sourceId={c.selectedId} busy={forwardBusy} error={forwardError}
         onClose={() => setForwardDialog(false)} onForward={target => void forward(target)} />

@@ -160,6 +160,7 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
     submissionId = "",
     targetThreadId = threadId,
     conversationId?: string,
+    retryUnaccepted = false,
   ): Promise<SendMessageAttempt | null> => {
     const message = text.trim();
     if (!targetThreadId || (!message && !attachmentIds.length) || sendingThreads.has(targetThreadId)) return null;
@@ -179,7 +180,7 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
     }
     const sendRevision = stateRevisionRef.current;
     try {
-      const accepted = await executionApi.sendMessage(targetThreadId, message, attachmentIds, acceptedSubmissionId, controller.signal, conversationId);
+      const accepted = await executionApi.sendMessage(targetThreadId, message, attachmentIds, acceptedSubmissionId, controller.signal, conversationId, retryUnaccepted);
       if (!isCurrent() || targetThreadId !== threadId) return accepted.status === "pending"
         ? { outcome: "uncertain", result: null }
         : { outcome: "accepted", result: accepted };

@@ -50,8 +50,9 @@ test('restoring a saved model keeps its name on either channel; an empty selecti
   await service.refreshShared();
   for (const modelProviderId of ['current', entry.id]) {
     assert.equal(service.resolveRoute({ modelProviderId, model: 'A', allowRetired: true }).model, 'A');
-    assert.equal(service.resolveRoute({ modelProviderId }).model, 'B');
+
   }
+  assert.equal(service.resolveRoute({ modelProviderId: entry.id }).model, 'B');
 });
 
 test('same model on two channels has unique selection and routes to requested provider', async () => {
@@ -61,7 +62,8 @@ test('same model on two channels has unique selection and routes to requested pr
     sharedConfig: { runtimeProviders: async () => ['a', 'b'].map((id) => ({ id: `ccswitch_${id}`, displayName: id,
       baseUrl: 'https://example.com/v1', defaultModel: 'gpt-test', key: 'secret', models: [{ model: 'gpt-test' }] })) },
   });
-  const models = await service.listModels([]);
+  const models = await service.listModels([{ model: 'gpt-test' }]);
+  assert.ok(!models.some(entry => entry.modelProviderId === 'current'));
   assert.ok(models.some((entry) => entry.model === 'ccswitch_a::gpt-test'));
   assert.ok(models.some((entry) => entry.model === 'ccswitch_b::gpt-test'));
   assert.equal(service.resolveRoute({ model: 'ccswitch_b::gpt-test' }).modelProviderId, 'ccswitch_b');
@@ -91,10 +93,11 @@ test('supplier ratio uses the actual token name and rejects ambiguous or foreign
 });
 
 test('channel catalog is handled independently of any selected conversation', async () => {
-  const route = createSystemRoutes({ projectRoot: process.cwd(), modelProviders: { sharedConfig: { list: async () => [{ id: 'sale', priceRatio: 0.13 }] } } });
+  const route = createSystemRoutes({ projectRoot: process.cwd(), modelProviders: { providers: () => [{ id: 'current', displayName: 'runtime' }], sharedConfig: { list: async () => [{ id: 'sale', priceRatio: 0.13 }] } } });
   let payload;
   const response = { setHeader() {}, writeHead() {}, end(value) { payload = JSON.parse(value); } };
   assert.equal(await route({ method: 'GET' }, response, new URL('http://localhost/api/model-channels')), true);
+  assert.deepEqual(payload.channels.map(row => row.id), ['sale']);
   assert.equal(payload.channels[0].priceRatio, 0.13);
 });
 
@@ -235,11 +238,7 @@ test('shared model refresh and isolated command auth use same DB without credent
   assert.ok(toml.includes(process.execPath));
   assert.ok(toml.includes(database));
   assert.ok(!toml.includes('powershell') && !toml.includes(input.apiKey));
-  const current = createModelProviderService({ currentApiConfiguration: async () => null, projectRoot: root,
-    sharedConfig: { runtimeProviders: async () => { throw Error('unrelated broken integration'); } } });
-  await current.refreshProviderModels('current');
-  assert.ok((await current.listModels([{ model: 'gpt-current' }])).some(m => m.model === 'gpt-current' && m.available));
-  current.close();
+
 });
 
 test("provider IDs reject path traversal, TOML injection and truncation collisions", () => {

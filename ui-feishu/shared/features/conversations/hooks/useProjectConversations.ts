@@ -3,7 +3,6 @@ import { terminalPhases } from "../../../../../windows/server/execution/protocol
 import { optimisticMessageId, isOptimisticId } from "../../../../../windows/server/message-identity.mjs";
 import { moveSentImages } from "../../attachments/data/sentImagePreviews";
 import { currentConversationId } from "../../../shared/api/conversationScope";
-import { canonicalChannelId } from "../../models/components/ChannelManager";
 import { modelApi } from "../../models/data/modelApi";
 import { HttpError } from "../../../shared/api/http";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -143,8 +142,8 @@ export function useProjectConversations() {
   };
   const stageUnrecordedModel = async (threadId: string) => {
     if (selection.selectedIdRef.current !== threadId) throw new Error("对话已切换，操作已取消");
-    if (!isPendingThread(threadId) && canonicalChannelId(providerIdForModel(modelManager.models, visibleModel))
-      !== canonicalChannelId(providerIdForModel(modelManager.models, persistedModel))) {
+    if (!isPendingThread(threadId) && providerIdForModel(modelManager.models, visibleModel)
+      !== providerIdForModel(modelManager.models, persistedModel)) {
       throw new Error("请先发送一条消息确认切换配置");
     }
     await commitSettings(threadId, visibleModel, visibleEffort);
@@ -259,10 +258,14 @@ export function useProjectConversations() {
         selection.addOptimisticMessage(threadId, message);
         setLocalSendVersion(value => value + 1);
       }
+      let failure = "目标设置未确认";
       const result = await goal.update({ objective, status: "active", attachmentIds: attachments.map(file => file.id),
-        ...(message ? { submissionId: message.submissionId } : {}) }, threadId);
+        ...(message ? { submissionId: message.submissionId } : {}) }, threadId).catch(reason => {
+        failure = (reason instanceof Error ? reason.message : String(reason)) || failure;
+        return null;
+      });
       if (!result) {
-        if (message) selection.updateOptimisticMessage(threadId, message.id, { deliveryState: "failed", deliveryError: "目标设置未确认" });
+        if (message) selection.updateOptimisticMessage(threadId, message.id, { deliveryState: "failed", deliveryError: failure });
         return false;
       }
       void catalog.refreshSessions(false, threadId, false);
@@ -273,10 +276,10 @@ export function useProjectConversations() {
     }
   }, [waitForThread, selection.selectedIdRef, selection.addOptimisticMessage, selection.setSessionError, execution.status.active, stageUnrecordedModel, goal.update, catalog.refreshSessions]);
 
-  const providerOf = (model: string) => canonicalChannelId(providerIdForModel(modelManager.models, model));
-  const currentProvider = () => canonicalChannelId(selection.session?.modelProviderId || providerIdForModel(modelManager.models, persistedModel));
+  const providerOf = (model: string) => providerIdForModel(modelManager.models, model);
+  const currentProvider = () => (selection.session?.modelProviderId || providerIdForModel(modelManager.models, persistedModel));
   const employeeDirect = selection.session?.conversationKind === "direct" || Boolean(new URLSearchParams(window.location.search).get("agent"));
-  const crossProvider = Boolean(visibleModel && persistedModel && providerOf(visibleModel) !== currentProvider());
+  const crossProvider = Boolean(!selection.session?.unboundCopy && visibleModel && persistedModel && providerOf(visibleModel) !== currentProvider());
   const prepareSend = async (queue = false): Promise<string | false> => {
     const threadId = selection.selectedIdRef.current;
     if (!threadId || threadId !== selection.selectedId || switchResponse.current) return false;
@@ -333,11 +336,13 @@ export function useProjectConversations() {
     submittingThreads.current.add(requestedThreadId);
     const settings = { model: retryModel || visibleModel, reasoningEffort: visibleEffort };
     const current = selection.store.get(requestedThreadId);
+    const retryUnaccepted = Boolean(existingSubmissionId && replacingMessageId
+      && current.session?.messages.find(item => item.id === replacingMessageId)?.deliveryState === "failed");
     const continued = continueChoice.current === requestedThreadId || Boolean(retryModel && current.session?.conversationKind !== "direct");
     continueChoice.current = "";
     const provider = (continued || current.session?.conversationKind === "direct") && (current.session?.modelProviderId || currentProvider());
     const switchingProvider = Boolean(provider && settings.model && !current.executionStatus.active
-      && canonicalChannelId(provider) !== providerOf(settings.model));
+      && provider !== providerOf(settings.model));
     const scope = conversationScope;
     let threadId = requestedThreadId;
     const submissionId = existingSubmissionId || createSubmissionId();
@@ -348,7 +353,7 @@ export function useProjectConversations() {
     reconciledSubmissionsRef.current.delete(submissionId);
     let optimisticMessage = beginOptimisticSend(messageText, attachments, message => {
       const row: SessionMessage = { ...message, deliveryState: finishUpload ? "sending" : "preparing",
-        ...(switchingProvider ? switchingTo(settings.model) : retryModel ? switchedTo(retryModel) : {}) };
+        ...(switchingProvider || retryUnaccepted && retryModel ? switchingTo(settings.model) : retryModel ? switchedTo(retryModel) : {}) };
       selection.addOptimisticMessage(threadId, row);
       return row;
     }, submissionId);
@@ -380,9 +385,10 @@ export function useProjectConversations() {
       if ((!preparedThread || preparedThread === selection.selectedId) && !selection.store.get(threadId).executionStatus.active) {
         try {
           const result = await commitSettings(threadId, settings.model, settings.reasoningEffort, scope, continued && (switchingProvider || retryModel) ? submissionId : "");
+          if (current.session?.unboundCopy && result.provider) selection.updateCurrentSession(threadId, session =>
+            ({ ...session, unboundCopy: false, modelProviderId: result.provider! }));
           if (result.switched && result.provider) {
             selection.updateCurrentSession(threadId, session => ({ ...session, modelProviderId: result.provider! }));
-            selection.updateOptimisticMessage(threadId, optimisticMessage.id, switchedTo(settings.model));
           }
           if (result.threadId !== threadId) {
             selection.removeOptimisticMessage(threadId, optimisticMessage.id);
@@ -396,7 +402,7 @@ export function useProjectConversations() {
         }
       }
       selection.updateOptimisticMessage(threadId, optimisticMessage.id, { deliveryState: "sending" });
-      const attempt = await execution.sendMessage(messageText, attachments.map(file => file.id), submissionId, threadId, scope);
+      const attempt = await execution.sendMessage(messageText, attachments.map(file => file.id), submissionId, threadId, scope, retryUnaccepted);
       if (!attempt || attempt.outcome === "failed") {
         const reason = attempt?.error || "发送失败";
         updateDelivery("failed", undefined, reason);
@@ -445,7 +451,7 @@ export function useProjectConversations() {
     if (!message.submissionId || retryingMessageId) return false;
     setRetryingMessageId(message.id);
     try {
-      return await sendDirectMessage(message.text, attachmentsFromMessage(message), message.deliveryState === "failed" ? "" : message.submissionId, message.id, message.modelSwitch);
+      return await sendDirectMessage(message.text, attachmentsFromMessage(message), message.deliveryState === "failed" && (message.turnId || message.protocolTurnId) ? "" : message.submissionId, message.id, message.modelSwitch);
     } finally {
       setRetryingMessageId("");
     }
