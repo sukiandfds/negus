@@ -135,7 +135,7 @@ export function ConversationComposer({
     quoteMessage: message => {
       if (!selected || archived) return;
       onCancelEdit();
-      setQuote({ id: message.id, preview: contentPreview(message), authorName: message.authorName || (message.role === "user" ? "我" : "助手"),
+      setQuote({ id: message.id, preview: visibleMessageText(message) === message.text ? contentPreview(message) : contentPreview({text: visibleMessageText(message)}), authorName: message.authorName || (message.role === "user" ? "我" : "助手"),
         text: visibleMessageText(message) || message.blocks?.map(block => "file" in block && block.file ? block.file.name : `[${block.type}]`).join(" ") || "附件" });
       requestAnimationFrame(() => textareaRef.current?.focus({ preventScroll: true }));
     },

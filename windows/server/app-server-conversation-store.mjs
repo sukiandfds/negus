@@ -1,3 +1,4 @@
+import { contentPreview } from "./content-preview.mjs";
 import { startDirectTurn } from './conversation-provider-handoff.mjs';
 import { topicWriter, updateTopicFromEvent } from './status-panel/topics.mjs';
 import { startConversationThread, resumeConversationThread, steerTurn, interruptTurn } from "./execution/protocol.mjs";
@@ -567,8 +568,8 @@ export const createAppServerConversationStore = ({
       ...summary,
       updatedAt,
       messageCount,
-      latestUser: previewText(latestUser, 260),
-      latestAssistant: previewText(latestAssistant, 260),
+      latestUser: previewText(contentPreview({text: latestUser}), 260),
+      latestAssistant: previewText(contentPreview({text: latestAssistant}), 260),
       messages,
       hasMore,
       nextBefore,

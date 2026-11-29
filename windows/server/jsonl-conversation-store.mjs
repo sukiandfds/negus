@@ -1,3 +1,4 @@
+import { contentPreview } from "./content-preview.mjs";
 import { shortConversationTitle } from './conversation-title.mjs';
 import { codexMessageId, submissionIdOf, mergeIdentified } from "./message-identity.mjs";
 import { latestRolloutFile, openRollout, orderedRolloutFiles } from './rollout-file.mjs';
@@ -346,8 +347,8 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
         || `新对话 · ${state.threadId.slice(-6)}`,
       updatedAt: state.messages.findLast((item) => (item.role === "user" || item.role === "assistant") && item.createdAt)?.createdAt || stat.mtime.toISOString(),
       messageCount: state.messages.length,
-      latestUser: previewText(latestUser, 260),
-      latestAssistant: previewText(latestAssistant, 260),
+      latestUser: previewText(contentPreview({text: latestUser}), 260),
+      latestAssistant: previewText(contentPreview({text: latestAssistant}), 260),
       latestMessage: messagePreview(state.messages.at(-1)),
       archived: Boolean(header.archived),
       cwd: header.cwd || null,
