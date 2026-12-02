@@ -5,6 +5,7 @@ export function realtimeIntegration(streamModule) {
     if (!file.includes('/ui-feishu/shared/')) return null;
     const owner = file.endsWith('/conversations/realtime/useConversationEvents.ts');
     if (owner) {
+      source = source.replaceAll('\r\n', '\n');
       for (const kind of ['open', 'error', 'message']) {
         const marker = `source.on${kind} = (${kind === 'message' ? 'event' : ''}) => {\n        if (events !== source) return;`;
         if (!source.includes(marker)) throw Error(`Conversation event integration changed: ${kind}`);
