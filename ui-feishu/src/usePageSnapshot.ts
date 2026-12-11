@@ -218,12 +218,13 @@ export function usePageSnapshot(conversations: ConversationState, directory: Dir
     } };
   useEffect(() => {
     if (!c.initialSyncReady || directory.loading || isPendingThread(c.selectedId)) return;
-    // FEAT-001: persist the same directory-backed summaries that the list displays.
+    // FEAT-001: persist list metadata and previews derived from displayed bodies.
     const sessions = buildConversationDirectory({ ...directory, projects: shown.projects }, display.sessions,
       c.archivedView, shown.project?.root, c.cachedSessions, c.archivedByThread).all.flatMap(row => {
       if (!row.session || row.pending || isPendingThread(row.session.threadId)) return [];
-      const { messages: _messages, sourceSignature: _signature, ...summary } = row.session as NonNullable<typeof session>;
-      return [{ ...summary, latestMessage: row.preview }];
+      const { messages: _messages, sourceSignature: _signature, latestMessage: _latestMessage,
+        latestMessageAt: _latestMessageAt, ...summary } = row.session as NonNullable<typeof session>;
+      return [{ ...summary, ...(row.preview ? { cachedPreview: row.preview } : {}) }];
     });
     writeConversationSnapshot({ selectedId: c.selectedId, sessions, session: c.cachedSessions.get(c.selectedId) || null, cachedSessions: c.cachedSessions,
       presentation: Object.fromEntries(states.map(([id, { session: _session, ...view }]) => [id, { ...view, visibleModel: '', visibleEffort: '', usageModel: '', streamingText: '', commentaryText: '' }])) });

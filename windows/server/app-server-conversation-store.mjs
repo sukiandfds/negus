@@ -1,6 +1,6 @@
 import { contentPreview } from "./content-preview.mjs";
 import { startDirectTurn } from './conversation-provider-handoff.mjs';
-import { topicWriter, updateTopicFromEvent } from './status-panel/topics.mjs';
+import { topicWriter, updateTopicFromEvent, readTopics } from './status-panel/topics.mjs';
 import { startConversationThread, resumeConversationThread, steerTurn, interruptTurn } from "./execution/protocol.mjs";
 import { receiptMatches } from "./message-identity.mjs";
 import { latestRolloutFile, openRollout } from './rollout-file.mjs';
@@ -250,6 +250,8 @@ export const createAppServerConversationStore = ({
   };
   const activeRuns = new Map();
   const autoTitles = new Map();
+  const initialTopicTitleApplied = new Set();
+  const initialTopicTitleEligible = new Set();
   let autoTitlesLoaded = false;
   let autoTitlesLoading = null;
   const monitorIntervalMs = supervision.intervalMs ?? 5000;
@@ -278,7 +280,9 @@ export const createAppServerConversationStore = ({
   const handleProtocolMessage = (message) => {
     const { method, params = {} } = message || {};
     const threadId = params.threadId;
-    updateTopicFromEvent(topics, publicThreadIdForNative(threadId), method, params);
+    const topicUpdate = updateTopicFromEvent(topics, publicThreadIdForNative(threadId), method, params);
+    if (method === 'turn/completed' && threadId && topicUpdate?.then)
+      void topicUpdate.then(() => applyInitialTopicTitle(threadId));
     if (threadId) {
       const current = activeRuns.get(threadId) || {};
       const eventTurnId = String(params.turnId || params.turn?.id || params.item?.turnId || params.item?.turn?.id || "");
@@ -327,6 +331,26 @@ export const createAppServerConversationStore = ({
       }
     }
     onProtocolMessage?.(message);
+  };
+
+  const applyInitialTopicTitle = async (threadId) => {
+    if (!initialTopicTitleEligible.has(threadId)) return;
+    if (initialTopicTitleApplied.has(threadId)) return;
+    const thread = await readThreadMetadata(threadId).catch(() => null);
+    if (!thread || thread.name?.trim()) {
+      initialTopicTitleApplied.add(threadId);
+      initialTopicTitleEligible.delete(threadId);
+      return;
+    }
+    const topic = (await readTopics(projectRoot, publicThreadIdForNative(threadId))).find(item => item?.title?.trim());
+    if (!topic?.title?.trim()) return;
+    const title = cleanAutoTitle(topic.title);
+    if (!title) return;
+    await client.request('thread/name/set', { threadId, name: title });
+    const cached = threadCache.get(threadId) || thread;
+    threadCache.set(threadId, { ...cached, name: title });
+    initialTopicTitleApplied.add(threadId);
+    initialTopicTitleEligible.delete(threadId);
   };
 
   // Once the app-server process is gone or replaced, every turn it was
@@ -511,6 +535,7 @@ export const createAppServerConversationStore = ({
     if (options.persistEmptyThread) await client.request("thread/name/set", { threadId: thread.id, name: options.title || summaryFromThread(thread).title });
     runtimeOptions?.bindThread?.(thread.id);
     threadCache.set(thread.id, thread);
+    if (!options.managed && !options.persistEmptyThread) initialTopicTitleEligible.add(thread.id);
     freshThreadRuntime.set(thread.id, {
       ...result,
       model: result.model || model,
@@ -519,6 +544,7 @@ export const createAppServerConversationStore = ({
   };
 
   const renameSession = async (threadId, name) => {
+    initialTopicTitleEligible.delete(threadId);
     await ensureProjectThread(threadId);
     const result = await client.request("thread/name/set", { threadId, name });
     const cached = threadCache.get(threadId) || { id: threadId };

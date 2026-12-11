@@ -1,7 +1,7 @@
 import { newerExecution, terminalExecution } from '../shared/features/conversations/state/conversationStore';
 import { idleStatus } from '../shared/features/execution/hooks/useCodexExecution';
 import { conversationStatus } from './presentation';
-import { latestMessagePreview, visibleTaskPreview } from './taskNotice';
+import { latestMessagePreview } from './taskNotice';
 import type { DirectoryConversation, DirectoryProject, ProjectRuntimeStatus } from '../shared/features/project-directory/model/types';
 import type { ConversationStore, ThreadSnapshot } from '../shared/features/conversations/state/conversationStore';
 import type { Conversation, ConversationState, DirectoryState } from './types';
@@ -53,9 +53,8 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
     const cached = cachedSessions?.get(summary.threadId);
     if (!cached) return summary;
     const preview = latestMessagePreview(cached.messages);
-    const listedAt = summary.latestMessageAt || summary.updatedAt;
     return { ...summary, cwd: summary.cwd ?? cached.cwd, createdBy: summary.createdBy ?? cached.createdBy,
-      ...(preview && (!visibleTaskPreview(summary.latestMessage) || !listedAt || Date.parse(preview.latestMessageAt || '') >= Date.parse(listedAt)) ? preview : {}) };
+      ...(preview || {}) };
   };
   sessions = sessions.map(withPreview);
   const summaries = new Map(sessions.map(s => [s.threadId, s]));
@@ -69,7 +68,7 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
     const session = listed || (cached && withPreview(cached));
     const isTask = /^(task|handoff)-/.test(entry.conversationId || '');
     const sessionTime = session?.latestMessageAt || session?.updatedAt;
-    const directoryTime = entry.latestMessageAt || (visibleTaskPreview(entry.latestMessage) ? entry.lastActivityAt : undefined);
+    const directoryTime = entry.lastActivityAt;
     const directoryIsNewer = Boolean(directoryTime) && (!sessionTime || Date.parse(directoryTime!) > (Date.parse(sessionTime) || 0));
     const status = directory.statusByThread[entry.threadId || ''] || entry.status;
     return {
@@ -81,7 +80,7 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
       projectId: entry.targetProjectId || project.projectId || project.id,
       time: activityTime(entry.threadId || '', directoryIsNewer ? directoryTime : sessionTime || entry.lastActivityAt || entry.updatedAt),
       active: Boolean(status?.active), label: conversationStatus(status, directory.contextByThread[entry.threadId || '']),
-      preview: (directoryIsNewer ? visibleTaskPreview(entry.latestMessage) : '') || session?.latestMessage, session,
+      preview: latestMessagePreview(cached?.messages)?.latestMessage || session?.cachedPreview, session,
     };
   };
   const all: Conversation[] = [];
@@ -138,7 +137,8 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
       threadId: session.threadId, time: activityTime(session.threadId, session.latestMessageAt || session.updatedAt), session,
       origin: session.nativeSubagent ? 'assistant' : session.createdBy || 'codex', nativeSubagent: session.nativeSubagent,
       active: Boolean(directory.statusByThread[session.threadId]?.active),
-      label: conversationStatus(directory.statusByThread[session.threadId], directory.contextByThread[session.threadId]), preview: session.latestMessage });
+      label: conversationStatus(directory.statusByThread[session.threadId], directory.contextByThread[session.threadId]),
+      preview: latestMessagePreview(cachedSessions?.get(session.threadId)?.messages)?.latestMessage || session.cachedPreview });
   }
   // Only explicit project bindings establish membership; employee membership alone is insufficient.
   for (const project of projects) {

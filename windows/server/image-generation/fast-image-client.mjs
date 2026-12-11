@@ -1,3 +1,4 @@
+import { markImageModelError } from "./image-model-error.mjs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { normalizeImageModelSize } from "./image-contract.mjs";
@@ -18,7 +19,8 @@ const dimensionsFromDataUrl = (url) => {
 const providerError = (status, body) => {
   const code = body?.error?.code || body?.code || "";
   const message = body?.error?.message || body?.message || `HTTP ${status}`;
-  return new Error(`Fast image request failed (${status}${code ? `, ${code}` : ""}): ${message}`);
+  const error = new Error(`Fast image request failed (${status}${code ? `, ${code}` : ""}): ${message}`);
+  return markImageModelError(error, code, message);
 };
 
 const normalizeRequestSize = (value, model) => {
@@ -77,7 +79,7 @@ const readSse = async (response) => {
         const data = frame.split(/\r?\n/u).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).join("\n");
         if (!data || data === "[DONE]") continue;
         const payload = JSON.parse(data);
-        if (payload?.error) throw new Error(payload.error.message || "Fast image stream failed");
+        if (payload?.error) throw markImageModelError(new Error(payload.error.message || "Fast image stream failed"), payload.error.code, payload.error.message);
         // The provider has returned both a top-level URL event and OpenAI-shaped
         // completion events with the final URL nested under data[].
         if (payload?.url || outputFromBody(payload).length || payload?.type === "image_generation.completed") final = payload;
@@ -114,7 +116,7 @@ export const createFastImageClient = ({
 
   const finish = async (body, startedAt, responseAt, prefix = "generated") => {
     const outputs = body?.url ? [body] : outputFromBody(body);
-    if (!outputs.length) throw new Error(body?.error?.message || body?.message || "Provider returned no image URL");
+    if (!outputs.length) throw markImageModelError(new Error(body?.error?.message || body?.message || "Provider returned no image URL"), body?.error?.code, body?.error?.message || body?.message);
     const outputsWithPaths = outputs.map(({ url, mimeType, width, height }, index) => ({
       url,
       mimeType,
@@ -141,22 +143,22 @@ export const createFastImageClient = ({
     };
   };
 
-  const generate = async ({ prompt, size, n = 1, quality, targetSize, stream = false, model: selectedModel } = {}) => {
+  const generate = async ({ prompt, size, n = 1, quality, complexity, resolution, targetSize, stream = false, model: selectedModel } = {}) => {
     const startedAt = Date.now();
     const requestModel = selectedModel || model;
     const body = await call("/images/generations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: requestModel, prompt, size: normalizeRequestSize(size, requestModel), target_size: targetSize, n, quality, response_format: "url", ...(stream ? { stream: true } : {}) }),
+      body: JSON.stringify({ model: requestModel, prompt, size: normalizeRequestSize(resolution && /^\d+:\d+$/.test(size) ? resolution + ":" + size : size, requestModel), target_size: targetSize, n, quality, complexity, response_format: "url", ...(stream ? { stream: true } : {}) }),
     });
     return finish(body, startedAt, Date.now(), "generated");
   };
 
-  const edit = async ({ prompt, imagePaths, size, n = 1, quality, targetSize, maskPath, stream = false, model: selectedModel } = {}) => {
+  const edit = async ({ prompt, imagePaths, size, n = 1, quality, complexity, resolution, targetSize, maskPath, stream = false, model: selectedModel } = {}) => {
     const startedAt = Date.now();
     const requestModel = selectedModel || model;
     const form = new FormData();
-    for (const [key, value] of Object.entries({ model: requestModel, prompt, size: normalizeRequestSize(size, requestModel), target_size: targetSize, n, quality, response_format: "url", ...(stream ? { stream: true } : {}) })) {
+    for (const [key, value] of Object.entries({ model: requestModel, prompt, size: normalizeRequestSize(resolution && /^\d+:\d+$/.test(size) ? resolution + ":" + size : size, requestModel), target_size: targetSize, n, quality, complexity, response_format: "url", ...(stream ? { stream: true } : {}) })) {
       if (value !== undefined && value !== "") form.append(key, String(value));
     }
     for (const imagePath of imagePaths || []) form.append("image", new Blob([await fs.readFile(imagePath)]), path.basename(imagePath));

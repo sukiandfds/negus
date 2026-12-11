@@ -1,3 +1,4 @@
+import { createHappyEveringImageClient } from '../image-generation/happyevering-client.mjs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createFastImageClient } from '../image-generation/fast-image-client.mjs';
@@ -17,7 +18,10 @@ export const createLynnWorkbenchRoutes = () => {
           const settings = await store.read();
           const entry = settings.configurations.find(item => item.id === settings.defaultId);
           if (!entry) throw Object.assign(new Error('请先在 Negus 设置 → 图片生成中选择供应商'), { statusCode: 400 });
-          return requireImageConnection(entry);
+          const connection = requireImageConnection(entry);
+          const models = await createHappyEveringImageClient(connection).listModels();
+          if (!models.length) throw Object.assign(new Error('当前供应商没有可用的 GPT Image 模型'), { statusCode: 422 });
+          return { ...connection, model: models[0] };
         },
       })).catch(error => { route = null; throw error; });
     }

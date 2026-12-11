@@ -28,6 +28,7 @@ test('A–D: live submission 402 without turn, durable read, alias rejection at 
   assert.equal(first.state,'failed');
   assert.equal(first.failure.turnId,'');
   assert.equal(first.failure.billingChannelId,'ccswitch_a');
+  assert.equal(first.systemNotice,'计费渠道余额不足（402）');
   assert.match(first.text,/分配轮次前失败/);
   const body=await f.api('/api/session?threadId='+id+'&conversationId='+identity);
   const original=body.body.messages.find(m=>m.submissionId==='first-402');
@@ -82,6 +83,28 @@ test('A–D: live submission 402 without turn, durable read, alias rejection at 
   await f.restart();
   for(const id of ['current','ccswitch_alias','ccswitch_second_alias']) assert.equal(f.providers.channelAvailability(id).available,false);
   assert.doesNotMatch(JSON.stringify(await f.call('channel_list',{project})),/billingAccountId|fake-a/);
+});
+
+test('system notices exposed by the interface and message_list share restart and default-route sources', async t => {
+  const f = await modelWorkflow(t);
+  const thread = f.ordinaryId;
+  const args = { project: 'ordinary', thread };
+  f.execution.publishStatus(thread, { phase: 'submitted', label: '指令已发送，正在连接 Codex', active: true });
+  f.execution.publishStatus(thread, {
+    phase: 'interrupted', label: '项目服务已重启，上一任务已中断', interruptionReason: 'serviceRestart', notices: [], active: false,
+  });
+  const uiRestart = await f.api(`/api/session?threadId=${thread}&view=1`);
+  const apiRestart = await f.call('message_list', args);
+  assert.equal(uiRestart.body.status.label, '项目服务已重启，上一任务已中断');
+  assert.deepEqual(apiRestart.systemNotices, ['项目服务已重启，上一任务已中断']);
+
+  f.execution.publishStatus(thread, {
+    phase: 'failed', label: 'Codex 启动任务失败', detail: '请指定本次任务模型，或先保存 Negus 默认配置', active: false,
+  });
+  const uiDefault = await f.api(`/api/session?threadId=${thread}&view=1`);
+  const apiDefault = await f.call('message_list', args);
+  assert.equal(uiDefault.body.status.detail, '请指定本次任务模型，或先保存 Negus 默认配置');
+  assert.deepEqual(apiDefault.systemNotices, ['请指定本次任务模型，或先保存 Negus 默认配置']);
 });
 
 test('error before start response binds only to the confirmed submission, for browser sends and task execution', async t=>{
@@ -273,6 +296,8 @@ test('browser send routes: public history stays readable and only the first acce
     const pending=(await read()).body.messages.find(m=>m.submissionId===submissionId);
     assert.equal(pending?.deliveryState,'failed');
     assert.equal(pending?.modelSwitch,model);
+    const apiPending=(await f.call('message_list',{project,thread:id,submissionId})).messages[0];
+    assert.equal(apiPending.systemNotice,'模型切换失败');
     assert.equal((await send(text,submissionId)).status,409,'ordinary replay of failed receipt does not run');
     assert.equal((await select()).status,200);
     f.controls.dropStartResponse=true;

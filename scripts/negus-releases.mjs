@@ -10,7 +10,7 @@ import { validateBuild } from "./negus-frontend.mjs";
 const exec = promisify(execFile);
 export const releaseStateFile = path.join(runtime, "negus-release-state.json");
 export const releasesRoot = path.join(runtime, "releases");
-const codeDirectories = ["windows/server", "windows/scripts", "scripts", "ui-feishu/server", "ui-feishu/kernel"];
+const codePaths = ["windows/server", "windows/scripts", "scripts", "ui-feishu/server", "ui-feishu/kernel", "ui-feishu/shared/features/conversations/model/providerSwitchText.js"];
 const digestTree = async (directory) => {
   const hash = createHash("sha256");
   const walk = async (relative = "") => {
@@ -108,7 +108,7 @@ export const snapshotRelease = async ({ revision, build = false } = {}) => {
     await fs.rm(archive);
     revision = sha;
   } else {
-    for (const relative of codeDirectories) await fs.cp(path.join(sourceRoot, relative), path.join(directory, relative), { recursive: true, verbatimSymlinks: true });
+    for (const relative of codePaths) await fs.cp(path.join(sourceRoot, relative), path.join(directory, relative), { recursive: true, verbatimSymlinks: true });
     await fs.copyFile(path.join(sourceRoot, "package.json"), path.join(directory, "package.json"));
   }
   await fs.cp(path.join(sourceRoot, "node_modules"), path.join(directory, "node_modules"), { recursive: true, verbatimSymlinks: true });

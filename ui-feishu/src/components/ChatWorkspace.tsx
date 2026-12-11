@@ -133,7 +133,7 @@ export function ChatWorkspace({ visible, c, usage, initialReady, tab, setTab, de
             <ConversationView ref={viewRef} selectedMessages={selectedIds} onSelectMessage={toggleSelection} queue={c.queueError ? <FollowUpQueue items={[]} busy={c.queueBusy} error={c.queueError}
               onEdit={async () => false} onRemove={c.removeQueueItem} onMove={c.moveQueueItem} onRetry={c.retryQueueItem} onSendNow={c.sendQueueItem} /> : null}
               queuedMessages={c.queueItems.filter(item => item.state !== 'dispatching' && !isInternalTaskResult(item.text)).map(item => ({
-                message: queuedTranscriptMessage(item),
+                message: queuedTranscriptMessage(item), waiting: item.state === "pending",
                 content: <FollowUpQueue compacting={c.contextStatus.threadId === item.threadId && c.contextStatus.phase === 'compacting'} items={c.queueItems} onlyId={item.id} busy={c.queueBusy} error=""
                   onEdit={queued => activeComposer()?.editQueuedMessage(queued, c.removeQueueItem) ?? Promise.resolve(false)}
                   onRemove={c.removeQueueItem} onMove={c.moveQueueItem} onRetry={c.retryQueueItem} onSendNow={c.sendQueueItem} />,

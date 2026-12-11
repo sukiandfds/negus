@@ -62,5 +62,13 @@
     "label": "安全输入密钥",
     "detail": "按当前任务说明安全填写凭据，仅保存到主机钥匙串",
     "path": "secret-input/SKILL.md"
+  },
+  {
+    "id": "pdf-compress",
+    "command": "/skill pdf-compress",
+    "group": "Skills",
+    "label": "压缩 PDF",
+    "detail": "缩小 PDF 中的图片，保留可选中和复制的文字",
+    "path": "pdf-compress/SKILL.md"
   }
 ]

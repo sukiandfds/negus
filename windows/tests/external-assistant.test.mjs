@@ -1,3 +1,5 @@
+import {createMediaService} from '../server/media-service.mjs';
+import {readdir} from 'node:fs/promises';
 import {externalMessages} from '../server/external-assistant/messages.mjs';
 import test from 'node:test';
 import {Client,StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
@@ -31,13 +33,14 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  await writeFile(localFile,payload);
  const docs=[{id:'art',taskId:'task',currentVersion:1,versions:[{version:1,name:'Plan',sha256:createHash('sha256').update(payload).digest('hex'),size:payload.length,sourceMediaId:'f1',reviewDecision:null}]}];
  let delivered=false, emptyHistory=false, failed=false; const sent=[]; const museMessages=externalMessages(root);
+ const uploadRoot=path.join(root,'uploads'), uploadMedia=createMediaService({uploadRoot});
  const route=externalRoutes({projectRoot:root,directory,museMessages,followUpQueue:{list:t=>delivered?[]:sent.filter(i=>i.threadId===t).map(i=>({...i,state:failed?'failed':'pending',error:failed?'目标不可用':undefined})),enqueue:async item=>{sent.push(item);}}, tasks:{dispatchOrigin:id=>({threadId:'threadA',turnId:id==='child'?'owned':'human'}),cancelTask:id=>({id,state:'interrupted'}),tasks:()=>[{id:'task',source:{kind:'conversation',threadId:'threadA'}},{id:'child',parentTaskId:'task',agentId:'worker',workProjectId:'B',progress:[{text:'核查完成'}]},{id:'private',workProjectId:'B'}],deliveries:()=>[{taskId:'child',state:'failed',error:'来源对话已停止'}]},
   artifacts:{list:()=>docs,review:async(id,decision)=>{docs[0].versions[0].reviewDecision=decision;}},
   conversations:{listModels:async()=>[{model:'channel::m',modelProviderId:'channel',available:true}],
     createSession:async(model,cwd,provider,options)=>{assert.equal(model,'channel::m');assert.equal(provider,'channel');assert.equal(cwd,fileURLToPath(new URL('../../',import.meta.url)));assert.equal(options.createdBy,'assistant');return {threadId:'created'};},
     findSession:async threadId=>emptyHistory?null:({threadId,messages:[{id:'m1',role:'assistant',text:'project message'},...(delivered?sent:[]).filter(i=>i.threadId===threadId).flatMap(i=>[{role:'user',turnId:'turn',text:i.text,submissionId:i.submissionId},{role:'assistant',turnId:'turn',id:'answer',text:'ok',phase:'final_answer'}])],hasMore:false})},
  schedules:async()=>({items:[{id:'s1',name:'schedule',threadId:'threadA'},{id:'s2',threadId:'threadB'}]}),
- media:{resolveMany:()=>[{path:localFile,mimeType:'application/pdf'}]},
+ media:{...uploadMedia,resolveMany:ids=>ids[0]==='f1'?[{path:localFile,mimeType:'application/pdf'}]:uploadMedia.resolveMany(ids)},
  readWebVersion:async()=>({buildId:'build',builtAt:'date'}),fushengUsage:{read:async()=>({updatedAt:'date',today:{requests:12}})},
  ownerOptions:{configured:'principal',request:async()=>Response.json({user:{id:'principal',email:'a@example.org',emailVerified:true}})}});
  const http=createServer(async(req,res)=>{try{const u=new URL(req.url,'http://localhost');
@@ -108,6 +111,32 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  assert.deepEqual(Object.keys(cases).concat('project_list','message_submit','task_stop').sort(),names.sort());
  for (const [name,[args,check]] of Object.entries(cases)){const r=await call(name,{project:'A',...args});assert.ok(!r.body.result.isError && check(data(r)),name);}
  await writeFile(localFile,Buffer.alloc(payload.length));assert.ok((await call('file_read',{project:'A',file:'f1'})).body.result.isError);
+ // Attachment-only submission through the real HTTP transport and media store.
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
+ const upload={project:'A',thread:'threadA',submissionId:'ref-1',attachment:{name:'参考.png',mimeType:'image/png',base64:png.toString('base64')}};
+ for(const wrong of [{project:'B',thread:'threadB'},{thread:'threadB'}]){
+   assert.match(data(await call('message_submit',{...upload,...wrong})).error,/未授权/);
+ }
+ await assert.rejects(readdir(uploadRoot),{code:'ENOENT'});
+ const accepted=data(await call('message_submit',upload));
+ assert.equal(accepted.state,'accepted');assert.ok(accepted.file);
+ assert.equal(data(await call('message_submit',upload)).file,accepted.file);
+ assert.match(data(await call('message_submit',{...upload,attachment:{...upload.attachment,name:'other.png'}})).error,/不同/);
+ assert.equal((await readdir(uploadRoot)).length,1);
+ const uploaded=sent.filter(x=>x.submissionId===accepted.submissionId);
+ assert.equal(uploaded.length,1);assert.deepEqual(uploaded[0].attachmentIds,[accepted.file]);
+ assert.equal(uploaded[0].attachments[0].mimeType,'image/png');
+ const actor=externalMessages(root).actorFor('threadA',accepted.submissionId);
+ assert.equal(actor.authorName,'00');
+ assert.equal(data(await call('message_list',{project:'A',thread:'threadA'})).messages.find(x=>x.submissionId===accepted.submissionId).authorName,'00');
+ assert.deepEqual(Buffer.from(data(await call('file_read',{project:'A',file:accepted.file})).content,'base64'),png);
+ assert.match(data(await call('file_read',{project:'B',file:accepted.file})).error,/未授权/);
+ assert.ok(data(await call('external_activity_list',{project:'A'})).events.some(e=>e.actor==='00'&&e.callId===accepted.callId&&e.state==='completed'));
+ const full={name:'large.bin',mimeType:'application/octet-stream',base64:Buffer.alloc(4*1024*1024,7).toString('base64')};
+ assert.equal(data(await call('message_submit',{...upload,submissionId:'limit',attachment:full})).state,'accepted');
+ const tooLarge=Buffer.alloc(4*1024*1024+1).toString('base64');
+ assert.ok((await call('message_submit',{...upload,submissionId:'over-limit',attachment:{...full,base64:tooLarge}})).body.result.isError);
+
  const action={operation:'deploy',target:'staging',revision:'immutable-revision',summary:'发布指定版本',requestId:'request-1'};
  const pending=await route.requestApproval('A',action);
  assert.equal((await route.requestApproval('A',action)).id,pending.id);

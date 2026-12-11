@@ -22,14 +22,15 @@ const timestampOf = (message: HistoryMessage) => {
 };
 
 // FEAT-001: the timestamp beside a bubble is its chronological position.
-export const orderMessageList = <T extends HistoryMessage>(messages: T[]) => [...messages].sort((left, right) => {
+export const compareMessageTime = (left: HistoryMessage, right: HistoryMessage) => {
   const time = (timestampOf(left) ?? -Infinity) - (timestampOf(right) ?? -Infinity);
   if (time && Number.isFinite(time)) return time;
   if (timestampOf(left) === null && timestampOf(right) !== null) return -1;
   if (timestampOf(right) === null && timestampOf(left) !== null) return 1;
   return (left.sequence ?? 0) - (right.sequence ?? 0)
     || (left.submissionId || left.itemId || left.id).localeCompare(right.submissionId || right.itemId || right.id);
-});
+};
+export const orderMessageList = <T extends HistoryMessage>(messages: T[]) => [...messages].sort(compareMessageTime);
 
 const persistedMatchesOptimistic = (persisted: HistoryMessage, optimistic: HistoryMessage) => {
   return !isOptimisticMessage(persisted)

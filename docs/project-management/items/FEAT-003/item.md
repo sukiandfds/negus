@@ -149,6 +149,9 @@ related: [FEAT-001, FEAT-002]
 - **用户原话：** 本页 2026-11-09 原始文件传递：“可以接受到我的服务器端，再对其进行分析。你理解吗？而不是直接提取内容”（节录）；提示范围按 [CHAT-BUBBLE-01](../FEAT-001/对话消息气泡内的状态提示.md#bubble-source-audit)。
 - **原话日期：** 2026-11-09、2026-11-27。
 - **产品预期体验：** 保存并交付原文件，附件正文、文件名与下载入口照常；气泡内附加提示遵守 CHAT-BUBBLE-01。是否另有位置保留附件检查信息、是否对“对话文件”页另行展示待确认。四种固定小字为源码观察。
+
+2026-11-30 用户决定：“2、3 先保持现状。下次我提到了再改。”附件卡和“对话文件”页的检查信息保持原样。等用户再次提及此项再改，不列入当前待决清单。
+
 - **产品逻辑流程：** 选文件、发送，原件交模型按需要读取；阅读时保持附件的正文类型、原件链接及下载。上传扫描的状态既不证明助手已读，也不是消息送达反馈。
 - **涉及文件：** [attachment-content-service.mjs:57–98](../../../../windows/server/attachment-content-service.mjs#L57)、[media-service.mjs:136–214](../../../../windows/server/media-service.mjs#L136)、[optimisticMessage.ts:13–24](../../../../ui-feishu/shared/features/conversations/state/optimisticMessage.ts#L13)、[content-blocks.mjs:134–142、226–244](../../../../windows/server/content-blocks.mjs#L134)，以及下述传递分支。
 - **最后代码更新日期：** 检查服务最后提交 2026-08-10 `2e07ffb`；相邻媒体与发送预览路径最后更新 2026-11-20 `0a9ed5a`。本轮只记录。
@@ -177,3 +180,5 @@ related: [FEAT-001, FEAT-002]
 | 发送后看对话正文 | 使用原链接、图片、文件卡及已有 Markdown 代码渲染；带标题的任务链接可打开。 | ContentRenderer.tsx |
 
 用户原话：“图片对应图片，然后文件也对应文件，然后甚至我觉得代码块也可以对应代码块。”“这个位置就是我们的文件预览区。”11-30 确认先不做富文本代码编辑器。本条补充列表最新摘要及附件展示，不替代原始文件传递和已有摘要优先级。共用涉及文件：windows/server/content-blocks.mjs（消息内容块）、windows/server/content-preview.mjs（可读文本和文件名称）；最后代码更新、助手验收与用户体验分别记录在 updates.md。
+
+2026-12-06 图片附件预览：用户原话：“有时又能正常显示图片有时又变成文件。” 查看旧消息或新回复时，图片文件卡直接显示一次图片，可点开大图并保留下载；普通文件卡不变。补充 CHAT-ATTACHMENT-CARD-01，不改变附件检查信息。原因：普通图片块已走 RenderedImage，助手通过 ::file 交付的图片进入文件块。前端共用入口：ContentRenderer.tsx 的 Block。

@@ -14,7 +14,7 @@ type Props = { items: Conversation[]; c: Pick<ConversationState, 'project' | 'se
 // Shared flat/tree rows for recent chats, employees, projects and task conversations.
 export function ConversationRows({ items, c, opening, query, onOpen, pinned, onTogglePin, onRenameRoom, onArchiveRoom, selectedRoomId, loadedThreads }: Props & { loadedThreads?: ReadonlySet<string> }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const matches = (item: Conversation): boolean => `${item.name} ${item.subtitle} ${visibleTaskPreview(item.preview)} ${visibleTaskPreview(item.session?.latestAssistant)} ${visibleTaskPreview(item.session?.latestUser)}`.toLowerCase().includes(query.toLowerCase()) || Boolean(item.children?.some(matches));
+  const matches = (item: Conversation): boolean => `${item.name} ${item.subtitle} ${visibleTaskPreview(item.preview)}`.toLowerCase().includes(query.toLowerCase()) || Boolean(item.children?.some(matches));
   const render = (item: Conversation) => {
     if (!matches(item)) return null;
     const key = item.taskId || (item.kind ? item.id : conversationKey(item));
@@ -28,7 +28,7 @@ export function ConversationRows({ items, c, opening, query, onOpen, pinned, onT
         <button className="contact-main" disabled={Boolean(opening)} onClick={() => onOpen(item)} aria-label={`打开${item.name}${item.main ? '单聊' : ''}`} aria-current={item.threadId && item.threadId === c.selectedId ? 'true' : undefined}>
           {item.kind ? <span className="avatar" aria-hidden="true" style={{ background: item.kind === 'project' ? '#54778b' : '#7465a6' }}>{item.kind === 'project' ? <Folder size={21} /> : item.kind === 'group' ? <Users size={21} /> : <Clock3 size={21} />}{resident && <AvatarDot pulsing={item.active} />}</span> : <Avatar name={item.name} projectRoot={item.session?.cwd} agentId={item.agentId} active={resident} pulsing={Boolean(item.active)} />}
           <span className="contact-text"><span className="contact-top"><strong>{item.name}</strong><ConversationOrigin origin={item.origin} nativeSubagent={item.nativeSubagent} />{item.main && <em>Agent</em>}{pinned?.has(pinKey(item)) && <Pin size={12} aria-label="已置顶" />}<time>{compactTime(item.time)}</time></span>
-            <span className="contact-preview">{opening === item.id ? '正在进入…' : item.label || visibleTaskPreview(item.preview) || visibleTaskPreview(item.session?.latestAssistant) || visibleTaskPreview(item.session?.latestUser) || (item.main ? '点击开始交流' : item.subtitle)}</span>
+            <span className="contact-preview">{opening === item.id ? '正在进入…' : item.label || visibleTaskPreview(item.preview) || (item.main ? '点击开始交流' : item.subtitle)}</span>
           </span>
         </button>
         {expandable && <button className="icon-button contact-expand" aria-label={`${isExpanded ? '折叠' : '展开'}${item.name}`} aria-expanded={isExpanded} onClick={() => setExpanded(previous => { const next = new Set(previous); if (next.has(key)) next.delete(key); else next.add(key); return next; })}>{isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button>}

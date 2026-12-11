@@ -62,6 +62,8 @@ export interface SessionSummary {
   latestAssistant: string;
   latestMessage?: string;
   latestMessageAt?: string;
+  /** Preview persisted from the same conversation body for a cold list render. */
+  cachedPreview?: string;
   archived?: boolean;
   archivable?: boolean;
   conversationKind?: string;

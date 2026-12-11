@@ -41,7 +41,7 @@ export function beginOptimisticSend<T>(text: string, files: MediaFile[], publish
 
 export function queuedTranscriptMessage(item: FollowUpQueueItem, dispatchedId?: string) {
   return { ...createOptimisticMessage(item.text, item.attachments, dispatchedId || item.submissionId,
-    dispatchedId ? item.sentAt || item.createdAt : item.createdAt),
+    dispatchedId || item.state === "failed" ? item.sentAt || item.createdAt : item.createdAt),
     authorId: item.authorId, authorName: item.authorName, displaySourceAgentId: item.displaySourceAgentId };
 }
 

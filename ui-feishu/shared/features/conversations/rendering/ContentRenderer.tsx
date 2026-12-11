@@ -291,7 +291,9 @@ function Block({ block }: { block: ContentBlock }) {
         : "";
   return (
     <div className={styles.file}>
-      <FileText aria-hidden="true" />
+      {block.file?.mimeType.startsWith("image/") ? (
+        <RenderedImage source={block.source} alt={name} width={block.file.width} height={block.file.height} />
+      ) : <FileText aria-hidden="true" />}
       <span>{name}</span>
       {readStatus ? <small className={styles.fileStatus} title={block.file?.readError || readStatus}>{readStatus}</small> : null}
       <a href={withAccessToken(block.source, { download: "1" })} aria-label={`下载 ${name}`} title={`下载 ${name}`}>

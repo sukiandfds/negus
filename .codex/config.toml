@@ -4,7 +4,7 @@ command = "node"
 args = ["windows/server/image-generation/mcp-server.mjs"]
 enabled = true
 required = false
-enabled_tools = ["generate_image", "edit_image"]
+enabled_tools = ["generate_image", "edit_image", "list_image_models"]
 env_vars = [
   "NEGUS_INSTALL_ROOT",
   "NEGUS_IMAGE_API_KEY",

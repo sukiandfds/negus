@@ -79,7 +79,29 @@ test('opening B then A preserves B preview after reopening and an A-only list re
   assert.equal(rows.employees[0].threadId, 'B');
 });
 
-test('a fresh directory reply updates unopened B and an older directory cannot overwrite cached B', () => {
+test('cold list render reuses a body-derived preview before B body restoration', () => {
+  storage.clear();
+  const body = session('B', 'B正文回复', '10');
+  const listed = { ...body, latestMessage: undefined, cachedPreview: '助手：B正文回复' };
+  writeConversationSnapshot({ selectedId: 'A', sessions: [listed], session: null });
+  const restored = readInitialConversationState();
+  assert.equal(restored.cachedSessions.length, 0);
+  const rows = buildConversationDirectory(directory(), restored.sessions, false);
+  assert.match(render(rows.all), /B正文回复/);
+});
+
+test('two visible rows keep their own body-derived previews on the narrow list', () => {
+  const rows = buildConversationDirectory(directory(), [], false, '', new Map([
+    ['A', session('A', 'A正文回复', '10')],
+    ['B', session('B', 'B正文回复', '09')],
+  ]));
+  const html = render(rows.all);
+  assert.match(html, /A正文回复/);
+  assert.match(html, /B正文回复/);
+  assert.ok(html.indexOf('A正文回复') < html.indexOf('B正文回复'));
+});
+
+test('directory activity updates ordering while the cached body owns the preview', () => {
   const state = directory();
   const cached = new Map([['B', session('B', 'B缓存回复', '10')]]);
   const entry = state.projects[1].conversations[0];
@@ -88,10 +110,11 @@ test('a fresh directory reply updates unopened B and an older directory cannot o
   assert.match(render(buildRows().all), /B缓存回复/);
   assert.doesNotMatch(render(buildRows().all), /B旧目录回复/);
   Object.assign(entry, { latestMessage: 'B刚收到的新回复', lastActivityAt: time('11') });
-  assert.match(render(buildRows().all), /B刚收到的新回复/);
+  assert.match(render(buildRows().all), /B缓存回复/);
+  assert.doesNotMatch(render(buildRows().all), /B刚收到的新回复/);
   assert.equal(buildRows().all[0].threadId, 'B');
   assert.equal(buildRows().all[0].time, time('11'));
-  Object.assign(entry, { latestMessage: 'B旧目录回复', latestMessageAt: time('09'), lastActivityAt: time('12') });
+  Object.assign(entry, { latestMessage: 'B旧目录回复', lastActivityAt: time('12') });
   assert.match(render(buildRows().all), /B缓存回复/);
   assert.doesNotMatch(render(buildRows().all), /B旧目录回复/);
 });
@@ -236,18 +259,18 @@ test('a stale active session response cannot restore a confirmed archived row', 
 test('task rows ignore recovery timestamps in cached summaries but retain actual new messages', () => {
   const state = directory();
   const entry = state.projects[1].conversations[0];
-  Object.assign(entry, { conversationId: 'handoff-1', lastActivityAt: time('10'), latestMessageAt: time('10'), latestMessage: '目录消息' });
+  Object.assign(entry, { conversationId: 'handoff-1', lastActivityAt: time('10') });
   const cached = new Map([['B', { ...session('B', '缓存消息', '09'), updatedAt: time('23') }]]);
   const row = () => buildConversationDirectory(state, [], false, '', cached).all.find(item => item.threadId === 'B');
   assert.equal(row().time, time('10'));
-  assert.equal(row().preview, '目录消息');
+  assert.equal(row().preview, '助手：缓存消息');
   cached.set('B', { ...session('B', '新消息', '11'), updatedAt: time('23') });
   assert.equal(row().time, time('11'));
 });
 
 const taskThread = '01a1c0f0-d87c-73c3-99b5-3c7dbcd6d4fd';
 const taskConversation = 'handoff-a384e87138066c9940e3df30e879e513';
-const taskDirectory = (phase, label, hour, title, latestMessage) => {
+const taskDirectory = (phase, label, hour, title) => {
   const state = directory();
   const active = ['starting', 'running'].includes(phase);
   state.projects[0].mainThreadId = 'A';
@@ -255,7 +278,7 @@ const taskDirectory = (phase, label, hour, title, latestMessage) => {
   state.projects[0].lastActivityAt = time(hour);
   state.projects[0].conversations.push({
     id: taskThread, threadId: taskThread, conversationId: taskConversation, title,
-    lastActivityAt: time(hour), latestMessageAt: time(hour), latestMessage,
+    lastActivityAt: time(hour),
     status: { phase, label, active, updatedAt: time(hour), indicator: active ? 'green' : null },
   });
   return state;
@@ -268,18 +291,18 @@ const taskRow = (projects, sessions = [], cachedSessions = new Map(), statusByTh
 test('task metadata follows directory status through running, completed and failures while body reads fail', () => {
   const initial = directory();
   initial.projects[0].mainThreadId = 'A';
-  let merged = mergeDirectoryProjects(initial.projects, taskDirectory('running', '正在处理后台任务', '11', '任务运行中', '目录运行状态').projects);
+  let merged = mergeDirectoryProjects(initial.projects, taskDirectory('running', '正在处理后台任务', '11', '任务运行中').projects);
   let row = taskRow(merged);
   assert.equal(row.active, true);
   assert.equal(row.name, '任务运行中');
-  assert.equal(row.preview, '目录运行状态');
+  assert.equal(row.preview, undefined);
   assert.equal(taskRows(merged).employees.find(employee => employee.agentId === 'A').active, true);
 
-  merged = mergeDirectoryProjects(merged, taskDirectory('completed', '已完成', '12', '任务已完成', '目录完成状态').projects);
+  merged = mergeDirectoryProjects(merged, taskDirectory('completed', '已完成', '12', '任务已完成').projects);
   row = taskRow(merged);
   assert.equal(row.active, false);
   assert.equal(row.name, '任务已完成');
-  assert.equal(row.preview, '目录完成状态');
+  assert.equal(row.preview, undefined);
   assert.equal(taskRows(merged).employees.find(employee => employee.agentId === 'A').active, false);
   assert.equal(merged[0].status.active, false);
 

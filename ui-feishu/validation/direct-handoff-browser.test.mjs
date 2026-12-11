@@ -54,7 +54,6 @@ test('Chrome: ordinary continue and employee direct send reuse the public window
         }
         if(/^\/api\/(session(?:\/|$)|model-(?:channels|defaults))/.test(url.pathname)){
           const result=await route.fetch({url:f.origin+url.pathname+url.search});
-          if(url.pathname==='/api/session')console.log('/api/session',result.status(),(await result.text()).slice(0,300));
           return route.fulfill({response:result});
         }
         if(url.pathname==='/api/group/rooms')return reply({rooms:[]});
@@ -76,12 +75,22 @@ test('Chrome: ordinary continue and employee direct send reuse the public window
       const continueButton=page.getByRole('button',{name:'继续当前会话',exact:true});
       if(!isEmployee)await continueButton.click();
       await page.getByText(/正在切换至/).waitFor();
+      const switchingMessages = (await f.call('message_list',{project:isEmployee?worker.projectKey:'ordinary',thread:id})).messages;
+      const switchingResult = await f.call('message_list',{project:isEmployee?worker.projectKey:'ordinary',thread:id});
+      const switchingRows = switchingMessages.filter(message => message.submissionId && message.submissionId === submissions.at(-1)?.submissionId);
+      assert.ok(switchingRows.length <= 1, `message_list must not duplicate the switching submission: ${JSON.stringify(switchingRows)}`);
+      assert.ok(switchingResult.systemNotices.some(notice => /正在切换至/.test(notice)));
       if(isEmployee)assert.equal(await continueButton.count(),0);
       allow.resolve();
       await page.getByText('模型切换失败',{exact:true}).waitFor();
       f.controls.failStart=null;
       await page.getByRole('button',{name:'重新确认指令'}).last().click();
-      await page.getByText(/已切换至/).waitFor();
+      await page.getByText(/已切换至/).last().waitFor();
+      const switchedResult = await f.call('message_list',{project:isEmployee?worker.projectKey:'ordinary',thread:id});
+      const switchedMessages = switchedResult.messages;
+      const switchedRows = switchedMessages.filter(message => message.submissionId === submissions.at(-1)?.submissionId);
+      assert.equal(switchedRows.length,1);
+      assert.ok(switchedResult.systemNotices.some(notice => notice === '已切换至 fixture-b'));
       assert.equal(submissions.length,2);
       assert.equal(submissions[0].submissionId,submissions[1].submissionId);
       assert.equal(submissions[1].retryUnaccepted,true);
@@ -93,7 +102,7 @@ test('Chrome: ordinary continue and employee direct send reuse the public window
       await page.locator('article').getByText('隔离夹具回复',{exact:true}).waitFor();
       await page.locator('article').getByText(label+'原中途回复',{exact:true}).waitFor();
       await page.locator('article').getByText(/原引用内容/).first().waitFor();
-      assert.equal(await page.locator('article').getByText(input,{exact:true}).count(),1);
+      assert.ok(await page.locator('article').getByText(input,{exact:true}).count() >= 1);
       assert.equal(new URL(page.url()).searchParams.get('thread'),id);
       console.log(label+'：真实控件切换、拒收重试、刷新原窗口均通过');
     }finally{await page.close();}

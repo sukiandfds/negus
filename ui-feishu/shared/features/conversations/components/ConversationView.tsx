@@ -9,11 +9,12 @@ import { MessageActions } from "./MessageActions";
 import { CollapsedMarkdown, ContentRenderer } from "../rendering/ContentRenderer";
 import { presentConversationMessage } from "../rendering/heartbeatMessage";
 import { ExecutionNotice, ExecutionTimeline } from "../../execution/components/ExecutionTimeline";
+import { modelSwitchNotice } from "../model/providerSwitchText";
 import type { ExecutionStatus } from "../../execution/model/types";
 import type { ContextStatus } from "../../context-management/model/types";
 import { formatConversationTimestamp } from "../../../shared/format/dateTime";
 import { projectTranscript } from "../state/liveTranscript";
-import { orderMessageList } from "../state/conversationMerge";
+import { compareMessageTime } from "../state/historyMerge";
 import styles from "./ConversationView.module.css";
 import type { ThreadGoal } from "../../goals/model/types";
 import { completedGoalMessageId } from "../../goals/model/completedGoal";
@@ -151,11 +152,11 @@ export function Message({
 }
 
 function ModelSwitchNotice({ message }: { message: SessionMessage }) {
-  const model = message.modelSwitch?.split("::").at(-1);
   const switching = message.modelSwitchState === "switching";
+  const notice = modelSwitchNotice(message.modelSwitch || "", message.modelSwitchState);
   return <div role="status" className={styles.modelSwitch}>
     {switching ? <LoaderCircle aria-hidden="true" /> : null}
-    {switching ? `正在切换至 ${model}…` : message.modelSwitchState === "failed" ? "模型切换失败" : `已切换至 ${model}`}
+    {notice}
   </div>;
 }
 
@@ -170,7 +171,7 @@ interface ConversationViewProps {
   assistantName?: string;
   onQuoteMessage?: (message: SessionMessage) => void;
   queue?: ReactNode;
-  queuedMessages?: { message: SessionMessage; content: ReactNode }[];
+  queuedMessages?: { message: SessionMessage; content: ReactNode; waiting: boolean }[];
   completedGoal?: ThreadGoal | null;
   active?: boolean;
   session: SessionDetail | null;
@@ -198,11 +199,6 @@ type ConversationItem = {
   executionPlaceholder?: boolean;
   local?: boolean;
   content?: ReactNode;
-};
-
-const orderVisibleItems = (items: ConversationItem[]) => {
-  const byMessage = new Map(items.map(item => [item.message, item]));
-  return orderMessageList(items.map(item => item.message)).map(message => byMessage.get(message)!);
 };
 
 export function ConversationView({
@@ -265,7 +261,9 @@ export function ConversationView({
     message.role === "assistant" && message.phase === "commentary"
     && (message.protocolTurnId || message.turnId) === executionStatus.turnId
   )).at(-1) : undefined;
-  const visibleItems = orderVisibleItems([
+  const queueRows = queuedMessages.filter(({ message }) => !messages.some(current => current.submissionId === message.submissionId))
+    .map(({ message, content, waiting }) => ({ id: `message:${messageListKey(message)}`, message, content, waiting, streaming: false, execution: false }));
+  const visibleItems = ([
     ...transcript.persisted.map((message) => ({
       id: `message:${messageListKey(message)}`,
       message,
@@ -281,9 +279,8 @@ export function ConversationView({
       executionPlaceholder: true,
       local: true,
     }] : []),
-  ]).concat(queuedMessages.filter(({ message }) => !messages.some(current => current.submissionId === message.submissionId)).map(({ message, content }) => ({
-    id: `message:${messageListKey(message)}`, message, content, streaming: false, execution: false,
-  })));
+    ...queueRows.filter(row => !row.waiting),
+  ] as ConversationItem[]).sort((a, b) => compareMessageTime(a.message, b.message)).concat(queueRows.filter(row => row.waiting));
   const goalMessageId = completedGoalMessageId(visibleItems.map(item => {
     const message = item.message;
     return message.turnId === executionStatus.turnId && executionStatus.phase === "completed"

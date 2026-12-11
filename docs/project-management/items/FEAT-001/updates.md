@@ -1,5 +1,9 @@
 # FEAT-001 更新记录
 
+### 2026-12-06 · 更新人：产品分析
+
+新增 ENTRY-READ-01，梳理链接、首屏缓存、目录、正文版本校验及实时更新。只更新需求文档。
+
 ### 2026-11-27 移除历史模型自动替换
 
 - MODEL-RESTORE-01：已保存模型优先；新增双渠道和空选择回归。修前失败、修后通过，未发布。
@@ -1194,3 +1198,17 @@ context-management-service.mjs增加8行，补原生轮次完成/中断终态收
 
 - [定义、实现及验收](对话详情.md#chat-detail-periods)：普通及员工共用本地历日分期和首轮交接；按事项汇总当期结果和待办，来源可展开。15/15 服务端检查及普通桌面、员工手机宽度的真实详情控件检查通过。完整工作区受控候选 `1795970553287-6666ab93`（前端 `feishu-mx22i5io`）构建和预检通过。
 - 维护作业 `1795970696362-38277`（worker PID 38290）已安排空闲时切换；尚未核实新版在线。 [恢复后复核](../../../../work/conversation-topic-periods-20261130/验收.md)。
+
+### 2026-12-06｜ENTRY-READ-01 第 1 项补验
+
+- 补齐 `usePageSnapshot.ts` 的冷启缺项：列表快照保存由已展示正文派生的 `cachedPreview`。当前线程正文冷启期间，未点开的 B 复用同源预览，正文恢复后由正文预览覆盖。
+- 未恢复项目目录摘要，未新增正文读取路径，未改变正文缓存策略或滚动逻辑。目录摘要删除记录沿用原条目，不重复执行。
+- 定向验证：`cold list render reuses a body-derived preview before B body restoration` 通过；`directory activity updates ordering while the cached body owns the preview` 通过；前端 TypeScript `--noEmit`、`git diff --check` 通过；项目目录正文读取计数为 0。
+- 运行态 `node scripts/negus.mjs status` 返回 Web demo PID running but not ready，手机宽度真实控件验收待服务恢复后补做。原质审任务 `03bb891e-e02c-477a-a53f-928bdfeac68a` 已提供补验上下文，追加回传接口本轮返回 Unauthorized，未伪造质审结论。
+- 状态：develop 工作区修改，未发布、未重启、未提交、未推送。
+
+### 2026-12-06｜ENTRY-READ-01 主对话排序时间补修
+
+- 按独立质审 `03bb891e-e02c-477a-a53f-928bdfeac68a` 指出的直接回归，仅在员工主对话目录条目补回 `lastActivityAt: mainActivityAt`。
+- `directory keeps activity metadata without reading conversation bodies` 与任务去重排序定向断言通过；TypeScript `--noEmit`、`git diff --check` 通过。
+- 隔离 headless 前端已启动，但页面在当前 Vite 入口返回空文档，列表控件未挂载，手机宽度实际控件验收未形成有效证据；未把它记为通过。未改正文缓存、未发布。

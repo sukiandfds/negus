@@ -73,7 +73,7 @@ export function externalRoutes(deps) {
       const secret=url.searchParams.get('access')||String(req.headers.authorization||'').match(/^Bearer (\S+)$/i)?.[1];
       const credential=await access.authorize(secret);
       if(req.method!=='POST'){res.writeHead(405,{Allow:'POST'});res.end();return;}
-      const body=await readJson(req);
+      const body=await readJson(req,6*1024*1024); // 4 MiB base64 attachment plus RPC envelope
       let logged=false;
       const trace={...events,append:(...args)=>{logged=true;return events.append(...args);}};
       const server=externalTools({...deps,access,secret,events:trace,approvals});

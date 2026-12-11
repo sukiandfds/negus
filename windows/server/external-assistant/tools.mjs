@@ -9,6 +9,7 @@ import { readProjectManagement, readProjectManagementEntry } from '../project-ma
 import { readTopics } from '../status-panel/topics.mjs';
 import { denied } from './access.mjs';
 import { backgroundTaskRoute, modelDefaultsFromRoute } from '../background-tasks/model-policy.mjs';
+import { modelSwitchNotice } from '../../../ui-feishu/shared/features/conversations/model/providerSwitchText.js';
 
 const id = z.string().min(1).max(240);
 const select = (o, fields) => Object.fromEntries(fields.filter(k => o?.[k] !== undefined).map(k => [k,o[k]]));
@@ -54,11 +55,22 @@ export function externalTools(deps) {
     });
   }
   const thread = (p,t) => { const row=p.conversations?.find(c=>c.threadId===t); if(!row) throw denied(); return row; };
-  if(deps.museMessages && deps.followUpQueue) register('message_submit','发文字到原对话；收到 accepted 表示已入队，用 message_list 读取回复',
-    {thread:id,text:z.string().trim().min(1).max(32000),submissionId:id},async(a,p,_,ctx)=>{
+  if(deps.museMessages && deps.followUpQueue) register('message_submit','向授权对话发文字或单个文件（原始文件最大 4 MiB，标准 base64）；accepted 表示已入队。返回 file 可用 file_read 分段读回。',
+    {thread:id,text:z.string().trim().max(32000).default(''),submissionId:id,
+     attachment:z.strictObject({name:z.string().min(1).max(120).regex(/^[^/\\\x00-\x1f]+$/u),mimeType:z.string().max(120).regex(/^[\w.+-]+\/[\w.+-]+$/u),base64:z.string().min(4).max(5592408)}).optional()},async(a,p,_,ctx)=>{
       const target=thread(p,a.thread);
       if(target.archived || (target.targetProjectId && target.targetProjectId!==p.projectId))throw denied();
-      return deps.museMessages.submit(a,ctx,deps.followUpQueue);
+      if(!a.attachment && !a.text)throw workError('请提供正文或附件');
+      let attachment;
+      if(a.attachment){
+        const {name,mimeType,base64}=a.attachment;
+        const bytes=Buffer.from(base64,'base64');
+        if(!bytes.length || bytes.length>4*1024*1024 || bytes.toString('base64')!==base64)throw workError('附件须为标准 base64，原文件最大 4 MiB');
+        if(protectedValues.some(s=>bytes.includes(Buffer.from(s))))throw denied();
+        const sha256=createHash('sha256').update(bytes).digest('hex');
+        attachment={name,mimeType,sha256,size:bytes.length,upload:()=>media.upload([bytes],{name,mimeType,digest:sha256})};
+      }
+      return deps.museMessages.submit(a,ctx,deps.followUpQueue,attachment);
     },false,true);
   const models=async()=>(await conversations.listModels()).filter(m=>m.available!==false)
     .map(m=>select(m,['model','modelProviderId','displayName','providerDisplayName']));
@@ -146,14 +158,52 @@ export function externalTools(deps) {
     const status = deps.execution?.getStatus(a.thread);
     const attempts = deps.modelProviders?.executionRecords?.list(a.thread).filter(r=>!r.taskId) || [];
     const fields = ['code','model','modelProviderId','billingChannelId','turnId'];
-    const fromAttempt = row => ({id:row.submissionId,submissionId:row.submissionId,role:'user',text:row.text,createdAt:row.createdAt,
+    const visibleModelSwitch = message => modelSwitchNotice(message?.modelSwitch,
+      message?.modelSwitchState || (message?.deliveryState === 'failed' ? 'failed' : undefined));
+    const pendingModelNotice = async () => {
+      try {
+        const completed = await conversations.getPendingModelSwitchNotice?.(a.thread);
+        if (completed) return modelSwitchNotice(completed, status?.active ? undefined : 'switching');
+        const selection = p.employeeId && p.mainThreadId === a.thread
+          ? await deps.employeeRuntime.getModelSelection(p.employeeId)
+          : await conversations.getModelSelection?.(a.thread);
+        const current = selection?.current || selection;
+        const next = selection?.next;
+        const last = selection?.lastSuccessfulSettings;
+        if (status?.active && current?.model && last &&
+          (current.model !== last.model || current.modelProviderId !== last.modelProviderId))
+          return modelSwitchNotice(current.model);
+        if (!next?.model || !current || (next.model === current.model && next.modelProviderId === current.modelProviderId)) return '';
+        return modelSwitchNotice(next.model, 'switching');
+      } catch { return ''; }
+    };
+    const systemNotices = async () => {
+      if (!status) return [];
+      if (status.interruptionReason === 'serviceRestart' || status.label === '项目服务已重启，上一任务已中断')
+        return [status.label || '项目服务已重启，上一任务已中断'];
+      const terminalIssue = status.phase === 'failed' || status.phase === 'systemError' || status.phase === 'interrupted';
+      const pendingModel = await pendingModelNotice();
+      return [...new Set([...(status.notices || []), ...(terminalIssue && status.detail ? [status.detail] : []), ...(pendingModel ? [pendingModel] : [])])];
+    };
+    const failureFields = row => row?.state === 'failed' ? { state:'failed', error:row.reason,
+      systemNotice:row.reason, failure:select(row,fields) } :
+      {state:status?.active&&status.turnId===row.turnId?'running':'submitted'};
+    const fromAttempt = (row, notice = '') => ({id:row.submissionId,submissionId:row.submissionId,role:'user',text:row.text,createdAt:row.createdAt,
       ...(row.attachments?.length ? { attachments:row.attachments } : {}),
       ...(row.turnId?{turnId:row.turnId}:{}),...(deps.museMessages?.actorFor(a.thread,row.submissionId)||{}),
-      ...(row.state==='failed'?{state:'failed',error:row.reason,failure:select(row,fields)}:
-        {state:status?.active&&status.turnId===row.turnId?'running':'submitted'})});
+      ...(row.state==='failed' && notice ? { state:'failed', error:row.reason, systemNotice:notice, failure:select(row,fields) } : failureFields(row))});
     if(a.submissionId) {
       const attempt=attempts.find(row=>row.submissionId===a.submissionId);
-      return {messages:attempt?[fromAttempt(attempt)]:[]};
+      let notice = '';
+      if (attempt?.state === 'failed') {
+        try {
+          const session = p.employeeId && p.mainThreadId === a.thread
+            ? await deps.employeeRuntime.readSession(p.employeeId, { readOnly:true })
+            : await conversations.findSession(a.thread, 'all', { readOnly:true });
+          notice = visibleModelSwitch(session?.messages?.find(message => submissionIdOf(message) === a.submissionId));
+        } catch {}
+      }
+      return {messages:attempt?[fromAttempt(attempt,notice)]:[],systemNotices:await systemNotices()};
     }
     const pagination={limit:a.limit,before:a.before,cursor:a.cursor,readOnly:true};
     let raw;
@@ -169,24 +219,26 @@ export function externalTools(deps) {
     const messages=body.map(m=>{
       const row=select(m,messageFields), submissionId=submissionIdOf(m);
       const attempt = bySubmission.get(submissionId);
-      if(m.role==='user' && submissionId && (attempt || deps.museMessages?.actorFor(a.thread,submissionId))){
+      const modelNotice = visibleModelSwitch(m);
+      if(m.role==='user' && submissionId && (attempt || deps.museMessages?.actorFor(a.thread,submissionId) || modelNotice)){
         seen.add(submissionId);
         Object.assign(row,{submissionId,state:attempt?.state==='failed'?'failed':replies.has(m.turnId)?'replied':
           (status?.active && status.turnId && status.turnId===(attempt?.turnId || m.turnId) ? 'running' : 'submitted'),
-          ...(attempt?.state==='failed'?{error:attempt.reason,failure:select(attempt,fields)}:{replyId:replies.get(m.turnId)})});
+          ...(attempt?.state==='failed'?{error:attempt.reason,systemNotice:modelNotice || attempt.reason,failure:select(attempt,fields)}:
+            modelNotice ? {systemNotice:modelNotice} : {replyId:replies.get(m.turnId)})});
       }
       return row;
     });
     if(!a.cursor && a.before===undefined)for(const q of deps.followUpQueue?.list?.(a.thread)||[]){
       const id=q.dispatchSubmissionId||q.submissionId;
       if(!seen.has(id) && deps.museMessages?.actorFor(a.thread,q.submissionId))
-        messages.push({id:q.id,submissionId:id,role:'user',authorName:'Muse',text:q.text,createdAt:q.createdAt,state:q.state,error:bySubmission.get(id)?.reason || q.error || undefined});
+        messages.push({id:q.id,submissionId:id,role:'user',...deps.museMessages.actorFor(a.thread,q.submissionId),text:q.text,createdAt:q.createdAt,state:q.state,error:bySubmission.get(id)?.reason || q.error || undefined});
     }
     if(!a.cursor && a.before===undefined) for(const attempt of attempts){
       if(seen.has(attempt.submissionId) || attempt.state!=='running' || !status?.active || status.turnId!==attempt.turnId)continue;
       messages.push(fromAttempt(attempt));
     }
-    return {messages,...(work.length?{dispatches:work}:{}),pagination:select(session,['hasMore','nextBefore','nextCursor'])};
+    return {messages,systemNotices:await systemNotices(),...(work.length?{dispatches:work}:{}),pagination:select(session,['hasMore','nextBefore','nextCursor'])};
   });
   // This is a task view, not an artifact ownership grant.
   const taskRows=(p,detailId)=>{
@@ -245,8 +297,8 @@ export function externalTools(deps) {
   register('project_entry_get','读需求原话、验收说明及更新摘要',{entry:z.string().regex(/^[A-Z][A-Z0-9]+-\d{3}$/)},async(a,p)=>select(await readProjectManagementEntry({projectRoot:path.resolve(p.root),entryId:a.entry}),[...entryFields,'userQuote','concreteContent','expectedEffect']));
   register('external_activity_list','按游标追溯 00 的项目活动',{after:id.optional()},(a,p)=>events.list(p.projectId,a.after));
   register('room_list','查看本项目群列表',{},async(a,p)=>({rooms:rooms(p).map(x=>select(x,['id','name','projectId']))}));
-  register('file_read','分段读取已归属本项目的成果版本',{file:id,offset:z.number().int().nonnegative().default(0),size:z.number().int().min(1).max(65536).default(32768)},async(a,p)=>{
-    const version=records(p).flatMap(r=>r.versions).find(v=>v.sourceMediaId===a.file);
+  register('file_read','分段读取本项目成果版本或 message_submit 回执中的 file',{file:id,offset:z.number().int().nonnegative().default(0),size:z.number().int().min(1).max(65536).default(32768)},async(a,p)=>{
+    const version=records(p).flatMap(r=>r.versions).find(v=>v.sourceMediaId===a.file) || deps.museMessages?.submittedFile?.(p.projectId,a.file);
     if(!version?.sha256)throw denied();
     const entry=media.resolveMany([a.file])[0];
     if(!entry)throw Error('文件不可用');

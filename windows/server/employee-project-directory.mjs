@@ -1,5 +1,3 @@
-import { contentPreview } from "./content-preview.mjs";
-import { previewText } from "./content-blocks.mjs";
 import { createNativeSubagentResolver } from "./native-subagent-source.mjs";
 
 const clean = (value, maxLength = 240) => String(value || "").trim().slice(0, maxLength);
@@ -72,7 +70,6 @@ export const createEmployeeProjectDirectory = ({
   roomDirectory,
   personalStatus,
   agentTasks,
-  taskSessionSummaries,
 }) => {
   const readEmployeeStatus = async (employeeId) => {
     try {
@@ -83,32 +80,13 @@ export const createEmployeeProjectDirectory = ({
     }
   };
 
-  const employeeSummary = async (employee) => {
-    const conversationId = clean(employee.conversationId, 120);
+  const employeeActivity = async (employee) => {
     const threadId = clean(employee.mainThreadId, 120);
-    const timestamps = [];
-    const messages = [];
+    if (!threadId) return null;
     try {
-      const saved = conversationId
-        ? await employeeConversations?.readMessages?.(conversationId) || []
-        : [];
-      messages.push(...saved.filter((message) => message?.role === "user" || message?.role === "assistant"));
-      timestamps.push(...messages.map((message) => message.createdAt));
-    } catch {}
-    if (threadId) {
-      try {
-        const nativeSession = await conversations?.findSession?.(threadId, "all", { limit: 1 });
-        timestamps.push(nativeSession?.updatedAt);
-        messages.push(...(nativeSession?.messages || []));
-        if (!nativeSession?.messages?.length) messages.push({
-          text: nativeSession?.latestMessage || nativeSession?.latestAssistant || nativeSession?.latestUser,
-          createdAt: nativeSession?.updatedAt,
-        });
-      } catch {}
-    }
-    const latest = messages.filter((message) => (message.text || message.blocks?.length || message.attachments?.length))
-      .sort((left, right) => (Date.parse(right.createdAt || "") || 0) - (Date.parse(left.createdAt || "") || 0))[0];
-    return { lastActivityAt: latestTimestamp(timestamps), latestMessage: previewText(contentPreview(latest), 260), latestMessageAt: latest?.createdAt || null };
+      const nativeSession = await conversations?.findSession?.(threadId, "all", { limit: 1 });
+      return nativeSession?.updatedAt || null;
+    } catch { return null; }
   };
 
   const groupConversationsFor = async (employee, identity, conversationStatuses) => {
@@ -215,10 +193,6 @@ export const createEmployeeProjectDirectory = ({
       if (entries && session) entries.push(nativeEntryFor(session, owner));
     }
     const taskEntries = [...entriesByEmployee.values()].flat();
-    const providerIds = [...new Set(taskEntries.map(entry => agentTasks?.providerForThread?.(entry.threadId) || "current"))];
-    const summaries = new Map((await Promise.all(providerIds.map(async providerId => {
-      try { return await taskSessionSummaries?.(providerId, "all", false) || []; } catch { return []; }
-    }))).flat().map(session => [session.threadId, session]));
     const employeeProjects = await Promise.all(employees.map(async (employee) => {
       const identity = projectIdentity?.getByKey?.("employee", employee.projectKey)
         || projectIdentity?.getForEmployee?.(employee.id)
@@ -228,7 +202,7 @@ export const createEmployeeProjectDirectory = ({
       const mainThreadId = clean(employee.mainThreadId || boundConversation?.threadId || boundConversation?.runtimeSessionId, 120) || null;
       const status = await readEmployeeStatus(employee.id);
       const statusKey = clean(mainThreadId || mainConversationId, 120);
-      const mainSummary = await employeeSummary({ ...employee, conversationId: mainConversationId, mainThreadId });
+      const mainActivityAt = await employeeActivity({ ...employee, mainThreadId });
       const groupConversations = await groupConversationsFor(employee, identity, conversationStatuses);
       const tasksByThread = new Map();
       for (const entry of entriesByEmployee.get(employee.id) || []) {
@@ -236,14 +210,12 @@ export const createEmployeeProjectDirectory = ({
         if (!previous || (!previous.status?.active && (entry.status?.active || (Date.parse(entry.lastActivityAt || "") || 0) >= (Date.parse(previous.lastActivityAt || "") || 0)))) tasksByThread.set(entry.threadId, entry);
       }
       const taskConversations = [...tasksByThread.values()].map(entry => {
-        const summary = summaries.get(entry.threadId);
-        return { ...entry, lastActivityAt: summary?.latestMessageAt || null,
-          latestMessageAt: summary?.latestMessageAt || null, latestMessage: summary?.latestMessage || "" };
+        return { ...entry };
       });
       for (const entry of taskConversations) conversationStatuses[entry.threadId] = entry.status;
       const lastActivityAt = latestTimestamp([
         ...taskConversations.map(entry => entry.lastActivityAt),
-        mainSummary.lastActivityAt,
+        mainActivityAt,
         ...groupConversations.map((conversation) => conversation.lastActivityAt),
       ]);
       const workStatus = employeeWorkStatus(status, groupConversations, taskConversations);
@@ -259,7 +231,7 @@ export const createEmployeeProjectDirectory = ({
           runtimeSessionId: clean(boundConversation?.runtimeSessionId || mainThreadId, 200) || null,
           title: clean(employee.conversationTitle, 240) || "主对话",
           main: true,
-          ...mainSummary,
+          lastActivityAt: mainActivityAt,
           archived: employee.conversationArchived === true,
           status,
         }] : []),

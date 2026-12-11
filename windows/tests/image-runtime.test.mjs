@@ -11,7 +11,7 @@ test("MCP overrides use absolute paths and contain no credentials", () => {
   assert.ok(path.isAbsolute(config.command));
   assert.ok(path.isAbsolute(config.args[0]));
   assert.ok(path.isAbsolute(config.cwd));
-  assert.deepEqual(config.enabled_tools, ["generate_image", "edit_image"]);
+  assert.deepEqual(config.enabled_tools, ["generate_image", "edit_image", "list_image_models"]);
   assert.deepEqual(Object.keys(config.env).sort(), ["NEGUS_FAST_IMAGE_MODEL", "NEGUS_IMAGE_OUTPUT_DIR", "NEGUS_IMAGE_PROVIDER_MODE", "NEGUS_INSTALL_ROOT"]);
   assert.equal(config.env.NEGUS_IMAGE_PROVIDER_MODE, process.env.NEGUS_IMAGE_PROVIDER_MODE || "flare");
   assert.equal(config.env.NEGUS_FAST_IMAGE_MODEL, process.env.NEGUS_FAST_IMAGE_MODEL || "gpt-image-2.5-flare");

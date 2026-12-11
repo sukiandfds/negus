@@ -98,3 +98,21 @@ test("Sunburst edit retains reference aspect at requested resolution", async t =
   const [w, h] = sent.size.split("x").map(Number);
   assert.equal(w, 3840); assert.equal(h, 2160);
 });
+
+test("generate and edit query models only after an explicit unavailable-model response", async t => {
+  const { store } = await setup(t);
+  await store.mutate({ revision: "", ...credentials });
+  let queries = 0, attempts = 0, failure;
+  const submit = async () => { attempts++; if (failure) throw failure; return {}; };
+  const client = createConfiguredImageClient({ store, createClient: () => ({ edit: submit, generate: submit }),
+    createCatalog: () => ({ listModels: async () => { queries++; return ["alternative"]; } }) });
+  await client.generate({ prompt: "one" });
+  await client.edit({ prompt: "two" });
+  failure = new Error("timeout");
+  await assert.rejects(client.edit({ prompt: "three" }), e => e === failure);
+  assert.equal(queries, 0);
+  failure = Object.assign(new Error("model not found"), { imageModelUnavailable: true });
+  await assert.rejects(client.generate({ prompt: "four" }), /model not found.*alternative/);
+  assert.equal(queries, 1);
+  assert.equal(attempts, 4);
+});

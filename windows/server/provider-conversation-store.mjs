@@ -465,6 +465,11 @@ export const createProviderConversationStore = ({ current, providers, createStor
       reasoningEffort: route.reasoningEffort || '' } : current;
     return { threadId: id, current, next, lastSuccessfulSettings: await readSuccessfulSettings(id, info, modelProviderId) };
   };
+  service.getPendingModelSwitchNotice = async id => {
+    await routesLoaded;
+    const notices = Object.values(routes[id]?.switchNotices || {});
+    return notices.at(-1) || '';
+  };
   service.getGoal = async id => {
     await routesLoaded;
     const info = routes[id]?.historySegments ? await storedRouteInfo(id, owner(id)) : await historyInfo(id);

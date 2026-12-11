@@ -15,6 +15,11 @@ related: [FEAT-001, FEAT-002, FEAT-017, FEAT-020]
 ## 用户原话
 
 > 让外部 AI 助手（第一个是 Muse，代号 00）能接入并使用 negus 的全部业务功能，代替我操作 negus 做项目。外部助手干活的全过程要在 negus 里可视化，全部记录和产出按项目沉淀在 negus 中。
+
+<a id="ai-parity"></a>
+
+**2026-12-02 · 全产品共用要求（更新人：产品分析）。** 用户原话：“我的要求是，用户能做的，外部助手都要能做，所有功能都要有 ai 调用和 接入的接口”。适用于现有及新增功能、所有获相应授权的外部助手。逐功能核对用户操作、对应可调用接口及最终结果；读写复用相同业务规则、状态与反馈，沿用各操作已有权限及审批。已有接口验证后复用，缺项记回所属功能需求表。此项是覆盖目标，不表示所有接口已经接通。
+
 >
 > 以下三样永远不许做成接口工具，只能我本人在界面操作：批准/驳回审批项、发放与撤销接入令牌、凭证的查看与修改。
 >
@@ -47,9 +52,21 @@ related: [FEAT-001, FEAT-002, FEAT-017, FEAT-020]
 
   > 00 通过接口要能读到任一授权对话当前使用的模型，并能切换已有对话的模型（现在只有新建对话能选模型）。
 
+  **2026-12-02 澄清，更新人：产品分析。** 用户原话：“不只是这个助手。其他所有外部助手都要能做到。和用户切换模型能不能共用相关代码和逻辑？最大共用代码。让技术去开发吧。”00 是首个实例，所有获授权外部助手适用，不扩大原权限。读写对话选择、保存及下一轮生效最大限度复用用户入口；用两个独立外部身份与用户入口交叉读写，核对越权拒绝、历史与全局默认不变。
+
   验收：00 读取一段已有授权对话的模型，切换并重读确认；下一轮使用所选模型，仍可从原对话查看历史和回复。授权范围外的读取和修改都应拒绝，不改变全局默认配置。
 
 - [ ] **执行失败持久化，接口可读**（关联功能清单第 2、8 项）。
+
+**2026-12-02 · 更新人：产品分析。** 用户原话：“外部助手要能看到我们的系统提示。我们用户也是通过这个渠道来了解为什么报错的。一样尽量共用。”所有获授权外部助手通过对话消息接口读取该对话用户可见的系统提示，最大限度复用[时间线现行定义](../FEAT-001/对话框—系统提示.md)和数据来源；不另造错误文案。范围不含内部提示词、后台日志或凭证。失败关联原提交，对照界面和接口验收，刷新、重启后仍可读，不重复。
+
+**实现与验收更新 · 2026-12-02。** `windows/server/external-assistant/tools.mjs` 的 `message_list` 直接复用执行失败记录的 `reason`，返回 `systemNotice`、`error` 和结构化 `failure`，与界面 `ExecutionNotice` 使用同一用户可见文案。`windows/server/model-execution-records.mjs` 继续负责分配轮次前落盘、脱敏、去重和后续成功保留。验收覆盖隔离 402、原提交关联、刷新与重启读取、排队/运行中/失败区分、后续成功不覆盖、授权范围外拒绝，以及凭证不出现在界面和接口。
+
+**涉及文件与验收入口 · 2026-12-02。** 后端接口见 `windows/server/external-assistant/tools.mjs`，失败持久化见 `windows/server/model-execution-records.mjs`，界面系统提示沿用 `ui-feishu/shared/features/execution/components/ExecutionTimeline.tsx` 与 `ui-feishu/shared/features/conversations/components/ConversationView.tsx`。`message_list` 现返回同源 `systemNotices`，并在原提交上投影模型切换的“已切换至/模型切换失败”。SYS-03 重启中断和 SYS-04 无默认模型复用执行状态标题或明细，按界面同一来源去重。定向验证见 `windows/tests/model-workflow.test.mjs` 与 `windows/tests/external-assistant.test.mjs`，包含真实 `/api/session` 与 `message_list` 对照、两个授权项目范围和越权拒绝；SYS-03/SYS-04 使用隔离状态夹具，未重复 402。
+
+**最后缺项补齐 · 2026-12-02。** `ui-feishu/shared/features/conversations/model/providerSwitchText.js` 作为模型切换文案唯一来源，界面和 `message_list` 共用“正在切换至 <模型>…”、“已切换至 <模型>”、“模型切换失败”。已用真实模型切换入口与接口来源核对同阶段文案，未重复执行切换失败场景。`windows/server/external-assistant/access.mjs` 当前固定 actor 为 00 且每个项目根目录只有一份 active credential，现有模型切换授权沿同一 `access.authorize` 和项目授权入口复用。真正两种独立外部助手身份需要多助手凭证管理能力，本项不修改线上凭证、不伪造身份，依赖最小方案是将凭证记录改为按 assistantId 分组并让授权、审计、撤权携带该身份后再做双身份验收。
+
+**浏览器实际入口验收 · 2026-12-02。** `ui-feishu/validation/direct-handoff-browser.test.mjs` 使用隔离项目和真实输入框、配置选择及发送控件，普通对话与员工主对话均通过。切换进行中页面显示“正在切换至 fixture-b…”，`message_list.systemNotices` 同步返回同文且提交不重复；切换完成页面显示“已切换至 fixture-b”，`message_list.systemNotices` 返回同文并保持单条提交。为让瞬时状态可读，`message_list` 复用会话路由已有切换状态和当前执行选择，仅补状态投影，没有改变切换行为。命令使用已安装 Chrome 路径，未发布。
 
   > 现状实例：风控质量主对话使用 DeepSeek-Flash，该渠道余额不足，执行直接返回 402 Insufficient Balance。这个失败在界面上只短暂显示、过一会就消失，不写入会话记录；接口 message_list 里完全看不到，00 只能看到消息发出后永远没有回复，无法区分「还在执行」和「已经失败」。要求：执行失败要作为持久状态记录在会话中（含失败原因），并能通过接口读到。
 
@@ -58,3 +75,6 @@ related: [FEAT-001, FEAT-002, FEAT-017, FEAT-020]
 ### 2026-11-29 · 会话中的外部派活栏
 
 用户原话（本次对话，指截图红框）：“这一部分无论是前端和后端的逻辑都要删掉。”替代 11 月 24 日在来源会话展开派活结果的决定：单聊不展示此栏，会话接口不查询、回传旧派活记录或用它计算版本。设置中的项目活动、派活工具和历史账本保留。
+
+### 问题清单 15：00 从接口向授权对话交付文件（2026-12-08）
+用户原话：“网页能传图进对话，接口不能”“同一 submissionId 重复提交不重复落盘”。沿用 message_submit，按 project、thread、submissionId 指定发送位置；text 可省略，attachment 包含 name、mimeType、base64，一次一个文件，原始大小最多 4 MiB。accepted 回执的 file 是 file_read 的编号；按 next 游标读至 null。活动按回执 callId 在 external_activity_list 查询。网页消息署名 00，沿用原附件显示。项目未授权、对话不属该项目均拒绝；同号换内容拒绝。数据写入现有附件库和外部提交账本，不修改对话存储格式。不发布，待 Honcho 确认。

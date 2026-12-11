@@ -10,7 +10,7 @@ export const imageMcpArguments = () => {
     cwd: imageInstallationRoot,
     enabled: true,
     required: false,
-    enabled_tools: ["generate_image", "edit_image"],
+    enabled_tools: ["generate_image", "edit_image", "list_image_models"],
     env: {
       NEGUS_INSTALL_ROOT: imageInstallationRoot,
       NEGUS_IMAGE_OUTPUT_DIR: path.join(imageInstallationRoot, "runtime/generated-images"),

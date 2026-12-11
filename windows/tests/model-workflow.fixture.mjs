@@ -236,7 +236,7 @@ export async function modelWorkflow(t, serve = () => false) {
     let data;try{data=JSON.parse(content);}catch{data={error:content};}
     return {isError:json.result?.isError||Boolean(json.error),...data};
   };
-  return {root,origin,workers,ids,ordinaryId,controls,call,api,projects,clients,get registry(){return registry;},get providers(){return providers;},get queue(){return queue;},get runtime(){return runtime;},
+  return {root,origin,workers,ids,ordinaryId,controls,call,api,projects,clients,get registry(){return registry;},get providers(){return providers;},get queue(){return queue;},get runtime(){return runtime;},get execution(){return execution;},
     replaceChannelList:async(remove,add)=>{
       const idx=shared.findIndex(entry=>entry.id===remove);
       shared.splice(idx,1,{...shared[idx],id:add,displayName:add});

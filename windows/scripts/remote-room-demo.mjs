@@ -495,7 +495,6 @@ employeeRuntime = createEmployeeRuntimeService({
 });
 const employeeProjectDirectory = createEmployeeProjectDirectory({
   agentTasks,
-  taskSessionSummaries: appServerConversations.listSessionsForProvider,
   project,
   projectRoot,
   registry: employeeRegistry,

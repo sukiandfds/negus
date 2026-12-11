@@ -100,6 +100,6 @@ export function topicWriter(root,onChange){
 export function updateTopicFromEvent(topics, id, method, params) {
   if (!id) return;
   if (method === 'item/completed' && ['commandExecution','mcpToolCall','fileChange','dynamicToolCall'].includes(params.item?.type))
-    void topics.checkpoint(id, params.turnId || params.item?.turnId);
-  if (method === 'turn/completed') void topics.finish(id, params.turn?.id || params.turnId, params.turn?.status || 'completed');
+    return topics.checkpoint(id, params.turnId || params.item?.turnId);
+  if (method === 'turn/completed') return topics.finish(id, params.turn?.id || params.turnId, params.turn?.status || 'completed');
 }

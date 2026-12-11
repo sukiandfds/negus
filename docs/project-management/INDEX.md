@@ -13,9 +13,12 @@ last_updated: "2026-11-30"
 
 ## 按功能找需求
 
+全产品要求：[用户可做的操作均提供 AI 调用与接入接口](items/FEAT-025/item.md#ai-parity)。按功能一起核对用户入口和外部助手接口。
+
 | 功能 | 阅读入口 |
 | --- | --- |
 | 消息列表 → 正在运行的线程头像绿点 | [CHAT-LIST-RUNNING-01](items/FEAT-001/消息列表运行绿点.md) |
+| 普通对话 → 空闲后自动释放线程（暂缓：涉及线程唤醒） | [CHAT-IDLE-RELEASE-01](items/FEAT-001/空闲线程自动释放.md) |
 | 对话框 → 系统提示（余额不足、员工切换模型、重启中断） | [CHAT-SYSTEM-NOTICE-01](items/FEAT-001/对话框—系统提示.md) |
 | 对话消息气泡内出现渠道失败等状态提示 | [气泡内的状态提示及逐项对照](items/FEAT-001/对话消息气泡内的状态提示.md#bubble-source-audit) |
 | 发送、插入发送、队列派发、重开历史中的失败原因 | [单聊操作及历史源码核查](items/FEAT-001/发送与历史的失败提示.md) |
@@ -30,6 +33,7 @@ last_updated: "2026-11-30"
 | 员工切换模型、跨渠道切换慢；切换模型后，下条消息用谁？上次成功的模型显示在哪里？ | [FEAT-001 · 对话模型切换](items/FEAT-001/对话模型切换.md) |
 | 用户原话、纠正与冲突处理 | [PM-004](items/PM-004/item.md) |
 | 单聊缓存、发送、状态、配置、归档、分享 | [FEAT-001 功能导航](items/FEAT-001/item.md#功能导航2026-11-04整理) |
+| 从链接进入 → 首屏缓存 → 显示最新消息 | [ENTRY-READ-01](items/FEAT-001/从链接进入到最新内容.md) |
 | 整页点击、输入和乐观消息延迟历史根因 | [FEAT-001 问题与根因](items/FEAT-001/item.md#2026-11-12-整页响应延迟与乐观消息迟到已知问题版本) |
 | 后台任务并发时 `context_status` 请求风暴导致打字卡死（已发布生效） | [FEAT-001 现行问题与验收](items/FEAT-001/item.md#2026-11-16-后台任务并发导致上下文事件风暴与打字卡死待修复) |
 | 历史图片导致发送变慢，待优化 | [调研与待办](items/FEAT-001/item.md#2026-11-04-含历史图片的长对话发送延迟待优化) |
@@ -45,9 +49,11 @@ last_updated: "2026-11-30"
 | 项目经理入口与项目记忆 | [FEAT-019](items/FEAT-019/item.md)、[FEAT-021](items/FEAT-021/item.md) |
 | 保存 Negus 默认配置 → 新后台任务未指定模型时用谁 | [MODEL-DEFAULT-TASK-01](items/FEAT-022/item.md#negus-default-task) |
 | 模型配置与共享渠道 | [FEAT-022](items/FEAT-022/item.md) |
+| 用户要求重启 → 记录任务状态、重启后继续 | [FEAT-009 · 明确重启与任务恢复](items/FEAT-009/item.md#restart-resume) |
 | 网页更新、重连检查、空闲自动刷新 | [WEB-UPDATE-01](items/FEAT-009/item.md#web-update-01) |
 | 桌面工作空间 | [FEAT-023](items/FEAT-023/item.md) |
 | 固定公网入口、分享链接与访问控制 | [FEAT-006](items/FEAT-006/item.md)、[FEAT-020](items/FEAT-020/item.md) |
+| 操作记录、运营排障、功能使用分析、个人习惯与助手推荐 | [FEAT-026](items/FEAT-026/item.md) |
 | 系统使用日志与内部错误记录 | [RESEARCH-005](items/RESEARCH-005/item.md) |
 | Cloudflare 与电脑工具 | [BUG-025](items/BUG-025/item.md) |
 | Goal目标模式 | [FEAT-018](items/FEAT-018/item.md) |
@@ -84,7 +90,7 @@ last_updated: "2026-11-30"
 
 ## 条目目录
 
-以下覆盖全部38个现有条目；其中3个旧日期编号（BUG-20260926-01、BUG-20260927-01、RESEARCH-20260925-01）仅通过文档链接查阅，现有面板读取其余35项；名称链接用于阅读，文件夹列保留面板读取格式。状态、优先级和更新时间仍以各item.md为单一来源，不在索引重复维护。旧记录保留，未因本次整理改判功能已完成。
+以下覆盖全部39个现有条目；其中3个旧日期编号（BUG-20260926-01、BUG-20260927-01、RESEARCH-20260925-01）仅通过文档链接查阅，现有面板读取其余36项；名称链接用于阅读，文件夹列保留面板读取格式。状态、优先级和更新时间仍以各item.md为单一来源，不在索引重复维护。旧记录保留，未因本次整理改判功能已完成。
 
 | 条目编号 | 名称 | 类型 | 分类 | 文件夹 | 排序 |
 | --- | --- | --- | --- | --- | --- |
@@ -126,6 +132,7 @@ last_updated: "2026-11-30"
 | `FEAT-024` | [对话转发与公共摘要](items/FEAT-024/item.md) | `feature` | `development` | `items/FEAT-024/` | 36 |
 | `FEAT-010` | [Orca 群聊执行运行时适配技术试验](items/FEAT-010/item.md) | `research` | `research` | `items/FEAT-010/` | 37 |
 | `FEAT-025` | [对外助手接口（Muse · 00）](items/FEAT-025/item.md) | `feature` | `development` | `items/FEAT-025/` | 38 |
+| `FEAT-026` | [全系统操作记录、运营分析与助手推荐](items/FEAT-026/item.md) | `feature` | `development` | `items/FEAT-026/` | 39 |
 
 ## 历史排期（原目录，保留追溯）
 
