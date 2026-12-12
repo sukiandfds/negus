@@ -189,6 +189,23 @@ export const createConversationMessageRoutes = ({ conversations, execution, foll
       sendJson(response, { error: "threadId is required" }, 400);
       return true;
     }
+    const hold = agentTasks?.releaseHold?.();
+    if (hold || !status.active) {
+      const task = agentTasks?.tasks?.().find(task => {
+        if (task.kind !== 'delegation' || task.runtime?.threadId !== threadId || task.cancelRequested) return false;
+        if (task.state === 'running') return hold && task.runtime.turnId === status.turnId;
+        const resume = task.resume;
+        return task.state === 'paused' && resume?.job && (resume.job === hold || resume.verificationPending)
+          && resume.threadId === threadId && resume.turnId === task.runtime.turnId
+          && (!conversationId || task.conversationId === conversationId);
+      });
+      if (task) {
+        await agentTasks.cancelTask(task.id, { suppressContinuation: true });
+        await agentTasks.cancelRelatedTasks?.(threadId, task.runtime.turnId);
+        sendJson(response, { threadId, turnId: task.runtime.turnId, status: 'interrupting' }, 202);
+        return true;
+      }
+    }
     const goalSource = sessionSource(binding);
     let pausedGoal = false;
     let pauseError = null;

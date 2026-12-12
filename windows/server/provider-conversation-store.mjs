@@ -505,6 +505,23 @@ export const createProviderConversationStore = ({ current, providers, createStor
       }
     };
   }
+  service.searchThreads = async (searchTerm, archived, signal) => {
+    await routesLoaded;
+    const sources = new Set(['current']);
+    for (const route of Object.values(routes)) {
+      if (route.providerId) sources.add(route.providerId);
+      for (const segment of route.historySegments || []) if (segment.providerId) sources.add(segment.providerId);
+    }
+    const results = await Promise.allSettled([...sources].map(id =>
+      providers.searchThreads(id, searchTerm, archived, signal)));
+    const matches = new Set();
+    let failed = 0;
+    for (const result of results) {
+      if (result.status === 'rejected') { failed++; continue; }
+      for (const id of result.value) matches.add(publicByNative.get(id) || id);
+    }
+    return { matches, failed };
+  };
   service.listSessions = async (...args) => {
     await routesLoaded;
     childOwners.clear();

@@ -4,6 +4,29 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { neutralModelInstructions, neutralThreadInstructions } from '../server/model-catalog.mjs';
+import { syncModelCatalog } from '../server/sync-model-catalog.mjs';
+
+test('catalog refresh adds only requested compatible metadata after native validation', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-refresh-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'catalog.json');
+  const original = { models: [{ slug: 'custom' }] };
+  await fs.writeFile(file, JSON.stringify(original));
+  const local = { slug: 'gpt-6.2-astra', input_modalities: ['text'], base_instructions: 'local',
+    supported_reasoning_levels: [{ effort: 'low' }] };
+  const id = 'gpt-6.3-astra';
+  const options = { file, fetchCatalog: async () => ({ models: [{ ...local, slug: id, context_window: 272000,
+    base_instructions: 'external', default_reasoning_level: 'low' }] }),
+    debug: async args => args.includes('--bundled') ? [local] : [] };
+  await assert.rejects(syncModelCatalog([id], options), /未加载/);
+  assert.deepEqual(JSON.parse(await fs.readFile(file)), original);
+  options.debug = async args => args.includes('--bundled') ? [local] : [{ slug: id }];
+  assert.deepEqual(await Promise.all([syncModelCatalog([id], options), syncModelCatalog([id], options)]), [[id], []]);
+  const { models } = JSON.parse(await fs.readFile(file));
+  assert.deepEqual(models.map(model => model.slug), ['custom', id]);
+  assert.equal(models[1].base_instructions, 'local');
+  assert.equal(models[1].context_window, 272000);
+});
 
 test('remove fixed identity without changing the rest of existing work instructions', () => {
   assert.equal(neutralModelInstructions('You are Codex, an agent based on GPT-6.\nKeep my tools and rules.'), 'You are a coding assistant.\nKeep my tools and rules.');

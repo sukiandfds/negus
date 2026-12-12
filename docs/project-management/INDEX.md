@@ -2,7 +2,7 @@
 document_type: project_management_index
 schema_version: 1
 project_id: negus
-last_updated: "2026-11-30"
+last_updated: "2026-12-12"
 ---
 
 # 项目管理目录
@@ -17,6 +17,10 @@ last_updated: "2026-11-30"
 
 | 功能 | 阅读入口 |
 | --- | --- |
+| 消息 → 员工与后台任务头像、摘要署名 | [FEAT-027 · 员工识别](items/FEAT-027/item.md#employee-identity) |
+| 手机消息列表、头像侧栏、对话页 → 对标飞书统一视觉样式 | [FEAT-027 · 列表与详情配色已本地实施，其余设计待调整](items/FEAT-027/item.md) |
+| 消息列表 → 员工日期、排序、摘要与跨端刷新 | [FEAT-001 · 列表同步](items/FEAT-001/从链接进入到最新内容.md#list-sync) |
+| 对话 → 向上翻历史、断页、顺序与去重 | [FEAT-001 · 历史合并](items/FEAT-001/从链接进入到最新内容.md#history-merge) |
 | 消息列表 → 正在运行的线程头像绿点 | [CHAT-LIST-RUNNING-01](items/FEAT-001/消息列表运行绿点.md) |
 | 普通对话 → 空闲后自动释放线程（暂缓：涉及线程唤醒） | [CHAT-IDLE-RELEASE-01](items/FEAT-001/空闲线程自动释放.md) |
 | 对话框 → 系统提示（余额不足、员工切换模型、重启中断） | [CHAT-SYSTEM-NOTICE-01](items/FEAT-001/对话框—系统提示.md) |
@@ -25,13 +29,16 @@ last_updated: "2026-11-30"
 | 群聊发送失败、回执与重试 | [GROUP-SEND-FAILURE-01](items/FEAT-002/item.md#group-send-failure-01) |
 | 发送 /goal 设置目标的反馈 | [GOAL-SET-FEEDBACK-01](items/FEAT-018/item.md#goal-set-feedback-01) |
 | 已发送附件卡的小字及悬停 | [CHAT-ATTACHMENT-CARD-01](items/FEAT-003/item.md#chat-attachment-card-01) |
+| 员工单聊：前台沟通需求，后台开发，开发期间继续聊 | [HANDOFF-06 · 前台沟通与后台开发](items/FEAT-002/员工派工与回传.md#handoff-06) |
 | 要求风控本人完成、不要再次派工、一单变两单 | [HANDOFF-05 · 指定员工不转派](items/FEAT-002/员工派工与回传.md#handoff-05) |
 | 员工没接单、来源任务已经结束、原助手收不到结果 | [FEAT-002 · 员工派工与回传](items/FEAT-002/员工派工与回传.md) |
+| 对话详情 → 活动 → 展开和收起 | [今天的单个话题](items/FEAT-001/对话详情.md#detail-expanded) · [日结的产品推进](items/FEAT-001/对话详情.md#detail-daily) |
 | 对话详情：话题切换、阶段小结、需求与代码改动 | [FEAT-001 · 对话详情](items/FEAT-001/对话详情.md) |
 | 员工主对话侧栏 → 话题、阶段、时间、需求与关键结果 | [FEAT-001 · 对话详情](items/FEAT-001/对话详情.md)；员工归属与公共会话见 [FEAT-002](items/FEAT-002/item.md) |
 | 单聊需求检索：发送、历史、模型、压缩、详情、列表、派工 | [按操作找定义](items/FEAT-001/按操作找定义.md) |
 | 员工切换模型、跨渠道切换慢；切换模型后，下条消息用谁？上次成功的模型显示在哪里？ | [FEAT-001 · 对话模型切换](items/FEAT-001/对话模型切换.md) |
 | 用户原话、纠正与冲突处理 | [PM-004](items/PM-004/item.md) |
+| 前端设计 → 现版与改版并排预览、样式确认、独立完成 | [PM-004 · 前端先审核](items/PM-004/item.md#frontend-preview) |
 | 单聊缓存、发送、状态、配置、归档、分享 | [FEAT-001 功能导航](items/FEAT-001/item.md#功能导航2026-11-04整理) |
 | 从链接进入 → 首屏缓存 → 显示最新消息 | [ENTRY-READ-01](items/FEAT-001/从链接进入到最新内容.md) |
 | 整页点击、输入和乐观消息延迟历史根因 | [FEAT-001 问题与根因](items/FEAT-001/item.md#2026-11-12-整页响应延迟与乐观消息迟到已知问题版本) |
@@ -41,6 +48,8 @@ last_updated: "2026-11-30"
 | 员工与群聊设计 | [FEAT-002](items/FEAT-002/item.md)；近期单聊派工澄清同时见FEAT-001功能导航 |
 | 多业务项目、员工会话与工作项目的归属 | [FEAT-017](items/FEAT-017/item.md) |
 | 摘要、引用预览、正文里的链接／附件／代码 | [CONTENT-PREVIEW-01](items/FEAT-003/item.md#content-preview) |
+| 发图与看大图 → 附带原图、保存 WebP、下载原图 | [图片按钮](items/FEAT-003/item.md#image-controls) · [收发规则](items/FEAT-003/item.md#image-send-webp) |
+| 对话附件 → PDF 压缩（后续开发） | [FEAT-003 · PDF 压缩](items/FEAT-003/item.md#pdf-compression) |
 | 图片、附件与内容渲染 | [FEAT-003](items/FEAT-003/item.md) |
 | 对话框 → 发送附件（含“附件已过期”子项） | [CHAT-ATTACHMENT-SEND-01](items/FEAT-003/item.md#chat-attachment-send-01) |
 | 列表复制后看历史、同一回复重复 | [旧副本与消息身份](items/FEAT-001/item.md#copy-history-identity) |
@@ -48,7 +57,10 @@ last_updated: "2026-11-30"
 | 对话转发与独立摘要 | [FEAT-024](items/FEAT-024/item.md) |
 | 项目经理入口与项目记忆 | [FEAT-019](items/FEAT-019/item.md)、[FEAT-021](items/FEAT-021/item.md) |
 | 保存 Negus 默认配置 → 新后台任务未指定模型时用谁 | [MODEL-DEFAULT-TASK-01](items/FEAT-022/item.md#negus-default-task) |
+| 配置管理 → 刷新配置、部分分组缺失 | [FEAT-022 · 全部配置刷新](items/FEAT-022/item.md#refresh-configurations) |
+| 编辑配置 → 选择测试模型、修改在用配置的默认模型 | [FEAT-022 · 测试与保存](items/FEAT-022/item.md#edit-active-model) |
 | 模型配置与共享渠道 | [FEAT-022](items/FEAT-022/item.md) |
+| 小改自动发布、多个任务互等上线、后台长任务暂停与续办 | [FEAT-009 · 自动发布协调](items/FEAT-009/item.md#auto-release-coordination) |
 | 用户要求重启 → 记录任务状态、重启后继续 | [FEAT-009 · 明确重启与任务恢复](items/FEAT-009/item.md#restart-resume) |
 | 网页更新、重连检查、空闲自动刷新 | [WEB-UPDATE-01](items/FEAT-009/item.md#web-update-01) |
 | 桌面工作空间 | [FEAT-023](items/FEAT-023/item.md) |
@@ -57,6 +69,7 @@ last_updated: "2026-11-30"
 | 系统使用日志与内部错误记录 | [RESEARCH-005](items/RESEARCH-005/item.md) |
 | Cloudflare 与电脑工具 | [BUG-025](items/BUG-025/item.md) |
 | Goal目标模式 | [FEAT-018](items/FEAT-018/item.md) |
+| 员工对话 → 目标自动续跑、追加消息与达成提示 | [FEAT-018：运行进度与目标状态](items/FEAT-018/item.md#goal-auto-turn) |
 | Orca 群聊运行时试验 | [FEAT-010](items/FEAT-010/item.md)；已暂停，不是当前路线 |
 | 模块边界与文件精简 | [PM-003](items/PM-003/item.md) |
 
@@ -68,12 +81,27 @@ last_updated: "2026-11-30"
 
 | 顺序 | 条目 | 当前可执行范围 | 尚需确认或阻塞 |
 | --- | --- | --- | --- |
-| 1 | `FEAT-001` | 高频 `context_status` 请求风暴导致手机输入卡死的问题已完成源码修复、独立审核、受控发布和健康核对。 | 使用手机公网完成一次高频后台任务下的持续输入验收；图片压缩副本与画质取舍、聊天记录日期定位交互仍待确认。 |
+| 1 | `FEAT-001` | 高频 `context_status` 请求风暴导致手机输入卡死的问题已完成源码修复、独立审核、受控发布和健康核对。 | 使用手机公网完成一次高频后台任务下的持续输入验收；[发图按钮样式](items/FEAT-003/item.md#image-controls)与聊天记录日期定位交互待确认。 |
 | 2 | `FEAT-002` | 群聊普通消息已删除广播/否定词/默认接待与单问号旁路，改为 DeepSeek Flash Low 依据真实 roster、职责、引用和有限上下文选择一人、多人或全员；真实模型 9 场景和 8 个定向测试文件 81 项已完成，0 失败。 | 独立审核新版本后由前台发布；员工共享上下文策略、员工详情页重设计仍待确认。 |
 | 3 | `FEAT-015` | 对话自然语言生图、连续改图和“增加边框”工具已有实现。 | 批量模板、生图工作台、Artifact 登记和定时任务的优先范围。 |
 | 4 | `FEAT-006` | 固定公网入口与访问控制可用。 | 公网图片上传仍明显慢于本机，需要网络线路或上传方案。 |
 | 5 | `FEAT-009` | 前后端受控发布、定时检查、恢复和回退已有实现。 | 没有可用 DeepSeek 渠道时应严格停止还是降级启动，尚未确认。 |
 | 6 | `BUG-025` | Cloudflare 官方账号连接和共享工具已有实现，等待真实授权使用。 | 桌面浏览器与可见桌面的点击、输入仍待真实验收。 |
+
+<a id="review-20261212"></a>
+### 2026-12-12 · 当天十项反馈的建议讨论顺序
+
+按共用文件和操作分批，批内先处理较小改动。产品定义、证据和验收在链接指向的原条目维护。
+
+| 批次 | 原编号与需求入口 | 一起核对的范围 |
+| --- | --- | --- |
+| 1 | [9 图片按钮](items/FEAT-003/item.md#image-controls) | 单聊和群聊共用附件预览，大图操作另有入口。 |
+| 2 | [1 话题开合](items/FEAT-001/对话详情.md#detail-expanded)、[8 日结分类与主次](items/FEAT-001/对话详情.md#detail-daily) | 共用 StatusPanel.tsx、panel.css，分别验收单话题与多事项日结。 |
+| 3 | [7 在用配置直接修改默认模型](items/FEAT-022/item.md#edit-active-model) | 共用 ChannelManager.tsx、system-routes.mjs，分开核对查询、测试和保存。 |
+| 4 | [2 列表时间、摘要、缓存同步](items/FEAT-001/从链接进入到最新内容.md#list-sync)、[3 历史分页、排序、去重](items/FEAT-001/从链接进入到最新内容.md#history-merge) | 用同一份正文和消息编号对照列表及已读历史。 |
+| 5 | [6 前台沟通与后台开发](items/FEAT-002/员工派工与回传.md#handoff-06)、[4 明确重启与任务恢复](items/FEAT-009/item.md#restart-resume) | 从同一任务的建单、重启、续办查到原对话收到一次结果。 |
+| 6 | [10 对标飞书统一视觉](items/FEAT-027/item.md) | 列表行与第 4 批交叉。先看消息列表、头像侧栏和对话页的同宽对比图。 |
+| 后排调研 | [5 单账号凭证查询全部分组](items/FEAT-022/item.md#refresh-configurations) | 刷新改造暂缓，先验证用户实际查询结果。 |
 
 ## 当前进行中
 
@@ -133,6 +161,7 @@ last_updated: "2026-11-30"
 | `FEAT-010` | [Orca 群聊执行运行时适配技术试验](items/FEAT-010/item.md) | `research` | `research` | `items/FEAT-010/` | 37 |
 | `FEAT-025` | [对外助手接口（Muse · 00）](items/FEAT-025/item.md) | `feature` | `development` | `items/FEAT-025/` | 38 |
 | `FEAT-026` | [全系统操作记录、运营分析与助手推荐](items/FEAT-026/item.md) | `feature` | `development` | `items/FEAT-026/` | 39 |
+| `FEAT-027` | [前端视觉风格统一（对标飞书）](items/FEAT-027/item.md) | `feature` | `development` | `items/FEAT-027/` | 40 |
 
 ## 历史排期（原目录，保留追溯）
 

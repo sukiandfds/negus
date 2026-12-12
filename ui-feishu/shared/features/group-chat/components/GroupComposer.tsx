@@ -1,4 +1,4 @@
-import { toolOptions } from "../../conversations/components/toolOptions";
+import { toolOptions, useNativeSkills } from "../../conversations/components/toolOptions";
 import { MessageInput } from "../../conversations/components/MessageInput";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Send, Sparkles, Square } from "lucide-react";
@@ -54,7 +54,8 @@ export function GroupComposer({ disabled, busy = false, error, notice = "", quot
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const submittingRef = useRef(false);
   const inputId = useId();
-  const capabilityOptions = useMemo(() => createCapabilityOptions(copy), [copy.stopDetail, copy.stopLabel]);
+  const skills = useNativeSkills(capabilityOpen);
+  const capabilityOptions = useMemo(() => [...createCapabilityOptions(copy), ...skills], [copy.stopDetail, copy.stopLabel, skills]);
 
   useDismissibleLayer({
     active: capabilityOpen,
@@ -148,6 +149,7 @@ export function GroupComposer({ disabled, busy = false, error, notice = "", quot
           onCancelEdit?.();
         }} /> : null}
         <AttachmentPreviews
+          includeOriginal={draft.includeOriginal}
           attachments={draft.attachments}
           error={draft.error}
           uploading={draft.uploading}

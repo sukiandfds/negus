@@ -121,9 +121,15 @@ test('restart consumes a pending Muse input after interruption without replaying
    conversations:{sendMessage:async(_,text)=>sent.push(text)}};
  let q=createFollowUpQueueService(options);
  for(const id of ['ordinary','verified'])await q.enqueue({threadId:'t',submissionId:id,text:id});
- await q.close();active=false;q=createFollowUpQueueService(options);t.after(()=>q.close());await q.start();
+ await q.close();active=false;q=createFollowUpQueueService(options);t.after(()=>q.close());
+ assert.equal(q.hasPendingWork(),true);
+ await q.start();
  for(let i=0;i<100 && q.list('t').length!==1;i++)await sleep(10);
  assert.deepEqual(sent,['verified']);assert.deepEqual(q.list('t').map(i=>i.text),['ordinary']);
+ await q.withThreadLock('t', async () => {});
+ assert.equal(q.hasPendingWork(),false);
+ active=true;
+ assert.equal(q.hasPendingWork(),true);
 });
 
 test('first queued message uses its registered empty thread; archived or missing destinations never receive it',async()=>{

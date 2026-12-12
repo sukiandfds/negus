@@ -44,6 +44,61 @@ export const publishBuild = async (source, destination) => {
     await fs.rename(tmp, target);
   }
 };
+export const runFrontendRelease = async (cfg, action, beforePublish = async () => {}, inputRoot = sourceRoot, source, onRollback = async () => {}) => {
+  const history = path.join(runtime, "frontend-release.json");
+  let previous;
+  if (action === "rollback") {
+    previous = (await readJson(history))?.previous;
+    if (!previous || !path.resolve(previous).startsWith(path.join(runtime, "frontend-backups") + path.sep)) {
+      throw new Error("No valid previous frontend release.");
+    }
+    await publishBuild(previous, cfg.webRoot);
+    await report("negus-frontend", { state: "rolled-back", version: await validateBuild(cfg.webRoot) });
+    return;
+  }
+  const stage = path.join(runtime, "frontend-build-" + Date.now());
+  await run(process.execPath, [path.join(inputRoot, "ui-feishu/node_modules/typescript/bin/tsc"), "-b"],
+    { cwd: path.join(inputRoot, "ui-feishu") });
+  await run(process.execPath, [path.join(inputRoot, "ui-feishu/node_modules/vite/bin/vite.js"),
+    "build", "--config", "vite.config.ts", "--outDir", stage, "--emptyOutDir"],
+    { cwd: path.join(inputRoot, "ui-feishu") });
+  const version = await validateBuild(stage);
+  const fallback = await validateBuild(cfg.webRoot); // Preserve a known complete recovery copy.
+  previous = path.join(runtime, "frontend-backups", String(Date.now()));
+  await fs.mkdir(path.dirname(previous), { recursive: true });
+  await fs.cp(cfg.webRoot, previous, { recursive: true });
+  const backendId=(await readJson(path.join(runtime,"negus-release-state.json")))?.active?.id;
+  const priorHistory=await readJson(history);
+  await beforePublish(version);
+  await writeJson(history, { previous, candidate: stage, state: "publishing", version });
+  try {
+    await publishBuild(stage, cfg.webRoot);
+    const probe = await http(cfg, "/api/version");
+    if (probe.status !== 200 || probe.body?.buildId !== version.buildId) {
+      throw new Error("Live backend did not confirm published frontend version.");
+    }
+  } catch (error) {
+    const expected=fallback.buildId;
+    await onRollback(expected,error.message);
+    let rollbackError;
+    try { await publishBuild(previous,cfg.webRoot); } catch(e) { rollbackError=e.message; }
+    const live=await http(cfg,"/api/version");
+    const actual={buildId:live.status===200 ? live.body?.buildId : null};
+    const restored=!rollbackError && actual.buildId===expected;
+    const state=restored ? 'rolled-back' : 'rollback-failed';
+    const reason=(restored ? '发布失败，已回退' : '发布失败，回退失败')+'：'+error.message+
+      (restored ? '' : '；'+(rollbackError || ('预期 '+expected+'，版本接口 HTTP '+live.status)));
+    const result={state,reason,actual};
+    await writeJson(history,{previous,candidate:stage,...result,expected,backendId,
+      restoredSource:restored && priorHistory?.version?.buildId===expected && priorHistory.backendId===backendId ? priorHistory.source : undefined});
+    await report("negus-frontend",result);
+    return result;
+  }
+  await writeJson(history, { previous, candidate: stage, state: "published", version, backendId, source });
+  const result = { state: "published", version, backendRestarted: false, browserReloaded: false };
+  await report("negus-frontend", result);
+  return result;
+};
 export const main = async (args = process.argv.slice(2)) => {
   const action = args[0] || "restart";
   if (!["restart", "rollback", "check"].includes(action)) throw new Error("Use restart|rollback|check.");
@@ -55,43 +110,7 @@ export const main = async (args = process.argv.slice(2)) => {
     return;
   }
   await withLock("negus-service-operation", async () => {
-    const history = path.join(runtime, "frontend-release.json");
-    let previous;
-    try {
-      if (action === "rollback") {
-        previous = (await readJson(history))?.previous;
-        if (!previous || !path.resolve(previous).startsWith(path.join(runtime, "frontend-backups") + path.sep)) {
-          throw new Error("No valid previous frontend release.");
-        }
-        await publishBuild(previous, cfg.webRoot);
-        await report("negus-frontend", { state: "rolled-back", version: await validateBuild(cfg.webRoot) });
-        return;
-      }
-      const stage = path.join(runtime, "frontend-build-" + Date.now());
-      await run(process.execPath, [path.join(sourceRoot, "ui-feishu/node_modules/typescript/bin/tsc"), "-b"],
-        { cwd: path.join(sourceRoot, "ui-feishu") });
-      await run(process.execPath, [path.join(sourceRoot, "ui-feishu/node_modules/vite/bin/vite.js"),
-        "build", "--config", "vite.config.ts", "--outDir", stage, "--emptyOutDir"],
-        { cwd: path.join(sourceRoot, "ui-feishu") });
-      const version = await validateBuild(stage);
-      await validateBuild(cfg.webRoot); // Preserve a known complete recovery copy.
-      previous = path.join(runtime, "frontend-backups", String(Date.now()));
-      await fs.mkdir(path.dirname(previous), { recursive: true });
-      await fs.cp(cfg.webRoot, previous, { recursive: true });
-      await writeJson(history, { previous, candidate: stage, state: "publishing", version });
-      try {
-        await publishBuild(stage, cfg.webRoot);
-        const probe = await http(cfg, "/api/version");
-        if (probe.status !== 200 || probe.body?.buildId !== version.buildId) {
-          throw new Error("Live backend did not confirm published frontend version.");
-        }
-      } catch (error) {
-        await publishBuild(previous, cfg.webRoot);
-        await writeJson(history, { previous, candidate: stage, state: "rolled-back", reason: error.message });
-        throw error;
-      }
-      await writeJson(history, { previous, candidate: stage, state: "published", version });
-      await report("negus-frontend", { state: "published", version, backendRestarted: false, browserReloaded: false });
+    try { const result=await runFrontendRelease(cfg, action); if (result?.reason) process.exitCode=1;
     } catch (error) {
       await report("negus-frontend", { state: "failed", message: error.message });
       process.exitCode = 1;

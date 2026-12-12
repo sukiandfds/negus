@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { root, runtime, config, http, delay, readJson, writeJson, withLock, detached, report, alive } from "./negus-service-common.mjs";
-import { checkBackend, startBackend, stopOwnedBackend, stopWhenIdle } from "./negus-backend.mjs";
+import { checkBackend, startBackend, stopOwnedBackend, stopWhenIdle, resumeReleaseTasks } from "./negus-backend.mjs";
 import { publishBuild, validateBuild } from "./negus-frontend.mjs";
 import { snapshotRelease, verifyRelease, releaseStateFile } from "./negus-releases.mjs";
 const preparedFile = path.join(runtime, "negus-release-prepared.json");
@@ -10,8 +10,14 @@ const jobFile = path.join(runtime, "negus-restart-job.json");
 
 // Export the state machine for failure-injection tests. No retry can launch a
 // second process until the failed attempt has been confirmed stopped.
-export const restartWithRecovery = async ({ stop, launch, cleanFailed, publish, saveActive, record, candidate, fallback }) => {
-  await stop();
+export const restartWithRecovery = async ({ stop, resume, ...options }) => {
+  const paused = await stop();
+  const result = await launchWithRecovery(options);
+  // Outside launch retries: a lost resume receipt must never trigger another restart.
+  if (paused && resume) await resume(paused);
+  return result;
+};
+const launchWithRecovery = async ({ launch, cleanFailed, publish, saveActive, record, candidate, fallback }) => {
   const failures = [];
   for (let attempt = 1; attempt <= 3; attempt++) {
     await record({ phase: "starting", attempt, releaseId: candidate.id });
@@ -33,7 +39,7 @@ export const restartWithRecovery = async ({ stop, launch, cleanFailed, publish, 
   await saveActive(fallback, null);
   return { state: "rolled-back", attempts: 3, releaseId: fallback.id, failures, ...result };
 };
-const prepare = async (revision) => withLock("negus-service-operation", async () => {
+export const prepareRelease = async (revision, fixed) => {
   const state = await readJson(releaseStateFile, {});
   let fallback = state.active;
   if (fallback) {
@@ -46,8 +52,13 @@ const prepare = async (revision) => withLock("negus-service-operation", async ()
     if (previousManifest?.revision === revision) { fallback = previous.fallback; await verifyRelease(fallback); }
     else fallback = await snapshotRelease({ revision });
   }
-  const candidate = await snapshotRelease({ build: true });
+  const candidate = await snapshotRelease({ build: true, ...fixed });
   const prepared = { candidate, fallback, at: new Date().toISOString() };
+  return prepared;
+};
+const prepare = async revision => withLock("negus-service-operation", async () => {
+  const prepared = await prepareRelease(revision);
+  const { candidate, fallback } = prepared;
   await writeJson(preparedFile, prepared);
   return { state: "prepared", candidate: candidate.id, fallback: fallback.id };
 });
@@ -59,7 +70,7 @@ export const initializeManagedRelease = async () => {
   const active = await snapshotRelease();
   await writeJson(releaseStateFile, { active, previous: null, at: new Date().toISOString() });
 };
-const runJob = async (job) => withLock("negus-service-operation", async () => {
+export const runReleaseJob = async (job, { beforeStop, progress, deferBusy } = {}) => {
   const cfg = await config();
   if ((cfg.state?.pid || null) !== job.expectedPid) throw new Error("Backend PID changed after scheduling; restart cancelled.");
   await verifyRelease(job.candidate);
@@ -72,11 +83,14 @@ const runJob = async (job) => withLock("negus-service-operation", async () => {
   const record = async (change) => {
     Object.assign(job, change, { updatedAt: new Date().toISOString() });
     await writeJson(jobFile, job);
+    await progress?.(change);
   };
-  await record({ phase: "stopping" });
+  await record({ phase: job.handoff ? "handoff" : "waiting-idle" });
   const result = await restartWithRecovery({
     candidate: job.candidate, fallback: job.fallback,
-    stop: () => stopWhenIdle(cfg, { handoff: job.handoff }),
+    stop: () => stopWhenIdle(cfg, { releaseId: deferBusy ? job.id : null, handoff: job.handoff,
+      beforeStop, deferBusy, onStopping: () => record({ phase: "stopping" }) }),
+    resume: id => resumeReleaseTasks(cfg, id),
     cleanFailed: () => stopOwnedBackend(cfg),
     publish: (release) => publishBuild(path.join(release.directory, "ui-feishu/dist"), cfg.webRoot),
     launch: async (release) => {
@@ -89,7 +103,7 @@ const runJob = async (job) => withLock("negus-service-operation", async () => {
         if (status.state !== "healthy" || status.frontend !== "healthy" || liveVersion.body?.buildId !== version.buildId) throw new Error("Release health validation failed.");
         await delay(1000);
       }
-      return { pid: started.pid || cfg.state?.pid };
+      return { pid: started.pid || cfg.state?.pid, buildId: version.buildId };
     },
     saveActive: (active, previous) => writeJson(releaseStateFile, { active, previous, at: new Date().toISOString() }),
     record,
@@ -97,13 +111,13 @@ const runJob = async (job) => withLock("negus-service-operation", async () => {
   await record({ phase: "completed", outcome: result.state, pid: result.pid });
   await report("negus-backend", { action: "restart", jobId: job.id, ...result });
   return result;
-});
+};
 export const main = async (args = process.argv.slice(2)) => {
   if (process.platform !== "darwin") throw new Error("Managed restart currently supports macOS only.");
   const action = args[0] || "status";
   if (action === "status") {
     const job = await readJson(jobFile);
-    console.log(JSON.stringify({ job: job && { id: job.id, phase: job.phase, outcome: job.outcome, workerPid: job.workerPid, workerAlive: alive(job.workerPid), updatedAt: job.updatedAt },
+    console.log(JSON.stringify({ job: job && { id: job.id, phase: job.phase, outcome: job.outcome, workerPid: job.workerPid, workerAlive: alive(job.workerPid), updatedAt: job.updatedAt, message: job.message },
       result: await readJson(path.join(runtime, "negus-backend-result.json")),
       releases: await readJson(releaseStateFile) }));
     return;
@@ -138,7 +152,7 @@ export const main = async (args = process.argv.slice(2)) => {
     await delay(15000);
     const job = await readJson(jobFile);
     if (!job || job.id !== args[1]) throw new Error("Restart job changed before handoff.");
-    try { await runJob(job); }
+    try { await withLock("negus-service-operation", () => runReleaseJob(job)); }
     catch (error) {
       await writeJson(jobFile, { ...job, phase: "failed", message: error.message, updatedAt: new Date().toISOString() });
       await report("negus-backend", { action: "restart", state: "failed", jobId: job.id, message: error.message });

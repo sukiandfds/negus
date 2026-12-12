@@ -1,7 +1,7 @@
 import { newerExecution, terminalExecution } from '../shared/features/conversations/state/conversationStore';
 import { idleStatus } from '../shared/features/execution/hooks/useCodexExecution';
 import { conversationStatus } from './presentation';
-import { latestMessagePreview } from './taskNotice';
+import { formatBodyPreview, latestMessagePreview } from './taskNotice';
 import type { DirectoryConversation, DirectoryProject, ProjectRuntimeStatus } from '../shared/features/project-directory/model/types';
 import type { ConversationStore, ThreadSnapshot } from '../shared/features/conversations/state/conversationStore';
 import type { Conversation, ConversationState, DirectoryState } from './types';
@@ -49,6 +49,7 @@ export const mergeDirectoryProjects = (previous: DirectoryState['projects'], nex
 
 // Every view points to the same conversation identity and existing navigation route.
 export function buildConversationDirectory(directory: DirectoryState, sessions: ConversationState['sessions'], archived: boolean, projectRoot = '', cachedSessions?: ConversationState['cachedSessions'], archivedByThread: Record<string, boolean> = {}) {
+  const employeesById = new Map(directory.projects.flatMap(project => project.employeeId ? [[project.employeeId, project.name] as const] : []));
   const withPreview = (summary: typeof sessions[number]) => {
     const cached = cachedSessions?.get(summary.threadId);
     if (!cached) return summary;
@@ -80,7 +81,8 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
       projectId: entry.targetProjectId || project.projectId || project.id,
       time: activityTime(entry.threadId || '', directoryIsNewer ? directoryTime : sessionTime || entry.lastActivityAt || entry.updatedAt),
       active: Boolean(status?.active), label: conversationStatus(status, directory.contextByThread[entry.threadId || '']),
-      preview: latestMessagePreview(cached?.messages)?.latestMessage || session?.cachedPreview, session,
+      preview: formatBodyPreview(session?.cachedPreview, employeesById,
+        entry.nativeSubagent || session?.nativeSubagent ? undefined : project.employeeId, entry.main), session,
     };
   };
   const all: Conversation[] = [];
@@ -138,7 +140,7 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
       origin: session.nativeSubagent ? 'assistant' : session.createdBy || 'codex', nativeSubagent: session.nativeSubagent,
       active: Boolean(directory.statusByThread[session.threadId]?.active),
       label: conversationStatus(directory.statusByThread[session.threadId], directory.contextByThread[session.threadId]),
-      preview: latestMessagePreview(cachedSessions?.get(session.threadId)?.messages)?.latestMessage || session.cachedPreview });
+      preview: formatBodyPreview(session.cachedPreview, employeesById) });
   }
   // Only explicit project bindings establish membership; employee membership alone is insufficient.
   for (const project of projects) {

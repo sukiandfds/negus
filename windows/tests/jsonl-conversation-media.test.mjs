@@ -16,9 +16,9 @@ test("attaches tool preview images to the following final assistant message", as
       { type: "input_text", text: "Script completed" },
       { type: "input_image", image_url: "data:image/png;base64,AAAA" },
     ] } },
-    { timestamp: "2026-08-01T09:38:20.165Z", type: "response_item", payload: { type: "message", role: "assistant", phase: "final_answer", content: [
-      { type: "output_text", text: "Here are the images." },
-    ] } },
+    { timestamp: "2026-08-01T09:38:20.165Z", type: "event_msg", payload: {
+      type: "agent_message", phase: "final_answer", message: "Here are the images.",
+    } },
   ];
   await writeFile(file, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`, "utf8");
 
@@ -38,6 +38,32 @@ test("attaches tool preview images to the following final assistant message", as
     store.close();
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("keeps the delivered image card and only distinct tool previews", async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "negus-preview-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const image = path.join(root, "preview.png");
+  await writeFile(image, Buffer.from("AAAA", "base64"));
+  const lines = [
+    { type: "session_meta", payload: { id: "preview", cwd: root } },
+    { type: "response_item", payload: { type: "custom_tool_call_output", output: [
+      { type: "input_image", image_url: "data:image/png;base64,AAAA" },
+      { type: "input_image", image_url: "data:image/png;base64,AAAB" },
+    ] } },
+    { type: "event_msg", payload: { type: "agent_message", phase: "final_answer",
+      message: `::file{path=${JSON.stringify(image)}}` } },
+  ];
+  await writeFile(path.join(root, "rollout-preview.jsonl"), lines.map(JSON.stringify).join("\n") + "\n");
+  const store = createJsonlConversationStore({
+    sessionRoot: root, projectRoot: root, onChange: () => {},
+    registerMedia: () => ({ url: "/api/media/preview", mimeType: "image/png", name: "preview.png" }),
+  });
+  t.after(() => store.close());
+  const { messages } = await store.findSession("preview");
+  assert.deepEqual(messages[0].blocks.map(block => [block.type, block.source]), [
+    ["file", "/api/media/preview"], ["image", "data:image/png;base64,AAAB"],
+  ]);
 });
 
 test("keeps archived JSONL sessions out of the active list", async () => {

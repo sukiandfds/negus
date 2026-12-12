@@ -5,6 +5,7 @@ import { containsSubmittedInput } from "../../windows/server/message-identity.mj
 import { taskStartupReceipt } from "../kernel/task-startup.mjs";
 import { backgroundTaskRoute, routeForTask } from '../../windows/server/background-tasks/model-policy.mjs';
 import path from 'node:path';
+import { releaseResult } from './task-release-result.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { createTaskKernel, terminalStates } from '../kernel/task-kernel.mjs';
 import { createNativeTaskRuntime } from '../kernel/native-task-runtime.mjs';
@@ -20,7 +21,7 @@ const systemInterrupted = task => task?.state === 'interrupted' && !task.cancelR
 
 // Adapts the same kernel to employee conversations and existing task conversations.
 export async function extendEmployeeTasks(original, { stateRoot, registry, modelProviders, appServerClient,
-  bindings, execution, queue, conversations, registerSession, providerForThread = async () => null, broadcast = () => {} }) {
+  releaseDirectory, bindings, execution, queue, conversations, registerSession, providerForThread = async () => null, broadcast = () => {} }) {
   let kernel;
   let closing = false;
   const taskProviders = new Map();
@@ -64,6 +65,7 @@ export async function extendEmployeeTasks(original, { stateRoot, registry, model
     return {reported:true};
   }});
  const tools = await createTaskTools({ background: true, invoke: async (scope, input) => {
+    if (kernel.releaseHold() && input.action !== 'list') throw Object.assign(Error('发布期间暂停派发'), { statusCode: 503 });
     const employeeScope = scope.startsWith('employee:');
     const ordinary = scope.startsWith('ordinary:');
     let source;
@@ -147,6 +149,7 @@ export async function extendEmployeeTasks(original, { stateRoot, registry, model
         ? { modelProviderId: task.runtime.modelProviderId, model: task.runtime.model || employee.model, reasoningEffort: task.runtime.reasoningEffort ?? employee.reasoningEffort }
         : await backgroundTaskRoute(modelProviders)),
       ...(task.reasoningEffort ? { reasoningEffort: task.reasoningEffort } : {}) };
+    if (task.resume) employee = { ...employee, model: task.runtime.model, reasoningEffort: task.runtime.reasoningEffort };
     const observed = ['external', 'followup'].includes(task.kind);
     const related = observed && kernel?.list().find(candidate => candidate.runtime.threadId === task.runtime.threadId && candidate.runtime.modelProviderId);
     const employeeMain = observed && task.kind === 'external' && employee.mainThreadId === task.runtime.threadId;
@@ -213,9 +216,11 @@ export async function extendEmployeeTasks(original, { stateRoot, registry, model
         await client.request('thread/name/set', { threadId, name: task.title });
       } catch (error) { throw Object.assign(error, { ambiguous: true }); }
     }
-    await kernel.recordInput(task.id, { requestId: 'initial', submissionId: task.id, text: task.instructions,
+    if (!task.resume) await kernel.recordInput(task.id, { requestId: 'initial', submissionId: task.id, text: task.instructions,
       actor: task.source?.actor || (task.source?.agentId ? { id: task.source.agentId, name: registry.require(task.source.agentId).name } : null) });
-    return { client, threadId, modelExecution, ...watch, ...(monitor?{startFields:()=>({panelCheck:{next:Date.now()+checkWindow}})}:{}), input: [{ type: 'text', text: task.instructions, text_elements: [] }],
+    return { client, threadId, modelExecution, ...watch,
+      ...(monitor ? { startFields: () => ({ panelCheck: { next: Date.now() + checkWindow } }) } : {}),
+      input: [{ type: 'text', text: task.instructions, text_elements: [] }],
       turnOptions: { cwd: employee.projectRoot, ...turnExecutionPolicy, developerInstructions: taskInstructions,
         clientUserMessageId: task.id, ...(employee.reasoningEffort ? { effort: employee.reasoningEffort } : {}) } };
   } });
@@ -333,6 +338,11 @@ export async function extendEmployeeTasks(original, { stateRoot, registry, model
       tools.release(task.id);
       const source = task.source;
       if (!source?.threadId) throw Error('任务缺少来源对话');
+      let release;
+      if (releaseDirectory && task.state === 'completed') {
+        while ((release = await releaseResult(task.id, releaseDirectory))?.pending && !closing) await new Promise(resolve => setTimeout(resolve, 500));
+        if (closing) throw Error('服务关闭，结果投递将在下次启动时核对');
+      }
       const registeredEmployee = source.kind === 'conversation' ? null : registry.require(source.agentId);
       const recordedSourceProvider = await providerForThread(source.threadId);
       const sourceEmployee = registeredEmployee
@@ -364,7 +374,7 @@ export async function extendEmployeeTasks(original, { stateRoot, registry, model
           ? { id: task.agentId, name: registry.require(task.agentId).name }
           : sourceActor(task.runtime.modelProviderId || task.modelProviderId, task.runtime.model || task.model, task.runtime.threadId) });
       let receipt = await queue.enqueue({ threadId: source.threadId, submissionId: id, stableDispatchId: resultSubmissionId,
-        text: `${marker}\n任务：${task.title}\n状态：${task.state}\n${task.error || task.result || (task.state === 'interrupted' ? '任务已中断，未完成。' : '未产生文字结果')}\n任务对话：/?thread=${task.runtime.threadId}${task.agentId ? `&agent=${task.agentId}` : ''}&conversation=${task.conversationId}\n这是已有任务的反馈，属于内部报告。先对照用户原始要求和验收证据核验；达到要求后简洁汇报实际结果。未达到要求或证据缺失、矛盾时，在原授权内继续处理或只补派缺项，不重复执行已验证工作，不重复创建相同任务；仅需用户决策时询问用户。` });
+        text: `${marker}\n任务：${task.title}\n状态：${task.state}\n${task.error || task.result || (task.state === 'interrupted' ? '任务已中断，未完成。' : '未产生文字结果')}\n${release?.text ? release.text + '\n' : ''}任务对话：/?thread=${task.runtime.threadId}${task.agentId ? `&agent=${task.agentId}` : ''}&conversation=${task.conversationId}\n这是已有任务的反馈，属于内部报告。先对照用户原始要求和验收证据核验；达到要求后简洁汇报实际结果。未达到要求或证据缺失、矛盾时，在原授权内继续处理或只补派缺项，不重复执行已验证工作，不重复创建相同任务；仅需用户决策时询问用户。` });
       if (retryRequested && receipt.state === 'failed') receipt = await queue.retry(source.threadId, receipt.id);
       if ((retryRequested && sourceBlocked(false)) || sourceRestarted()) {
         const queued = queue.list(source.threadId).find(item => item.submissionId === id);
@@ -500,6 +510,9 @@ export async function extendEmployeeTasks(original, { stateRoot, registry, model
     decorateTaskSession, decorateConversationSession, sourceActorFor, actorRevisionFor,
     providerForThread: threadId => conversationTasks().find(task => task.threadId === threadId)?.runtime.modelProviderId,
     registerTaskProvider: (id, provider) => taskProviders.set(id, provider),
+    releaseHold: kernel.releaseHold, releaseTurns: kernel.releaseTurns,
+    pauseRelease: kernel.pauseRelease, resumeRelease: kernel.resumeRelease,
+    releaseBlocked: () => original.hasPendingWork() || kernel.releaseBlocked(),
     hasPendingWork: () => original.hasPendingWork() || kernel.hasPendingWork(),
     close: async () => { closing = true; await kernel.close(); await reports.close(); await tools.close(); await original.close(); },
   };

@@ -9,7 +9,7 @@ import { createConnectionRoutes } from './routes/connection-routes.mjs';
 import { createImageSettingsRoutes } from "./routes/image-settings-routes.mjs";
 import { createLynnWorkbenchRoutes } from "./routes/lynn-workbench-routes.mjs";
 import { createConversationForwardRoutes } from "./routes/conversation-forward-routes.mjs";
-import { createMaintenanceGate } from "./http/maintenance-gate.mjs";
+import { createMaintenanceGate, serviceBlockers } from "./http/maintenance-gate.mjs";
 import { authorized, rememberAuthorizedDevice } from "./http/access-control.mjs";
 import { sendJson } from "./http/request-utils.mjs";
 import { createArtifactRoutes } from "./routes/artifact-routes.mjs";
@@ -41,12 +41,9 @@ export const createRequestHandler = ({
   const externalDispatch = employeeProjectDirectory && scopedDispatch({projectRoot});
   const maintenance = createMaintenanceGate({
     projectRoot,
-    isBusy: () => {
-      const services = [execution, followUpQueue, employeeRuntime, conversationForward, agentTasks, externalDispatch,
-        ...(multiAgentDirectory ? [...multiAgentDirectory.values()] : multiAgent ? [multiAgent] : [])].filter(Boolean);
-      // A service missing its busy contract is unknown, never safe to stop.
-      return services.some((service) => typeof service.hasPendingWork !== "function" || service.hasPendingWork());
-    },
+    tasks: agentTasks,
+    busyReasons: auto => serviceBlockers({ execution, followUpQueue, employeeRuntime, conversationForward, agentTasks, externalDispatch,
+      ...Object.fromEntries((multiAgentDirectory ? [...multiAgentDirectory.values()] : multiAgent ? [multiAgent] : []).map((service, i) => [`group:${i}`, service])) }, auto),
   });
   const external = externalRoutes({projectRoot, execution, employeeRuntime, museMessages, followUpQueue, externalDispatch, events:externalEvents, workspaceToken:token, directory:employeeProjectDirectory, roomDirectory, agentConversationStore, multiAgentDirectory, tasks:agentTasks, artifacts, schedules:readAutomations, conversations, media, fushengUsage, readWebVersion, modelProviders, modelDefaults});
   const routes = [

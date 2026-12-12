@@ -1,0 +1,74 @@
+// Only a manifest bound to the live build and backend may describe the running sources.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {createHash} from 'node:crypto';
+import {createReadStream, constants} from 'node:fs';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {root, sourceRoot, runtime, readJson, config, http, alive, maintenanceKey} from './negus-service-common.mjs';
+
+const exec = promisify(execFile);
+const git = async (...args) => (await exec('git',args,{cwd:sourceRoot,maxBuffer:64*1024*1024})).stdout;
+const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const sorted = xs => [...xs].sort();
+export async function sourceInventory(copyTo) {
+  if(sourceRoot !== root || (await git('rev-parse','--show-toplevel')).trim() !== root || (await git('branch','--show-current')).trim() !== 'develop') throw Error('发布来源须为安装目录的完整 develop 工作区');
+  const head=(await git('rev-parse','HEAD')).trim();
+  const names=sorted(new Set((await git('ls-files','-co','--exclude-standard','-z')).split('\0').filter(Boolean)));
+  const files=Object.create(null);
+  for(const name of names) {
+    let file=path.join(root,name);
+    const st=await fs.lstat(file).catch(e=>{if(e.code!=='ENOENT') throw e;});
+    if(!st) continue;
+    if(st.isSymbolicLink() || !st.isFile() || await fs.realpath(file)!==file) throw Error('源码包含链接或特殊文件，需核对：'+name);
+    if(copyTo) {
+      const dest=path.join(copyTo,name);
+      await fs.mkdir(path.dirname(dest),{recursive:true});
+      await fs.copyFile(file,dest,constants.COPYFILE_FICLONE);
+      file=dest; // hash the bytes the builder will actually read
+    }
+    const h=createHash('sha256');
+    for await(const bytes of createReadStream(file)) h.update(bytes);
+    files[name]=(st.mode & 0o111 ? 'x:' : 'f:')+h.digest('hex');
+  }
+  return {head,files};
+}
+export async function runningSource() {
+  const cfg=await config();
+  const active=(await readJson(path.join(runtime,'negus-release-state.json')))?.active;
+  const owner=await http(cfg,'/api/maintenance',{key:await maintenanceKey()});
+  const probe=await http(cfg,'/api/version');
+  if(owner.status!==200 || owner.body?.root!==root || owner.body?.pid!==cfg.state?.pid || !active?.id || !active.entryScript || active.entryScript!==cfg.state?.entryScript || !alive(cfg.state.pid) ||
+    probe.status!==200 || !probe.body?.buildId) throw Error('请先核对运行中的后端快照与网页版本，未生成审核范围');
+  const buildId=probe.body.buildId;
+  const history=await readJson(path.join(runtime,'frontend-release.json'));
+  const release=await readJson(path.join(active.directory,'release.json'));
+  const bundled=await readJson(path.join(active.directory,'ui-feishu/dist/version.json'));
+  const inventory=history?.state==='published' && history.version?.buildId===buildId && history.backendId===active.id
+    ? history.source : history?.state==='rolled-back' && history.actual?.buildId===buildId && history.backendId===active.id && history.restoredSource ? history.restoredSource : bundled?.buildId===buildId ? release?.source : null;
+  if(!inventory?.files || !inventory.head) throw Error('运行版本 '+active.id+' / '+buildId+' 缺少匹配的源码清单；须经受控整包重建建立基线');
+  return {releaseId:active.id,buildId,inventory};
+}
+export const sourceVersion=(baseline,source)=>hash([baseline,source.head,source.files]);
+export async function reviewedScope(copyTo) {
+  const baseline=await runningSource(), source=await sourceInventory(copyTo);
+  const files=sorted(new Set([...Object.keys(baseline.inventory.files),...Object.keys(source.files)]))
+    .filter(f=>source.files[f]!==baseline.inventory.files[f]);
+  const live={releaseId:baseline.releaseId,buildId:baseline.buildId};
+  return {source,scope:{head:source.head,files,baseline:live,version:sourceVersion(live,source)}};
+}
+export async function withReviewedSource(expected, build) {
+  const dir=await fs.mkdtemp(path.join(runtime,'reviewed-src-'));
+  try {
+    const {scope,source}=await reviewedScope(dir);
+    if(scope.version!==expected) throw Object.assign(Error('固定源码与审核版本不同，重新核对整包'),{deferred:true});
+    await copyDependencies(dir);
+    return await build(dir,source,scope.baseline);
+  } finally {await fs.rm(dir,{recursive:true,force:true});}
+}
+export async function copyDependencies(dir) {
+  for(const sub of ['node_modules','ui-feishu/node_modules']) {
+    // Dependencies are installed artifacts. Give the build its own copy as Vite writes to its cache.
+    await fs.cp(path.join(root,sub),path.join(dir,sub),{recursive:true,verbatimSymlinks:true,mode:constants.COPYFILE_FICLONE});
+  }
+}

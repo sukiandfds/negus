@@ -4,6 +4,32 @@ const resultFrom = turn => ({ ...turnCompletion(turn, "unknown"),
   ...(turn.error ? { modelError: turn.error } : {}),
   text: (turn.items || []).filter(item => item.type === 'agentMessage' && item.phase !== 'commentary').map(item => item.text || '').join('\n') });
 
+// Store references into native history, never tool arguments, outputs or credentials.
+function snapshot(turn, requireKnown = true) {
+  if (!Array.isArray(turn?.items)) throw Error('原轮次缺少操作记录');
+  const operations = turn.items.filter(item => !['userMessage', 'agentMessage', 'reasoning', 'plan', 'contextCompaction'].includes(item.type))
+    .map(({ id, type, status }) => ({ id, type, status }));
+  if (requireKnown && !settled(operations))
+    throw Error('存在结果待核对的外部操作，保留原执行');
+  return { operations, lastItemId: turn.items.at(-1)?.id || '' };
+}
+
+const settled = operations => operations.every(item => item.id && ['completed', 'success', 'declined'].includes(item.status));
+async function finalCheckpoint(client, threadId, turnId, before, pending = []) {
+  const { thread } = await client.request('thread/read', { threadId, includeTurns: true });
+  const turn = thread?.turns?.at(-1);
+  if (turn?.id !== turnId || turn.status !== 'interrupted') throw Error('原执行未确认暂停');
+  const final = snapshot(turn, false);
+  // Never discard a receipt if history is still catching up with the event stream.
+  const required = new Set([...before.operations.map(item => item.id), ...pending]);
+  const missing = [...required].filter(id => !final.operations.some(item => item.id === id));
+  const changed = before.operations.some(op => settled([op]) &&
+    !final.operations.some(item => item.id === op.id && item.type === op.type && item.status === op.status));
+  const incomplete = before.lastItemId && !turn.items.some(item => item.id === before.lastItemId);
+  if (changed || incomplete) throw Error('原执行进度或操作记录缺失');
+  return { ...final, missing, verificationPending: !!missing.length || !settled(final.operations) };
+}
+
 // Shared protocol adapter. resolve supplies the existing provider/client and channel context.
 export function createNativeTaskRuntime({ resolve, onEvent = () => {}, log = () => {}, healthIntervalMs = 10000, modelProviders }) {
   const active = new Map();
@@ -26,6 +52,12 @@ export function createNativeTaskRuntime({ resolve, onEvent = () => {}, log = () 
       if (reason && (modelFailure(error).code !== 'execution_failed' || !error.ambiguous)) error.message = reason;
       throw error;
     }
+    if (task.resume && !recovering) {
+      prepared.input = [{ type: 'text', text: '发布维护已结束，请从原线程最后进度继续同一任务。先核对进度和外部回执，已完成的操作不要重复，结果不明先查证。', text_elements: [] }];
+      prepared.previousTurnIds = [task.resume.turnId];
+      prepared.turnOptions = { ...prepared.turnOptions, clientUserMessageId: task.id + '-' + task.resume.turnId };
+      delete prepared.startFields;
+    }
     const { client, threadId, input, turnOptions = {}, previousTurnIds = [] } = prepared;
     if (!threadId) return recovering && !task.runtime.starting
       ? { status: 'interrupted', text: '', error: '服务在任务启动前退出' }
@@ -41,6 +73,16 @@ export function createNativeTaskRuntime({ resolve, onEvent = () => {}, log = () 
     let ended = false;
     let announcePromise;
     let interrupting = false;
+    let releaseInterrupt = false;
+    let saved, interruptReceipt;
+    const observedTools = new Set();
+    const pendingTools = new Set();
+    const readLast = async id => {
+      const { thread } = await client.request('thread/read', { threadId, includeTurns: true });
+      const turn = thread?.turns?.at(-1);
+      if (!turn || turn.id !== id) throw Error('原线程的最后轮次已变化，需核对');
+      return turn;
+    };
     let serial = Promise.resolve();
     let resolveResult;
     const completion = new Promise(resolve => { resolveResult = resolve; });
@@ -68,6 +110,15 @@ export function createNativeTaskRuntime({ resolve, onEvent = () => {}, log = () 
       if (eventTurnId && (ignored.has(eventTurnId) || (turnId && eventTurnId !== turnId))) return;
       // Do not attach unscoped item events to a new run.
       if (!eventTurnId) return;
+      if (method === 'turn/completed' && releaseInterrupt && Array.isArray(params.turn?.items)) {
+        for (const op of snapshot(params.turn, false).operations) observedTools.add(op.id);
+      }
+      const item = params.item;
+      if (item?.id && /ToolCall|commandExecution|fileChange|imageGeneration/i.test(item.type)) {
+        observedTools.add(item.id);
+        if (method === 'item/started') pendingTools.add(item.id);
+        if (method === 'item/completed') pendingTools.delete(item.id);
+      }
       queue(async () => {
         if (ended || (turnId && eventTurnId !== turnId)) return;
         if (!turnId) {
@@ -133,7 +184,28 @@ export function createNativeTaskRuntime({ resolve, onEvent = () => {}, log = () 
     });
     const aborted = () => { void interrupt().catch(() => {}); };
     controls.signal.addEventListener('abort', aborted);
-    active.set(task.id, { interrupt, finish, settled: () => serial });
+    const pause = async save => {
+      const turn = await readLast(turnId);
+      if (ended || terminal.has(turn.status)) {
+        if (!ended) finish(resultFrom(turn));
+        return;
+      }
+      if (turn.status !== 'inProgress' || interrupting) throw Error('原执行正在变化');
+      const before = snapshot(turn);
+      if (pendingTools.size) throw Error('外部操作尚在执行');
+      await save(before);
+      saved = before;
+      if (ended || controls.signal.aborted || interrupting) return;
+      if (pendingTools.size) throw Error('记录进度期间开始了新的外部操作');
+      releaseInterrupt = true;
+      interruptReceipt = interrupt();
+      await interruptReceipt;
+      if (!ended) {
+        const confirmed = await readLast(turnId);
+        if (terminal.has(confirmed.status)) finish(resultFrom(confirmed));
+      }
+    };
+    active.set(task.id, { interrupt, finish, pause, settled: () => serial });
     let checking = false;
     const healthTimer = setInterval(() => {
       if (ended || checking || (!turnId && !recovering)) return;
@@ -150,12 +222,24 @@ export function createNativeTaskRuntime({ resolve, onEvent = () => {}, log = () 
         if (result) return settleModelFailure(result);
       } else {
         if (controls.signal.aborted) return { status: 'interrupted', text: '' };
+        if (task.resume) {
+          const prior = await readLast(task.resume.turnId);
+          if (terminal.has(prior.status) && prior.status !== 'interrupted') return settleModelFailure(resultFrom(prior));
+          if (prior.status !== 'interrupted' || task.resume.threadId !== threadId) throw Error('发布暂停的原执行需核对');
+          if (task.resume.lastItemId && !prior.items?.some(item => item.id === task.resume.lastItemId))
+            throw Error('原线程缺少已记录的进度，请先核对历史');
+          const { operations } = snapshot(prior);
+          if (task.resume.operations.some(op => !operations.some(item => item.id === op.id && item.status === op.status)))
+            throw Error('原操作回执发生变化，请核对后续办');
+          if (controls.signal.aborted) return { status: 'interrupted', text: '' };
+        }
         // Persist intent before the side effect. Lost RPC acknowledgment is reconciled, never replayed.
         await controls.checkpoint({ threadId, starting: true, registrationPending: false, previousTurnIds });
         if (route.modelProviderId) {
           try { Object.assign(route, modelProviders?.assertChannelAvailable?.(route.modelProviderId)); }
           catch (error) { return { status: 'failed', text: '', error: fail(error, route, threadId, turnId) || error.message }; }
         }
+        if (controls.signal.aborted) return { status: 'interrupted', text: '' };
         startRequested = true;
         try {
           const response = await startTurn(client, { ...turnOptions, threadId, input });
@@ -178,7 +262,14 @@ export function createNativeTaskRuntime({ resolve, onEvent = () => {}, log = () 
           catch { throw Object.assign(new Error(reason || error.message), { ambiguous: true }); }
         }
       }
-      return settleModelFailure(await completion);
+      const result = settleModelFailure(await completion);
+      if (!releaseInterrupt || result.status !== 'interrupted' || controls.signal.aborted) return result;
+      let final;
+      try {
+        await interruptReceipt;
+        final = await finalCheckpoint(client, threadId, turnId, saved, observedTools);
+      } catch { final = { verificationPending: true, missing: [...observedTools] }; }
+      return { ...result, releaseInterrupted: true, final };
     } finally {
       prepared.onFinished?.();
       clearInterval(healthTimer);
@@ -188,6 +279,16 @@ export function createNativeTaskRuntime({ resolve, onEvent = () => {}, log = () 
   return {
     execute: (task, controls) => run(task, controls, false),
     observe: (task, controls) => run(task, controls, true),
+    verifyPause: async task => {
+      const { client, threadId } = await resolve(task, {}, { recovering: true });
+      if (threadId !== task.resume.threadId) throw Error('原线程已变化');
+      return finalCheckpoint(client, threadId, task.resume.turnId, task.resume, task.resume.missing);
+    },
+    pause: async (task, save) => {
+      const run = active.get(task.id);
+      if (!run) throw Error('原执行已经退出');
+      await run.pause(save);
+    },
     cancel: async task => { await active.get(task.id)?.interrupt(); },
     // Resolves once handlers already in flight (e.g. turn/started room updates) settle, so close never races later writes.
     detach: () => {

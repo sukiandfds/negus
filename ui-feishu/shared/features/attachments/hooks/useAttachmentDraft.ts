@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { rememberSentImage } from "../data/sentImagePreviews";
 import { uploadAttachment } from "../data/attachmentApi";
+import { isImageFile, prepareImage } from "../data/imageUpload";
 import { withAccessToken } from "../../../shared/api/http";
 import type { MediaFile } from "../../../shared/model/media";
 
@@ -10,6 +11,8 @@ export interface DraftAttachment {
   previewUrl: string;
   phase?: "上传中" | "已上传" | "上传失败";
 }
+
+export const canIncludeOriginal = (item: DraftAttachment) => Boolean(item.previewUrl) && item.file instanceof File;
 
 const maxFiles = 6;
 const maxFileBytes = 20 * 1024 * 1024;
@@ -21,6 +24,7 @@ export function useAttachmentDraft() {
   const [uploading, setUploading] = useState(false);
   const [uploadSlow, setUploadSlow] = useState(false);
   const attachmentsRef = useRef(attachments);
+  const includeOriginal = useRef(false);
   const transfers = useRef(new Map<string, { controller: AbortController; submit: () => void; result: Promise<MediaFile> }>());
   const uploadPromiseRef = useRef<Promise<MediaFile[]> | null>(null);
 
@@ -54,7 +58,18 @@ export function useAttachmentDraft() {
     const submitted = new Promise<void>(resolve => { submit = resolve; });
     controller.signal.addEventListener("abort", submit, { once: true });
     if (sending) submit();
-    const result = uploadAttachment(attachment.file, controller.signal, submitted, () => phase("上传中")).then(file => {
+    const original = attachment.file;
+    const upload = (file: File) => uploadAttachment(file, controller.signal, submitted, () => phase("上传中"));
+    const encoded = isImageFile(original) ? prepareImage(original, controller.signal) : null;
+    const transfer = encoded ? submitted.then(async () => {
+      controller.signal.throwIfAborted();
+      const file = includeOriginal.current ? original : await encoded;
+      controller.signal.throwIfAborted();
+      const media = await upload(file);
+      if (file !== original && media.id.startsWith("cos.")) return { ...media, url: media.url + "?webpOnly=1" };
+      return media;
+    }) : upload(original);
+    const result = transfer.then(file => {
       if (!controller.signal.aborted) phase("已上传");
       return file;
     }).catch(reason => {
@@ -83,7 +98,7 @@ export function useAttachmentDraft() {
     const next = [...current, ...accepted.map((file) => ({
         id: `draft-${Date.now().toString(36)}-${nextDraftId++}`,
         file,
-        previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : "",
+        previewUrl: isImageFile(file) ? URL.createObjectURL(file) : "",
       }))];
     attachmentsRef.current = next;
     setAttachments(next);
@@ -91,7 +106,8 @@ export function useAttachmentDraft() {
   }, [start]);
 
   const restoreFiles = useCallback((files: MediaFile[]) => {
-    const next = files.map(file => ({ id: file.id, file, previewUrl: file.mimeType.startsWith("image/") ? withAccessToken(file.url) : "" }));
+    includeOriginal.current = false;
+    const next = files.map(file => ({ id: file.id, file, previewUrl: file.mimeType.startsWith("image/") ? withAccessToken(file.url, { preview: "1" }) : "" }));
     attachmentsRef.current = next;
     setAttachments(next);
     setError("");
@@ -105,12 +121,14 @@ export function useAttachmentDraft() {
     transfers.current.get(id)?.controller.abort();
     transfers.current.delete(id);
     const next = current.filter((attachment) => attachment.id !== id);
+    if (!next.some(canIncludeOriginal)) includeOriginal.current = false;
     attachmentsRef.current = next;
     setAttachments(next);
     setError("");
   }, []);
 
   const clear = useCallback((retained?: Set<string>) => {
+    includeOriginal.current = false;
     for (const attachment of attachmentsRef.current) {
       if (attachment.previewUrl && !retained?.has(attachment.previewUrl)) URL.revokeObjectURL(attachment.previewUrl);
     }
@@ -179,7 +197,7 @@ export function useAttachmentDraft() {
   };
 
   return {
-    attachments, error, uploading, uploadSlow,
+    attachments, error, uploading, uploadSlow, includeOriginal,
     addFiles, restoreFiles, removeFile, clear, uploadAll, prepareMessageAttachments, cancelUpload, setError,
   };
 }

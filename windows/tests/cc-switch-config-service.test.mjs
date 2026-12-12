@@ -250,6 +250,27 @@ test("provider IDs reject path traversal, TOML injection and truncation collisio
   service.close();
 });
 
+test('model test requires a completed streaming reply and reports upstream 503', async () => {
+  const { createProviderProbe } = await import('../server/provider-probe.mjs');
+  const draft = { action: 'test', model: 'chosen' };
+  const run = response => createProviderProbe({
+    resolveDraft: async () => ({ baseUrl: 'https://supplier.test/v1', key: 'fixture' }),
+    fetchImpl: async (_, options) => {
+      assert.equal(JSON.parse(options.body).stream, true);
+      return response;
+    },
+  })(draft);
+  const stream = body => new Response(body, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } });
+  const delta = 'data: {"type":"response.output_text.delta","delta":"OK"}\r\n\r\n';
+  const response = { status: 'completed', output: [
+    { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'OK' }] },
+  ] };
+  const done = JSON.stringify({ type: 'response.completed', response });
+  assert.equal((await run(stream(delta + 'data: ' + done + '\n\ndata: [DONE]\n\n'))).usable, true);
+  await assert.rejects(run(stream(delta)), /提前结束/);
+  await assert.rejects(run(new Response(null, { status: 503 })), /503.*chosen/);
+});
+
 test('draft discovery and model test save a usable shared Codex configuration without changing the original', async t => {
   const { database, service } = await fixture(t);
   const original = await service.save({ name: 'Original', baseUrl: 'https://supplier.test/v1', apiKey: 'old-secret', model: 'gpt-original' });

@@ -20,6 +20,10 @@ Windows：原有入口为 windows/scripts/restart-web-demo.ps1；执行前读取
 
 低风险小改动已有持续发布授权：先按完整待发布范围排除可能影响发送、待审批或风险不明的改动，并核对后台任务。纯前端空闲时用 rebuild；确需重启时使用 restart --when-idle，复用维护空闲检查和停止前复核。繁忙时延后，未知不停止；不得因等待超时改用中断模式。无需逐次询问。
 
+受派员工任务的自动发布使用持久申请入口，不在发起任务里轮询空闲。仅对有持续发布授权的完整 develop 使用；明确重启仍按下方 restart。先运行 `node scripts/negus-release-request.mjs scope`，核对 HEAD 到当前工作区、上次上线以来的完整改动以及所有待审事项。在工作区外的临时文件保存 scope 返回的 head、version、files，加上 target（frontend/backend）、risk（low/independent）、evidence（具体定向验收证据）、pending（整包已排除待审/待确认时为 false）。核心、共用及反复问题必须有独立审核任务，填写 reviewTaskId，审核结果单独一行写“发布审核通过 <完整 version>”。未完成审核时不填通过。
+
+运行 `node scripts/negus-release-request.mjs request <本任务编号> <核对文件>`；收到 registered 才结束本任务并释放执行，登记失败按实际错误处理。登记后 watchdog 在原维护周期内处理；不从原对话再发一次。运营用 `node scripts/negus-release-request.mjs status` 查任务、作业、等待原因、实际版本。若工作区改变，重新核对整包、重新取得相应审核后，用同一入口的 `recheck <原任务编号> <新核对文件>` 逐项关联原申请；不撤销既有作业，不强停繁忙任务。回退、失败与核验成功分别记录；通知失败使用既有“重新发送结果”。
+
 按完整 develop 工作区的待发布内容选一个入口：只有前端更新时用 rebuild；包含后端更新时只用受控 restart，它会准备完整快照、构建前端并发布，不先执行 rebuild。若有预先准备的候选快照，须确认它对应当前待发布工作区；过时则重新 prepare。不要并发提交维护。
 
 重启/发布脚本使用独立后台进程。收到 scheduled 仅代表已安排，记录返回的 workerPid；后端重启提交后及时结束本轮回复，不在本轮等待自身重启完成。

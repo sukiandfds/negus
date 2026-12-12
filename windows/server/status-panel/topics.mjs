@@ -56,7 +56,7 @@ export function topicWriter(root,onChange){
             ...(previous.actions?{actions:previous.actions}:{}),
             ...(previous.highlights?{highlights:previous.highlights}:{}),
             ...(previous.dailyCategory?{dailyCategory:previous.dailyCategory}:{}),
-            ...(previous.turnId?{turnId:previous.turnId}:{}),at:previous.at};
+            ...(previous.turnId?{turnId:previous.turnId}:{}),...(previous.dailyTurnIds && {dailyTurnIds:previous.dailyTurnIds}),at:previous.at};
           if(!history.some(entry=>entry.at===snapshot.at))history.push(snapshot);
         }
         const actions=[...(previous?.actions||[])];
@@ -69,7 +69,7 @@ export function topicWriter(root,onChange){
         const sameDay=previous && localDay(previous.at)===day;
         const highlights=topicHighlights(item.highlights,sameDay?previous.highlights:undefined);
         const category=clean(item.dailyCategory)||clean(item.category)||previous?.dailyCategory;
-        const row={id:key,title,summary,mainline,turnId:turn,...(highlights && {highlights}),turnIds:[...new Set([...(previous?.turnIds || (previous?[previous.id]:[])),turn])],
+        const row={id:key,title,summary,mainline,turnId:turn,dailyTurnIds:[...new Set([...(sameDay?(previous.dailyTurnIds||[previous.turnId].filter(Boolean)):[]),turn])],...(highlights && {highlights}),turnIds:[...new Set([...(previous?.turnIds || (previous?[previous.id]:[])),turn])],
           ...(stage && {stage}),...(requirement && {requirement}),...(actions.length && {actions}),
           ...(category && {dailyCategory:category})};
         if(history.length)row.history=history;

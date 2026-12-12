@@ -259,11 +259,11 @@ test('a stale active session response cannot restore a confirmed archived row', 
 test('task rows ignore recovery timestamps in cached summaries but retain actual new messages', () => {
   const state = directory();
   const entry = state.projects[1].conversations[0];
-  Object.assign(entry, { conversationId: 'handoff-1', lastActivityAt: time('10') });
+  Object.assign(entry, { main: false, conversationId: 'handoff-1', lastActivityAt: time('10') });
   const cached = new Map([['B', { ...session('B', '缓存消息', '09'), updatedAt: time('23') }]]);
   const row = () => buildConversationDirectory(state, [], false, '', cached).all.find(item => item.threadId === 'B');
   assert.equal(row().time, time('10'));
-  assert.equal(row().preview, '助手：缓存消息');
+  assert.equal(row().preview, 'B：缓存消息');
   cached.set('B', { ...session('B', '新消息', '11'), updatedAt: time('23') });
   assert.equal(row().time, time('11'));
 });
@@ -738,11 +738,11 @@ test('committed latest reply wins over stale preview in newer detail cache', () 
   const latest = { ...session('A', '您好，我在。', '10'), latestMessage: '助手：您好，我在。' };
   const cached = { ...session('A', '您好，我在。', '11'), latestMessage: '用户：旧指令' };
   const rows = buildConversationDirectory(state, [latest], false, '', new Map([['A', cached]]));
-  assert.equal(rows.all.find(row => row.threadId === 'A').preview, '助手：您好，我在。');
+  assert.equal(rows.all.find(row => row.threadId === 'A').preview, '您好，我在。');
   latest.latestMessage = '助手：新的回复';
   cached.messages[cached.messages.length - 1].text = '新的回复';
   cached.messages.push({ id: 'old-goal', role: 'user', text: '/goal 旧指令', createdAt: time('08') });
-  assert.equal(buildConversationDirectory(state, [latest], false, '', new Map([['A', cached]])).all.find(row => row.threadId === 'A').preview, '助手：新的回复');
+  assert.equal(buildConversationDirectory(state, [latest], false, '', new Map([['A', cached]])).all.find(row => row.threadId === 'A').preview, '新的回复');
 });
 
 test('incomplete directory summaries keep cached identity at equal or newer timestamps', () => {
@@ -849,7 +849,7 @@ test('compaction lifecycle timestamps update ordinary and employee rows without 
   assert.equal(rows.all.find(row => row.threadId === 'A').time, time('10'));
   assert.equal(rows.employees.find(row => row.threadId === 'A').time, time('10'));
   assert.equal(rows.all.find(row => row.threadId === 'ordinary').time, time('11'));
-  assert.equal(rows.all.find(row => row.threadId === 'A').preview, '助手：saved answer');
+  assert.equal(rows.all.find(row => row.threadId === 'A').preview, 'saved answer');
   d.contextTimeByThread.A = time('09'); // authoritative server clock replaces a fast client clock
   rows = buildConversationDirectory(d, [a], false);
   assert.equal(rows.all.find(row => row.threadId === 'A').time, time('09'));

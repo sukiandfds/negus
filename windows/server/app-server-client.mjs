@@ -122,8 +122,12 @@ const macOSAppCandidates = () => {
     ["Contents", "Resources", "codex"],
     ["Contents", "Resources", "codex-cli", "CodexCLI.app", "Contents", "MacOS", "codex"],
   ];
-  return ["/Applications", path.join(os.homedir(), "Applications")].flatMap((applicationsRoot) =>
+  const candidates = ["/Applications", path.join(os.homedir(), "Applications")].flatMap((applicationsRoot) =>
     ["ChatGPT.app", "Codex.app"].flatMap((app) => resourcePaths.map((parts) => path.join(applicationsRoot, app, ...parts))));
+  if (process.arch === "arm64" && process.env.NEGUS_INSTALL_ROOT) {
+    candidates.push(path.join(process.env.NEGUS_INSTALL_ROOT, "runtime/codex-cli/0.177.3/package/vendor/aarch64-apple-darwin/bin/codex"));
+  }
+  return candidates;
 };
 
 const commandOnPath = () => {

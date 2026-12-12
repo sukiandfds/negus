@@ -165,18 +165,31 @@
   inset: 0;
   display: grid;
   place-items: center;
-  background: rgb(0 0 0 / 88%);
-  padding: 48px 16px 24px;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  gap: 8px;
+  background: #07080a;
+  padding: max(54px, calc(env(safe-area-inset-top) + 42px)) max(12px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   cursor: zoom-out;
 }
 .imageViewer > img {
   display: block;
   width: auto;
-  max-width: 96vw;
+  grid-area: 1 / 1;
+  min-height: 0;
+  min-width: 0;
+  max-width: 100%;
   height: auto;
-  max-height: calc(100vh - 72px);
+  max-height: 100%;
   object-fit: contain;
   cursor: default;
+}
+.imageActions { grid-area: 2 / 1; display: flex; width: 100%; justify-content: center; gap: 12px; }
+.imageActions a { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; width: min(44%, 160px); border-radius: 10px; background: #23262d; color: #ebedf1; font-size: 14px; font-weight: 500; text-decoration: none; }
+.imageActions a + a { background: #202e48; color: #a2c2ff; }
+.imageActions svg { width: 19px; height: 19px; }
+@media (max-width: 300px) {
+  .imageActions { gap: 5px; }
+  .imageActions a { width: 48%; gap: 4px; font-size: 12px; }
 }
 .imageViewerClose {
   position: absolute;
@@ -187,8 +200,8 @@
   height: 36px;
   place-items: center;
   border: 0;
-  border-radius: 5px;
-  background: rgb(32 34 35 / 88%);
+  border-radius: 50%;
+  background: #24262c;
   color: #fff;
   cursor: pointer;
 }
@@ -198,10 +211,10 @@
 
 .audio { width: min(100%, 520px); margin: 12px 0; }
 .video { display: block; width: min(100%, 760px); max-height: 560px; margin: 14px 0; border-radius: 7px; background: #000; }
-.file { display: flex; width: min(100%, 520px); align-items: center; gap: 10px; margin: 12px 0; padding: 10px 11px; border: 1px solid #3a3c3e; border-radius: 7px; background: #222425; }
-.file > svg { width: 18px; height: 18px; color: var(--color-text-muted); }
-.file span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fileStatus { flex: 0 0 auto; color: var(--color-text-muted); font-size: 11px; white-space: nowrap; }
-.file a { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 5px; color: var(--color-text-secondary); }
+.file { display: flex; width: min(100%, 520px); align-items: center; gap: 10px; margin: 12px 0; padding: 10px 12px; border: 1px solid #30343d; border-radius: 10px; background: #1a1d23; }
+.file > svg { width: 32px; height: 32px; padding: 6px; flex: none; border-radius: 7px; background: #462930; color: #ff9296; }
+.file span { font-size: 14px; font-weight: 500; min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fileStatus { flex: 0 0 auto; color: #a1a9b7; font-size: 12px; white-space: nowrap; }
+.file a { display: grid; flex: none; width: 34px; height: 34px; place-items: center; border-radius: 50%; background: #25324b; color: #91b5ff; }
 .file a:hover { background: #303335; text-decoration: none; }
-.file a svg { width: 16px; height: 16px; }
+.file a svg { width: 18px; height: 18px; }

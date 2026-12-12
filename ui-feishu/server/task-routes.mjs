@@ -30,6 +30,8 @@ export function createTaskRoutes({ roomDirectory, multiAgentDirectory, groupRoom
     }
     if (url.pathname === '/api/tasks/action' && request.method === 'POST') {
       const body = await readJson(request);
+      if (agentTasks?.releaseHold?.() && (body.action !== 'stop' || body.roomId))
+        throw Object.assign(Error('发布期间只接受后台任务停止请求'), { statusCode: 503 });
       const service = body.roomId ? multiAgentDirectory.get(roomDirectory.require(body.roomId).snapshot().room.id) : agentTasks;
       if (!service?.tasks?.().some(task => task.id === body.taskId)) throw Object.assign(Error('任务不存在'), { statusCode: 404 });
       if (body.action === 'stop') sendJson(response, await service.cancelTask(body.taskId), 202);

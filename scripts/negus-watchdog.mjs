@@ -49,6 +49,7 @@ export const main = async (args = process.argv.slice(2)) => {
     if (repair) {
       const failures = healthy ? 0 : Math.min((previous.failures || 0) + 1, 10);
       await writeJson(stateFile, { failures, retryAfter: healthy ? 0 : Date.now() + Math.min(900000, 60000 * 2 ** (failures - 1)) });
+      if (localReady) await (await import("./negus-release-request.mjs")).advance();
       await report("negus-watchdog", { state: healthy ? "healthy" : "attention", backend, tunnel, decision });
     } else console.log(JSON.stringify({ state: healthy ? "healthy" : "attention", backend, tunnel, decision }));
     if (!healthy) process.exitCode = 1;

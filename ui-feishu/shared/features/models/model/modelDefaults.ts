@@ -42,16 +42,21 @@ let savedVersion = 0;
 export const refreshModelDefaults = () => {
   if (!reading) {
     const version = savedVersion;
-    reading = fetchJson<ModelDefaults>('/api/model-defaults', AbortSignal.timeout(10000))
+    const request = fetchJson<ModelDefaults>('/api/model-defaults', AbortSignal.timeout(10000))
       .then(value => version === savedVersion ? applyDefaults(value) : readModelDefaults())
-      .finally(() => { reading = null; });
+      .finally(() => { if (reading === request) reading = null; });
+    reading = request;
   }
   return reading;
 };
+export const acceptSavedDefaults = (value: ModelDefaults) => {
+  savedVersion++;
+  reading = null;
+  return applyDefaults(value);
+};
 export const writeModelDefaults = async (next: Omit<ModelDefaults, "archivedProviderIds">) => {
   const value = await postJson<ModelDefaults>('/api/model-defaults/selection', next);
-  savedVersion++;
-  return applyDefaults(value);
+  return acceptSavedDefaults(value);
 };
 export function useModelDefaults(): ModelDefaults {
   const [value, setValue] = useState(readModelDefaults);

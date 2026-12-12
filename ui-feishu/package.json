@@ -9,6 +9,7 @@
     "preview": "vite preview --config vite.config.ts"
   },
   "dependencies": {
+    "@jsquash/webp": "1.5.0",
     "@tanstack/react-virtual": "^3.14.7",
     "@tiptap/markdown": "^3.31.3",
     "@tiptap/react": "^3.31.3",

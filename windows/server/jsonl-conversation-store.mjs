@@ -22,6 +22,35 @@ const walkJsonl = async (directory) => {
 
 const threadIdFromFile = (file) => path.basename(file).match(/[0-9a-f]{8}-[0-9a-f-]{27,}/iu)?.[0] || path.basename(file);
 
+function distinctToolPreviews(previews, blocks, paths) {
+  const images = blocks.filter(block => block.type === "file" && block.file?.mimeType?.startsWith("image/"));
+  if (!images.length) return previews;
+  const remaining = new Set(previews);
+  for (const image of images) {
+    const file = paths.get(image.source);
+    let bytes;
+    for (const preview of remaining) {
+      if (preview.type !== "image") continue;
+      if (preview.source === image.source) {
+        remaining.delete(preview);
+        continue;
+      }
+      if (!file || !/^data:image\/[^;,]+;base64,/iu.test(preview.source)) continue;
+      const data = preview.source.slice(preview.source.indexOf(",") + 1);
+      try {
+        const stat = fs.statSync(file);
+        if (!stat.isFile() || stat.size !== Buffer.byteLength(data, "base64")) continue;
+        bytes ??= fs.readFileSync(file);
+        if (bytes.equals(Buffer.from(data, "base64"))) remaining.delete(preview);
+      } catch {
+        // A missing or unreadable delivery must not hide the tool preview.
+        break;
+      }
+    }
+  }
+  return [...remaining];
+}
+
 export function paginateRolloutSession(session, { before, beforeMessageId, cursor, limit } = {}) {
   if (!limit) return session;
   const anchor = beforeMessageId ? session.messages.findIndex(message => message.id === beforeMessageId || message.itemId === beforeMessageId) : -1;
@@ -244,12 +273,18 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
         return;
       }
 
-      const message = messageFromItem(item, registerMedia);
+      const paths = state.pendingAssistantMedia.length ? new Map() : null;
+      const message = messageFromItem(item, paths ? source => {
+        const media = registerMedia(source);
+        if (media?.url) paths.set(media.url, source);
+        return media;
+      } : registerMedia);
       if (!message) return;
       const timestamp = Date.parse(item.timestamp || "");
       if (Number.isFinite(timestamp)) message.createdAt = new Date(timestamp).toISOString();
       if (message.role === "assistant" && (message.phase || "final_answer") === "final_answer" && state.pendingAssistantMedia.length) {
-        message.blocks = mergeBlocks(message.blocks, state.pendingAssistantMedia);
+        const previews = distinctToolPreviews(state.pendingAssistantMedia, message.blocks, paths);
+        message.blocks = mergeBlocks(message.blocks, previews);
         state.pendingAssistantMedia = [];
       }
 

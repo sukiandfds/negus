@@ -2,7 +2,7 @@ import { fileLabel } from "../../../../../windows/server/content-preview.mjs";
 import { retainSentImage, sentImage } from "../../attachments/data/sentImagePreviews";
 import { createContext, useContext, Children, isValidElement, forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Download, FileText, ImageOff, X } from "lucide-react";
+import { Download, FileText, ImageDown, ImageOff, X } from "lucide-react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ContentBlock, ImageBlock, SessionMessage } from "../model/types";
@@ -46,7 +46,7 @@ function rememberImageDimensions(source: string, dimensions: ImageDimensions) {
 
 type ImageLayout = "default" | "gallery" | "single";
 
-function RenderedImage({
+export function RenderedImage({
   source,
   alt,
   width,
@@ -62,10 +62,11 @@ function RenderedImage({
   submissionId?: string;
   imageIndex?: number;
 }) {
-  const url = withAccessToken(source);
+  const media = source.startsWith("/api/media/");
+  const url = withAccessToken(source, media ? { preview: "display" } : undefined);
   const preview = sentImage(submissionId, imageIndex);
   useLayoutEffect(() => retainSentImage(preview), [preview]);
-  const thumbnailUrl = preview?.url || withAccessToken(source, source.startsWith("/api/media/") ? { preview: "1" } : undefined);
+  const thumbnailUrl = preview?.url || withAccessToken(source, media ? { preview: "1" } : undefined);
   const [dimensions, setDimensions] = useState<ImageDimensions | null>(() => {
     if (validDimension(width) && validDimension(height)) return { width, height };
     return getSourceDimensions(source) || imageDimensionsCache.get(source) || null;
@@ -163,7 +164,11 @@ function RenderedImage({
           >
             <X aria-hidden="true" />
           </button>
-          <img src={preview?.url || url} alt={alt} onClick={(event) => event.stopPropagation()} />
+          {media && <div className={styles.imageActions} onClick={event => event.stopPropagation()}>
+            <a href={withAccessToken(source, { preview: "display", save: "1" })}><ImageDown aria-hidden="true" />保存图片</a>
+            {!/[?&]webpOnly=1(?:&|$)/u.test(source) && <a href={withAccessToken(source, { download: "1" })}><Download aria-hidden="true" />下载原图</a>}
+          </div>}
+          <img src={url} alt={alt} onClick={(event) => event.stopPropagation()} />
         </div>,
         document.body,
       )}
@@ -296,7 +301,7 @@ function Block({ block }: { block: ContentBlock }) {
       ) : <FileText aria-hidden="true" />}
       <span>{name}</span>
       {readStatus ? <small className={styles.fileStatus} title={block.file?.readError || readStatus}>{readStatus}</small> : null}
-      <a href={withAccessToken(block.source, { download: "1" })} aria-label={`下载 ${name}`} title={`下载 ${name}`}>
+      <a href={withAccessToken(block.source, block.file?.mimeType.startsWith("image/") ? { preview: "display", save: "1" } : { download: "1" })} aria-label={`下载 ${name}`} title={`下载 ${name}`}>
         <Download aria-hidden="true" />
       </a>
     </div>

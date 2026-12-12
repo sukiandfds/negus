@@ -204,6 +204,8 @@ export const createConversationHistoryRoutes = ({ projectRoot, museMessages, con
       sendJson(response, [summary]);
       return true;
     }
+    const search = url.searchParams.get('search')?.trim();
+    if (search && Buffer.byteLength(search) > 65536) throw Object.assign(Error('搜索内容过长'), { statusCode: 400 });
     const sessions = await conversations.listSessions(source, archived);
     const groupThreadIds = new Set(roomDirectory?.threadIds?.() || []);
     const visibleSessions = sessions.filter((session) => {
@@ -213,6 +215,16 @@ export const createConversationHistoryRoutes = ({ projectRoot, museMessages, con
       if (groupThreadIds.has(threadId)) return false;
       return !agentConversationStore?.findByRuntimeSession?.("codex", threadId);
     });
+    if (search) {
+      if (response.destroyed) return true;
+      const controller = new AbortController();
+      response.once('close', () => controller.abort());
+      const { matches, failed } = await conversations.searchThreads(search, archived, controller.signal);
+      if (!response.destroyed) sendJson(response, {
+        ids: visibleSessions.map(row => row.threadId).filter(id => matches.has(id)), failed,
+      });
+      return true;
+    }
     sendJson(response, visibleSessions.map(({ messages, file, ...summary }) => summary));
     return true;
   }

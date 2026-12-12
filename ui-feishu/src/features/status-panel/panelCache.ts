@@ -39,8 +39,28 @@ function save(key:string,value:Entry){
     db.transaction('metadata','readwrite').objectStore('metadata').put(value,key);
   }).catch(()=>{});
 }
+function panelKey(thread:string, conversationId:string, section:string, turn=''){
+  return JSON.stringify([section==='topics'?'panel-v3':section==='activity'?'panel-v2':'panel-v1',thread,conversationId,section,turn]);
+}
+
+// Warm only local data for the selected conversation. The panel owns network updates.
+export function useWarmPanelCache(thread:string, conversationId=''){
+  useEffect(()=>{
+    if(!thread)return;
+    let active=true;
+    for(const section of ['topics','activity','tasks','schedules']){
+      const key=panelKey(thread,conversationId,section);
+      if(memory.has(key))continue;
+      void restore(key).then(entry=>{
+        if(active && entry && !memory.has(key))remember(key,entry);
+      });
+    }
+    return ()=>{active=false;};
+  },[thread,conversationId]);
+}
+
 export function usePanelRows<T extends Row>(thread:string,section:string,revision:string,turn='',conversationId=''){
-  const key=JSON.stringify([section==='topics'?'panel-v3':section==='activity'?'panel-v2':'panel-v1',thread,conversationId,section,turn]);
+  const key=panelKey(thread,conversationId,section,turn);
   const [entry,set]=useState<Entry|undefined>(()=>memory.get(key)),[error,fail]=useState(''),[period,refreshPeriod]=useState(0);
   useEffect(()=>{
     const validUntil=entry?.meta.validUntil;

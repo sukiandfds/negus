@@ -17,16 +17,33 @@ export const createModelDefaultsStore = (file) => {
     await writes;
     return normalize(await readJsonFile(file, EMPTY_DEFAULTS));
   };
-  const save = (input, { selectionOnly = false, ifProvider } = {}) => {
-    const task = writes.catch(() => {}).then(async () => {
-      const previous = selectionOnly || ifProvider ? await readJsonFile(file, EMPTY_DEFAULTS) : EMPTY_DEFAULTS;
-      if (ifProvider && previous.providerId !== ifProvider) return normalize(previous);
-      const value = await normalize(selectionOnly ? { ...input, archivedProviderIds: previous.archivedProviderIds || [] } : input);
-      await writeJsonFileAtomic(file, value, { space: 0, trailingNewline: false, mode: 0o600 });
-      return value;
-    });
+  const enqueue = operation => {
+    const task = writes.then(operation);
     writes = task.catch(() => {});
     return task;
   };
-  return { read, save };
+  const persist = async input => {
+    const value = await normalize(input);
+    await writeJsonFileAtomic(file, value, { space: 0, trailingNewline: false, mode: 0o600 });
+    return value;
+  };
+  const save = (input, { selectionOnly = false, ifProvider } = {}) => enqueue(async () => {
+    const previous = selectionOnly || ifProvider ? await readJsonFile(file, EMPTY_DEFAULTS) : EMPTY_DEFAULTS;
+    if (ifProvider && previous.providerId !== ifProvider) return normalize(previous);
+    return persist(selectionOnly ? { ...input, archivedProviderIds: previous.archivedProviderIds || [] } : input);
+  });
+  // Order channel edits and explicit selections together, including the SQLite write.
+  const saveChannel = commit => enqueue(async () => {
+    const { changedModel, ...result } = await commit();
+    if (!changedModel) return result;
+    try {
+      const previous = await readJsonFile(file, EMPTY_DEFAULTS);
+      if (previous.providerId !== 'ccswitch_' + result.id) return result;
+      const defaults = await persist({ ...previous, model: previous.providerId + '::' + changedModel });
+      return { ...result, defaults };
+    } catch {
+      return { ...result, defaultsSyncFailed: true };
+    }
+  });
+  return { read, save, saveChannel };
 };

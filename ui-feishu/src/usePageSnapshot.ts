@@ -204,7 +204,7 @@ export function usePageSnapshot(conversations: ConversationState, directory: Dir
     }
   }, [store, shown.projects, store.getSnapshot()]);
   const states = [...store.committed];
-  const display = { ...c, ...selected, queueItems: c.queueItems, session, executionStatus, goal: c.goal || selected.goal, userInputRequest: c.userInputRequest,
+  const display = { ...c, ...selected, queueItems: c.queueItems, session, executionStatus, goal: c.goal, userInputRequest: c.userInputRequest,
     streamingText: executionStatus.streamingText || '', commentaryText: executionStatus.commentary || '',
     syncing,
     project: shown.project,
@@ -224,7 +224,7 @@ export function usePageSnapshot(conversations: ConversationState, directory: Dir
       if (!row.session || row.pending || isPendingThread(row.session.threadId)) return [];
       const { messages: _messages, sourceSignature: _signature, latestMessage: _latestMessage,
         latestMessageAt: _latestMessageAt, ...summary } = row.session as NonNullable<typeof session>;
-      return [{ ...summary, ...(row.preview ? { cachedPreview: row.preview } : {}) }];
+      return [summary];
     });
     writeConversationSnapshot({ selectedId: c.selectedId, sessions, session: c.cachedSessions.get(c.selectedId) || null, cachedSessions: c.cachedSessions,
       presentation: Object.fromEntries(states.map(([id, { session: _session, ...view }]) => [id, { ...view, visibleModel: '', visibleEffort: '', usageModel: '', streamingText: '', commentaryText: '' }])) });

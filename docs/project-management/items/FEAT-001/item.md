@@ -5,7 +5,7 @@ title: 单人 Codex Web 对话与控制
 category: development
 priority: P1
 status: pending_review
-updated_at: 2026-12-06 16:24 +08:00
+updated_at: 2026-12-12 17:08 +08:00
 updated_by_type: employee
 updated_by_id: 产品分析
 source: docs/negus-knowledge/features/feature-records/FEAT-001-single-codex-web.md
@@ -2058,3 +2058,10 @@ B2 定向测试修正：总监核对受保护的 `ConversationView.tsx` 本就�
 - **最后代码更新日期：** 2026-11-29。
 - **助手检查代码评价（2026-11-29）：** 上次仅覆盖带分页标记的新副本。本次隔离读取真实旧副本，两次冷读都找齐复制前 138 条消息的原编号；与截图轮次实时完成记录合并后终稿只有一条。浏览器用隔离接口操作复制、刷新、连续同文发送两次并重开。详见 updates.md。
 - **用户体验评价（2026-11-29）：** 截图确认修复前同秒出现两条终稿；本次修改后暂无用户线上评价。
+
+<a id="native-codex-1212"></a>
+### 2026-12-12 · Codex 原生搜索、技能和实验功能
+
+用户原话（本次对话）：“能都接入进去吗？也不要自己的实现了。”“顺便看一下接入的风险。”“可是Astra 6.3不就是支持实时语音吗？什么叫漏掉其他渠道的记录？有什么风险？”
+
+对话正文搜索以 Codex 原生搜索替代普通对话的预览字符串过滤，合并各历史目录，以可见会话限定结果；联系人与群聊等 Negus 目录名称仍可查找。技能面板沿用 11 月 27 日的入口和名称，安装技能和实验功能由 Codex 读取与管理。音视频按实际供应商与原生接口支持核验。涉及 ConversationRows、NativeCodexSettings、toolOptions、native-codex、provider-conversation-store 和 model-provider-service。验收跨渠道搜索后打开原会话、切换技能和实验开关后回读。

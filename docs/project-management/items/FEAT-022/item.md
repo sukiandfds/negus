@@ -5,7 +5,9 @@ title: CC Switch 共享渠道管理
 category: development
 priority: P1
 status: handoff_pending
-updated_at: 2026-11-19
+updated_at: 2026-12-12 16:01 +08:00
+updated_by_type: employee
+updated_by_id: 产品分析
 source: docs/negus-knowledge/features/feature-records/FEAT-022-cc-switch-channels.md
 related: [FEAT-001, FEAT-002, PM-004]
 ---
@@ -14,9 +16,34 @@ related: [FEAT-001, FEAT-002, PM-004]
 
 ## 用户原话
 
+### 2026-12-12 对话框刷新后使用新模型（本轮对话）
+
+用户原话：“现在 negus 对话框一直显示Model metadata for `gpt-6.3-astra` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.” “那你快修复。”
+
+延续 11 月刷新与运行目录的定义：输入框和配置管理刷新成功后，对新增模型同步可核实的运行能力；不改变供应商名单、已有自定义项和在途对话。验收以选用 6.3 后发送、收到回复且不产生上述警告为准。入口为 ModelSettingsControl、ChannelManager，涉及 model-provider-service.mjs、sync-model-catalog.mjs 和 remote-room-demo.mjs。
+
 > “直接开发”
 
 来源：功能档案“范围与基线”一节，2026-09-30 前后记录；未取得消息级标识。
+
+<a id="refresh-configurations"></a>
+### 配置管理 → 刷新配置
+
+- 2026-12-12 15:54 用户原话：“第三项的第一点，先暂缓吧。你单独再安排一个后排任务，看一下能不能用一个账号及凭证去查询。只有我能查询了，才继续考虑这条路。”独立后排调研，按用户实际权限核对全部分组和模型覆盖，仅查询，待用户实查成功再讨论改造。
+
+- 2026-12-12 普通对话 03:34 用户原话：“我点了刷新理应能查到所有配置，用的是通用的 key 啊？？？”03:37 追问：“这里不是应该要用一个通用 key 来查询吗？账号状态 key 之类的？”
+- 12 月 12 日排查记录为四项中三项成功、一项返回 403。统一查询再按分组匹配是讨论方案。沿用下方 11 月刷新和下架规则。验收逐项核对真实分组结果、失败保留和输入框返回后的同一目录。
+- 涉及文件：[ChannelManager.tsx](../../../../ui-feishu/shared/features/models/components/ChannelManager.tsx)、[modelCatalogRefresh.ts](../../../../ui-feishu/shared/features/models/data/modelCatalogRefresh.ts)、[system-routes.mjs](../../../../windows/server/routes/system-routes.mjs)、[model-provider-service.mjs](../../../../windows/server/model-provider-service.mjs)、[provider-model-catalog.mjs](../../../../windows/server/provider-model-catalog.mjs)。
+
+<a id="edit-active-model"></a>
+### 编辑配置 → 默认模型与测试模型
+
+- 2026-12-12 技术研发对话 12:15 用户原话：“编辑配置部分切不了模型”。12:16 补充：“一直返回 503 错误”。[9 月 30 日有效规则](../../../negus-knowledge/features/feature-records/FEAT-022-cc-switch-channels.md)为在用配置复制后修改，测试只验证回复。原地保存默认模型当时为待讨论建议。
+- 2026-12-12 15:54 用户原话：“然后第二点确实是要能要修改现在正在使用配置的默认模型才好。这个已经确定了”，“让风控加强对这一块的审核，不要影响到正常的使用。”仅默认模型替代 9 月 30 日在用配置须复制的限制。选择、测试、取消均不写入，保存后重新打开可见，新建且沿用该配置默认值时生效。保留已有会话选择和运行任务，其他字段仍受保护。独立复核保存失败、并发及实际收发。另见[派工默认配置](#negus-default-task)。
+- 2026-12-12 16:01 用户澄清：“第一点同时修改情况比较少。”“程序保护的话，感觉不要增加额外的更多的赘余逻辑，而是把一个正常的逻辑给做好才对。”沿用原保存流程，仅写默认模型，区分写入结果和后续同步结果。并发复用已有校验，定向测试覆盖。
+- 与[刷新配置](#refresh-configurations)共用 ChannelManager.tsx 和 system-routes.mjs。保存保护见 [cc-switch-config-service.mjs](../../../../windows/server/cc-switch-config-service.mjs)，测试请求见 [provider-probe.mjs](../../../../windows/server/provider-probe.mjs)。分别验收测试后的原默认值、保存后重新打开的值及下次实际选择。
+
+- 2026-12-12 员工单聊首发复验（开发记录）：风控复现无成功历史、未选模型、同渠道目录 A/B、已保存默认 B 时发出 A。修正共享配置模型列表的默认标记；隔离 Chrome 从原输入框首发并在原会话收到回复，执行渠道与配置一致，实际模型 B。[实测输出](../../../../work/active-model-20261212/employee-first-result.txt)。未发布。
 
 ## 简短摘要
 
@@ -113,7 +140,7 @@ related: [FEAT-001, FEAT-002, PM-004]
 
 ### Negus 默认配置 → 未指定模型的新后台任务
 
-- **序号：** MODEL-DEFAULT-TASK-01，需求已确认，运行逻辑待改。
+- **序号：** MODEL-DEFAULT-TASK-01，需求已确认，运行路由已实现，12-12 保存同步修复待发布。
 - **功能入口：** 配置管理 → 保存默认配置；随后交办一个新的后台任务。
 - **前端文件：** [ChannelManager.tsx](../../../../ui-feishu/shared/features/models/components/ChannelManager.tsx)（设置入口）；派工也可由助手发起，无需打开此页面。
 - **用户原话：** “策略应该是首先遵循用户的指令，用户没有指令的话，应该暂时用Negus的默认模型才对。”“至于这个默认模型的话，我们到时候改成什么，默认模型就应该是什么。”
@@ -121,7 +148,7 @@ related: [FEAT-001, FEAT-002, PM-004]
 - **产品预期体验：** 用户指定的模型优先；未指定时，新任务按当时保存的 Negus 默认配置执行。保存 B 后，下一项未指定任务自动用 B；不重写已启动任务。
 - **产品逻辑流程：** 派工时解析用户显式选择；缺省起点取设置页保存的渠道、模型、强度，不把具体模型名称当默认规则。首选不可用再沿已有派工回退，并记录原因。复制对话是独立操作：创建后只读历史，不应靠派工路由恢复；首次发送才使用输入框选择。
 - **涉及文件：** [model-defaults-store.mjs](../../../../windows/server/model-defaults-store.mjs) 与 [system-routes.mjs](../../../../windows/server/routes/system-routes.mjs) 是已有保存和读取入口；[model-policy.mjs](../../../../windows/server/background-tasks/model-policy.mjs) 的 backgroundTaskRoute、employeeTaskRoute、selectTaskRoute 共用派工候选选择；[service.mjs](../../../../windows/server/background-tasks/service.mjs)、[employee-task-extension.mjs](../../../../ui-feishu/server/employee-task-extension.mjs)、[group-task-service.mjs](../../../../ui-feishu/server/group-task-service.mjs) 是派工入口。[provider-conversation-store.mjs](../../../../windows/server/provider-conversation-store.mjs) 另在普通新建和复制使用派工路由。
-- **最后代码更新日期：** 本次未改产品代码。
+- **最后代码更新日期：** 2026-12-12（保存默认模型同步，见文末）。
 - **助手检查代码评价（2026-11-29）：** 当前派工策略要求自己的 defaultModel 和 reasoningEffort；运行配置和内置模板均指定 deepseek-flash，与用户保存的默认选择独立。改法：派工读取现有默认设置存储，将结果交给已有候选选择，移除策略及模板对第二份默认值的依赖。群聊内部选发言人另有专项定义，不等同于发言员工或用户派工。
 - **用户体验评价（2026-11-29）：** 用户明确要求取消临时 DeepSeek 优先；没有新规则已生效的体验证据。
 
@@ -134,3 +161,13 @@ related: [FEAT-001, FEAT-002, PM-004]
 **2026-12-02 用户澄清与本次实现：** 用户原话：“不合适。按我说的来。这两个你让技术根据需求表去开发。开发完上线。记得更新需求表。”本次确认继续沿用本条 11-29 有效定义：显式模型优先，未指定时读取已保存的 Negus 默认配置；两者皆无时不选、不启动，系统提示只复用已有时间线错误位置；首选不可用仍沿已有渠道回退；查看副本历史不触发派工。补齐运行路由与无默认边界，保留复制只读历史和首次发送绑定。
 
 **2026-12-02 验证与上线：** 定向模型路由测试 `windows/tests/background-task-model-policy.test.mjs` 通过 11/11，历史与复制相关 `windows/tests/provider-conversation-store.test.mjs` 及控制链路通过，包含显式模型、保存默认、无默认拒绝、渠道回退和副本只读。按 `develop` 完整工作区执行受控发布，线上版本与健康状态以维护作业回传为准。
+
+### 2026-12-12 · 编辑当前默认配置后的新建与派工 · 产品分析
+
+用户原话“我现在新建对话，默认的模型还是6.2。”“快点修好这个问题，快点快点快点，1分钟内赶紧修好。”沿用 11-29 默认选择及 12-12 15:54 编辑定义，纠正此前同渠道全局值保持旧模型的验收预期。编辑当前默认配置保存成功时同步其默认模型，首页新建及未指定模型的新派工按新值首发；非默认配置、显式选择、已成功历史、在途任务和原强度按原规则。核验保存、刷新、首页新建首发及无指定研发派工实际模型。复盘 MODEL-20261126-01。
+
+**2026-12-12 技术研发 · 隔离验收通过，未发布。** [编辑配置](#edit-active-model)保存时由 cc-switch-config-service.mjs 返回变更模型，system-routes.mjs 复用 model-defaults-store.mjs 写队列，仅同步匹配的全局默认渠道，保留强度和隐藏项。ChannelManager.tsx 与 modelDefaults.ts 用保存回执更新缓存，丢弃保存前的旧读取。区分配置写入失败、全局同步失败和目录刷新失败。
+
+[首页浏览器实测](../../../../ui-feishu/validation/home-default-browser.test.mjs)从 A 编辑保存 B，首页“添加 → 新建对话”首发执行端收到 B，刷新后可见夹具回复；无指定 developer 的 routeForTask 同渠道选 B，未派真实任务。[原流程回归](../../../../windows/tests/active-model-workflow.test.mjs)纠正全局 C 和派工 C 旧断言，核对历史、在途及显式选择；[保存测试](../../../../windows/tests/model-defaults-store.test.mjs)覆盖非默认、并发和部分失败。合计 6/6，另通过 active-model-browser 两种场景。未改线上配置。
+
+**2026-12-12 技术研发 · 独审 6a4f0ffb 补修。** 全局写入失败后，渠道为 B、全局为 A。ChannelManager 的“设为默认”按渠道和模型判断变化，重试提交渠道已保存的 B，沿用全局强度及原隐藏项。[隔离 Chrome 重试用例](../../../../ui-feishu/validation/home-default-browser.test.mjs)注入一次全局文件写入失败，修前复现保存灰色，修后原菜单重选、保存、刷新重开为 B，无指定研发路由为 B，强度 medium、隐藏项不变。未发布。

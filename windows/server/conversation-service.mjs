@@ -181,6 +181,7 @@ export const createConversationService = ({ primary, fallback, contentVersionSto
 
   return {
     listSessions,
+    searchThreads: (...args) => primary.searchThreads(...args),
     createSession: (...args) => primary.createSession(...args),
     renameSession: (...args) => primary.renameSession(...args),
     findSession,

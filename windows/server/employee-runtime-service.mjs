@@ -119,12 +119,13 @@ export const createEmployeeRuntimeService = ({
   });
   const records = modelProviders?.executionRecords;
   const modelSwitchEvent = (change, state) => change && modelProviders?.modelEvents?.record(change, state);
+  const pendingForSend = (employee, status) => status.active ? null : employee.pendingModelSettings;
   const assertSendAvailable = async (employeeId, { modelSettings } = {}) => {
     if (!modelProviders?.assertChannelAvailable) return;
     await modelProviders.refreshShared?.().catch(() => {});
     const employee = registry.require(employeeId);
     const route = modelSettings?.model ? modelProviders.resolveRoute({ model: modelSettings.model, allowRetired: true })
-      : routeForEmployee(statusFor(employeeId).active ? employee : employee.pendingModelSettings || employee);
+      : routeForEmployee(pendingForSend(employee, statusFor(employeeId)) || employee);
     return modelProviders.assertChannelAvailable(route.modelProviderId);
   };
 
@@ -622,6 +623,11 @@ export const createEmployeeRuntimeService = ({
     if (!alreadyPublic) updateTopicFromEvent(topicRecords, threadId, method, params);
     const initialStatus = statusFor(employeeId);
     const initialSubmission = sendLocks.get(employeeId);
+    if (method === 'turn/started' && !initialStatus.active && !alreadyPublic
+      && registry.get(employeeId)?.mainThreadId === threadId && params.turn?.id
+      && execution?.canStartGoalTurn?.(threadId, params.turn.id)) {
+      publishStatus(employeeId, { phase: 'working', label: '正在处理', detail: '', active: true, turnId: params.turn.id }, false);
+    }
     const bufferingStart = initialStatus.active
       && initialStatus.phase === "submitted"
       && !initialStatus.turnId
@@ -810,11 +816,13 @@ export const createEmployeeRuntimeService = ({
     if (!cleanText && !attachments.length) throw statusError("消息不能为空", 400);
     if (cleanText.length > 32000) throw statusError("消息过长", 413);
     const cleanRequestId = clean(requestId, 120) || randomUUID();
-    const attempted = { ...routeForEmployee(employee.pendingModelSettings || employee), threadId: employee.mainThreadId,
-      reasoningEffort: (employee.pendingModelSettings || employee).reasoningEffort, submissionId: cleanRequestId, text: cleanText, attachments };
+    const submissionBaseline = statusFor(employee.id);
+    // Steering belongs to the running turn. Keep pending settings for the next idle send.
+    const pending = pendingForSend(employee, submissionBaseline);
+    const attempted = { ...routeForEmployee(pending || employee), threadId: employee.mainThreadId,
+      reasoningEffort: (pending || employee).reasoningEffort, submissionId: cleanRequestId, text: cleanText, attachments };
     Object.assign(attempted, modelProviders?.channelContext?.(attempted.modelProviderId) || modelProviders?.channelAvailability?.(attempted.modelProviderId));
     if (sendLocks.has(employee.id)) throw statusError("员工消息正在提交", 409);
-    const submissionBaseline = statusFor(employee.id);
     const submission = {
       threadId: "",
       promise: null,
@@ -855,7 +863,6 @@ export const createEmployeeRuntimeService = ({
     };
     const sending = (async () => {
       assertSubmissionOpen();
-      const pending = employee.pendingModelSettings;
       if (pending) {
         try { await applyModelSettings(employeeId, pending, { source: pending.modelSelectionSource || "default" }); }
         catch (error) { await modelSwitchEvent(pending.modelChange, 'apply_failed'); throw error; }
@@ -1118,6 +1125,14 @@ export const createEmployeeRuntimeService = ({
       const route = modelProviders.resolveRoute({ model: selected.model, modelProviderId: Object.hasOwn(settings, "model") ? settings.modelProviderId || "" : selected.modelProviderId });
       modelProviders.assertChannelAvailable?.(route.modelProviderId);
       const next = { modelProviderId: route.modelProviderId, model: route.model, reasoningEffort: selected.reasoningEffort };
+      if (employee.mainThreadId && !modelChange && next.modelProviderId === employee.modelProviderId
+        && next.model === employee.model && next.reasoningEffort === employee.reasoningEffort) {
+        if (employee.pendingModelSettings) {
+          await registry.setPendingModelSettings(employeeId, null);
+          await modelSwitchEvent(employee.pendingModelSettings.modelChange, 'superseded');
+        }
+        return { employee: registry.get(employeeId), status: statusFor(employeeId) };
+      }
       const pending = { ...next, modelSelectionSource: "explicit", ...(modelChange ? { modelChange: { ...modelChange, next } } : {}) };
       if (!employee.mainThreadId) return applyModelSettings(employeeId, pending);
       await registry.setPendingModelSettings(employeeId, pending);

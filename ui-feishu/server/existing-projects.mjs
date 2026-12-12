@@ -39,7 +39,7 @@ export function combineConversations(current, previous, previousIds) {
     close: () => { current.close(); previous.close(); },
   };
   for (const method of Object.keys(current)) {
-    if (['listSessions', 'createSession', 'listModels', 'close'].includes(method) || typeof current[method] !== 'function') continue;
+    if (['listSessions', 'searchThreads', 'createSession', 'listModels', 'close'].includes(method) || typeof current[method] !== 'function') continue;
     result[method] = async (id, ...args) => {
       const owner = select(id);
       const value = await owner[method](id, ...args);

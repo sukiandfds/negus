@@ -4,13 +4,13 @@ import { ArrowLeft, MoreHorizontal, Plus, RefreshCw, Save, X } from 'lucide-reac
 import { fetchJson, postJson } from '../../../shared/api/http';
 import { createCachedResource } from '../../../shared/state/localCache';
 import styles from './ChannelManager.module.css';
-import { channelProviderId, providerIdForModel, refreshModelDefaults, useModelDefaults, writeModelDefaults } from '../model/modelDefaults';
+import { acceptSavedDefaults, type ModelDefaults, channelProviderId, providerIdForModel, refreshModelDefaults, useModelDefaults, writeModelDefaults } from '../model/modelDefaults';
 import { formatReasoningEffort } from '../model/reasoningEffortLabels';
 import { ModelCatalogFeedback } from './ModelCatalogFeedback';
 import { refreshConfiguredModels, refreshModelCatalog, type CatalogResult } from '../data/modelCatalogRefresh';
 import type { CodexModel } from '../model/types';
 
-export type Channel = { owner?: "shared" | "native" | "builtin"; codexInUse?: boolean; hasCredential?: boolean; configured?: boolean; reasoningEffort?: string; id: string; name: string; baseUrl?: string; model?: string; availableModel?: string; multiplier?: string; editable: boolean; switchable?: boolean; priceRatio?: number; priceGroup?: string; modelKey?: string; isCurrent?: boolean };
+export type Channel = { version?: string; owner?: "shared" | "native" | "builtin"; codexInUse?: boolean; hasCredential?: boolean; configured?: boolean; reasoningEffort?: string; id: string; name: string; baseUrl?: string; model?: string; availableModel?: string; multiplier?: string; editable: boolean; switchable?: boolean; priceRatio?: number; priceGroup?: string; modelKey?: string; isCurrent?: boolean };
 const channelCacheKey = 'negus-model-channels-v2';
 const validChannels = (value: unknown): value is Channel[] => Array.isArray(value)
   && value.every((entry) => Boolean(entry) && typeof entry === 'object'
@@ -86,6 +86,7 @@ export function useChannelCatalog(models: CodexModel[], currentModel: string, ac
 export function ChannelManager({ onClose, currentModel, models }: { onClose: () => void; currentModel: string; models: CodexModel[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { channels, managementChannels, load, managed, defaults } = useChannelCatalog(models, currentModel);
+  const [selectedEntry, setSelectedEntry] = useState<Channel>();
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState('');
   const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 });
@@ -103,7 +104,7 @@ export function ChannelManager({ onClose, currentModel, models }: { onClose: () 
   const empty = { id: '', sourceId: '', name: '', baseUrl: '', model: '', reasoningEffort: '', apiKey: '', keyMode: 'clear' };
   const [draft, setDraft] = useState(empty);
   const [initial, setInitial] = useState(JSON.stringify(empty));
-  const [pendingDefault, setPendingDefault] = useState<Channel | null>(null);
+  const [pendingDefault, setPendingDefault] = useState<Omit<ModelDefaults, "archivedProviderIds"> | null>(null);
   const [choices, setChoices] = useState<string[]>([]);
   const [capabilities, setCapabilities] = useState<Array<{ model: string; supportedReasoningEfforts: CodexModel['supportedReasoningEfforts'] }>>([]);
   const [testModel, setTestModel] = useState('');
@@ -113,11 +114,16 @@ export function ChannelManager({ onClose, currentModel, models }: { onClose: () 
   const [emptyResults, setEmptyResults] = useState<CatalogResult[]>([]);
   const [notice, setNotice] = useState('');
   const dirty = editing && !testing && JSON.stringify(draft) !== initial;
-  const defaultDirty = Boolean(pendingDefault && channelProviderId(pendingDefault) !== defaults.providerId);
+  const defaultDirty = Boolean(pendingDefault && (pendingDefault.providerId !== defaults.providerId
+    || pendingDefault.model !== defaults.model));
   const currentProvider = providerIdForModel(models, currentModel);
   const matches = (entry: Channel, id: string) => channelProviderId(entry) === id;
-  const selectedEntry = channels.find(c => c.id === draft.id);
   const protectedEntry = Boolean(draft.id && (selectedEntry?.codexInUse || selectedEntry?.isCurrent || selectedEntry?.editable === false));
+  const modelOnly = protectedEntry && selectedEntry?.editable === true && selectedEntry.owner === 'shared';
+  const changeModel = (model: string) => {
+    setTestModel(model);
+    if (!testing && (!protectedEntry || modelOnly)) setDraft({ ...draft, model, reasoningEffort: modelOnly ? draft.reasoningEffort : '' });
+  };
   const draftProvider = draft.id ? 'ccswitch_' + draft.id : 'ccswitch_' + draft.sourceId;
   const sourceChannel = channels.find(channel => channel.id === (draft.id || draft.sourceId));
   const sameEndpoint = sourceChannel?.baseUrl?.replace(/\/$/u, '') === draft.baseUrl.replace(/\/$/u, '');
@@ -146,7 +152,7 @@ export function ChannelManager({ onClose, currentModel, models }: { onClose: () 
       reasoningEffort: source?.reasoningEffort || '',
       keyMode: source?.hasCredential || source?.configured ? 'keep' : 'clear',
     };
-    setDraft(next); setInitial(JSON.stringify(next)); setEditing(true); setTesting(test);
+    setSelectedEntry(source); setDraft(next); setInitial(JSON.stringify(next)); setEditing(true); setTesting(test);
     setTestModel(next.model); setChoices([]);
     if (copy) setInitial('copy');
   };
@@ -161,31 +167,36 @@ export function ChannelManager({ onClose, currentModel, models }: { onClose: () 
     } catch (reason) { setError(reason instanceof Error ? reason.message : '请求失败'); }
     finally { setBusy(false); }
   };
-  const defaultFor = (entry: Channel, model = entry.availableModel || entry.model || '', effort = entry.reasoningEffort || '') => {
-    const providerId = channelProviderId(entry);
-    const raw = model.split('::').at(-1) || '';
-    return { providerId, model: providerId + '::' + raw,
-      effort };
-  };
   const setDefault = (entry: Channel) => {
     setMenu(''); resetFeedback();
-    setPendingDefault(entry);
+    const providerId = channelProviderId(entry);
+    const sameProvider = providerId === defaults.providerId;
+    const model = (sameProvider && entry.model) || entry.availableModel || entry.model || '';
+    setPendingDefault({ providerId, model: providerId + '::' + model.split('::').at(-1),
+      effort: sameProvider ? defaults.effort : entry.reasoningEffort || '' });
   };
   const save = async () => {
     setBusy(true); resetFeedback();
     try {
       const target = pendingDefault;
+      let syncFailed = false, defaultsSyncFailed = false;
       if (editing && dirty) {
-        const result = await postJson<{ id: string }>('/api/model-channels', requestBody());
+        const result = await postJson<{ id: string; syncFailed?: boolean; defaults?: ModelDefaults; defaultsSyncFailed?: boolean }>('/api/model-channels', modelOnly
+          ? { action: 'saveDefaultModel', id: draft.id, model: draft.model, expectedVersion: selectedEntry?.version } : requestBody());
+        syncFailed = Boolean(result.syncFailed);
+        defaultsSyncFailed = Boolean(result.defaultsSyncFailed);
+        if (result.defaults) acceptSavedDefaults(result.defaults);
         setDraft(value => ({ ...value, id: result.id, sourceId: '', apiKey: '', keyMode: value.keyMode === 'clear' ? 'clear' : 'keep' }));
         window.dispatchEvent(new CustomEvent('negus-channels-updated', { detail: { providerId: 'ccswitch_' + result.id } }));
       }
       if (target) {
         if (!managed) throw new Error('保存默认配置需要更新后端');
-        await writeModelDefaults(defaultFor(target));
+        await writeModelDefaults(target);
       }
-      await load(true); await refreshModelDefaults();
-      setPendingDefault(null); setEditing(false); setTesting(false); setDraft(empty); setInitial(JSON.stringify(empty)); setNotice('已保存');
+      try { await Promise.all([load(true), refreshModelDefaults()]); } catch { syncFailed = true; }
+      setPendingDefault(null); setEditing(false); setTesting(false); setDraft(empty); setInitial(JSON.stringify(empty));
+      if (defaultsSyncFailed) setError('配置已保存，全局默认模型同步失败。请检查默认配置文件和写入权限后重新设置默认配置。');
+      else setNotice(syncFailed ? '已保存；同步失败，请刷新配置后查看。' : '已保存');
     } catch (reason) { setError(reason instanceof Error ? reason.message : '保存失败'); }
     finally { setBusy(false); }
   };
@@ -225,7 +236,7 @@ export function ChannelManager({ onClose, currentModel, models }: { onClose: () 
       onDeleted={() => { void load(true).catch(() => {}); void refreshModelCatalog().catch(() => {}); void refreshModelDefaults().catch(() => {}); }} /> : null}
     {!editing ? <div className={styles.channels}>{managementChannels.map(entry => {
       const active = Boolean(currentModel) && matches(entry, currentProvider);
-      const isDefault = matches(entry, pendingDefault ? channelProviderId(pendingDefault) : defaults.providerId);
+      const isDefault = matches(entry, pendingDefault?.providerId || defaults.providerId);
       return <div key={entry.id} className={styles.channel} >
         <div className={styles.channelInfo}><div className={styles.nameRow}><strong>{entry.name}</strong>
           {entry.owner === 'builtin' ? <span className={styles.badge}>Negus 内建</span> : null}
@@ -257,11 +268,10 @@ export function ChannelManager({ onClose, currentModel, models }: { onClose: () 
         <button type="button" onClick={() => void query('discover')}>查询模型</button>
         {choices.length > 0 ? <label>查询结果<select aria-label="查询到的模型" value="" onChange={e => {
           if (!e.target.value) return;
-          setTestModel(e.target.value);
-          if (!testing && !protectedEntry) setDraft({ ...draft, model: e.target.value, reasoningEffort: '' });
+          changeModel(e.target.value);
         }}><option value="">已找到 {choices.length} 个模型 · 请选择</option>{choices.map(model => <option key={model} value={model}>{model}</option>)}</select></label> : null}
         {!testing ? <>
-          <label>默认模型<input disabled={protectedEntry} value={draft.model} placeholder="可不填" onChange={e => { setDraft({ ...draft, model: e.target.value, reasoningEffort: '' }); setTestModel(e.target.value); }} /></label>
+          <label>默认模型<input disabled={protectedEntry && !modelOnly} value={draft.model} placeholder={modelOnly ? '填写模型名称' : '可不填'} onChange={e => changeModel(e.target.value)} /></label>
           <label>默认思考等级<select disabled={protectedEntry} value={draft.reasoningEffort} onChange={e => setDraft({ ...draft, reasoningEffort: e.target.value })}>
             <option value="">{effortOptions.length ? '自动' : '自动（可选档位尚未确认）'}</option>
             {draft.reasoningEffort && !effortOptions.some(e => e.reasoningEffort === draft.reasoningEffort) ? <option value={draft.reasoningEffort}>{draft.reasoningEffort}</option> : null}
@@ -271,7 +281,7 @@ export function ChannelManager({ onClose, currentModel, models }: { onClose: () 
         <button type="button" onClick={() => void query('test')}>测试{testModel || draft.model ? ' · ' + (testModel || draft.model) : '模型'}</button>
         <small>测试会产生少量用量。</small>
       </fieldset>
-      {protectedEntry && !testing ? <p>正在使用的原配置保持不变。<button type="button" disabled={busy} onClick={() => open(selectedEntry, true)}>复制后修改</button></p> : null}
+      {protectedEntry && !testing ? <p>{modelOnly ? '此配置仅可直接修改默认模型。' : '此配置受保护。'}<button type="button" disabled={busy} onClick={() => open(selectedEntry, true)}>复制后修改</button></p> : null}
     </>}
     {error ? <p role="alert" className={styles.error}>{error}</p> : null}
     {notice ? <p role="status">{notice}</p> : null}

@@ -36,7 +36,7 @@ export function useThreadGoal(threadId: string, store: ConversationStore) {
       goal = { ...goal, displayObjective: value.goal.displayObjective };
     }
     store.update(id, { goal }, remote);
-    if (goal && !remote) value.completed = goal.status === "complete" ? goal : null;
+    if (goal) value.completed = goal.status === "complete" ? goal : null;
     value.error = "";
     notify(id);
   }, [store, entry, notify]);
@@ -134,7 +134,7 @@ export function useThreadGoal(threadId: string, store: ConversationStore) {
   useEffect(() => {
     // Native completion applies to every observed conversation, including background tabs.
     for (const [id, snapshot] of entries.current) {
-      const goal = store.committed.get(id)?.goal;
+      const goal = snapshot.goal;
       if (!store.synced.has(id) || goal?.status !== "complete" || snapshot.busy) continue;
       snapshot.completed = goal;
       const key = goalCompletionKey(goal);

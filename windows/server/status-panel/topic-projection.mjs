@@ -125,13 +125,14 @@ export function projectTopics(rows,now=new Date()){
     const sources=records.map(record=>record.source);
     const requirements=unique(sources.map(source=>clean(source.requirement)).filter(Boolean));
     const {kind}=group;
-    if(kind==='daily'){
+    const daily=()=>{
       const facts=unique(sources.map(source=>clean(source.summary)).filter(Boolean));
       const stages=unique(sources.map(source=>clean(source.stage)).filter(Boolean));
       return {...group,mainline:'按本地日期汇总已记录事实',summary:facts.join('；')||'已记录事实',
         ...(requirements.length?{requirement:requirements.join('、')}:{}),
         ...(stages.length?{stage:stages.join('、')}:{}),actions:[...actions.values()]};
     }
+    if(kind==='daily' && group.category!=='product')return daily();
     const byMatter=new Map();
     for(const record of records){
       const {source}=record, key=source.kind==='daily'?'legacy':source.id;
@@ -145,11 +146,14 @@ export function projectTopics(rows,now=new Date()){
       const decisions=unique(snapshots.flatMap(({source,facts})=>hasFacts(source)?strings(source.highlights.decisions):facts.filter(decisionLine)));
       const results=unique(snapshots.flatMap(({source,facts})=>hasFacts(source)?strings(source.highlights.results):facts.filter(line=>!decisionLine(line))));
       const pending=latest.highlights?.pending??lines(latest.summary).filter(pendingLine);
-      return {id,title:latest.kind==='daily'?'历史日结保留的要点':latest.title,stage:latest.stage,decisions,results,pending,
-        requirements:unique(snapshots.map(({source})=>clean(source.requirement)).filter(Boolean)),
+      const dailyFields=kind==='daily'?{at:entries.at(-1).source.at,summary:clean(latest.summary),
+        turnIds:unique(snapshots.flatMap(({source})=>source.dailyTurnIds||[source.turnId].filter(Boolean)))}:{};
+      return {...dailyFields,id,title:latest.kind==='daily'?'历史日结保留的要点':latest.title,stage:latest.stage,decisions,results,pending,
+        requirements:unique((kind==='daily'?[...snapshots].reverse():snapshots).map(({source})=>clean(source.requirement)).filter(Boolean)),
         actions:[...new Map(entries.flatMap(({actions})=>actions.map(action=>[actionKey(action),action]))).values()],
         sources:entries.map(({source})=>({id:source.id,at:source.at,day:dayOf(source),turnId:source.turnId,summary:source.summary,requirement:source.requirement}))};
     });
+    if(kind==='daily')return {...daily(),matters:items.sort((a,b)=>byTime(b,a))};
     return {...group,mainline:kind==='weekly'?'按自然周汇总':'按自然月汇总',
       summary:items.map(item=>item.title).join('、'),items};
   });

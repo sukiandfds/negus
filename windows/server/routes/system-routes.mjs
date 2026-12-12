@@ -38,7 +38,7 @@ export const createSystemRoutes = ({ token, project, projectRoot, device, observ
     await modelProviders.refreshShared?.({ force });
     const shared = await modelProviders.sharedConfig.list(includePricing ? entries => fushengUsage?.readChannelRatios(entries, { force }) || {} : undefined, { force });
     const providers = modelProviders.providers?.() || [];
-    const rows = shared.map(entry => ({ ...entry, owner: "shared", codexInUse: Boolean(modelProviders.usesDefaultHome?.("ccswitch_" + entry.id)) }));
+    const rows = shared.map(entry => ({ ...entry, owner: "shared", codexInUse: Boolean(modelProviders.isInUse?.("ccswitch_" + entry.id) || modelProviders.usesDefaultHome?.("ccswitch_" + entry.id)) }));
     await Promise.all(providers.filter(entry => !entry.id.startsWith("ccswitch_") &&
       entry.id !== "current").map(async provider => {
       const configured = await modelProviders.isProviderConfigured?.(provider.id);
@@ -134,12 +134,14 @@ export const createSystemRoutes = ({ token, project, projectRoot, device, observ
         }
         if (body.id) {
           await modelProviders.refreshShared?.({ force: true });
-          if (modelProviders.usesDefaultHome?.("ccswitch_" + body.id)) {
+          if (body.action !== "saveDefaultModel" && (modelProviders.isInUse?.("ccswitch_" + body.id) || modelProviders.usesDefaultHome?.("ccswitch_" + body.id))) {
             throw Object.assign(new Error("Codex 正在使用此配置"), { statusCode: 409 });
           }
         }
-        const result = await modelProviders.sharedConfig.save(body);
-        await modelProviders.refreshShared({ force: true });
+        const commit = () => modelProviders.sharedConfig.save(body);
+        const result = body.id ? await defaults.saveChannel(commit) : await commit();
+        try { await modelProviders.refreshShared({ force: true }); }
+        catch { result.syncFailed = true; }
         sendJson(response, result);
         return true;
       }
@@ -254,7 +256,8 @@ export const createSystemRoutes = ({ token, project, projectRoot, device, observ
       const local = id.startsWith("cos.") && media.cos ? await media.cos.resolve(id, media) : null;
       await media.serve(request, response, local?.id || id, {
         download: url.searchParams.get("download") === "1",
-        preview: url.searchParams.get("preview") === "1",
+        preview: url.searchParams.get("preview") === "display" ? "display" : url.searchParams.get("preview") === "1",
+        save: url.searchParams.get("save") === "1",
       });
       return true;
     }

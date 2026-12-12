@@ -1,3 +1,5 @@
+import { nativePages } from './native-pages.mjs';
+import TOML from '@iarna/toml';
 import { readProviderModels } from "./provider-model-catalog.mjs";
 import { withVerifiedReasoning } from './model-capabilities.mjs';
 import { readCurrentApiConfiguration } from "./current-api-configuration.mjs";
@@ -206,7 +208,7 @@ export const renderModelProviderConfig = ({
 const ensureCodexHome = async ({ runtimeRoot, provider, credentialStore, credentialHelper, projectRoot, sharedConfig }) => {
   const codexHome = path.join(path.resolve(runtimeRoot), provider.id, "codex-home");
   const configFile = path.join(codexHome, "config.toml");
-  const config = renderModelProviderConfig({
+  let config = renderModelProviderConfig({
     provider,
     credentialFile: provider.id.startsWith('ccswitch_') ? '' : credentialStore.credentialPath(provider.id),
     credentialHelper,
@@ -215,6 +217,10 @@ const ensureCodexHome = async ({ runtimeRoot, provider, credentialStore, credent
   });
   let current = "";
   try { current = await fs.readFile(configFile, "utf8"); } catch {}
+  if (current && current !== config) {
+    const { skills, features } = TOML.parse(current);
+    if (skills || features) config += '\n' + TOML.stringify({ ...(skills && { skills }), ...(features && { features }) });
+  }
   if (current !== config) {
     await fs.mkdir(codexHome, { recursive: true });
     const temporary = `${configFile}.${process.pid}.tmp`;
@@ -236,6 +242,7 @@ export const createModelProviderService = ({
   createClient = createAppServerClient,
   sharedConfig = createCcSwitchConfigService(),
   fetchModels = globalThis.fetch,
+  syncModelCatalog,
   fetchResponse = globalThis.fetch,
   currentApiConfiguration = readCurrentApiConfiguration,
   executionRecords = createModelExecutionRecords(path.join(projectRoot, 'runtime', 'model-execution.sqlite')),
@@ -269,6 +276,14 @@ export const createModelProviderService = ({
   const isInUse = id => activeUses.has(id) || clientPromises.has(id)
     || id.startsWith('ccswitch_') && usesDefaultHome(id);
   const ownedClients = new Map();
+  const searchClients = new Map();
+  const closeSearch = id => {
+    const entry = searchClients.get(id);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    entry.client.close();
+    searchClients.delete(id);
+  };
   let refreshing = null;
   let sharedConfigRefreshedAt = 0;
   let sharedDeletionRevision = 0;
@@ -332,7 +347,18 @@ export const createModelProviderService = ({
       sharedBillingAliases = aliases;
       for (const entry of entries) {
         // Running clients retain their configuration until the service is safely restarted.
-        if (removing.has(entry.id) || clientPromises.has(entry.id)) continue;
+        if (removing.has(entry.id)) continue;
+        if (clientPromises.has(entry.id)) {
+          const live = providerMap.get(entry.id);
+          if (live && live.defaultModel !== entry.defaultModel && live.baseUrl === entry.baseUrl
+            && accounts.get(entry.id) === billingAccountId(entry.baseUrl, entry.key)) {
+            const next = normalizeProvider(entry);
+            // Without a supplier catalog, keep the models already used by this client.
+            const models = [...live.models, ...next.models.filter(m => !live.models.some(old => old.model === m.model))];
+            providerMap.set(entry.id, { ...live, defaultModel: next.defaultModel, models });
+          }
+          continue;
+        }
         const fingerprint = createHash('sha256').update(JSON.stringify(entry)).digest('hex');
         if (fingerprints.get(entry.id) === fingerprint) continue;
         // Shared providers read the authoritative DB through command auth; no DPAPI copy.
@@ -381,6 +407,10 @@ export const createModelProviderService = ({
           ? "配置模型目录读取超时，请重试" : "配置模型目录读取失败，请检查地址和网络", 502);
       }
       const ids = modelIds.filter(model => id !== GROK_MODEL_PROVIDER_ID || /^grok-/i.test(model));
+      if (syncModelCatalog && ids.some(id => id.startsWith('gpt-'))) {
+        try { await syncModelCatalog(ids); }
+        catch (error) { console.warn('Negus 模型能力目录同步失败，保留原能力目录', error.code || error.name); }
+      }
       const models = ids.map(model => provider.models.find(entry => entry.model === model) || {
         id: model, model, displayName: model, description: provider.displayName, isDefault: false,
         supportedReasoningEfforts: [], experimental: false,
@@ -425,11 +455,12 @@ export const createModelProviderService = ({
     if (!provider) throw statusError("Model provider is not registered.", 400);
     const currentCatalog = catalogs[provider.id];
     const activeCatalog = currentCatalog?.baseUrl === provider.baseUrl ? currentCatalog : null;
-    if (!allowRetired && requestedModel && activeCatalog?.baseUrl === provider.baseUrl && !provider.models.some(entry => entry.model === requestedModel)) {
-      throw statusError(`模型 ${requestedModel} 已不在此配置目录，请换一个模型`, 400);
-    }
-    const modelId = requestedModel
+    // A channel-only conversation must not silently start on a different model.
+    const modelId = requestedModel || (requestedProviderId && provider.id.startsWith('ccswitch_') && provider.defaultModel)
       || (provider.models.some(entry => entry.model === provider.defaultModel) ? provider.defaultModel : provider.models[0]?.model) || "";
+    if (!allowRetired && modelId && activeCatalog?.baseUrl === provider.baseUrl && !provider.models.some(entry => entry.model === modelId)) {
+      throw statusError(`模型 ${modelId} 已不在此配置目录，请换一个模型`, 400);
+    }
     if (!allowRetired && provider.mode !== 'current' && modelId && !provider.models.some((entry) => entry.model === modelId)) {
       throw statusError(`Model ${modelId || "(default)"} does not belong to provider ${provider.id}.`, 400);
     }
@@ -459,7 +490,7 @@ export const createModelProviderService = ({
         });
         return {
           ...model,
-        ...(provider.id.startsWith('ccswitch_') ? { id: `${provider.id}::${model.model}`, model: `${provider.id}::${model.model}`, displayName: `${provider.displayName} · ${model.model}` } : {}),
+        ...(provider.id.startsWith('ccswitch_') ? { isDefault: model.model === provider.defaultModel, id: `${provider.id}::${model.model}`, model: `${provider.id}::${model.model}`, displayName: `${provider.displayName} · ${model.model}` } : {}),
         modelProviderId: provider.id,
         providerDisplayName: provider.displayName,
         available,
@@ -569,6 +600,7 @@ export const createModelProviderService = ({
 
   const close = () => {
     for (const client of ownedClients.values()) client.close?.();
+    for (const id of searchClients.keys()) closeSearch(id);
     ownedClients.clear();
     clientPromises.clear();
     executionRecords.close();
@@ -654,6 +686,34 @@ export const createModelProviderService = ({
     listModels,
     isProviderConfigured,
     getClient,
+    async searchThreads(id, searchTerm, archived, signal) {
+      if (!validProviderId(id)) throw statusError('无效的历史目录', 400);
+      const existing = id === 'current' || usesDefaultHome(id) ? defaultClient : ownedClients.get(id);
+      const codexHome = path.join(runtimeRoot, id, 'codex-home');
+      if (!existing) await fs.access(codexHome);
+      signal?.throwIfAborted();
+      let entry;
+      if (!existing) {
+        entry = searchClients.get(id) || {
+          client: createClient({ codexHome, workingDirectory: projectRoot, sanitizeEnvironment: true }), users: 0,
+        };
+        searchClients.set(id, entry);
+        clearTimeout(entry.timer);
+        entry.users++;
+      }
+      const client = existing || entry.client;
+      try {
+        const rows = await nativePages(client, 'thread/search', {
+          searchTerm, archived, sourceKinds: [], includeAttachedThreads: true,
+        }, signal);
+        return rows.map(row => row.thread.id);
+      } finally {
+        if (entry && --entry.users === 0 && searchClients.get(id) === entry) {
+          entry.timer = setTimeout(() => closeSearch(id), 15000);
+          entry.timer.unref();
+        }
+      }
+    },
     listLoadedThreadIds: async () => {
       const clients = new Set([defaultClient, ...ownedClients.values()]);
       const results = await Promise.allSettled([...clients].map(client => client?.listLoadedThreadIds?.() ?? []));

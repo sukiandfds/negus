@@ -51,6 +51,7 @@ import { createAttachmentContentService } from "../server/attachment-content-ser
 import { loadEmployeeDefinitions } from "../server/employee-definitions.mjs";
 import { createBusinessProjectLoader } from "../server/business-project-config.mjs";
 import { createModelProviderService } from "../server/model-provider-service.mjs";
+import { syncModelCatalog } from '../server/sync-model-catalog.mjs';
 import { finalModelError, modelFailure } from '../server/model-execution-records.mjs';
 import { createProjectActivityIndex } from "../server/project-activity-index.mjs";
 import { createProjectStatusService } from "../server/project-status-service.mjs";
@@ -115,6 +116,7 @@ let agentConversationStore;
 const appServerClient = createAppServerClient({ label: "current" });
 const modelProviders = createModelProviderService({
   projectRoot,
+  syncModelCatalog,
   defaultClient: appServerClient,
 });
 const employeeDefinitions = await loadEmployeeDefinitions(employeesRoot);
@@ -466,6 +468,7 @@ agentTasks = await createBackgroundTaskService({
   conversations, modelProviders, bindings: employeeConversationStore, queue: followUpQueue, execution, broadcast: realtime.broadcast,
 });
 agentTasks = await extendEmployeeTasks(agentTasks, {
+      releaseDirectory: path.join(projectRoot, "runtime", "release-requests"),
       stateRoot: path.join(process.env.NEGUS_UI_STATE_ROOT || path.join(projectRoot, 'runtime', 'ui-feishu'), 'employee-tasks'),
       registry: employeeRegistry, modelProviders, appServerClient, bindings: employeeConversationStore,
       providerForThread: threadId => appServerConversations.getRecordedProviderForThread(threadId),

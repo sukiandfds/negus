@@ -77,6 +77,10 @@ export const createFollowUpQueueService = ({
     }
   };
 
+  const isStopped = status => ["failed", "interrupted", "systemError"].includes(status.phase);
+  const canDispatch = (item, stopped) => item.state === "pending" && !item.held
+    && (!stopped || actorFor(item)?.authorId === "external:muse");
+
   const dispatchNext = (threadId) => withThreadLock(threadId, async () => {
     const status = execution.getStatus(threadId);
     if (isCompacting(threadId) || status.active || ["waitingOnApproval", "waitingOnUserInput"].includes(status.phase)) {
@@ -84,8 +88,8 @@ export const createFollowUpQueueService = ({
     }
     // An explicit Muse submission starts a new turn after a stopped run.
     // Leave ordinary pending items and failed delivery attempts untouched.
-    const stopped = ["failed","interrupted","systemError"].includes(status.phase);
-    const next = stopped && store.list(threadId).find(i=>i.state==="pending" && !i.held && actorFor(i)?.authorId==="external:muse");
+    const stopped = isStopped(status);
+    const next = stopped && store.list(threadId).find(item => canDispatch(item, stopped));
     const item = stopped ? next && store.claim(threadId,next.id) : store.claimNext(threadId);
     if (!item) return null;
     return dispatchClaimed(threadId, item, status);
@@ -167,8 +171,10 @@ export const createFollowUpQueueService = ({
   };
 
   return {
-    hasPendingWork: () => locks.size > 0 || store.threadIds().some((id) =>
-      store.list(id).some((item) => item.state === "pending" || item.state === "dispatching")),
+    hasPendingWork: () => locks.size > 0 || store.threadIds().some(id => {
+      const stopped = isStopped(execution.getStatus(id));
+      return store.list(id).some(item => item.state === "dispatching" || canDispatch(item, stopped));
+    }),
     list: (threadId) => store.list(threadId).map(publicItem),
     enqueue,
     release,

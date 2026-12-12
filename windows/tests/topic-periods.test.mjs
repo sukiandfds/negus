@@ -115,3 +115,21 @@ test('the status endpoint and first handoff use the same projection for ordinary
   }
   assert.deepEqual(seen,[{threadId:'ordinary',conversationId:''},{threadId:'employee',conversationId:'employee-bound'},{threadId:'empty',conversationId:''}]);
 });
+
+test('产品日结仅使用该事项当天的轮次展示产物和步骤',async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'negus-daily-matter-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  const writer=topicWriter(root),id='daily-thread';
+  const file=path.join(root,'runtime','conversation-topics',createHash('sha256').update(id).digest('hex'),'topics.json');
+  const now=new Date(), yesterday=new Date(now.getFullYear(),now.getMonth(),now.getDate()-1,12);
+  const matter={id:'matter',title:'详情面板',mainline:'调整详情',stage:'验证中',dailyCategory:'product',summary:'核对标题'};
+  await fs.mkdir(path.dirname(file),{recursive:true});
+  await fs.writeFile(file,JSON.stringify([{...matter,at:yesterday.toISOString(),turnIds:['earlier','a','b'],turnId:'b',dailyTurnIds:['a','b']}]));
+  for(const turn of ['c','d']){
+    const {draft}=await writer.prepare(id);writer.bind(id,turn,draft);
+    await fs.writeFile(draft,JSON.stringify(matter));await writer.finish(id,turn,'completed');
+  }
+  const rows=JSON.parse(await fs.readFile(file,'utf8'));
+  assert.deepEqual(rows[0].dailyTurnIds,['c','d']);
+  assert.deepEqual(projectTopics(rows,now).find(row=>row.kind==='daily').matters[0].turnIds,['a','b']);
+});

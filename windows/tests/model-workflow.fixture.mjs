@@ -30,12 +30,12 @@ export const migrationTargets = [
   { id:'negus-assistant', name:'negus助手', model:'gpt-6.1-terra', effort:'medium' },
 ];
 
-export async function modelWorkflow(t, serve = () => false) {
+export async function modelWorkflow(t, serve = () => false, configureProviders, { firstEmployeeSend = false } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'negus-model-workflow-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const runtimeRoot = path.join(root, 'runtime', 'model-providers');
   const currentHome = path.join(root, 'fixture-native');
-  const workers = migrationTargets.map(({name},i)=>({ id:'fixture-'+i, name, projectKey:'worker-'+i, model:'fixture-a', modelProviderId:'current' }));
+  const workers = migrationTargets.map(({name},i)=>({ id:'fixture-'+i, name, projectKey:'worker-'+i, model:firstEmployeeSend?'':'fixture-a', modelProviderId:'current' }));
   const ids = Object.fromEntries(workers.map(e=>[e.id,randomUUID()]));
   const ordinaryId = randomUUID();
   const shared = ['a','alias','b','c'].map(id=>({id:'ccswitch_'+id,displayName:id,baseUrl:'https://'+(/alias/.test(id)?'a':id)+'.invalid/v1',
@@ -53,6 +53,7 @@ export async function modelWorkflow(t, serve = () => false) {
     const subs=new Set(), notify=(method,params)=>[...subs].forEach(fn=>fn({method,params}));
     const emit=(method,threadId,turn)=>notify(method,{threadId,turn});
     const client={subscribe(fn){subs.add(fn);return ()=>subs.delete(fn);},close(){},async request(method,p){
+      if(method==='model/list')return {data:[],nextCursor:null};
       if(method==='config/read')return {config:{model_provider:'current'}};
       if(method==='thread/resume'){ if(p.path)files.set(p.threadId,p.path); return {thread:{id:p.threadId,cwd:root,path:files.get(p.threadId)}}; }
       if(method==='thread/read')return {thread:{id:p.threadId,cwd:root,path:files.get(p.threadId),turns:controls.turnsByThread.get(p.threadId)||[],status:{type:controls.active.has(p.threadId)?'active':'idle'}}};
@@ -89,7 +90,7 @@ export async function modelWorkflow(t, serve = () => false) {
       }
       return {};
     },notice(threadId,turnId,error,willRetry=false) { notify('error',{threadId,turnId,error,willRetry}); },
-    async finish(threadId,error) {
+    async finish(threadId,error,reply) {
       const turnId=controls.active.get(threadId);
       controls.active.delete(threadId);
       if(!error) {
@@ -99,7 +100,9 @@ export async function modelWorkflow(t, serve = () => false) {
           {timestamp:ts,type:'event_msg',payload:{type:'task_complete',turn_id:turnId}},
         ]));
       }
-      emit('turn/completed',threadId,{id:turnId,status:error?'failed':'completed',error});
+      const turn = controls.turnsByThread.get(threadId)?.find(t=>t.id===turnId);
+      if (configureProviders && turn) Object.assign(turn,{status:error?'failed':'completed',...(reply ? {items:[{type:'agentMessage',text:reply}]} : {})});
+      emit('turn/completed',threadId,{id:turnId,status:error?'failed':'completed',error,...(reply ? {items:turn.items} : {})});
     }};
     clients.set(id,client);return client;
   }
@@ -108,6 +111,7 @@ export async function modelWorkflow(t, serve = () => false) {
     currentApiConfiguration:async()=>({baseUrl:shared[0].baseUrl,key:shared[0].key}),
     sharedConfig:{runtimeProviders:async()=>shared,readCredential:async id=>shared.find(p=>p.id===id).key,
       list:async()=>shared.map(p=>({id:p.id.slice(9),name:p.displayName,configured:true,switchable:true})),credentialCommand:()=>['fixture-only']}};
+  await configureProviders?.(providerOptions,root);
   let providers, bindings, registry, runtime, queue, execution, ordinary, submissions;
   const stores=new Map();
   const saved = (id,...args) => {
@@ -115,7 +119,7 @@ export async function modelWorkflow(t, serve = () => false) {
     return stores.get(id).findSession(...args);
   };
   const defaults = createModelDefaultsStore(path.join(root,'runtime/model-defaults.json'));
-  await defaults.save({providerId:'current',model:'fixture-a',effort:'high'});
+  if (!firstEmployeeSend) await defaults.save({providerId:'current',model:'fixture-a',effort:'high'});
   const register = async () => {
     registry=await createEmployeeProjectRegistry({workspaceRoot:root,stateFile:path.join(root,'runtime','staff.json'),definitions:workers});
     bindings=await createAgentConversationStore({stateFile:path.join(root,'runtime','bindings.json'),
@@ -128,6 +132,7 @@ export async function modelWorkflow(t, serve = () => false) {
     const stamp='2026-11-25T00:00:00.000Z';
     await writeFile(file,encode([
       {timestamp:stamp,type:'session_meta',payload:{id,cwd:root,model_provider:'current'}},
+      ...(firstEmployeeSend ? [] : [
       {timestamp:stamp,type:'event_msg',payload:{type:'task_started',turn_id:'original'}},
       {timestamp:stamp,type:'turn_context',payload:{model:'fixture-a',turn_id:'original'}},
       {timestamp:stamp,type:'event_msg',payload:{type:'user_message',message:'原历史 '+employee.name,turn_id:'original'}},
@@ -135,6 +140,7 @@ export async function modelWorkflow(t, serve = () => false) {
       {timestamp:stamp,type:'event_msg',payload:{type:'user_message',message:'> 引用 员工原中途回复\n> 原引用内容\n\n员工旧引用',turn_id:'original'}},
       {timestamp:stamp,type:'event_msg',payload:{type:'agent_message',message:'原回复 '+employee.name,phase:'final_answer',turn_id:'original'}},
       {timestamp:stamp,type:'event_msg',payload:{type:'task_complete',turn_id:'original'}},
+      ]),
     ]));
     files.set(id,file);
     await registry.bindMainThread(employee.id,id);
@@ -175,7 +181,7 @@ export async function modelWorkflow(t, serve = () => false) {
       onProtocolMessage: event=>{
         if (runtime?.ownsThread(event.params.threadId) || runtime?.publicThreadIdForNative(event.params.threadId) !== event.params.threadId) return;
         event=ordinary.publicProtocolMessage(event);
-        if(!event || event.params.threadId!==ordinaryId)return;
+        if(!event || (!configureProviders && event.params.threadId!==ordinaryId))return;
         void ordinary.handleProtocolMessage(event);
         execution.handleProtocolMessage(event);
       },
@@ -205,7 +211,7 @@ export async function modelWorkflow(t, serve = () => false) {
       ex.admin,createConversationRoutes({projectRoot:root,conversations,contextManagement,execution,followUpQueue:queue,media,museMessages,
         agentConversationStore:bindings,employeeRuntime:runtime,modelProviders:providers,submissionStore:submissions}),
       createFollowUpQueueRoutes({queue,media}),
-      createSystemRoutes({projectRoot:root,modelProviders:providers,modelDefaults:defaults}),
+      createSystemRoutes({projectRoot:root,modelProviders:providers,modelDefaults:defaults,fushengUsage:{readChannelRatios:async()=>({})}}),
     ]};
   };
   const stop=async()=>{ await queue.close(); await submissions.close(); runtime.close(); ordinary.close();

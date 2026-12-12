@@ -47,13 +47,13 @@ const freePort = async () => {
   await new Promise(resolve => server.close(resolve));
   return port;
 };
-export const smokeRelease = async (release) => {
+export const smokeRelease = async (release, inputRoot = sourceRoot) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "negus-release-check-"));
   let child, exited = false;
   const logPath = path.join(runtime, "release-check-" + release.id + ".log");
   const log = await fs.open(logPath, "a", 0o600);
   try {
-    await fs.cp(path.join(sourceRoot, "employees"), path.join(directory, "employees"), {
+    await fs.cp(path.join(inputRoot, "employees"), path.join(directory, "employees"), {
       recursive: true, filter: async (file) => (await fs.stat(file)).isDirectory() || path.basename(file) === "employee.json",
     });
     await fs.mkdir(path.join(directory, "runtime"), { recursive: true });
@@ -91,7 +91,19 @@ export const smokeRelease = async (release) => {
     if (child && !exited) throw new Error("Cannot confirm isolated preflight exit.");
   }
 };
-export const snapshotRelease = async ({ revision, build = false } = {}) => {
+export const snapshotRelease = async ({ revision, build = false, fixedRoot, source } = {}) => {
+  // Explicit full rebuild also establishes a trustworthy baseline for older installations.
+  if (build && !fixedRoot) {
+    await fs.mkdir(runtime,{recursive:true});
+    const dir=await fs.mkdtemp(path.join(runtime,'release-src-'));
+    try {
+      const {sourceInventory,copyDependencies}=await import('./negus-reviewed-source.mjs');
+      const inventory=await sourceInventory(dir);
+      await copyDependencies(dir);
+      return await snapshotRelease({revision,build,fixedRoot:dir,source:inventory});
+    } finally {await fs.rm(dir,{recursive:true,force:true});}
+  }
+  const inputRoot=fixedRoot || sourceRoot;
   await fs.mkdir(releasesRoot, { recursive: true });
   const id = Date.now() + "-" + randomUUID().slice(0, 8);
   const directory = path.join(releasesRoot, id);
@@ -108,20 +120,20 @@ export const snapshotRelease = async ({ revision, build = false } = {}) => {
     await fs.rm(archive);
     revision = sha;
   } else {
-    for (const relative of codePaths) await fs.cp(path.join(sourceRoot, relative), path.join(directory, relative), { recursive: true, verbatimSymlinks: true });
-    await fs.copyFile(path.join(sourceRoot, "package.json"), path.join(directory, "package.json"));
+    for (const relative of codePaths) await fs.cp(path.join(inputRoot, relative), path.join(directory, relative), { recursive: true, verbatimSymlinks: true });
+    await fs.copyFile(path.join(inputRoot, "package.json"), path.join(directory, "package.json"));
   }
-  await fs.cp(path.join(sourceRoot, "node_modules"), path.join(directory, "node_modules"), { recursive: true, verbatimSymlinks: true });
+  await fs.cp(path.join(inputRoot, "node_modules"), path.join(directory, "node_modules"), { recursive: true, verbatimSymlinks: true });
   const webRoot = path.join(directory, "ui-feishu/dist");
   if (build) {
-    await run(process.execPath, [path.join(sourceRoot, "ui-feishu/node_modules/typescript/bin/tsc"), "-b"], { cwd: path.join(sourceRoot, "ui-feishu") });
-    await run(process.execPath, [path.join(sourceRoot, "ui-feishu/node_modules/vite/bin/vite.js"), "build", "--config", "vite.config.ts", "--outDir", webRoot, "--emptyOutDir"], { cwd: path.join(sourceRoot, "ui-feishu") });
+    await run(process.execPath, [path.join(inputRoot, "ui-feishu/node_modules/typescript/bin/tsc"), "-b"], { cwd: path.join(inputRoot, "ui-feishu") });
+    await run(process.execPath, [path.join(inputRoot, "ui-feishu/node_modules/vite/bin/vite.js"), "build", "--config", "vite.config.ts", "--outDir", webRoot, "--emptyOutDir"], { cwd: path.join(inputRoot, "ui-feishu") });
   } else {
-    await fs.cp(path.join(sourceRoot, "ui-feishu/dist"), webRoot, { recursive: true, verbatimSymlinks: true });
+    await fs.cp(path.join(inputRoot, "ui-feishu/dist"), webRoot, { recursive: true, verbatimSymlinks: true });
   }
   await validateBuild(webRoot);
   const release = { id, directory, entryScript: path.join(directory, "windows/scripts/remote-room-demo.mjs"), loaderScript: path.join(directory, "ui-feishu/server/register.mjs") };
-  await smokeRelease(release);
-  await writeJson(path.join(directory, "release.json"), { ...release, revision: revision || "working-copy", verifiedAt: new Date().toISOString(), digest: await digestTree(directory) });
+  await smokeRelease(release,inputRoot);
+  await writeJson(path.join(directory, "release.json"), { ...release, source, revision: revision || "working-copy", verifiedAt: new Date().toISOString(), digest: await digestTree(directory) });
   return release;
 };

@@ -13,7 +13,14 @@ const f=await createHistoryFixture(), vite=await createServer({root:path.resolve
  esbuild:{jsx:'automatic'},define:{__APP_BUILD_ID__:JSON.stringify('panel-test')},server:{host:'127.0.0.1',port:0,fs:{allow:[process.cwd()]}}});
 await vite.listen();const browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
 try{
-await fs.appendFile(f.file,JSON.stringify({type:'response_item',timestamp:new Date().toISOString(),payload:{type:'message',role:'assistant',phase:'final_answer',id:'panel-output',internal_chat_message_metadata_passthrough:{turn_id:'turn-47'},content:[{type:'image',image_url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jLZkAAAAASUVORK5CYII='}]}})+'\n');
+// The history reader attaches tool previews to the next agent_message in the same turn.
+const history=(await fs.readFile(f.file,'utf8')).trim().split('\n').map(line=>JSON.parse(line));
+const replyIndex=history.findIndex(row=>row.payload?.message==='assistant history 47');
+assert.ok(replyIndex>0);
+history.splice(replyIndex,0,{type:'response_item',payload:{type:'custom_tool_call_output',output:[
+  {type:'input_image',image_url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jLZkAAAAASUVORK5CYII='}
+]}});
+await fs.writeFile(f.file,history.map(row=>JSON.stringify(row)).join('\n')+'\n');
 const commands=['pwd','cat /tmp/github/SKILL.md','echo first\necho second'];
 await fs.appendFile(f.file,commands.map((cmd,i)=>JSON.stringify({type:'response_item',timestamp:new Date().toISOString(),payload:{turn_id:'turn-47',type:'function_call',call_id:'panel-cmd-'+i,name:'exec_command',arguments:JSON.stringify({cmd})}})).join('\n')+'\n');
 let panelTasks=[],scheduleName='本对话的日程';const nextRunAt=Date.now()+10000,createdAt=Date.now();
@@ -69,7 +76,7 @@ for(const width of [1440,412]){
  assert.deepEqual(reads.slice(warm),['tasks','schedules']);
  await panel.getByRole('button',{name:'关闭对话详情'}).click();
  // Simulate a fresh page: disk cache should paint before any panel network response.
- const reloadStart=reads.length;await p.reload();await keep.click();
+ const reloadStart=reads.length;await p.reload();await p.locator('.chat-messages').getByText('assistant history 47',{exact:true}).waitFor();
  await p.getByRole('button',{name:'查看助手状态',exact:true}).click();
  await panel.getByText('独立变化日程').waitFor();await panel.getByText('独立变化任务',{exact:true}).waitFor();
  await panel.getByText('跨设备置顶',{exact:true}).click();await panel.locator('section[aria-label="本次产物"] img').first().waitFor();

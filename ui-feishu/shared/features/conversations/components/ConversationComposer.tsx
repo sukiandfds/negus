@@ -1,5 +1,5 @@
 import { contentPreview } from "../../../../../windows/server/content-preview.mjs";
-import { toolOptions } from "./toolOptions";
+import { toolOptions, useNativeSkills } from "./toolOptions";
 import { MessageInput } from "./MessageInput";
 import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { ListEnd, Send, Sparkles, Square } from "lucide-react";
@@ -16,7 +16,7 @@ import type { SessionMessage } from "../model/types";
 import { heartbeatAssistantText, parseHeartbeatUser } from "../rendering/heartbeatMessage";
 import { GoalConfirmation } from "../../goals/components/GoalConfirmation";
 import { GoalControl } from "../../goals/components/GoalControl";
-import type { EditableGoalStatus, ThreadGoal } from "../../goals/model/types";
+import { goalElapsedSeconds, type EditableGoalStatus, type ThreadGoal } from "../../goals/model/types";
 import { goalCapabilityOptions } from "../../goals/model/capability";
 import { SlashCommandMenu, type SlashCommandOption } from "./SlashCommandMenu";
 import { QuoteDraft, type MessageQuote } from "./QuoteDraft";
@@ -96,10 +96,17 @@ export function ConversationComposer({
   models, modelsLoading, modelChanging, modelError,
   onSend, onPrepareSend, sendPreparationError, onQueue, queueing,
   editingMessage, onCancelEdit,
-  onInterrupt, onReview, goal, goalBusy, goalError, onChangeGoalStatus, onClearGoal, onSetGoal, onEditGoal,
+  onInterrupt, onReview, goal: nativeGoal, goalBusy, goalError, onChangeGoalStatus, onClearGoal, onSetGoal, onEditGoal,
   onCompactContext, onAutoCompactThresholdChange, onModelChange,
   onReasoningEffortChange,
 }: ConversationComposerProps) {
+  // A restart can end the turn before Codex updates its persisted goal.
+  // Freeze only the stale view; a newer goal or turn takes precedence.
+  const interruptedAt = !status.active && status.phase === "interrupted" && status.interruptionReason === "serviceRestart"
+    ? Date.parse(status.updatedAt || "") : NaN;
+  const goal: ThreadGoal | null = nativeGoal?.status === "active" && nativeGoal.updatedAt * 1000 <= interruptedAt
+    ? { ...nativeGoal, status: "blocked", timeUsedSeconds: goalElapsedSeconds(nativeGoal, interruptedAt) }
+    : nativeGoal;
   const [text, setText] = useState("");
   const [queueNext, setQueueNext] = useState(false);
   const [quote, setQuote] = useState<MessageQuote | null>(null);
@@ -167,8 +174,10 @@ export function ConversationComposer({
       }
     },
   }));
+  const skillProvider = shownModel.includes('::') ? shownModel.split('::')[0] : models.find(m => m.model === shownModel)?.modelProviderId;
+  const skills = useNativeSkills(Boolean(slash), skillProvider);
   const slashOptions = slash
-    ? slashCommands.filter((option) => option.command.slice(1).startsWith(slash.query.toLocaleLowerCase()))
+    ? [...slashCommands, ...skills].filter((option) => option.command.slice(1).toLocaleLowerCase().startsWith(slash.query.toLocaleLowerCase()))
     : [];
   const visibleSlashOptions = slashOptions.filter((option) => !collapsedSlashGroups[option.group]);
 
@@ -364,6 +373,7 @@ export function ConversationComposer({
           onCancelEdit();
         }} /> : null}
         <AttachmentPreviews
+          includeOriginal={draft.includeOriginal}
           attachments={sendingDraft ? [] : draft.attachments}
           error={draft.error}
           uploading={draft.uploading}

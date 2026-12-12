@@ -46,6 +46,8 @@ export interface SessionMessage {
   source?: string;
 }
 
+export type BodyPreview = Pick<SessionMessage, "role" | "text" | "authorId" | "authorName" | "displaySourceAgentId">;
+
 export interface SessionSummary {
   unboundCopy?: boolean;
   nativeSubagent?: boolean;
@@ -63,7 +65,7 @@ export interface SessionSummary {
   latestMessage?: string;
   latestMessageAt?: string;
   /** Preview persisted from the same conversation body for a cold list render. */
-  cachedPreview?: string;
+  cachedPreview?: BodyPreview | string;
   archived?: boolean;
   archivable?: boolean;
   conversationKind?: string;

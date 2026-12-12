@@ -2,8 +2,8 @@ import { isReasoningEffort } from './reasoning-efforts.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHash, randomUUID } from 'node:crypto';
-import { operateSharedDatabase } from './shared-config-database.mjs';
+import { randomUUID } from 'node:crypto';
+import { operateSharedDatabase, versionOf, readSharedSettings } from './shared-config-database.mjs';
 import TOML from '@iarna/toml';
 
 const failure = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
@@ -25,13 +25,11 @@ export const createCcSwitchConfigService = ({ database = path.join(os.homedir(),
     return recordsRequest;
   };
   const decode = (row) => {
-    const settings = JSON.parse(row.settings_config);
-    const config = TOML.parse(settings.config || '');
-    const provider = config.model_providers?.[config.model_provider] || {};
+    const { settings, config, provider, editable } = readSharedSettings(row);
     const key = settings.auth?.OPENAI_API_KEY || provider.experimental_bearer_token || (provider.env_key ? process.env[provider.env_key] : '') || '';
     return { id: row.id, name: row.name, baseUrl: provider.base_url || '', model: config.model || '', reasoningEffort: config.model_reasoning_effort || '',
       wireApi: provider.wire_api || 'responses', multiplier: row.cost_multiplier || '1.0', configured: Boolean(key), hasCredential: Boolean(settings.auth?.OPENAI_API_KEY || provider.experimental_bearer_token || provider.env_key), key,
-      editable: Boolean(config.model_provider && !provider.auth && !settings.auth?.tokens),
+      editable,
       switchable: Boolean(provider.base_url?.startsWith('https://') && key && !provider.auth && (!provider.wire_api || provider.wire_api === 'responses')),
       isCurrent: Boolean(row.is_current),
       settings, config };
@@ -42,7 +40,7 @@ export const createCcSwitchConfigService = ({ database = path.join(os.homedir(),
   let listRequest = null;
   const list = async (lookupRatios, { force = false } = {}) => {
     const loadEntries = async () => (await records(force)).map(row => {
-      try { return decode(row); } catch { return { id: row.id, name: row.name, configured: false, editable: false, switchable: false, multiplier: row.cost_multiplier }; }
+      try { return { ...decode(row), version: versionOf(row) }; } catch { return { id: row.id, name: row.name, configured: false, editable: false, switchable: false, multiplier: row.cost_multiplier }; }
     });
     if (!lookupRatios) return (await loadEntries()).map(publicEntry);
     if (!force && cachedList && now() - cachedListAt < cacheMs) return cachedList;
@@ -98,6 +96,15 @@ export const createCcSwitchConfigService = ({ database = path.join(os.homedir(),
     return { baseUrl, key };
   };
   const save = async (input) => {
+    if (input.action === 'saveDefaultModel') {
+      if (!input.id || Object.keys(input).some(key => !['action', 'id', 'model', 'expectedVersion'].includes(key)))
+        throw failure('此操作仅允许修改默认模型');
+      const model = typeof input.model === 'string' ? input.model.trim() : '';
+      if (!model || model.length > 120 || model.includes('::') || /[\r\n]/u.test(model)) throw failure('请填写有效的默认模型');
+      await invoke({ action: input.action, id: input.id, expectedVersion: input.expectedVersion, model });
+      cachedRecords = null; cachedList = null;
+      return { saved: true, id: input.id, changedModel: model };
+    }
     const rows = await records(true);
     const existing = input.id ? rows.find(row => row.id === input.id) : null;
     if (input.id && !existing) throw failure('配置已不存在，请刷新', 409);
@@ -133,9 +140,9 @@ export const createCcSwitchConfigService = ({ database = path.join(os.homedir(),
       expectedRow: existing ? JSON.stringify(existing) : null, name, config: JSON.stringify(settings),
       multiplier: input.multiplier && Number.isFinite(Number(input.multiplier)) && Number(input.multiplier) > 0 ? String(input.multiplier) : previous?.multiplier || source?.multiplier || '1.0' });
     cachedRecords = null; cachedList = null; cachedRecordsAt = 0; cachedListAt = 0;
-    return { saved: true, id: savedId, notice: '已保存' };
+    return { saved: true, id: savedId, notice: '已保存',
+      ...(existing && previous.model !== model && model ? { changedModel: model } : {}) };
   };
-  const versionOf = row => row && createHash("sha256").update(JSON.stringify(row)).digest("hex");
   const remove = async (id, expectedVersion) => {
     const rows = await records(true);
     const existing = rows.find((row) => row.id === id);

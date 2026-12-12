@@ -1,3 +1,4 @@
+import { NativeCodexSettings } from './NativeCodexSettings';
 import { ExternalAssistant } from './ExternalAssistant';
 import { ConnectionsSettings } from './ConnectionsSettings';
 import { useEffect, useRef, useState } from 'react';
@@ -12,6 +13,7 @@ import type { DeviceInfo } from '../device/model/types';
 const endpoint = '/api/settings/image-generation';
 const blankSnapshot: SettingsSnapshot = { revision: '', defaultId: '', configurations: [] };
 const categories = [
+  { id: 'codex', label: 'Codex 原生功能', icon: Settings2 },
   { id: 'external', label: '外部助手活动', icon: ClipboardList },
   { id: 'connections', label: '账号连接', icon: Link },
   { id: 'image', label: '图片生成', icon: Image },
@@ -146,7 +148,7 @@ export function SettingsPage({ onClose, connected = false, device = null, projec
       <span className={styles.brand}>NEGUS</span>
     </aside>
     <main className={styles.content}><div className={styles.contentInner}>
-      {category === 'external' ? <ExternalAssistant /> : category === 'connections' ? <ConnectionsSettings /> : category === 'image' || category === 'model'
+      {category === 'codex' ? <NativeCodexSettings /> : category === 'external' ? <ExternalAssistant /> : category === 'connections' ? <ConnectionsSettings /> : category === 'image' || category === 'model'
         ? <ProviderSettings key={category} preview={category === 'model'} onDirty={setDirty} />
         : <LegacyFeaturePanel feature={category} onClose={onClose} connected={connected} device={device} projectId={projectId} projectRoot={projectRoot} />}
     </div></main>

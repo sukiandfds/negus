@@ -97,10 +97,12 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
   const previewJobs = new Map();
   const previewRoot = uploadRoot ? path.join(path.dirname(uploadRoot), "media-previews") : "";
 
-  const createPreview = async (entry) => {
-    if (!previewRoot || !entry.mimeType.startsWith("image/") || entry.mimeType === "image/svg+xml") return null;
-    const version = createHash("sha256").update(entry.signature || entry.path).digest("hex").slice(0, 12);
-    const target = path.join(previewRoot, `${entry.id}-${version}.webp`);
+  const createPreview = async (entry, display) => {
+    if (!previewRoot || !entry.mimeType.startsWith("image/")) throw new Error("图片预览不可用");
+    const original = await fsp.stat(entry.path);
+    const version = createHash("sha256").update(`${original.size}:${original.mtimeMs}`).digest("hex").slice(0, 12);
+    const limit = display ? 2048 : previewMaxPixels;
+    const target = path.join(previewRoot, `${entry.id}-${version}-${limit}.webp`);
     try {
       await fsp.access(target);
       return target;
@@ -114,10 +116,13 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
       await fsp.mkdir(previewRoot, { recursive: true });
       const temporary = `${target}.${process.pid}.tmp`;
       try {
-        await sharp(entry.path, { failOn: "none" })
+        const input = sharp(entry.path, { animated: display });
+        const info = await input.metadata();
+        if (display && info.format === "webp") return entry.path;
+        await input
           .rotate()
-          .resize({ width: previewMaxPixels, height: previewMaxPixels, fit: "inside", withoutEnlargement: true })
-          .webp({ quality: 62, effort: 3 })
+          .resize({ width: limit, height: limit, fit: "inside", withoutEnlargement: true })
+          .webp({ quality: display ? 95 : 62, effort: 3 })
           .toFile(temporary);
         await fsp.rename(temporary, target);
         return target;
@@ -167,7 +172,8 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
       path: resolved,
       name: overrides.name || path.basename(resolved),
       mimeType,
-      url: imageUrl(id, dimensions),
+      url: imageUrl(id, dimensions) + (resolved.endsWith(".preview.webp") && path.dirname(resolved) === uploadRoot
+        ? `${dimensions.width && dimensions.height ? "&" : "?"}webpOnly=1` : ""),
       ...dimensions,
       signature,
     };
@@ -225,7 +231,7 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
     })
     .filter(Boolean);
 
-  const serve = async (request, response, id, { download = false, preview = false, text = false } = {}) => {
+  const serve = async (request, response, id, { download = false, preview = false, save = false, text = false } = {}) => {
     const entry = entries.get(id);
     if (!entry) {
       response.writeHead(404);
@@ -236,13 +242,12 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
     let servedType = entry.mimeType;
     if (preview && !download) {
       try {
-        const generated = await createPreview(entry);
-        if (generated) {
-          servedPath = generated;
-          servedType = "image/webp";
-        }
+        servedPath = await createPreview(entry, preview === "display");
+        servedType = "image/webp";
       } catch {
-        // Keep the original image available when preview generation is unsupported.
+        response.writeHead(422);
+        response.end("Image conversion failed");
+        return;
       }
     }
 
@@ -259,12 +264,13 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
 
     const plainText = text && /\.(?:md|txt|csv|json|jsonl|yaml|yml|toml|xml|html?|css|scss|[cm]?[jt]sx?|py|sh|ps1|bat|rs|go|java|c|h|cpp|sql|log)$/iu.test(entry.path);
     if (plainText) servedType = "text/plain; charset=utf-8";
-    const disposition = download || (!plainText && !inlineTypes.test(servedType) && servedType !== "application/pdf") ? "attachment" : "inline";
+    const name = preview && !download ? entry.name.replace(/(?:\.preview)?\.[^.]+$/iu, "") + ".webp" : entry.name;
+    const disposition = download || save || (!plainText && !inlineTypes.test(servedType) && servedType !== "application/pdf") ? "attachment" : "inline";
     const headers = {
       "Accept-Ranges": "bytes",
       "Cache-Control": text ? "private, no-store" : "private, max-age=3600",
       "Content-Type": servedType,
-      "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(entry.name)}`,
+      "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(name)}`,
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "sandbox; default-src 'none'",
     };

@@ -1,3 +1,4 @@
+import { nativeCodexRoutes } from './native-codex.mjs';
 import { statusPanelRoute } from '../status-panel/route.mjs';
 import { createConversationMessageRoutes } from "./conversation-message-routes.mjs";
 import { createConversationHistoryRoutes } from "./conversation-history-routes.mjs";
@@ -108,6 +109,7 @@ export const createConversationRoutes = ({
     statusPanelRoute({ projectRoot, conversations, employeeRuntime, agentTasks, readAutomations, authorizeAgentThread }),
     createConversationMessageRoutes(context),
     createConversationHistoryRoutes(context),
+    nativeCodexRoutes(context),
     createConversationSettingsRoutes(context),
     createConversationInteractionRoutes(context),
   ];

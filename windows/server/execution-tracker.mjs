@@ -249,6 +249,9 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
     });
   };
 
+  const knownFinishedTurn = (threadId, turnId) =>
+    retiredTurns.get(threadId)?.has(turnId) || completedTurns.get(threadId)?.has(turnId);
+
   const handleProtocolMessage = (message) => {
     const { method, params = {} } = message || {};
     const threadId = params.threadId;
@@ -263,7 +266,7 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
       const turnId = String(params.turn?.id || "");
       const current = statuses.get(threadId);
       if (!turnId && current?.active && current.turnId && current.phase !== "submitted") return;
-      if (turnId && (retiredTurns.get(threadId)?.has(turnId) || completedTurns.get(threadId)?.has(turnId))) return;
+      if (turnId && knownFinishedTurn(threadId, turnId)) return;
       protocolEventTimes.set(threadId, new Date().toISOString());
       reasoningBuffers.delete(threadId);
       publish(threadId, { phase: "working", label: "Codex 正在处理任务", turnId: params.turn?.id || "" });
@@ -531,7 +534,9 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
   };
 
   return {
-    hasPendingWork: () => activeGoals.size > 0 || [...statuses.values()].some((status) => status.active),
+    canStartGoalTurn: (threadId, turnId) => activeGoals.has(threadId) && !knownFinishedTurn(threadId, turnId),
+    hasPendingWork: (background = []) => activeGoals.size > 0 || [...statuses.values()].some(status => status.active
+      && !background.some(run => run.threadId === status.threadId && run.turnId === status.turnId)),
     markSubmitted,
     markFailed,
     publishStatus: (threadId, next) => publish(threadId, next),

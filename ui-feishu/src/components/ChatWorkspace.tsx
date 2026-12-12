@@ -12,6 +12,7 @@ import { ContentRenderer } from '../../shared/features/conversations/rendering/C
 import { ChatHeader } from './ChatHeader';
 import { ConversationOrigin } from './ConversationOrigin';
 import { Avatar } from './Avatar';
+import { useWarmPanelCache } from '../features/status-panel/panelCache';
 import { ConversationDetails } from './ConversationDetails';
 import { compactTime, conversationStatus } from '../presentation';
 import { isInternalTaskResult, isVisibleTaskMessage } from '../taskNotice';
@@ -33,6 +34,7 @@ type Props = {
 };
 
 export function ChatWorkspace({ visible, c, usage, initialReady, tab, setTab, details, setDetails, agentId, conversationId, selectedName, selected, onBack, onShare, targets, onOpenTarget }: Props) {
+  useWarmPanelCache(c.selectedId, agentId ? conversationId : undefined);
   const composers = useRef(new Map<string, { threadId: string; state: ConversationState }>());
   const composerRefs = useRef(new Map<string, ConversationComposerHandle>());
   const viewRef = useRef<ConversationViewHandle>(null);

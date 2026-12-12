@@ -5,7 +5,9 @@ title: 附件与对话内容渲染
 category: development
 priority: P6
 status: pending_review
-updated_at: 2026-07-25 22:49 +08:00
+updated_at: 2026-12-12 15:36 +08:00
+updated_by_type: employee
+updated_by_id: 产品分析
 source: docs/negus-knowledge/features/feature-records/FEAT-003-attachments-content-rendering.md
 related: [FEAT-001, FEAT-002]
 ---
@@ -182,3 +184,61 @@ related: [FEAT-001, FEAT-002]
 用户原话：“图片对应图片，然后文件也对应文件，然后甚至我觉得代码块也可以对应代码块。”“这个位置就是我们的文件预览区。”11-30 确认先不做富文本代码编辑器。本条补充列表最新摘要及附件展示，不替代原始文件传递和已有摘要优先级。共用涉及文件：windows/server/content-blocks.mjs（消息内容块）、windows/server/content-preview.mjs（可读文本和文件名称）；最后代码更新、助手验收与用户体验分别记录在 updates.md。
 
 2026-12-06 图片附件预览：用户原话：“有时又能正常显示图片有时又变成文件。” 查看旧消息或新回复时，图片文件卡直接显示一次图片，可点开大图并保留下载；普通文件卡不变。补充 CHAT-ATTACHMENT-CARD-01，不改变附件检查信息。原因：普通图片块已走 RenderedImage，助手通过 ::file 交付的图片进入文件块。前端共用入口：ContentRenderer.tsx 的 Block。
+
+2026-12-12 · “产品分析”10:44 回复，用户原话：“看看这个问题，图片显示两次。”“可以快速完成修改直接上线”。补充 12 月 6 日的图片单次展示规则：同一回复中工具预览与正式图片附件内容一致时仅保留正式附件，支持放大、下载；独立预览和不同内容的图片保留。历史合并入口为 windows/server/jsonl-conversation-store.mjs，沿用 ContentRenderer 既有附件卡。
+
+<a id="image-send-webp"></a>
+### 2026-12-12 · 用户与 Negus 发送图片：默认 WebP，可选原图
+
+用户原话：“不只是对话中，用户发送图片和 negus 发送图片都要。”“可以，按你说的来吧。先更新需求表。”后一条确认按是否提供原图区分，取代按电脑和手机区分的备选方案。
+
+| 操作 | 有效定义（收发已上线，按钮见下方确认稿） |
+|---|---|
+| 用户在浏览器中将图片放进输入框 | 立即本地预览并开始本机压缩；默认不勾选“附带原图”。默认发送仅传 WebP，接收方可看、保存 WebP，无“下载原图”。不后台补传原件，事后需要原件由发送者补发。 |
+| 用户主动勾选“附带原图”并发送 | 发送 WebP，同时提供原文件。原件上传完成后才显示“下载原图”，保存原文件名和字节。 |
+| Negus 发送图片 | 默认只发送 WebP；已有服务器原件保留，接收方主动下载时才传原文件。不依赖发送设备在线。 |
+
+范围：本条替代 11 月 9 日、11 月 20 日定义中对**默认发送图片原件**的要求；保留点击即显示同一图文气泡的体验。普通附件和 FEAT-025 接口原文件读回规则不变。原图分辨率用于选择缩放幅度，不放大小图；2048 像素和质量 95 是测试候选，未定为上线参数。
+涉及入口：沿用本页 CHAT-ATTACHMENT-SEND-01 的草稿和上传链路，以及 ContentRenderer.tsx、media-service.mjs 的图片展示和下载入口。
+验收：按浏览器能力覆盖不同屏幕（含电话手表等小屏）和编码路径，选图立即发送，检查出站请求只有 WebP；勾选后核对下载文件与原件字节；Negus 发图时确认看图只传 WebP，点击原图才传原件。
+研发评价（2026-12-12）：已有编码样本，手机端发送时延待实测。用户评价（2026-12-12）：已确认方案，无新版实操反馈。
+
+2026-12-12 范围澄清：用户原话：“哪怕是电话手表，能用浏览器，理应都要适配好！”替代仅以手机、电脑列举适配和验收范围的表述。所有通过浏览器访问 Negus 的设备均在范围内，按实际能力适配，不按设备类别设置不同发图规则。
+
+<a id="image-controls"></a>
+#### 图片操作按钮的位置与样式
+
+- 发送端：[ConversationComposer.tsx](../../../../ui-feishu/shared/features/conversations/components/ConversationComposer.tsx)、[GroupComposer.tsx](../../../../ui-feishu/shared/features/group-chat/components/GroupComposer.tsx) 共用 [AttachmentDraft.tsx](../../../../ui-feishu/shared/features/attachments/components/AttachmentDraft.tsx)、[AttachmentDraft.module.css](../../../../ui-feishu/shared/features/attachments/components/AttachmentDraft.module.css) 的“附带原图”。勾选作用于本次整批图片，状态由 [useAttachmentDraft.ts](../../../../ui-feishu/shared/features/attachments/hooks/useAttachmentDraft.ts) 管理。
+- 查看端：[ContentRenderer.tsx](../../../../ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx)、[ContentRenderer.module.css](../../../../ui-feishu/shared/features/conversations/rendering/ContentRenderer.module.css) 共用大图底部的“保存图片”（WebP）和有原件时的“下载原图”。
+- 沿用[收发规则](#image-send-webp)。对照单张及多张、勾选再取消、窄屏下按钮与预览的间距。
+- 2026-12-12 产品分析对话原话：“我觉得统一吧，如果需要单独再上传的话，就单独再点选发送就好了”。沿用整批勾选。按[前端先审核](../PM-004/item.md#frontend-preview)在独立副本分别渲染现版和候选版，并排核对按钮、下载图标及文件样式。此流程替代此前的预览建议，具体样式待审。
+
+2026-12-12 用户反馈（待优化）：用户原话：“你刚才的图片压缩功能，后续还要优化前端按钮位置和样式，记录一下”。后续调整图片压缩相关按钮的位置和样式，具体布局和视觉方案待确认。保留现有图片收发规则。
+
+**2026-12-12 · 图片按钮首版确认，研发已验收，待独立质审。** 产品分析对话，用户原话：“先这样吧，然后接着之后可能还要再稍微调一下，就是我们做好整理，然后做好共用就可以了。”以[对比图右侧](../../../../output/image-controls-20261212/current-vs-proposal.png)取代上方按钮位置与样式待确认的状态，后续可继续调整。
+
+- 发送端共用附件预览。预览下方左侧显示已选图片数，右侧为整批“原图”勾选项。查看端将“保存图片”和“下载原图”移到底部，前者保存 WebP，具备原件时显示后者。附件卡、下载图标及操作样式优先复用。沿用现有文件检查状态和收发规则。
+- 验收：从单聊和群聊选图，核对单张、多张、混合文件、勾选与取消、清空和发送后重置。查看有无原图的两种大图，核对保存与下载内容、关闭和文件卡下载。对照窄屏与桌面，检查长文件名和按钮遮挡。技术实施后由风控质量审核实际改动与验证证据。
+
+- 研发实施与评价（2026-12-12）：按确认稿整理上述四个组件及样式文件；单聊、员工对话复用 ConversationComposer，群聊复用同一附件预览。文件卡沿用真实检查状态；两个下载入口共用 Download 图标。沿用原上传、下载、关闭及重置链路。
+- 隔离控件验收（2026-12-12）：直接加载 develop 组件，发送回调接本地隔离媒体服务和附件检查服务。240、320、390、1280 像素宽实点选择、勾选、取消、移除、发送及再选；两图加一份文本只计两图。查看大图、点保存、下载原图和文件卡、关闭均通过。WebP 实际解码，原图和文本下载逐字节一致；240 像素双按钮与图片、关闭键互不遮挡。[浏览器测量与下载记录](../../../../output/image-controls-20261212/acceptance/results.jsonl) · [发送截图](../../../../output/image-controls-20261212/acceptance/group-390-draft.png) · [窄屏文件卡](../../../../output/image-controls-20261212/acceptance/group-240-file.png) · [窄屏双按钮](../../../../output/image-controls-20261212/acceptance/single-240-viewer.png)。
+- 用户评价（2026-12-12）：已确认对比稿右侧；此轮实施尚无用户实操反馈。工作区未发布，下一步独立质审。
+
+**2026-12-12 · 编辑等候消息后混选图片（原质审 2905c1a9-4957-4d17-9fb1-b8c93d8bb86c 补修）。** 用户原话：“计数含所有可见图片，原图勾选只作用于本批新选可上传原件的本地图，已上传图按原方式交付”。这条澄清整批选择在恢复草稿中的适用范围，其他收发规则不变。仅恢复图时保留计数、隐藏勾选；恢复替换草稿或移除最后一张本地图时清除旧勾选，仍有本地图则保留选择。
+
+研发复验（2026-12-12）：从隔离的真实等候气泡点“重新编辑”，修前混选断言失败；修后仅恢复图计 1，新增图计 2，逐次移除本地图验证保留及清除勾选，再选新图未勾选。实际点击发送后，隔离上传接口仅收到一次 WebP，返回的附件保留旧图编号和 URL。[定向回归](../../../../ui-feishu/validation/queued-image-browser.test.mjs) · [请求和交付附件凭据](../../../../output/image-controls-20261212/acceptance/queued-image.json)。待原质审复核；未发布。
+
+<a id="pdf-compression"></a>
+## 对话附件 → PDF 压缩（后续开发）
+
+- **序号：** CHAT-PDF-COMPRESS-01
+- **功能入口：** 对话中的 PDF 附件。触发位置待讨论。
+- **前端文件：** 候选入口为 [AttachmentDraft.tsx](../../../../ui-feishu/shared/features/attachments/components/AttachmentDraft.tsx)、[ContentRenderer.tsx](../../../../ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx)。
+- **用户原话：** “然后你提醒了我，PDF其实我们可以也其实进行一个压缩，这个之后列入之后开发的内容吧。”
+- **原话日期：** 2026-12-12，产品分析对话。
+- **产品预期体验：** 减小 PDF 体积。自动或手动、原件与压缩件如何提供，留待后续确认。
+- **产品逻辑流程：** 后续讨论压缩时机、质量、收益不足或失败时的处理，并核对[原附件交付规则](#chat-attachment-card-01)。
+- **涉及文件：** 评估复用[已有 PDF 压缩工具](../../../../windows/server/tool-guides/pdf-compress/scripts/compress.py)及[附件上传入口](../../../../ui-feishu/shared/features/attachments/data/attachmentApi.ts)，具体改动范围待定。
+- **最后代码更新日期：** 本项仅登记。
+- **助手检查代码评价（2026-12-12）：** 已定位现有工具，待评估对话集成和样本质量。
+- **用户体验评价（2026-12-12）：** 用户要求列入后续开发，具体体验待讨论。
