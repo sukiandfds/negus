@@ -1,6 +1,7 @@
-import { ModelInfoDialog } from "../../../shared/components/ModelInfoDialog";
+import { ModelInfoDialog } from "../../../components/ModelInfoDialog";
 import { useEffect, useState } from "react";
 import { RefreshCw, Wallet, X } from "lucide-react";
+import { recordUse } from "../../../shared/api/recordUse";
 import type { FushengUsageSnapshot } from "../model/types";
 import styles from "./UsageSummaryControl.module.css";
 import { fetchJson, postJson } from '../../../shared/api/http';
@@ -81,7 +82,7 @@ export function UsageSummaryControl({ snapshot, loading, error, onRefresh, curre
     const nextOpen = !open;
     setOpen(nextOpen);
     setCredentialMessage('');
-    if (nextOpen && !loading) onRefresh();
+    if (nextOpen && !loading) { recordUse('usage_get'); onRefresh(); }
   };
 
   return (
@@ -104,7 +105,7 @@ export function UsageSummaryControl({ snapshot, loading, error, onRefresh, curre
               <h2>浮生云算</h2>
               <p>{updatedAt} 更新 · 账户用量</p>
             </div>
-            <button className={styles.refreshButton} type="button" aria-label="刷新用量" title="刷新用量" disabled={loading} onClick={onRefresh}>
+            <button className={styles.refreshButton} type="button" aria-label="刷新用量" title="刷新用量" disabled={loading} onClick={() => { recordUse('usage_get'); onRefresh(); }}>
               <RefreshCw className={loading ? styles.spinning : ""} aria-hidden="true" />
             </button>
             <button className={styles.refreshButton} type="button" aria-label="关闭用量" onClick={()=>setOpen(false)}><X/></button>
@@ -140,7 +141,7 @@ export function UsageSummaryControl({ snapshot, loading, error, onRefresh, curre
                 ))}
               </div>
             </>
-          ) : <p className={styles.empty}>{loading ? "正在读取真实用量..." : "回复完成后自动更新，也可以点击右上角刷新。"}</p>}
+          ) : <p className={styles.empty}>{loading ? "正在读取真实用量..." : "点击右上角刷新用量。"}</p>}
           {error ? <p className={styles.error}>{error}</p> : null}
         </ModelInfoDialog>
       ) : null}

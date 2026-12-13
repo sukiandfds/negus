@@ -1,4 +1,4 @@
-import { contentPreview } from "../../../../../windows/server/content-preview.mjs";
+import { contentPreview } from "../../../../../windows/server/conversations/content-preview.mjs";
 import styles from "./QuoteDraft.module.css";
 
 export interface MessageQuote { id: string; authorName: string; text: string; preview?: string }

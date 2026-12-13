@@ -1,4 +1,4 @@
-import { openRollout } from '../rollout-file.mjs';
+import { openRollout } from '../conversations/rollout-file.mjs';
 import { capabilities, panelCommand } from './capabilities.mjs';
 export async function panelHistory(files) {
   const turns = new Map(); let current = '';

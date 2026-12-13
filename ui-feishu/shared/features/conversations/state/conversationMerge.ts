@@ -1,7 +1,7 @@
 import type { SessionDetail, SessionMessage } from "../model/types";
 import { mergeHistory, mergeMessageList } from "./historyMerge.ts";
 export { mergeMessageList, orderMessageList } from "./historyMerge.ts";
-export { sameSubmission } from "../../../../../windows/server/message-identity.mjs";
+export { sameSubmission } from "../../../../../windows/server/conversations/message-identity.mjs";
 
 export const mergePendingOptimisticMessages = (incoming: SessionDetail, pending: SessionMessage[]) => {
   if (!pending.length) return incoming;

@@ -1,16 +1,19 @@
-import { ModelInfoDialog } from "../../../shared/components/ModelInfoDialog";
+import { recordUse } from "../../../shared/api/recordUse";
+import { useWorkspacePreference } from "../../desktop/useWorkspacePreference";
+import { ModelInfoDialog } from "../../../components/ModelInfoDialog";
 import {createCachedResource} from '../../../shared/state/localCache';
 import { formatModelDisplayName } from '../../models/model/modelDisplayName';
 import { useMemo, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { ArrowDown, ArrowUp, Radar, RefreshCw, RotateCcw, X } from "lucide-react";
-import { readIntelligenceEfficiency } from "../data/intelligenceEfficiencyApi";
+import { readIntelligenceEfficiency } from "../data/intelligenceEfficiencyApi.mjs";
 import type { IntelligenceEfficiencyPoint, IntelligenceEfficiencySnapshot } from "../model/types";
-import { readStorage, writeStorage } from "../../../shared/state/storage";
+import { readStorage } from "../../../shared/state/storage";
 import styles from "./IntelligenceEfficiencyControl.module.css";
 
 const radar=createCachedResource<IntelligenceEfficiencySnapshot>("negus:radar-scores:v1",
   (value):value is IntelligenceEfficiencySnapshot=>!!value && typeof value==='object' && 'points' in value && Array.isArray(value.points) && value.points.length>0 && value.points.every(p=>p && typeof p.model==='string' && typeof p.effort==='string' && Number.isFinite(p.iq)));
 const load=()=>radar.refresh(readIntelligenceEfficiency).catch(()=>{});
+const refresh = () => { void load(); recordUse("model_benchmark_list"); };
 const FILTER_STORAGE_KEY = "negus:radar-hidden-models";
 type SortKey = "iq" | "average_minutes" | "average_price_usd";
 
@@ -26,7 +29,10 @@ const sortedPoints = (points: IntelligenceEfficiencyPoint[], sortKey: SortKey, d
 export function IntelligenceEfficiencyControl() {
   const [open, setOpen] = useState(false);
   const {data:snapshot,refreshing:loading,error}=useSyncExternalStore(radar.subscribe,radar.getSnapshot);
-  const [hiddenModels,setHiddenModels]=useState<string[]>(()=>{const v=readStorage<unknown>(FILTER_STORAGE_KEY);return Array.isArray(v)?v:[];});
+  const [hiddenModels, persistModels] = useWorkspacePreference<string[]>("hiddenModels", () => {
+    const saved = readStorage<unknown>(FILTER_STORAGE_KEY);
+    return Array.isArray(saved) && saved.every(model => typeof model === "string") ? saved : [];
+  }, FILTER_STORAGE_KEY);
   const [sortKey, setSortKey] = useState<SortKey>("iq");
   const [direction, setDirection] = useState<"asc" | "desc">("desc");
   const versions = useMemo(() => {
@@ -50,10 +56,6 @@ export function IntelligenceEfficiencyControl() {
   const visibleModels = availableModels.filter((model) => !hiddenModels.includes(model));
   const allSelected = availableModels.length > 0 && visibleModels.length === availableModels.length;
 
-  const persistModels = (models: string[]) => {
-    setHiddenModels(models);
-    writeStorage(FILTER_STORAGE_KEY, models);
-  };
   const reset = () => {
     persistModels([]);
     setSortKey("iq");
@@ -79,7 +81,7 @@ export function IntelligenceEfficiencyControl() {
           <header className={styles.header}>
             <div><h2>智力效率</h2><p>{snapshot ? `150 分制 · ${snapshot.round}` : "Codex Radar 社区众测数据"}</p></div>
             <div className={styles.headerActions}>
-              <button className={styles.actionButton} type="button" aria-label="刷新智力效率" title="刷新" disabled={loading} onClick={() => void load()}><RefreshCw className={loading ? styles.spinning : ""} aria-hidden="true" /></button>
+              <button className={styles.actionButton} type="button" aria-label="刷新智力效率" title="刷新" disabled={loading} onClick={refresh}><RefreshCw className={loading ? styles.spinning : ""} aria-hidden="true" /></button>
               <button className={styles.closeButton} type="button" aria-label="关闭" title="关闭" onClick={() => setOpen(false)}><X aria-hidden="true" /></button>
             </div>
           </header>
@@ -133,7 +135,7 @@ export function IntelligenceEfficiencyControl() {
                 }) : <div className={styles.empty}>请至少选择一个模型</div>}
               </div>
             </>
-          ) : <div className={styles.state}><p>{loading ? "正在读取智力效率数据..." : error || "暂无数据"}</p>{error ? <button type="button" onClick={() => void load()}>重试</button> : null}</div>}
+          ) : <div className={styles.state}><p>{loading ? "正在读取智力效率数据..." : error || "暂无数据"}</p>{error ? <button type="button" onClick={refresh}>重试</button> : null}</div>}
           {error && snapshot && <p role="alert">读取最新榜单失败，当前显示上次结果。</p>}
           <footer className={styles.footer}><span>数据仅供模型选择参考</span><a href="https://codexradar.com" target="_blank" rel="noreferrer">Codex Radar</a></footer>
         </ModelInfoDialog>

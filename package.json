@@ -3,10 +3,7 @@
   "private": true,
   "packageManager": "pnpm@10.28.2",
   "scripts": {
-    "build:ui": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/build-ui-feishu.ps1",
-    "start:demo": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/start-web-demo.ps1",
-    "start:demo:build": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/start-web-demo.ps1 -Build",
-    "restart:demo": "powershell -NoProfile -ExecutionPolicy Bypass -File windows/scripts/restart-web-demo.ps1",
+    "build:ui": "pnpm --dir ui-feishu run build",
     "negus:build": "node scripts/negus.mjs build",
     "negus:init": "node scripts/negus.mjs init",
     "negus:start": "node scripts/negus.mjs start",
@@ -32,13 +29,13 @@
     "negus:watchdog:uninstall": "node scripts/negus-watchdog-macos.mjs uninstall",
     "negus:rebuild": "node scripts/negus.mjs rebuild",
     "negus:release:prepare": "node scripts/negus-supervisor.mjs prepare",
-    "negus:restart:status": "node scripts/negus-supervisor.mjs status",
-    "test:routing": "node --test windows/server/multi-agent/agent-routing.test.mjs"
+    "negus:restart:status": "node scripts/negus-supervisor.mjs status"
   },
   "dependencies": {
     "@iarna/toml": "2.2.5",
     "@modelcontextprotocol/client": "2.0.0",
     "@modelcontextprotocol/server": "2.0.0",
+    "@napi-rs/canvas": "1.2.1",
     "image-size": "2.0.2",
     "sharp": "^0.34.5",
     "zod": "4.4.3"

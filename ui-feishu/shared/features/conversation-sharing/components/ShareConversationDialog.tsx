@@ -1,3 +1,5 @@
+import { recordUse } from "../../../shared/api/recordUse";
+import { copyWithFallback } from "../../../shared/api/clipboard";
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Link, X } from "lucide-react";
 import { fetchJson } from "../../../shared/api/http";
@@ -11,20 +13,23 @@ interface ShareConversationDialogProps {
 }
 
 export function ShareConversationDialog({ open, title, heading = "分享当前对话", onClose }: ShareConversationDialogProps) {
+  const recorded = useRef(false);
   const linkInputRef = useRef<HTMLInputElement>(null);
   const [shareUrl, setShareUrl] = useState("");
   const [qrCodeUrl, setQrCodeUrl] = useState("");
   const [qrCodeError, setQrCodeError] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) { recorded.current = false; return; }
 
     let cancelled = false;
     setShareUrl("");
     setQrCodeUrl("");
     setQrCodeError(false);
     setCopied(false);
+    setCopyFailed(false);
 
     void Promise.all([
       fetchJson<{ token: string }>("/api/share-link"),
@@ -43,7 +48,10 @@ export function ShareConversationDialog({ open, title, heading = "分享当前�
         });
       })
       .then((dataUrl) => {
-        if (!cancelled) setQrCodeUrl(dataUrl);
+        if (cancelled) return;
+        setQrCodeUrl(dataUrl);
+        if (!recorded.current) recordUse("share_link");
+        recorded.current = true;
       })
       .catch(() => {
         if (!cancelled) setQrCodeError(true);
@@ -64,12 +72,14 @@ export function ShareConversationDialog({ open, title, heading = "分享当前�
 
   const copyShareUrl = async () => {
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      await copyWithFallback(shareUrl, "share_copy");
+      setCopied(true);
+      setCopyFailed(false);
     } catch {
+      setCopied(false);
+      setCopyFailed(true);
       linkInputRef.current?.select();
-      document.execCommand("copy");
     }
-    setCopied(true);
   };
 
   return (
@@ -99,7 +109,7 @@ export function ShareConversationDialog({ open, title, heading = "分享当前�
           <input id="share-conversation-url" ref={linkInputRef} value={shareUrl} readOnly onFocus={(event) => event.currentTarget.select()} />
           <button className={styles.copyButton} type="button" disabled={!shareUrl} onClick={() => void copyShareUrl()}>
             {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-            <span>{copied ? "已复制" : "复制"}</span>
+            <span>{copied ? "已复制" : copyFailed ? "复制失败" : "复制"}</span>
           </button>
         </div>
       </section>

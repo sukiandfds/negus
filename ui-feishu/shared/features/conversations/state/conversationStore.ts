@@ -1,5 +1,6 @@
-import { terminalPhases } from "../../../../../windows/server/execution/protocol.mjs";
-import { isOptimisticId } from "../../../../../windows/server/message-identity.mjs";
+import { executionOrder, newerExecution, terminalExecution, withStreamingStatus } from "./executionOrder";
+export { newerExecution, terminalExecution, withStreamingStatus } from "./executionOrder";
+import { isOptimisticId } from "../../../../../windows/server/conversations/message-identity.mjs";
 import { historyReadIsStale } from "./historyMerge.ts";
 import { goalCompletionKey } from '../../goals/model/types';
 import type { ConversationPresentation, SessionDetail, SessionMessage } from '../model/types';
@@ -24,23 +25,6 @@ const signature = (value: unknown, omitStream = false) => JSON.stringify(value,
       || (omitStream && (['streamingItemId', 'streamingText', 'commentary'].includes(key)
         || (key === 'detail' && this.phase === 'working' && (this.type === 'execution_status' || this.id === 'reasoning-current')))) ? undefined : field;
   });
-// FEAT-002: body revisions are not evidence that execution is newer.
-type ExecutionEvidence = { phase?: string; active?: boolean; turnId?: string | null;
-  eventEpoch?: string; eventSeq?: number; updatedAt?: string | null; startedAt?: string | null };
-export const terminalExecution = (status?: ExecutionEvidence) => Boolean(status && !status.active
-  && terminalPhases.has(status.phase || ''));
-const executionOrder = (candidate: ExecutionEvidence, baseline: ExecutionEvidence): number | null => {
-  if (candidate.eventEpoch && candidate.eventEpoch === baseline.eventEpoch
-    && candidate.eventSeq != null && baseline.eventSeq != null) return candidate.eventSeq - baseline.eventSeq;
-  const before = Date.parse(baseline.updatedAt || '');
-  const after = Date.parse(candidate.updatedAt || candidate.startedAt || '');
-  return Number.isFinite(before) && Number.isFinite(after) ? after - before : null;
-};
-export const newerExecution = (candidate: ExecutionEvidence, baseline: ExecutionEvidence) => (executionOrder(candidate, baseline) ?? 0) > 0;
-export const withStreamingStatus = (status: ThreadSnapshot['executionStatus'], live?: ThreadSnapshot['executionStatus']) =>
-  status.active && status.turnId && live?.turnId === status.turnId ? { ...status,
-    streamingItemId: live.streamingItemId ?? status.streamingItemId, streamingText: live.streamingText ?? status.streamingText,
-    commentary: live.commentary ?? status.commentary } : status;
 const refreshSession = (current: SessionDetail, incoming: SessionDetail) => {
   const merged = mergeSessionRefresh(current, incoming);
   return merged.messages.length > incoming.messages.length ? { ...merged, hasMore: current.hasMore,
@@ -161,9 +145,10 @@ export class ConversationStore {
   };
   update = (id: string, patch: Patch | ((current: ThreadSnapshot) => Patch), remote = false, deferContext = false) => {
     if (!id) return;
-    let next = typeof patch === 'function' ? patch(this.get(id)) : patch;
-    const execution = this.get(id).executionStatus;
-    if (remote && next.executionStatus?.active && terminalExecution(execution)
+    const snapshot = remote || typeof patch === 'function' ? this.get(id) : undefined;
+    let next = typeof patch === 'function' ? patch(snapshot!) : patch;
+    const execution = snapshot?.executionStatus;
+    if (remote && next.executionStatus?.active && execution && terminalExecution(execution)
       && (next.executionStatus.turnId === execution.turnId
         || (next.executionStatus.eventEpoch && next.executionStatus.eventEpoch === execution.eventEpoch))
       && !newerExecution(next.executionStatus, execution)) {
@@ -172,7 +157,8 @@ export class ConversationStore {
       if (!Object.keys(next).length) return;
     }
     this.rememberQueue(id, next.queueItems || []);
-    const current = remote ? this.get(id) : (this.committed.get(id) || this.empty(id));
+    const visible = next.queueItems ? undefined : snapshot;
+    const current = remote ? visible ?? this.get(id) : this.committed.get(id) ?? this.empty(id);
     const keys = Object.keys(next) as (keyof Patch)[];
     if ((remote || keys.every(key => key === 'contextStatus'))
       && keys.every(key => signature(current[key]) === signature(next[key]))) {
@@ -205,15 +191,14 @@ export class ConversationStore {
       ...Object.fromEntries(keys.map(key => [key, this.revisions.get(id)])) });
     if (remote) {
       this.live.set(id, { ...this.live.get(id), ...next });
-      notify();
     } else {
-      this.committed.set(id, { ...(this.committed.get(id) || this.empty(id)), ...next });
+      this.committed.set(id, { ...current, ...next });
       if (next.session) this.bodyRevisions.set(id, this.revisions.get(id)!);
       ++this.persistVersion;
       const live = this.live.get(id);
-      if (live) for (const key of Object.keys(next) as (keyof Patch)[]) delete live[key];
-      notify();
+      if (live) for (const key of keys) delete live[key];
     }
+    notify();
   };
   invalidate = (id: string, notify = true) => {
     this.revisions.set(id, (this.revisions.get(id) || 0) + 1);
@@ -281,7 +266,9 @@ export class ConversationStore {
     snapshot = { ...snapshot, queueItems: this.visibleQueue(id, snapshot.queueItems) };
     if (snapshot.goal?.status === 'complete' && this.dismissedGoals.get(id) === goalCompletionKey(snapshot.goal)) snapshot = { ...snapshot, goal: null };
     const latest = this.committed.get(id);
-    const liveExecution = this.live.get(id)?.executionStatus;
+    const live = this.live.get(id);
+    const liveExecution = live?.executionStatus;
+    const staleBody = historyReadIsStale(this.bodyRevisions.get(id) || 0, revision);
     const executionChangedDuringRead = (this.fieldRevisions.get(id)?.executionStatus || 0) > revision;
     const keepExecution = liveExecution && (terminalExecution(snapshot.executionStatus) || snapshot.executionStatus.active || executionChangedDuringRead)
       && (newerExecution(liveExecution, snapshot.executionStatus)
@@ -295,17 +282,16 @@ export class ConversationStore {
           && !newerExecution(snapshot.executionStatus, latest.executionStatus)) snapshot = { ...snapshot, executionStatus: latest.executionStatus };
         continue;
       }
-      const context = key === 'contextStatus' ? this.live.get(id)?.contextStatus : undefined;
+      const context = key === 'contextStatus' ? live?.contextStatus : undefined;
       if (context) snapshot = { ...snapshot, contextStatus: { ...context,
         usageSourceRevision: context.model === snapshot.contextStatus.model
-          && !historyReadIsStale(this.bodyRevisions.get(id) || 0, revision)
+          && !staleBody
           ? snapshot.contextStatus.usageSourceRevision : undefined,
         model: snapshot.contextStatus.model, reasoningEffort: snapshot.contextStatus.reasoningEffort,
         selectedSettings: snapshot.contextStatus.selectedSettings,
         lastSuccessfulSettings: snapshot.contextStatus.lastSuccessfulSettings ?? context.lastSuccessfulSettings } };
       else {
-        const patch = this.live.get(id);
-        if (patch && key in patch) snapshot = { ...snapshot, [key]: patch[key] };
+        if (live && key in live) snapshot = { ...snapshot, [key]: live[key] };
         else if (latest) snapshot = { ...snapshot, [key]: latest[key] };
       }
     }
@@ -313,21 +299,17 @@ export class ConversationStore {
     const current = latest?.session;
     if (current && snapshot.session) snapshot = { ...snapshot, session: refreshSession(current, snapshot.session) };
     if (snapshot.contextStatus.usageSourceRevision !== (snapshot.session?.sourceRevision || '')
-      || historyReadIsStale(this.bodyRevisions.get(id) || 0, revision)) snapshot = { ...snapshot,
+      || staleBody) snapshot = { ...snapshot,
       contextStatus: { ...snapshot.contextStatus, usageSourceRevision: undefined } };
     const pending = this.localPending.get(id);
     if (pending && snapshot.session) {
       const ids = new Set(snapshot.session.messages.map(message => message.id));
       const merged = mergePendingOptimisticMessages(snapshot.session, pending);
       snapshot = { ...snapshot, session: { ...merged, messages: merged.messages.filter(message => ids.has(message.id)) } };
-    }
-    this.committed.set(id, snapshot);
-    const local = this.localPending.get(id);
-    if (local && snapshot.session) {
-      const remaining = mergePendingOptimisticMessages(snapshot.session, local).messages.filter(message => isOptimisticId(message.id));
+      const remaining = merged.messages.filter(message => isOptimisticId(message.id));
       if (remaining.length) this.localPending.set(id, remaining); else this.localPending.delete(id);
     }
-    const live = this.live.get(id);
+    this.committed.set(id, snapshot);
     if (live?.contextStatus) live.contextStatus = { ...live.contextStatus,
       usageSourceRevision: snapshot.contextStatus.usageSourceRevision,
       model: snapshot.contextStatus.model, reasoningEffort: snapshot.contextStatus.reasoningEffort,
@@ -338,13 +320,13 @@ export class ConversationStore {
       if (status !== snapshot.executionStatus) live.executionStatus = status;
       else delete live.executionStatus;
     }
-    if (live && !historyReadIsStale(this.bodyRevisions.get(id) || 0, revision)) {
+    if (live && !staleBody) {
       for (const key of Object.keys(live) as (keyof Patch)[]) {
         if (key !== 'executionStatus' && (this.fieldRevisions.get(id)?.[key] || 0) <= revision) delete live[key];
       }
     }
     if (live && !Object.keys(live).length) this.live.delete(id);
-    if (!historyReadIsStale(this.bodyRevisions.get(id) || 0, revision)) {
+    if (!staleBody) {
       this.dirty.delete(id); this.freshBodies.delete(id);
     }
     this.finish(id);
@@ -360,7 +342,8 @@ export class ConversationStore {
     return dataChanged || stateChanged;
   };
   addMessage = (id: string, message: SessionMessage) => {
-    if ([...(this.committed.get(id)?.session?.messages || []), ...(this.localPending.get(id) || [])].some(item => item.id === message.id || sameSubmission(item, message))) return;
+    const matches = (item: SessionMessage) => item.id === message.id || sameSubmission(item, message);
+    if (this.committed.get(id)?.session?.messages.some(matches) || this.localPending.get(id)?.some(matches)) return;
     if (!this.committed.has(id)) this.committed.set(id, this.empty(id));
     this.localPending.set(id, mergeMessageList(this.localPending.get(id) || [], message));
     if (isOptimisticId(message.id) && (message.deliveryState === 'failed' || message.deliveryState === 'occupied')) ++this.persistVersion;

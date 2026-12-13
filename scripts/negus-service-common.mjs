@@ -16,9 +16,9 @@ export const sourceRoot = process.env.NEGUS_SOURCE_ROOT
   : root;
 export const runtime = path.join(root, "runtime");
 export const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-export const alive = (pid) => {
+export const alive = (pid, requireAccess = false) => {
   if (!Number.isSafeInteger(pid) || pid < 2) return false;
-  try { process.kill(pid, 0); return true; } catch (error) { return error.code !== "ESRCH"; }
+  try { process.kill(pid, 0); return true; } catch (error) { return !requireAccess && error.code !== "ESRCH"; }
 };
 export const readJson = async (file, fallback = null) => {
   try { return JSON.parse(await fs.readFile(file, "utf8")); }
@@ -30,15 +30,21 @@ export const writeJson = async (file, data) => {
   await fs.writeFile(tmp, JSON.stringify(data, null, 2) + "\n", { mode: 0o600 });
   await fs.rename(tmp, file);
 };
+export const serviceStateFile = path.join(runtime, "negus-web-demo.json");
+export async function serviceEndpoint() {
+  const state = await readJson(serviceStateFile);
+  const port = Number(process.env.NEGUS_PORT || state?.port || 9360);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("Invalid service port.");
+  return { state, port };
+}
+
 export const config = async () => {
-  const state = await readJson(path.join(runtime, "negus-web-demo.json"));
+  const { state, port } = await serviceEndpoint();
   const saved = await fs.readFile(path.join(runtime, "access-token"), "utf8").catch((e) => {
     if (e.code === "ENOENT") return ""; throw e;
   });
   const token = (process.env.NEGUS_TOKEN || saved).trim();
   if (!token || /[\r\n]/u.test(token)) throw new Error("Missing valid runtime/access-token; refusing demo-token fallback.");
-  const port = Number(process.env.NEGUS_PORT || state?.port || 9360);
-  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("Invalid service port.");
   return { port, token, state, webRoot: state?.webRoot || path.join(root, "ui-feishu", "dist"),
     deviceName: state?.deviceName || process.env.NEGUS_DEVICE_NAME || (await import("node:os")).hostname() };
 };

@@ -1,0 +1,72 @@
+import { conversationBinding } from './project-data.mjs';
+import { canSend } from './submission-access.mjs';
+import { invoke } from './invoke.mjs';
+import { qualifyModel } from '../models/provider-sessions.mjs';
+import { z } from 'zod';
+import { denied } from './access.mjs';
+import { backgroundTaskRoute, modelDefaultsFromRoute } from '../tasks/model-policy.mjs';
+
+export function providerModel({ model, modelProviderId }) {
+  if (model.includes('::') && !model.startsWith(modelProviderId + '::'))
+    throw Object.assign(Error('所选模型与渠道不匹配，请重新读取模型列表'), { statusCode: 400, publicWorkError: true });
+  return qualifyModel(modelProviderId, model);
+}
+
+export function registerModelTools({ deps, register, select, id, workError, thread, conversations }) {
+  const models=async()=>(await conversations.listModels())
+    .map(m=>({...select(m,['id','model','modelProviderId','displayName','providerDisplayName','available','experimental','description','isDefault']),
+      supportedReasoningEfforts:(m.supportedReasoningEfforts || []).map(e=>select(e,['reasoningEffort','description']))}));
+  const defaults = async () => {
+    const configured = await deps.modelDefaults?.read();
+    if (!deps.modelProviders) return { configured: configured || null, executionFallback: null };
+    try { return { configured, executionFallback: modelDefaultsFromRoute(await backgroundTaskRoute(deps.modelProviders)) }; }
+    catch { return { configured, executionFallback: null, fallbackStatus: 'unavailable' }; }
+  };
+  register('model_list','查看 Negus 当前可选的配置、模型和默认值，可包含停用模型',{includeUnavailable:z.boolean().optional()},async a=>({models:(await models()).filter(m=>a.includeUnavailable || m.available!==false),defaults:await defaults()}));
+  if (deps.modelProviders?.channelAvailability) register('channel_list','查看渠道可用状态和停用原因（不读取余额或凭证）',{refresh:z.boolean().optional()},async a=>{
+    const {channels,pricing}=await invoke(deps.channelRoutes,'/api/model-channels',{query:{refresh:a.refresh?'1':undefined}});
+    return {pricing,channels:channels.map(row=>{
+      const modelProviderId=row.owner==='shared'?'ccswitch_'+row.id:row.id;
+      return {modelProviderId,...select(row,['name','owner','configured','model','multiplier','version','isCurrent',
+          'switchable','priceRatio','priceGroup','ratioSource','reasoningEffort','codexInUse']),
+        ...deps.modelProviders.channelAvailability(modelProviderId)};
+    })};
+  });
+  if (deps.modelDefaults) register('model_defaults_get','读取与前端相同的已配置默认值及实际执行回退',{},defaults);
+  const selectionFor = async (p,t) => {
+    if (p.employeeId && p.mainThreadId===t) return deps.employeeRuntime.getModelSelection(p.employeeId);
+    const binding = deps.agentConversationStore?.findByRuntimeSession?.('codex',t);
+    const agent = binding?.conversationKind==='group' && deps.roomDirectory?.get?.(binding.roomId)?.getAgent?.(binding.agentId);
+    if (!agent || agent.threadId!==t) return conversations.getModelSelection(t);
+    const pick = selection => ({model:selection.model||'',modelProviderId:selection.modelProviderId||'current',reasoningEffort:selection.reasoningEffort||''});
+    const current=pick(agent);
+    const stored=await conversations.getModelSelection(t,{modelProviderId:current.modelProviderId});
+    return {threadId:t,current,next:pick(agent.pendingModelSettings||agent),lastSuccessfulSettings:stored?.lastSuccessfulSettings||null};
+  };
+  if (conversations.getModelSelection) register('conversation_model_get','读取授权对话的当前、下次以及最后成功的模型和渠道',{thread:id},async(a,p)=>{
+    thread(p,a.thread);
+    return selectionFor(p,a.thread);
+  });
+  register('conversation_model_set','为授权会话选择模型、渠道及思考强度，按返回的 threadId 继续对话',
+    {thread:id,model:id,modelProviderId:id,effort:id.optional()},async(a,p,_,ctx)=>{
+      const target = thread(p,a.thread);
+      if (!canSend(target,p.projectId)) throw denied();
+      await ctx.checkGrant();
+      return invoke(deps.conversationRoutes,'/api/session/model',{
+        externalActor:ctx.actor,
+        modelChange:{callId:ctx.callId,actor:ctx.actor,credentialId:ctx.credentialId,project:p.projectId,title:target.title || ''},
+        body:{...conversationBinding(p,target),model:providerModel(a),modelProviderId:a.modelProviderId,reasoningEffort:a.effort},
+      });
+    },false,true);
+  register('conversation_create','在授权普通项目中新建对话，可省略模型使用默认配置',
+    {model:id.optional(),modelProviderId:id.optional()},async(a,p,_,ctx)=>{
+      if (p.kind==='employee' || !p.root) throw workError('请选择可新建普通对话的项目');
+      const model = a.model && a.modelProviderId ? providerModel(a) : a.model;
+      await ctx.checkGrant();
+      const session = await invoke(deps.conversationRoutes,'/api/session',{
+        externalActor:ctx.actor,body:{model,projectRoot:p.root,modelProviderId:a.modelProviderId},
+      });
+      return {...select(session,['threadId','title','createdBy','creatorName']),projectId:p.projectId,
+        model:a.model || session.model,modelProviderId:a.modelProviderId || session.modelProviderId || session.modelProvider};
+    },false,true);
+}

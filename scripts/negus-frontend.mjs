@@ -1,7 +1,9 @@
 import fs from "node:fs/promises";
+import { withSourceSnapshot } from "./negus-reviewed-source.mjs";
+import { retainFrontend } from "./negus-frontend-retention.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { root, sourceRoot, runtime, config, http, readJson, writeJson, run, withLock, detached, report } from "./negus-service-common.mjs";
+import { sourceRoot, runtime, config, http, readJson, writeJson, run, withLock, detached, report } from "./negus-service-common.mjs";
 
 const required = ["index.html", "version.json"];
 export const validateBuild = async (directory) => {
@@ -44,32 +46,61 @@ export const publishBuild = async (source, destination) => {
     await fs.rename(tmp, target);
   }
 };
+export async function buildFrontend(inputRoot, destination) {
+  const cwd = path.join(inputRoot, 'ui-feishu');
+  const modules = path.join(cwd, 'node_modules');
+  await run(process.execPath, [path.join(modules, 'typescript/bin/tsc'), '-b'], { cwd });
+  await run(process.execPath, [path.join(modules, 'vite/bin/vite.js'), 'build',
+    '--config', 'vite.config.ts', '--outDir', destination, '--emptyOutDir'], { cwd });
+  return validateBuild(destination);
+}
+
 export const runFrontendRelease = async (cfg, action, beforePublish = async () => {}, inputRoot = sourceRoot, source, onRollback = async () => {}) => {
   const history = path.join(runtime, "frontend-release.json");
+  if (action === "restart" && !source && inputRoot === sourceRoot) {
+    const active = (await readJson(path.join(runtime, "negus-release-state.json")))?.active;
+    const baseline = active && (await readJson(path.join(active.directory, "release.json")))?.source;
+    if (baseline) return withSourceSnapshot((dir, inventory) => {
+      // A UI-only rebuild must never mark unpublished server edits as deployed.
+      const files = Object.fromEntries(Object.entries(baseline.files).filter(([name]) => !name.startsWith("ui-feishu/")));
+      for (const [name, hash] of Object.entries(inventory.files)) if (name.startsWith("ui-feishu/")) files[name] = hash;
+      return runFrontendRelease(cfg, action, beforePublish, dir, { head: inventory.head, files }, onRollback);
+    });
+  }
   let previous;
   if (action === "rollback") {
-    previous = (await readJson(history))?.previous;
+    const prior = await readJson(history);
+    previous = prior?.previous;
     if (!previous || !path.resolve(previous).startsWith(path.join(runtime, "frontend-backups") + path.sep)) {
       throw new Error("No valid previous frontend release.");
     }
     await publishBuild(previous, cfg.webRoot);
-    await report("negus-frontend", { state: "rolled-back", version: await validateBuild(cfg.webRoot) });
+    const version = await validateBuild(cfg.webRoot);
+    await writeJson(history, { ...prior, state: "rolled-back", actual: version });
+    await report("negus-frontend", { state: "rolled-back", version });
     return;
   }
   const stage = path.join(runtime, "frontend-build-" + Date.now());
-  await run(process.execPath, [path.join(inputRoot, "ui-feishu/node_modules/typescript/bin/tsc"), "-b"],
-    { cwd: path.join(inputRoot, "ui-feishu") });
-  await run(process.execPath, [path.join(inputRoot, "ui-feishu/node_modules/vite/bin/vite.js"),
-    "build", "--config", "vite.config.ts", "--outDir", stage, "--emptyOutDir"],
-    { cwd: path.join(inputRoot, "ui-feishu") });
-  const version = await validateBuild(stage);
+  const version = await buildFrontend(inputRoot, stage).catch(async error => {
+    await fs.rm(stage, { recursive: true, force: true });
+    throw error;
+  });
   const fallback = await validateBuild(cfg.webRoot); // Preserve a known complete recovery copy.
-  previous = path.join(runtime, "frontend-backups", String(Date.now()));
-  await fs.mkdir(path.dirname(previous), { recursive: true });
-  await fs.cp(cfg.webRoot, previous, { recursive: true });
+
   const backendId=(await readJson(path.join(runtime,"negus-release-state.json")))?.active?.id;
-  const priorHistory=await readJson(history);
-  await beforePublish(version);
+  const priorHistory = await readJson(history);
+  const restoredSource = priorHistory?.backendId === backendId && priorHistory?.version?.buildId === fallback.buildId
+    ? priorHistory.source : undefined;
+  previous = path.join(runtime, "frontend-backups", String(Date.now()));
+  try {
+    await fs.mkdir(path.dirname(previous), { recursive: true });
+    await fs.cp(cfg.webRoot, previous, { recursive: true });
+    await beforePublish(version);
+  } catch (error) {
+    await fs.rm(previous, { recursive: true, force: true });
+    await fs.rm(stage, { recursive: true, force: true });
+    throw error;
+  }
   await writeJson(history, { previous, candidate: stage, state: "publishing", version });
   try {
     await publishBuild(stage, cfg.webRoot);
@@ -90,11 +121,12 @@ export const runFrontendRelease = async (cfg, action, beforePublish = async () =
       (restored ? '' : '；'+(rollbackError || ('预期 '+expected+'，版本接口 HTTP '+live.status)));
     const result={state,reason,actual};
     await writeJson(history,{previous,candidate:stage,...result,expected,backendId,
-      restoredSource:restored && priorHistory?.version?.buildId===expected && priorHistory.backendId===backendId ? priorHistory.source : undefined});
+      restoredSource: restored ? restoredSource : undefined});
     await report("negus-frontend",result);
     return result;
   }
-  await writeJson(history, { previous, candidate: stage, state: "published", version, backendId, source });
+  await writeJson(history, { previous, candidate: stage, state: "published", version, backendId, source, restoredSource });
+  await retainFrontend(stage, cfg.webRoot);
   const result = { state: "published", version, backendRestarted: false, browserReloaded: false };
   await report("negus-frontend", result);
   return result;

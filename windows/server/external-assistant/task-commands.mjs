@@ -1,0 +1,134 @@
+import { z } from 'zod';
+import { isReasoningEffort } from '../models/reasoning-efforts.mjs';
+import { denied } from './access.mjs';
+import { assistantSource, startedBy } from './project-data.mjs';
+import { runTaskAction } from '../tasks/task-routes.mjs';
+import { taskChatUrl } from '../conversations/links.mjs';
+
+export function registerTaskCommands({
+  deps, register, thread, records, select, id, employees, write, request, resolveTask, ownedTasks,
+}) {
+  const { tasks } = deps;
+  const settings = {
+    model: id.optional(), modelProviderId: id.optional(),
+    effort: z.string().refine(isReasoningEffort).optional(),
+  };
+  const brief = z.string().trim().min(1).max(16000);
+  const assignment = { ...settings, brief, title: z.string().trim().min(1).max(120).optional(),
+    acceptance: z.string().trim().min(1).max(4000).optional() };
+  function mine(p, taskId, ctx) {
+    const { task, service } = resolveTask(p, taskId);
+    if (service !== tasks || !startedBy(task, ctx)) throw denied();
+    return task;
+  }
+  const assign = action => async (a, p, projects, ctx) => {
+    const followup = action === 'task_followup';
+    const repair = action === 'repair_task_create';
+    const parentId = followup ? a.task : a.parent;
+    const parent = parentId && mine(p, parentId, ctx);
+    const origin = { ...assistantSource(p, ctx), action, repair: repair || Boolean(parent?.source.repair) };
+    if (origin.repair && !ctx.repair) throw denied();
+    if (repair) origin.apply = a.apply;
+    else if (parent?.source.apply) origin.apply = true;
+    const agentId = followup ? parent.agentId : a.employee || p.employeeId;
+    if (agentId && !employees(p, projects).has(agentId)) throw denied();
+    if (a.source) {
+      const row = thread(p, a.source);
+      if (row.archived || row.targetProjectId && row.targetProjectId !== p.projectId) throw denied();
+    }
+    const title = a.title || parent?.title || (a.brief || a.text).slice(0, 120);
+    const instructions = [
+      a.brief || a.text, a.acceptance && '验收要求：' + a.acceptance,
+      repair && (a.apply ? '在当前项目完成修复，汇报实际修改和检查结果。'
+        : '请根据所附原文给出供本人审阅的修改建议和统一 diff。只能提供建议和待执行检查；缺少源码时列出缺失的文件。'),
+      a.sourceText && '待分析源码：\n' + a.sourceText,
+    ].filter(Boolean).join('\n');
+    if (a.source || parent?.source.threadId) origin.threadId = a.source || parent.source.threadId;
+    await ctx.checkGrant();
+    const task = await tasks.createAssistantTask({
+      source: origin, agentId, requestId: request(p, ctx, action), parentTaskId: parentId, followup,
+      title, instructions, model: a.model || (followup && parent.model) || '',
+      modelProviderId: a.modelProviderId || (followup && parent.modelProviderId) || '',
+      reasoningEffort: a.effort || (followup && parent.reasoningEffort) || '',
+    });
+    const { startup } = task;
+    return {
+      ...(repair && { applyRequested:origin.apply }),
+      task: { ...select(task, ['id','state','agentId','agentName','title','parentTaskId','result']), actor: origin.actor,
+        threadId: startup.threadId, url: taskChatUrl(task) },
+      startup: select(startup, ['state','confirmed','message','threadId','turnId','model','modelProviderId','reasoningEffort','error']),
+      route: select(task.taskRouting, ['requestedModel','requestedProviderId','selectedProviderId','selectedProviderName','selectedModel','reason']),
+    };
+  };
+  write('task_create', '按项目派发后台任务，可指定员工和来源对话。按 task_get 读取执行过程、结果与回传状态。',
+    { ...assignment, employee: id.optional(), source: id.optional() }, assign('task_create'));
+  write('repair_task_create', '委托后台员工修复项目。默认返回建议和待审差异，apply=true 时在授权项目执行修改。',
+    { ...assignment, employee: id.optional(), apply:z.boolean().optional(), sourceText: z.string().max(64000).optional() }, assign('repair_task_create'));
+  register('repair_diff', '读取已生成的修改建议、待审差异和实际检查状态。', { task: id }, async (a, p) => {
+    const { task } = resolveTask(p, a.task);
+    if (task.source?.action !== 'repair_task_create') throw denied();
+    return { task: task.id, state: task.state, proposal: task.result || '', applyRequested:!!task.source.apply, error:task.error };
+  });
+  write('task_delegate', '为本助手的任务指定员工处理子项，保留原任务与执行人。',
+    { ...assignment, parent: id, employee: id }, assign('task_delegate'));
+  write('task_followup', '在本助手的原任务上追加要求，复用执行人与模型，按原任务顺序执行。',
+    { ...settings, task: id, text: brief }, assign('task_followup'));
+  write('task_report', '向本助手委托的任务提交实名阶段记录。',
+    { task: id, text: brief, artifacts: z.array(id).max(20).optional() }, async (a, p, _, ctx) => {
+      const task = mine(p, a.task, ctx);
+      if (a.artifacts?.length) {
+        const available = new Set(records(p).map(record => record.id));
+        if (a.artifacts.some(id => !available.has(id))) throw denied();
+      }
+      await ctx.checkGrant();
+      const report = await tasks.recordAssistantProgress(task.id, {
+        id: request(p, ctx, 'task_report'), text: a.text, phase: 'external', actor: assistantSource(p, ctx).actor,
+        artifactIds: a.artifacts,
+      });
+      return { report };
+    });
+  register('task_progress_list', '分页读取阶段记录和署名。', {
+    task: id, cursor: z.int().nonnegative().default(0), limit: z.int().min(1).max(100).default(50),
+  }, async (a, p) => {
+    const progress = resolveTask(p, a.task, true).task.progress || [];
+    const end = a.cursor + a.limit;
+    return { reports: progress.slice(a.cursor, end).map(r => select(r, ['id','text','actor','phase','createdAt','artifactIds'])),
+      next: end < progress.length ? end : null };
+  });
+  write('task_register', '按任务账本核对并补登记已有的助手后台线程。',
+    { thread: id, providerRef: id, expectedProviderId: id.nullable().default(null) }, async (a, p, _, ctx) => {
+      if (!ctx.repair || !ownedTasks(p).some(t => t.kind === 'delegation' && t.background && t.runtime?.threadId === a.thread
+        && t.runtime.modelProviderId === a.providerRef)) throw denied();
+      await ctx.checkGrant();
+      const result = await tasks.registerExistingBackground({
+        threadId: a.thread, providerId: a.providerRef, expectedProviderId: a.expectedProviderId,
+      });
+      return select(result, ['threadId','title','createdBy','modelProviderId']);
+    });
+  write('task_reconcile', '按已登记的真实执行编号重新核对任务状态。', { task: id }, async (a, p, _, ctx) => {
+    if (!ctx.repair) throw denied();
+    const target = resolveTask(p, a.task);
+    await ctx.checkGrant();
+    await runTaskAction(tasks, target, a.task, 'reconcile');
+    return { task: select(target.service.taskById(a.task), ['id','state']) };
+  });
+  write('task_redeliver', '对已失败的结果重试原处投递，不重跑任务。', { task: id }, async (a, p, _, ctx) => {
+    const target = resolveTask(p, a.task);
+    const { service, task } = target;
+    if (!ctx.repair && !startedBy(task, ctx)) throw denied();
+    const receipt = () => service.deliveries().find(d => d.taskId === a.task);
+    await ctx.checkGrant();
+    await runTaskAction(tasks, target, a.task, 'retry-delivery');
+    return { delivery: select(receipt(), ['id','taskId','state','attempts']) };
+  });
+  register('task_stop', '停止本助手任务，修复档可停止授权项目其他任务。用 task_get 查看最终状态。', { task: id }, async (a, p, _, ctx) => {
+    const target = resolveTask(p, a.task);
+    const { task: original, roomId } = target;
+    const origin = !roomId && deps.tasks?.dispatchOrigin?.(a.task);
+    const delegated = origin?.turnId && deps.museMessages.ownsTurn(origin.threadId, origin.turnId, ctx.actor);
+    if (!ctx.repair && !startedBy(original, ctx) && !delegated) throw denied();
+    await ctx.checkGrant();
+    const task = await runTaskAction(tasks, target, a.task, 'stop');
+    return { task: select(task, ['id','state','cancelRequested']) };
+  }, false, true);
+}

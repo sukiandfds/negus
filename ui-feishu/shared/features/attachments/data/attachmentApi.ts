@@ -1,3 +1,4 @@
+import { recordUse } from "../../../shared/api/recordUse";
 import { postJson, withAccessToken } from "../../../shared/api/http";
 import type { MediaFile } from "../../../shared/model/media";
 
@@ -12,6 +13,7 @@ export const uploadAttachment = async (file: File, signal: AbortSignal, submitte
       onUpload();
       const sent = await fetch(plan.putUrl, { method: "PUT", body: file, credentials: "omit", referrerPolicy: "no-referrer", signal });
       if (!sent.ok) throw new Error("云端上传失败（" + sent.status + "），请重试发送");
+      recordUse("file_upload");
       return plan.file;
     }
   }

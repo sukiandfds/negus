@@ -2,6 +2,8 @@ import { flushConversationSnapshot } from "../../conversations/data/conversation
 import { useCallback, useEffect, useRef, useState } from "react";
 import { registerServiceWorker, type ServiceWorkerUpdateHandle } from "../../../pwa/registerServiceWorker";
 import { fetchWebVersion, type WebVersion } from "../data/versionApi";
+import { onFeatureChange } from "../../../shared/api/projectEvents";
+import { recordUse } from "../../../shared/api/recordUse";
 
 const IDLE_MS = 3000;
 function safeToReload() {
@@ -59,12 +61,14 @@ export function useAppUpdate() {
 
     void check();
     window.addEventListener("negus:server-reconnected", checkWhenVisible);
+    const unsubscribe = onFeatureChange(feature => { if (feature === 'web_update') void check(); });
     window.addEventListener("focus", checkWhenVisible);
     window.addEventListener("online", checkWhenVisible);
     document.addEventListener("visibilitychange", checkWhenVisible);
 
     return () => {
       disposed = true;
+      unsubscribe();
       controller.abort();
       window.removeEventListener("negus:server-reconnected", checkWhenVisible);
       window.removeEventListener("focus", checkWhenVisible);
@@ -107,6 +111,6 @@ export function useAppUpdate() {
   return {
     updateAvailable: Boolean(availableVersion) || serviceWorkerUpdate,
     applying,
-    applyUpdate: () => apply(false),
+    applyUpdate: () => { recordUse("web_update"); return apply(false); },
   };
 }

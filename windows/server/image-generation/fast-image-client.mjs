@@ -98,6 +98,7 @@ export const createFastImageClient = ({
   baseUrl = process.env.NEGUS_IMAGE_BASE_URL || process.env.LYNN_IMAGE_BASE_URL || defaultBaseUrl,
   model = process.env.NEGUS_FAST_IMAGE_MODEL || defaultModel,
   timeoutMs = Number(process.env.NEGUS_FAST_IMAGE_TIMEOUT_MS || 300_000),
+  awaitOutput = false,
   outputDirectory = process.env.NEGUS_IMAGE_OUTPUT_DIR || "",
   fetchImpl = fetch,
 } = {}) => {
@@ -127,13 +128,14 @@ export const createFastImageClient = ({
     }));
     for (const output of outputsWithPaths) {
       if (!output.path) continue;
-      if (output.url.startsWith("data:")) {
-        await materializeWithRetry(output.url, output.path).catch((error) => {
+      const save = materializeWithRetry(output.url, output.path);
+      if (awaitOutput) await save;
+      else {
+        const background = save.catch((error) => {
           process.stderr.write(`[negus-image] background_save_failed path=${output.path} error=${error.message}\n`);
         });
-      } else void materializeWithRetry(output.url, output.path).catch((error) => {
-        process.stderr.write(`[negus-image] background_save_failed path=${output.path} error=${error.message}\n`);
-      });
+        if (output.url.startsWith("data:")) await background;
+      }
     }
     return {
       model: body.model || model,

@@ -1,19 +1,10 @@
-import { isOptimisticId, mergeIdentified, sameSubmission } from "../../../../../windows/server/message-identity.mjs";
+import { isOptimisticId, mergeIdentified, clientKey, indexMessages } from "../../../../../windows/server/conversations/message-identity.mjs";
 
 interface HistoryMessage {
   id: string; role?: string; type?: string; createdAt?: string; sequence?: number;
   submissionId?: string; itemId?: string; serverTimestamp?: boolean;
 }
 export const historyReadIsStale = (current: number, requested: number) => current > requested;
-// For a page that must be loaded, only one request runs at a time; cancel on room change.
-export async function readHistoryPage<T>(read: () => Promise<T>, revision: () => number, active: () => boolean) {
-  let start: number, result: T;
-  do {
-    start = revision();
-    result = await read();
-  } while (active() && historyReadIsStale(revision(), start));
-  return result;
-}
 const isOptimisticMessage = (message: HistoryMessage) => isOptimisticId(message.id);
 
 const timestampOf = (message: HistoryMessage) => {
@@ -23,20 +14,13 @@ const timestampOf = (message: HistoryMessage) => {
 
 // FEAT-001: the timestamp beside a bubble is its chronological position.
 export const compareMessageTime = (left: HistoryMessage, right: HistoryMessage) => {
-  const time = (timestampOf(left) ?? -Infinity) - (timestampOf(right) ?? -Infinity);
-  if (time && Number.isFinite(time)) return time;
-  if (timestampOf(left) === null && timestampOf(right) !== null) return -1;
-  if (timestampOf(right) === null && timestampOf(left) !== null) return 1;
+  const a = timestampOf(left) ?? -Infinity;
+  const b = timestampOf(right) ?? -Infinity;
+  if (a !== b) return a < b ? -1 : 1;
   return (left.sequence ?? 0) - (right.sequence ?? 0)
     || (left.submissionId || left.itemId || left.id).localeCompare(right.submissionId || right.itemId || right.id);
 };
 export const orderMessageList = <T extends HistoryMessage>(messages: T[]) => [...messages].sort(compareMessageTime);
-
-const persistedMatchesOptimistic = (persisted: HistoryMessage, optimistic: HistoryMessage) => {
-  return !isOptimisticMessage(persisted)
-    && isOptimisticMessage(optimistic)
-    && sameSubmission(persisted, optimistic);
-};
 
 const mergeTimestamp = <T extends HistoryMessage>(current: T, incoming: T): T => ({
   ...incoming,
@@ -54,21 +38,25 @@ export const mergeMessageList = <T extends HistoryMessage>(baseMessages: T[], in
 };
 
 const unresolvedOptimisticMessages = <T extends HistoryMessage>(incoming: T[], current: T[]) => {
-  const persistedUsers = incoming.filter((message) => (message.role === "user" || message.type === "human") && !isOptimisticMessage(message));
-  const consumed = new Set<number>();
-  return current.filter(isOptimisticMessage).filter((optimistic) => {
-    const match = persistedUsers.findIndex((persisted, index) => (
-      !consumed.has(index) && persistedMatchesOptimistic(persisted, optimistic)
-    ));
-    if (match < 0) return true;
-    consumed.add(match);
-    return false;
+  const receipts = new Map<string, number>();
+  for (const message of incoming) {
+    if (isOptimisticMessage(message) || (message.role !== "user" && message.type !== "human")) continue;
+    const key = clientKey(message);
+    if (key) receipts.set(key, (receipts.get(key) || 0) + 1);
+  }
+  return current.filter(message => {
+    if (!isOptimisticMessage(message)) return false;
+    const key = clientKey(message);
+    const count = receipts.get(key) || 0;
+    if (count) receipts.set(key, count - 1);
+    return !count;
   });
 };
 
 export const mergeHistory = <T extends HistoryMessage>(current: T[], incoming: T[], hasMore = false): T[] => {
+  const history = indexMessages(current);
   incoming = incoming.map(message => {
-    const previous = current.find(item => item.id === message.id || sameSubmission(item, message));
+    const previous = history.find(message);
     return previous ? mergeTimestamp(previous, message) : message;
   });
   const incomingIds = new Set(incoming.map((message) => message.id));
@@ -80,5 +68,6 @@ export const mergeHistory = <T extends HistoryMessage>(current: T[], incoming: T
     .filter((message) => !incomingIds.has(message.id));
   const retained = hasMore && firstOverlap >= 0
     ? current.filter(message => !isOptimisticMessage(message)) : olderPrefix;
-  return mergeMessageList(mergeMessageList(retained, incoming), pending);
+  const merged = mergeMessageList(retained, incoming);
+  return pending.length ? mergeMessageList(merged, pending) : merged;
 };

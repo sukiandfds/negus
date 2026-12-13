@@ -1,4 +1,4 @@
-import { isOptimisticId } from "../../../../../windows/server/message-identity.mjs";
+import { isOptimisticId } from "../../../../../windows/server/conversations/message-identity.mjs";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { readInitialConversationState, type InitialConversationState } from '../state/initialConversation';
 import { restoreConversationCache } from '../data/conversationSnapshot';
@@ -13,8 +13,6 @@ export const presentConversationError = (reason: unknown) => {
   if (/thread not loaded|no rollout found|session not found|rollout path missing/i.test(detail)) return '会话记录暂时无法读取，请稍后重试';
   return detail.includes('同步超时') ? '同步较慢，正在重试' : detail;
 };
-export type ConversationSession = ReturnType<typeof useConversationSession>;
-
 export function useConversationSession(initial: InitialConversationState) {
   const [store] = useState(() => new ConversationStore(initial));
   useEffect(() => {

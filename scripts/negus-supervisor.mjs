@@ -3,8 +3,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { root, runtime, config, http, delay, readJson, writeJson, withLock, detached, report, alive } from "./negus-service-common.mjs";
 import { checkBackend, startBackend, stopOwnedBackend, stopWhenIdle, resumeReleaseTasks } from "./negus-backend.mjs";
+import { sourceInventory, sourceVersion } from "./negus-reviewed-source.mjs";
+import { retainFrontend } from "./negus-frontend-retention.mjs";
 import { publishBuild, validateBuild } from "./negus-frontend.mjs";
 import { snapshotRelease, verifyRelease, releaseStateFile } from "./negus-releases.mjs";
+const baselineFile = path.join(runtime, "negus-release-baseline.json");
 const preparedFile = path.join(runtime, "negus-release-prepared.json");
 const jobFile = path.join(runtime, "negus-restart-job.json");
 
@@ -41,12 +44,13 @@ const launchWithRecovery = async ({ launch, cleanFailed, publish, saveActive, re
 };
 export const prepareRelease = async (revision, fixed) => {
   const state = await readJson(releaseStateFile, {});
-  let fallback = state.active;
+  // A standalone installation can have a verified pre-upgrade snapshot before its first managed restart.
+  let fallback = state.active || (!revision && await readJson(baselineFile));
   if (fallback) {
     await verifyRelease(fallback);
   }
   else {
-    if (!revision) throw new Error("First upgrade requires prepare --fallback-revision <commit>; an old in-memory process is not a recoverable release.");
+    if (!revision) throw new Error("首次升级须先用改动前的安装包执行 baseline，或用 prepare --fallback-revision 指定回退提交。");
     const previous = await readJson(preparedFile);
     const previousManifest = previous?.fallback && await readJson(path.join(previous.fallback.directory, "release.json"));
     if (previousManifest?.revision === revision) { fallback = previous.fallback; await verifyRelease(fallback); }
@@ -67,7 +71,8 @@ export const initializeManagedRelease = async () => {
   if (state.active) { await verifyRelease(state.active); return; }
   // New deployments have no old process to recover. Capture and preflight the
   // installed build before starting it, so later upgrades have a real fallback.
-  const active = await snapshotRelease();
+  const active = await snapshotRelease({ build: true });
+  await publishBuild(path.join(active.directory, "ui-feishu/dist"), (await config()).webRoot);
   await writeJson(releaseStateFile, { active, previous: null, at: new Date().toISOString() });
 };
 export const runReleaseJob = async (job, { beforeStop, progress, deferBusy } = {}) => {
@@ -108,6 +113,7 @@ export const runReleaseJob = async (job, { beforeStop, progress, deferBusy } = {
     saveActive: (active, previous) => writeJson(releaseStateFile, { active, previous, at: new Date().toISOString() }),
     record,
   });
+  if (result.state === "started") await retainFrontend(path.join(job.candidate.directory, "ui-feishu/dist"), cfg.webRoot);
   await record({ phase: "completed", outcome: result.state, pid: result.pid });
   await report("negus-backend", { action: "restart", jobId: job.id, ...result });
   return result;
@@ -122,6 +128,12 @@ export const main = async (args = process.argv.slice(2)) => {
       releases: await readJson(releaseStateFile) }));
     return;
   }
+  if (action === "baseline") return withLock("negus-service-operation", async () => {
+    if ((await readJson(releaseStateFile))?.active || await readJson(baselineFile)) throw Error("已有回退快照");
+    const fallback = await snapshotRelease();
+    await writeJson(baselineFile, fallback);
+    console.log(JSON.stringify({ state: "baseline", fallback: fallback.id }));
+  });
   if (action === "prepare") {
     const at = args.indexOf("--fallback-revision");
     console.log(JSON.stringify(await prepare(at >= 0 ? args[at + 1] : undefined)));
@@ -131,8 +143,17 @@ export const main = async (args = process.argv.slice(2)) => {
     const existing = await readJson(jobFile);
     if (existing && !["completed", "failed"].includes(existing.phase) && alive(existing.workerPid)) throw new Error("A restart worker is already running.");
     let prepared = await readJson(preparedFile);
-    if (!prepared) { await prepare(); prepared = await readJson(preparedFile); }
-    await verifyRelease(prepared.candidate); await verifyRelease(prepared.fallback);
+    if (prepared) {
+      const { source } = await verifyRelease(prepared.candidate);
+      const active = (await readJson(releaseStateFile))?.active;
+      if (!source || (active && active.id !== prepared.fallback.id)
+          || sourceVersion(null, source) !== sourceVersion(null, await sourceInventory())) prepared = null;
+    }
+    if (!prepared) {
+      await prepare();
+      prepared = await readJson(preparedFile);
+    }
+    await verifyRelease(prepared.fallback);
     const cfg = await config();
     const job = { ...prepared, id: Date.now() + "-" + process.pid, expectedPid: cfg.state?.pid || null,
       handoff: !args.includes("--when-idle"), phase: "scheduled", scheduledAt: new Date().toISOString() };
@@ -160,7 +181,7 @@ export const main = async (args = process.argv.slice(2)) => {
     }
     return;
   }
-  throw new Error("Use prepare [--fallback-revision SHA]|restart [--handoff]|status.");
+  throw new Error("Use baseline|prepare [--fallback-revision SHA]|restart [--handoff]|status.");
 };
 if (process.argv[1] && await fs.realpath(process.argv[1]) === await fs.realpath(fileURLToPath(import.meta.url))) {
   main().catch(error => { console.error(error.message); process.exitCode = 1; });

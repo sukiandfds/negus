@@ -103,5 +103,11 @@ export const createMaintenanceGate = ({ projectRoot, tasks, isBusy, busyReasons 
     return false;
   };
   handle.release = (request) => pending.delete(request);
+  handle.runLocal = async operation => {
+    if (expiresAt > now() || owner || tasks?.releaseHold?.()) throw Error('服务正在安全重启，请稍后重试。');
+    pending.add(operation);
+    try { return await operation(); }
+    finally { pending.delete(operation); }
+  };
   return handle;
 };

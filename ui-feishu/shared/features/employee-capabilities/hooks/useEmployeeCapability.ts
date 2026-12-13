@@ -1,5 +1,6 @@
+import { observeProjectStream } from "../../../shared/api/projectEvents";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { hasAccessToken, withAccessToken } from "../../../shared/api/http";
+import { hasAccessToken } from "../../../shared/api/http";
 import { employeeCapabilityApi } from "../data/employeeCapabilityApi";
 import type { EmployeeCapabilityResponse } from "../model/types";
 
@@ -65,7 +66,7 @@ export function useEmployeeCapability(employeeId: string) {
       return () => controller.abort();
     }
 
-    const source = new EventSource(withAccessToken("/events"));
+    const source = observeProjectStream();
     source.onmessage = (event) => {
       try {
         const payload = JSON.parse(event.data) as EmployeeEvent;

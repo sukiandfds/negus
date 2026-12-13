@@ -1,7 +1,9 @@
+import { useDismissibleLayer } from "../../../shared/hooks/useDismissibleLayer";
 import {IntelligenceEfficiencyControl} from '../../intelligence-efficiency/components/IntelligenceEfficiencyControl';
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Pencil, RefreshCw } from "lucide-react";
-import { ChannelManager, readChannels, useChannelCatalog } from "./ChannelManager";
+import { ChannelManager } from "./ChannelManager";
+import { readChannels, useChannelCatalog } from "../hooks/useChannelCatalog";
 import type { CodexModel } from "../model/types";
 import { channelProviderId, chooseEffort, providerIdForModel } from "../model/modelDefaults";
 import { formatModelDisplayName } from "../model/modelDisplayName";
@@ -38,7 +40,7 @@ export function ModelSettingsControl({
   const current = models.find(entry => entry.model === currentModel);
   const buttonLabel = [currentModel ? formatModelDisplayName(currentModel, current?.displayName?.split(" · ").at(-1)) : "选择模型",
     formatReasoningEffort(currentEffort)].filter(Boolean).join(" · ");
-  const { channelOptions, managed } = useChannelCatalog(models, currentModel, open);
+  const { channelOptions, managed } = useChannelCatalog(models, currentModel, open && "menu");
   useEffect(() => {
     if (open) void refreshModelCatalog("", undefined, false).catch(() => {});
   }, [open]);
@@ -77,21 +79,12 @@ export function ModelSettingsControl({
     } finally { setRefreshing(false); }
   };
 
-  useEffect(() => {
-    if (!open || channelsOpen || emptyResults.length) return;
-    const closeOutside = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) closeMenu();
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !rootRef.current?.querySelector('[role="dialog"] [role="dialog"]')) closeMenu();
-    };
-    document.addEventListener("pointerdown", closeOutside);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOutside);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [busy, open, channelsOpen, emptyResults.length]);
+  useDismissibleLayer({
+    active: open && !channelsOpen && !emptyResults.length,
+    onDismiss: closeMenu,
+    allowEscape: () => !rootRef.current?.querySelector('[role="dialog"] [role="dialog"]'),
+    isInside: target => target instanceof Node && Boolean(rootRef.current?.contains(target)),
+  });
 
   return (
     <div className={styles.settings} ref={rootRef}>

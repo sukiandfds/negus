@@ -1,0 +1,9 @@
+{
+  "id": "image-border",
+  "name": "增加边框",
+  "view": "border",
+  "icon": "Image",
+  "load": "idle",
+  "chat": true,
+  "actions": ["image_border", "image_border_original"]
+}

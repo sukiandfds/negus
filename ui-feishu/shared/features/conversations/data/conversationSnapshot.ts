@@ -1,5 +1,5 @@
-import { cleanStoredUserAttachments } from "../../../../../windows/server/user-attachment-envelope.mjs";
-import { isOptimisticId } from "../../../../../windows/server/message-identity.mjs";
+import { cleanStoredUserAttachments } from "../../../../../windows/server/conversations/user-attachment-envelope.mjs";
+import { isOptimisticId } from "../../../../../windows/server/conversations/message-identity.mjs";
 import type { ConversationPresentation, SessionDetail, SessionSummary } from "../model/types";
 import { readStorage, writeStorage } from "../../../shared/state/storage";
 

@@ -1,5 +1,6 @@
+import { observeProjectStream } from "../../../shared/api/projectEvents";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { hasAccessToken, withAccessToken } from "../../../shared/api/http";
+import { hasAccessToken } from "../../../shared/api/http";
 import { createClientId } from "../../../shared/id/clientId";
 import { employeeGrowthApi } from "../data/employeeGrowthApi";
 import type { EmployeeGrowthResponse, GrowthFact, GrowthProposal, GrowthProposalStatus } from "../model/types";
@@ -57,9 +58,9 @@ export function useEmployeeGrowth(employeeId: string) {
     void refresh(controller.signal);
     if (!employeeId) return () => controller.abort();
     const timer = window.setInterval(() => void refresh(controller.signal), refreshIntervalMs);
-    let source: EventSource | null = null;
+    let source: ReturnType<typeof observeProjectStream> | null = null;
     if (hasAccessToken && typeof EventSource !== "undefined") {
-      source = new EventSource(withAccessToken("/events"));
+      source = observeProjectStream();
       source.onmessage = (event) => {
         try {
           const payload = JSON.parse(event.data) as { type?: string; employeeId?: string };

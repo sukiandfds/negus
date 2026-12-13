@@ -50,6 +50,7 @@ export interface GroupMessage {
 export interface GroupStreamingMessage {
   workId: string;
   agentId: string;
+  agentName?: string;
   itemId: string;
   text: string;
   startedAt: string;
@@ -67,6 +68,9 @@ export interface GroupRoom {
   id: string;
   name: string;
   projectId: string;
+  createdBy?: "user" | "assistant";
+  creatorName?: string;
+  messageCount?: number;
   archived?: boolean;
   lastActivityAt?: string;
   latestMessage?: Pick<GroupMessage, "id" | "sequence" | "text">;
@@ -131,7 +135,8 @@ export interface GroupInterruptResponse {
 
 export type GroupEvent =
   | { type: "connected"; roomId?: string }
-  | { type: "group_message_created"; roomId?: string; message: GroupMessage }
+  | { type: "group_room_updated"; roomId: string; room: GroupRoom; agents: GroupAgent[] }
+  | { type: "group_message_created"; roomId?: string; message: GroupMessage; messageCount?: number }
   | { type: "group_message_updated"; roomId?: string; message: GroupMessage }
   | { type: "group_agent_updated"; roomId?: string; agent: GroupAgent }
   | { type: "group_members_changed"; roomId?: string; members: GroupMember[] }

@@ -144,6 +144,10 @@ export function useThreadGoal(threadId: string, store: ConversationStore) {
     }
   });
 
+  const reportPauseWarning = (warning: string) => {
+    value.error = warning;
+    notify(threadId);
+  };
   return { goal: value.goal || value.completed, busy: value.busy, error: value.error,
-    refresh, update, clear, handleEvent };
+    refresh, update, clear, handleEvent, reportPauseWarning };
 }

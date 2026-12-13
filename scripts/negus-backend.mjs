@@ -1,11 +1,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { root, runtime, config, http, alive, identity, maintenanceKey, portOpen,
+import { root, runtime, serviceStateFile as stateFile, config, http, alive, identity, maintenanceKey, portOpen,
   readJson, writeJson, delay, withLock, detached, report } from "./negus-service-common.mjs";
 
-const stateFile = path.join(runtime, "negus-web-demo.json");
-const script = path.join(root, "windows", "scripts", "remote-room-demo.mjs");
+const script = path.join(root, "windows", "server", "main.mjs");
 export const checkBackend = async (cfg) => {
   const response = await http(cfg, "/api/project");
   if (response.status === 200 && response.body?.root === root && response.body?.mode === "interactive") {
@@ -19,27 +18,6 @@ export const checkBackend = async (cfg) => {
   if (alive(cfg.state?.pid)) return { state: "process-alive-not-ready" };
   return { state: "absent" };
 };
-// The first switch from this release always drains normally. Only a rollback
-// with a durable hold or pending continuation needs the compatibility imports, before the old service opens tasks.json.
-export async function legacyTaskOptions(entry, ledgerFile = path.join(runtime,'ui-feishu/employee-tasks/tasks.json')) {
-  const directory = path.resolve(path.dirname(entry), '../..');
-  const manifest = await readJson(path.join(directory,'release.json'));
-  const files = manifest?.source?.files;
-  const legacy = files?.['windows/server/http/maintenance-gate.mjs'] === 'f:d133941ae1f12a023fb8619612992e96bc71af4605232b664a0038c466f2b585';
-  if (!legacy && path.basename(directory) !== '1797070241695-e21b1bb0') return null;
-  const { pendingReleaseJob } = await import('../ui-feishu/kernel/task-kernel.mjs');
-  const held = pendingReleaseJob(await readJson(ledgerFile));
-  if (!held) return null;
-  const job = await readJson(path.join(runtime,'negus-restart-job.json'));
-  if (!legacy || job?.id !== held || job.fallback?.entryScript !== entry ||
-    files['ui-feishu/server/employee-task-extension.mjs'] !== 'f:d430f159759f9da39830f4645844594fe42f7aa77c4ef471873042ce7ad4c473')
-    throw Error('回退快照与暂停作业不匹配，保留任务账本');
-  const { verifyRelease } = await import('./negus-releases.mjs');
-  await verifyRelease(job.candidate);
-  const bridge = path.join(job.candidate.directory,'scripts/negus-legacy-task-bridge.mjs');
-  await fs.access(bridge);
-  return { bridge, held };
-}
 export const startBackend = async (cfg, entryScript, loaderScript) => {
   const health = await checkBackend(cfg);
   if (health.state === "healthy") return health;
@@ -47,7 +25,7 @@ export const startBackend = async (cfg, entryScript, loaderScript) => {
   await fs.access(path.join(cfg.webRoot, "index.html"));
   const active = await readJson(path.join(runtime, "negus-release-state.json"));
   const entry = entryScript || active?.active?.entryScript || script;
-  const loader = loaderScript || active?.active?.loaderScript || "";
+  const loader = entryScript ? loaderScript : active?.active?.loaderScript;
   await fs.access(entry);
   if (!entryScript && active?.active) {
     const { verifyRelease } = await import("./negus-releases.mjs");
@@ -55,12 +33,11 @@ export const startBackend = async (cfg, entryScript, loaderScript) => {
     // Normal recovery preserves the independently published frontend.
     // Version deployment and rollback publish their matching UI in the supervisor.
   }
-  const compat = await legacyTaskOptions(entry);
-  const imports = [loader, compat?.bridge].filter(Boolean).flatMap(file => ['--import', file]);
   const pid = await detached(entry, ["--port", String(cfg.port), "--observer-port", "9350",
     "--project", "negus", "--project-root", root, "--web-root", cfg.webRoot,
-    "--token", cfg.token, "--device-name", cfg.deviceName], "negus-web-demo.log", { NEGUS_INSTALL_ROOT: root, NEGUS_UI_STATE_ROOT: path.join(runtime, "ui-feishu"),
-      ...(compat ? { NEGUS_LEGACY_HOLD: compat.held } : {}) }, imports);
+    "--token", cfg.token, "--device-name", cfg.deviceName], "negus-web-demo.log",
+    { NEGUS_INSTALL_ROOT: root, NEGUS_UI_STATE_ROOT: path.join(runtime, "ui-feishu") },
+    loader ? ["--import", loader] : []);
   const owner = await identity(pid, entry);
   const state = { pid, entryScript: entry, ...(loader ? { loaderScript: loader } : {}), port: cfg.port, startedAt: new Date().toISOString(), processStarted: owner?.started,
     webRoot: cfg.webRoot, deviceName: cfg.deviceName };
@@ -93,7 +70,7 @@ export const stopOwnedBackend = async (cfg) => {
     }
     if (!alive(pid) && (await portOpen(cfg.port)) === false) {
       const latest = await readJson(stateFile);
-      if (latest?.pid === pid) await fs.rm(stateFile, { force: true });
+      if (latest?.pid === pid) await writeJson(stateFile, { port: cfg.port });
       cfg.state = null;
       return;
     }

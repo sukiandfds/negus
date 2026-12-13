@@ -1,9 +1,10 @@
+import { executionNotices } from "../model/notices";
 import { useEffect, useState } from "react";
 import { Brain, ChevronRight, CircleAlert, FilePenLine, LoaderCircle, Search, Terminal, Wrench } from "lucide-react";
 import type { ExecutionActivity, ExecutionStatus } from "../model/types";
 import type { ContextStatus } from "../../context-management/model/types";
 import styles from "./ExecutionTimeline.module.css";
-import { CodeBlock } from "../../../shared/components/CodeBlock";
+import { CodeBlock } from "../../../components/CodeBlock";
 
 const iconFor = (activity: ExecutionActivity) => {
   if (activity.phase === "command") return Terminal;
@@ -48,7 +49,7 @@ export function ExecutionTimeline({
   const failed = status.phase === "failed" || status.phase === "systemError";
   const interrupted = status.phase === "interrupted";
   const terminalIssue = failed || interrupted;
-  const notices = interrupted && status.interruptionReason === "serviceRestart" ? [] : [...new Set([...(status.notices || []), ...(terminalIssue && status.detail ? [status.detail] : [])])];
+  const notices = executionNotices(status);
   const activities = status.activities || [];
   const startedAt = Date.parse(status.startedAt || "");
   const liveDurationMs = Number.isFinite(startedAt) ? now - startedAt : 0;

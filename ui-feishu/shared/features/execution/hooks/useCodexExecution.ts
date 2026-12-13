@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createSubmissionId } from "../../conversations/state/optimisticMessage";
 import { executionApi } from "../data/executionApi";
-import type { SendMessageAttempt, SubmissionStatusResult } from "../data/executionApi";
+import type { SendMessageAttempt } from "../data/executionApi";
 import type { ExecutionStatus, ProjectEvent } from "../model/types";
 
 const SEND_CONFIRM_TIMEOUT_MS = 20000;
@@ -197,7 +197,7 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
         }));
         return { outcome: "uncertain", result: null };
       }
-      if (accepted.threadId !== targetThreadId) return { outcome: "accepted", result: accepted };
+      if (accepted.status === "accepted" || accepted.threadId !== targetThreadId) return { outcome: "accepted", result: accepted };
       if (accepted.turnId && sendRevision === stateRevisionRef.current) {
         currentTurnIdRef.current = accepted.turnId;
         stateRevisionRef.current += 1;
@@ -242,16 +242,7 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
     }
   }, [clearStreaming, refreshStatus, retireTurn, status.active, status.turnId, isCurrent, setStatus, threadId]);
 
-  const reconcileSubmission = useCallback(async (submissionId: string, signal?: AbortSignal): Promise<SubmissionStatusResult | null> => {
-    if (!threadId || !submissionId) return null;
-    try {
-      return await executionApi.submissionStatus(threadId, submissionId, signal);
-    } catch {
-      return null;
-    }
-  }, [threadId]);
-
-  const interrupt = useCallback(async () => {
+  const interrupt = useCallback(async (reportGoalWarning: (warning: string) => void) => {
     if (!threadId || !status.active || sendingThreads.has(threadId)) return false;
     sendingThreads.add(threadId);
     markSending(threadId, true);
@@ -263,7 +254,9 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
       active: true,
     }));
     try {
-      await executionApi.interrupt(threadId);
+      const result = await executionApi.interrupt(threadId);
+      reportGoalWarning(result.goalWarning || "");
+      if (result.goalWarning) void refreshStatus().catch(() => {});
       return true;
     } catch (reason) {
       const recovered = await refreshStatus(undefined, true);
@@ -283,5 +276,5 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
     }
   }, [refreshStatus, status.active, isCurrent, setStatus, threadId]);
 
-  return { status, streamingText: status.streamingText || "", commentaryText: status.commentary || "", sending: sendingIds.has(threadId), sendingSlow: slowIds.has(threadId), handleEvent, sendMessage, reconcileSubmission, interrupt, clearStreaming, refreshStatus };
+  return { status, streamingText: status.streamingText || "", commentaryText: status.commentary || "", sending: sendingIds.has(threadId), sendingSlow: slowIds.has(threadId), handleEvent, sendMessage, interrupt, clearStreaming, refreshStatus };
 }

@@ -1,3 +1,4 @@
+import { maxFiles, maxUploadBytes } from "../../../../../windows/server/media/attachment-limits.mjs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { rememberSentImage } from "../data/sentImagePreviews";
 import { uploadAttachment } from "../data/attachmentApi";
@@ -14,8 +15,6 @@ export interface DraftAttachment {
 
 export const canIncludeOriginal = (item: DraftAttachment) => Boolean(item.previewUrl) && item.file instanceof File;
 
-const maxFiles = 6;
-const maxFileBytes = 20 * 1024 * 1024;
 let nextDraftId = 1;
 
 export function useAttachmentDraft() {
@@ -88,10 +87,10 @@ export function useAttachmentDraft() {
     const selected = Array.from(files);
     const current = attachmentsRef.current;
     const room = Math.max(0, maxFiles - current.length);
-    const accepted = selected.filter((file) => file.size <= maxFileBytes).slice(0, room);
+    const accepted = selected.filter((file) => file.size <= maxUploadBytes).slice(0, room);
     setError("");
     if (accepted.length !== selected.length) {
-      setError(selected.some((file) => file.size > maxFileBytes)
+      setError(selected.some((file) => file.size > maxUploadBytes)
         ? "每个附件不能超过 20 MB，最多选择 6 个"
         : "一次最多选择 6 个附件");
     }

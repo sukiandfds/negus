@@ -1,4 +1,4 @@
-import { createCcSwitchConfigService } from "../server/cc-switch-config-service.mjs";
+import { createCcSwitchConfigService } from "../server/models/cc-switch-config-service.mjs";
 // Invoked only by Codex command authentication; stdout is its secret transport.
 // Never include credentials in arguments, generated TOML or error output.
 try {

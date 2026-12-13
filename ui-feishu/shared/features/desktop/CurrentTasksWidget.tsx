@@ -1,8 +1,9 @@
+import { recordUse } from "../../shared/api/recordUse";
 import { Activity, ArrowLeft, ArrowUpRight, CheckCircle2, List, Maximize2, RefreshCw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { useProjectDirectory } from "../project-directory/hooks/useProjectDirectory";
 import { openAgentConversation } from "../agent-sharing/navigation/openAgentConversation";
-import { taskPreview, type CurrentTask } from "./currentTasks";
+import { taskPreview, type CurrentTask } from "../../../../windows/server/desktop/currentTasks.mjs";
 import { useCurrentTasks } from "./useCurrentTasks";
 import styles from "./CurrentTasksWidget.module.css";
 import { fetchJson } from "../../shared/api/http";
@@ -24,7 +25,7 @@ export function CurrentTasksWidget({ directory, active, connected, onSelect }: {
   const nextIds = [...shownIds, ...items.map((task) => task.id).filter((id) => !shownIds.includes(id))].slice(0, 3);
   itemOrder.current = nextIds;
   const shownItems = nextIds.flatMap((id) => { const task = items.find((entry) => entry.id === id); return task ? [task] : []; });
-  const refreshTasks = () => { itemOrder.current = []; retry(); };
+  const refreshTasks = () => { itemOrder.current = []; retry(); recordUse("workspace_current_tasks"); };
   const [view, setView] = useState<"expanded" | "list" | null>(null);
   const [filter, setFilter] = useState<Filter>("running");
   const [openError, setOpenError] = useState("");

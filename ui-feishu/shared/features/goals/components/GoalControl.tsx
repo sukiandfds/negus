@@ -1,9 +1,18 @@
 import { LoaderCircle, Pause, Pencil, Play, Target, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { goalElapsedSeconds, goalStatusLabels, nextGoalStatus, type EditableGoalStatus, type ThreadGoal } from "../model/types";
 import styles from "./GoalControl.module.css";
-import { GoalObjectiveEditor } from "./GoalObjectiveEditor";
+
+const GoalObjectiveEditor = lazy(async () => {
+  const module = await import("./GoalObjectiveEditor").catch(() => null);
+  if (module) return { default: module.GoalObjectiveEditor };
+  // An offline tab may have the shell cached but not the editor chunk.
+  return { default: ({ value, disabled, onChange, onSave }: { value: string; disabled: boolean; onChange: (text: string) => void; onSave: () => void }) =>
+    <textarea aria-label="目标" autoFocus value={value} disabled={disabled} onChange={event => onChange(event.target.value)}
+      onKeyDown={event => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); onSave(); } }} /> };
+});
+
 
 export function GoalControl({ goal, busy, error, disabled, onStatusChange, onClear, onEdit }: {
   goal: ThreadGoal | null;
@@ -76,7 +85,9 @@ export function GoalControl({ goal, busy, error, disabled, onStatusChange, onCle
         <dialog ref={dialog} className={styles.editor} aria-label="编辑目标" onCancel={(event) => { if (busy) event.preventDefault(); else setEditing(false); }} onClose={() => setEditing(false)}>
           <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
             <header><strong>编辑目标</strong><button type="button" aria-label="关闭目标编辑" disabled={busy} onClick={() => setEditing(false)}><X /></button></header>
-            <GoalObjectiveEditor value={draft} disabled={busy} onChange={setDraft} onSave={() => void save()} />
+            <Suspense fallback={<p role="status">正在加载目标编辑器…</p>}>
+              <GoalObjectiveEditor value={draft} disabled={busy} onChange={setDraft} onSave={() => void save()} />
+            </Suspense>
             {error ? <p className={styles.error} role="alert">{error}</p> : null}
             <footer><span className={styles.updated} role="status">{savedMinutes === 0 ? "刚刚更新" : savedMinutes + " 分钟前更新"}</span><button type="button" disabled={busy || draft === objective} onClick={() => setDraft(objective)}>还原</button><button type="submit" disabled={disabled || busy || !draft.trim() || draft.trim() === objective}>保存</button></footer>
           </form>

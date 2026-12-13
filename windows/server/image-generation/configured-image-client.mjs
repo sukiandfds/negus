@@ -7,7 +7,7 @@ import { createImageSettingsStore, requireImageConnection } from "./image-settin
 import { providerImageRequestFromArgs } from "./image-contract.mjs";
 
 // Read at invocation time: saving settings affects the next tool call, not an in-flight image.
-export const createConfiguredImageClient = ({ store = createImageSettingsStore(), createClient = createHappyEveringImageClient, createCatalog = createHappyEveringImageClient } = {}) => {
+export const createConfiguredImageClient = ({ store = createImageSettingsStore(), awaitOutput = false, outputDirectory, createClient = createHappyEveringImageClient, createCatalog = createHappyEveringImageClient } = {}) => {
   const invoke = async (operation, args) => {
     const mode = String(process.env.NEGUS_IMAGE_PROVIDER_MODE || "flare").trim().toLowerCase();
     const selectedFactory = createClient !== createHappyEveringImageClient
@@ -19,7 +19,8 @@ export const createConfiguredImageClient = ({ store = createImageSettingsStore()
     const options = entry ? {
       ...requireImageConnection(entry),
       model: mode === "legacy" ? entry.model || undefined : process.env.NEGUS_FAST_IMAGE_MODEL || "gpt-image-2.5-flare",
-      outputDirectory: path.resolve(process.env.NEGUS_IMAGE_OUTPUT_DIR || path.join(process.cwd(), "runtime/generated-images")),
+      awaitOutput,
+      outputDirectory: path.resolve(outputDirectory || process.env.NEGUS_IMAGE_OUTPUT_DIR || path.join(process.cwd(), "runtime/generated-images")),
     } : {};
     const catalog = createCatalog(options);
     if (operation === "listModels") return catalog.listModels();

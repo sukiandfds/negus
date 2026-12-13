@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchJson } from "../../shared/api/http";
 import type { useProjectDirectory } from "../project-directory/hooks/useProjectDirectory";
 import type { GoalResponse, ThreadGoal } from "../goals/model/types";
-import { collectCurrentTasks } from "./currentTasks";
+import { collectCurrentTasks } from "../../../../windows/server/desktop/currentTasks.mjs";
 import { readLocalCache, writeLocalCache } from "../../shared/state/localCache";
 
 interface GoalCache { goals: Record<string, ThreadGoal | null>; checks: [string, { signature: string; at: number; failed: boolean }][] }

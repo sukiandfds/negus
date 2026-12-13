@@ -1,0 +1,108 @@
+import fs from "node:fs";
+import { randomUUID } from "node:crypto";
+import { createJsonWriter } from "../persistence/json-file.mjs";
+
+export const itemKey = (threadId, itemId) => `${threadId}:${itemId}`;
+
+export const completedNotices = (status) => (status.notices || []).filter(notice =>
+  !(status.retryNotices || []).includes(notice) && !/^Reconnecting\b/iu.test(notice));
+
+export function createExecutionState(stateFile) {
+  const eventEpoch = randomUUID();
+  const statuses = new Map();
+  const completedMessages = new Map();
+  const historyRevisions = new Map();
+  const historyChanged = threadId => historyRevisions.set(threadId, (historyRevisions.get(threadId) || 0) + 1);
+  const messageTimes = new Map();
+  let persistTimer;
+  if (stateFile) {
+    try {
+      const stored = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+      for (const entry of stored.messageTimes || []) messageTimes.set(...entry);
+      for (const entry of stored.completedMessages || []) { completedMessages.set(...entry); historyChanged(entry[1].threadId); }
+      for (const status of stored.statuses || []) {
+        if (!status?.threadId) continue;
+        const needsRestartNormalization = status.phase === "systemError"
+          && status.label === "Codex 自动恢复失败";
+        statuses.set(status.threadId, status.active || needsRestartNormalization ? {
+          ...status,
+          phase: "interrupted",
+          label: "项目服务已重启，上一任务已中断",
+          interruptionReason: "serviceRestart",
+          notices: [...new Set([...(status.notices || []), "项目服务已重启，上一任务已中断"])],
+          active: false,
+          streamingItemId: "",
+          streamingText: "",
+          eventEpoch,
+          eventSeq: 0,
+        } : { ...status, ...(status.phase === "completed" ? { notices: completedNotices(status), retryNotices: [] } : {}), eventEpoch, eventSeq: 0 });
+      }
+    } catch {}
+  }
+
+  const writer = createJsonWriter(stateFile, () => ({
+    version: 2,
+    messageTimes: [...messageTimes],
+    completedMessages: [...completedMessages],
+    statuses: [...statuses.values()].slice(-50),
+  }));
+  const persist = () => stateFile && writer.persist()
+    .catch(error => console.warn(`[execution-tracker] state persistence failed: ${error.message}`));
+
+  const schedulePersist = () => {
+    if (!stateFile) return;
+    clearTimeout(persistTimer);
+    persistTimer = setTimeout(() => void persist(), 200);
+    persistTimer.unref?.();
+  };
+
+  const close = async () => {
+    clearTimeout(persistTimer);
+    await persist();
+  };
+
+  const history = {
+    getHistoryRevision: threadId => historyRevisions.has(threadId) ? `${eventEpoch}:${historyRevisions.get(threadId)}` : "",
+    recordMessage: (threadId, message) => {
+      historyChanged(threadId);
+      completedMessages.set(itemKey(threadId, message.itemId || message.id), { threadId, message });
+      schedulePersist();
+    },
+    clearCompletedMessages: (threadId) => {
+      historyChanged(threadId);
+      for (const [key, entry] of completedMessages) if (entry.threadId === threadId && entry.message.source !== "native-goal") completedMessages.delete(key);
+      schedulePersist();
+    },
+    completeSession: (session, append = false) => {
+      if (!session) return session;
+      const currentStatus = statuses.get(session.threadId);
+      const visible = session.messages.filter(message => !(currentStatus?.active
+        && message.role === "assistant" && message.turnId === currentStatus.turnId
+        && !messageTimes.has(itemKey(session.threadId, message.itemId))));
+      const messages = visible.map(message => {
+        const createdAt = messageTimes.get(itemKey(session.threadId, message.role === "user" && message.submissionId ? `submission:${message.submissionId}` : message.itemId));
+        const complete = completedMessages.get(itemKey(session.threadId, message.itemId));
+        if (complete && message.text.length < complete.message.text.length) return { ...message, ...complete.message };
+        if (complete && !currentStatus?.active) {
+          completedMessages.delete(itemKey(session.threadId, message.itemId));
+          schedulePersist();
+        }
+        return createdAt ? { ...message, createdAt, serverTimestamp: true } : message;
+      });
+      if (!append || !completedMessages.size) return { ...session, messages };
+      const byItem = new Set(visible.map(message => message.itemId || message.id));
+      const turns = new Set(messages.map(message => message.turnId));
+      for (const entry of completedMessages.values()) {
+        if (entry.threadId !== session.threadId || byItem.has(entry.message.itemId || entry.message.id)) continue;
+        // Do not resurrect replies removed by editing/reverting an existing turn.
+        const { turnId, source } = entry.message;
+        if (source !== "native-goal" && !turns.has(turnId) && currentStatus?.turnId !== turnId) continue;
+        messages.push(entry.message);
+        turns.add(turnId);
+      }
+      return { ...session, messages };
+    },
+  };
+
+  return { statuses, completedMessages, history, historyChanged, messageTimes, eventEpoch, schedulePersist, close };
+}

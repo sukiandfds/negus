@@ -1,5 +1,5 @@
 import { isOccupied } from "../../../shared/api/occupation.ts";
-import { optimisticMessageId } from "../../../../../windows/server/message-identity.mjs";
+import { optimisticMessageId } from "../../../../../windows/server/conversations/message-identity.mjs";
 import type { MediaFile } from "../../../shared/model/media";
 import type { FollowUpQueueItem } from "../model/followUpQueue";
 import type { ContentBlock, SessionMessage } from "../model/types";

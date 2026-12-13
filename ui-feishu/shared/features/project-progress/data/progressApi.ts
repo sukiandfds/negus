@@ -1,53 +1,37 @@
 import { fetchJson } from "../../../shared/api/http";
+import type { ProjectEntry, EntryUpdate } from "../../project-entries/types";
 
-export interface ProgressUpdate {
-  at: string;
-  status: string;
-  statusLabel: string;
-  change: string;
-  entryId?: string;
-  title?: string;
-  category?: string;
-  level?: string | null;
-}
-
-export interface ProgressEntry {
-  id: string;
-  type: string;
-  category: string;
-  title: string;
-  summary: string;
+interface ProgressEntry extends Omit<ProjectEntry, "typeLabel" | "priority" | "updates"> {
   level: string | null;
-  status: string;
-  statusLabel: string;
-  updatedAt: string;
-  updateSummary: string;
-  userQuote: string;
-  initialAnalysis: string;
-  concreteContent: string;
-  expectedEffect: string;
-  relatedItems: string[];
-  sourcePath: string;
-  updates: ProgressUpdate[];
-  evidence: string[];
-  sourceStatus: string;
+  updates: EntryUpdate[];
 }
 
-export interface ProgressCategory {
-  name: string;
-  entries: ProgressEntry[];
-}
-
-export interface ProjectProgressDocument {
+interface ProgressResponse {
   project: string;
-  markdown: string;
   updatedAt: string;
-  source: string;
+  entries: ProgressEntry[];
   plan: ProgressEntry[];
   inProgress: ProgressEntry[];
-  categories: ProgressCategory[];
-  entries: ProgressEntry[];
-  logs: ProgressUpdate[];
+  categories: { name: string; entries: ProgressEntry[] }[];
+  logs: EntryUpdate[];
 }
 
-export const fetchProjectProgress = (signal?: AbortSignal) => fetchJson<ProjectProgressDocument>("/api/project-progress", signal);
+const toEntry = (entry: ProgressEntry): ProjectEntry => ({
+  ...entry,
+  priority: entry.level,
+  typeLabel: entry.type,
+});
+
+export async function fetchProjectProgress(projectId: string, signal?: AbortSignal) {
+  const data = await fetchJson<ProgressResponse>("/api/project-progress?projectId=" + encodeURIComponent(projectId), signal);
+  return {
+    ...data,
+    entries: data.entries.map(toEntry),
+    plan: data.plan.map(toEntry),
+    inProgress: data.inProgress.map(toEntry),
+    categories: data.categories.map(category => ({ ...category, entries: category.entries.map(toEntry) })),
+    logs: data.logs.map(log => ({ ...log, userImpact: log.title })),
+  };
+}
+
+export type ProjectProgressDocument = Awaited<ReturnType<typeof fetchProjectProgress>>;

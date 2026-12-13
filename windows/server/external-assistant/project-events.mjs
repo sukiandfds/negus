@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 
 // Project-owned audit records hold references, never bearer links or raw tool arguments.
-export function projectEvents(projectRoot) {
+export function projectEvents(projectRoot, usage) {
   const dir = path.join(projectRoot, 'runtime', 'project-activity');
   const file = project => path.join(dir, createHash('sha256').update(project).digest('hex') + '.jsonl');
   let pending = Promise.resolve();
@@ -25,13 +25,20 @@ export function projectEvents(projectRoot) {
     snapshots.set(project,{revision,rows});
     return rows;
   }
+  function currentState(event) {
+    if (!['accepted', 'pending', 'queued', 'running'].includes(event.state)) return event;
+    const state = usage?.stateFor?.(event.callId);
+    return state && state !== event.state && state !== 'started'
+      ? { ...event, initialState: event.state, state } : event;
+  }
   return {
-    history,
+    history, currentState,
     append(project, { callId = randomUUID(), tool, state, objectId, approval, modelChange, actor = '00' }) {
       const row = { id: randomUUID(), project, actor, callId, tool, state, at: new Date().toISOString(), ...(objectId ? {objectId} : {}),...(approval ? {approval} : {}), ...(modelChange ? {modelChange} : {}) };
       const op = pending.then(async () => {
         await mkdir(dir, { recursive: true, mode: 0o700 });
         await appendFile(file(project), JSON.stringify(row)+'\n', { mode: 0o600 });
+        if (tool === 'task_result') usage?.settle(callId, state);
         return row;
       });
       pending = op.catch(() => {});
@@ -41,7 +48,7 @@ export function projectEvents(projectRoot) {
       const rows=await history(project);
       const index = after ? rows.findIndex(r => r.id === after) : -1;
       if (after && index < 0) throw Error('活动游标无效');
-      const events = rows.slice(index + 1, index + 1 + limit);
+      const events = rows.slice(index + 1, index + 1 + limit).map(currentState);
       return { events, next: events.at(-1)?.id || after || null };
     },
   };

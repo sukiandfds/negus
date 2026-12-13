@@ -26,5 +26,5 @@
       "vite/client": ["node_modules/vite/client.d.ts"]
     }
   },
-  "include": ["src", "shared"]
+  "include": ["src", "shared", "../negus-plugins/*/frontend/**/*.tsx"]
 }

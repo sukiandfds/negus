@@ -87,10 +87,6 @@ export const channelProviderId = (entry: { id: string; modelKey?: string }) => {
   return `ccswitch_${entry.id}`;
 };
 
-export const groupModels = (models: CodexModel[], providerId: string) => (
-  models.filter((entry) => entry.available !== false && providerIdOf(entry) === providerId)
-);
-
 export const chooseEffort = (entry: CodexModel | undefined, preferred = "") => {
   const options = entry?.supportedReasoningEfforts.map((item) => item.reasoningEffort) || [];
   if (preferred && options.includes(preferred)) return preferred;

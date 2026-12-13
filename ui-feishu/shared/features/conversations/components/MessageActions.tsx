@@ -1,3 +1,4 @@
+import { copyWithFallback } from "../../../shared/api/clipboard";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Check, Copy, Edit3, GitBranch, ListChecks, RefreshCw, Quote } from "lucide-react";
 import { AgentMessageShareControl } from "../../agent-sharing/components/AgentMessageShareControl";
@@ -26,23 +27,6 @@ interface MessageActionsProps {
   groupShare?: { roomId: string; agentId: string };
   messageId?: string;
 }
-
-export const copyWithFallback = async (text: string) => {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-  const input = document.createElement("textarea");
-  input.value = text;
-  input.setAttribute("readonly", "true");
-  input.style.position = "fixed";
-  input.style.opacity = "0";
-  document.body.appendChild(input);
-  input.select();
-  const copied = document.execCommand("copy");
-  input.remove();
-  if (!copied) throw new Error("clipboard unavailable");
-};
 
 export function MessageActions({ children, onSelect, selectDisabled = false, onQuote, quoteDisabled = false, text, forkable = false, forkDisabled = false, forking = false, onFork, editable = false, editDisabled = false, editing = false, onEdit, retryable = false, retrying = false, onRetry, shareable = false, threadId = "", groupShare, messageId = "" }: MessageActionsProps) {
   const [copied, setCopied] = useState(false);

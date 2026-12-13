@@ -5,12 +5,18 @@ import net from "node:net";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash, randomUUID, randomBytes } from "node:crypto";
-import { root, sourceRoot, runtime, readJson, writeJson, http, delay, run } from "./negus-service-common.mjs";
-import { validateBuild } from "./negus-frontend.mjs";
+import { root, sourceRoot, runtime, readJson, writeJson, http, delay } from "./negus-service-common.mjs";
+import { buildFrontend, validateBuild } from "./negus-frontend.mjs";
+import { withSourceSnapshot } from "./negus-reviewed-source.mjs";
 const exec = promisify(execFile);
 export const releaseStateFile = path.join(runtime, "negus-release-state.json");
 export const releasesRoot = path.join(runtime, "releases");
-const codePaths = ["windows/server", "windows/scripts", "scripts", "ui-feishu/server", "ui-feishu/kernel", "ui-feishu/shared/features/conversations/model/providerSwitchText.js"];
+const codePaths = [
+  "windows/server", "windows/scripts", "scripts", "ui-feishu/package.json",
+  "ui-feishu/shared/features/conversations/model/providerSwitchText.js",
+  "ui-feishu/shared/features/execution/model/notices.js",
+  "ui-feishu/shared/features/intelligence-efficiency/data/intelligenceEfficiencyApi.mjs",
+];
 const digestTree = async (directory) => {
   const hash = createHash("sha256");
   const walk = async (relative = "") => {
@@ -34,9 +40,14 @@ export const verifyRelease = async (release) => {
   if (!release?.directory || !path.resolve(release.directory).startsWith(releasesRoot + path.sep)) throw new Error("Invalid release directory.");
   const manifest = await readJson(path.join(release.directory, "release.json"));
   if (!manifest?.verifiedAt || manifest.digest !== await digestTree(release.directory)) throw new Error("Release missing verification or changed since verification.");
-  if (release.entryScript !== path.join(release.directory, "windows/scripts/remote-room-demo.mjs")) throw new Error("Invalid release entry.");
-  if (release.loaderScript && release.loaderScript !== path.join(release.directory, "ui-feishu/server/register.mjs")) throw new Error("Invalid release loader.");
-  if (release.loaderScript) await fs.access(release.loaderScript);
+  const legacy = release.entryScript === path.join(release.directory, "windows/scripts/remote-room-demo.mjs");
+  if (legacy) {
+    const loader = path.join(release.directory, "ui-feishu/server/register.mjs");
+    if (release.loaderScript !== loader || manifest.loaderScript !== loader) throw new Error("Invalid release loader.");
+    await fs.access(loader);
+  } else if (release.loaderScript || release.entryScript !== path.join(release.directory, "windows/server/main.mjs")) {
+    throw new Error("Invalid release entry.");
+  }
   await validateBuild(path.join(release.directory, "ui-feishu/dist"));
   return manifest;
 };
@@ -60,10 +71,11 @@ export const smokeRelease = async (release, inputRoot = sourceRoot) => {
     await fs.mkdir(path.join(directory, "codex"), { recursive: true });
     await fs.mkdir(path.join(directory, "sessions"), { recursive: true });
     const port = await freePort(), token = randomBytes(24).toString("hex");
-    child = spawn(process.execPath, [...(release.loaderScript ? ["--import", release.loaderScript] : []), release.entryScript, "--project-root", directory, "--port", String(port),
+    const imports = release.loaderScript ? ["--import", release.loaderScript] : [];
+    child = spawn(process.execPath, [...imports, release.entryScript, "--project-root", directory, "--port", String(port),
       "--web-root", path.join(release.directory, "ui-feishu/dist"), "--token", token], {
       cwd: directory, stdio: ["ignore", log.fd, log.fd],
-      env: { ...process.env, NEGUS_INSTALL_ROOT: root, NEGUS_UI_STATE_ROOT: path.join(directory, "runtime/ui-feishu"), CODEX_HOME: path.join(directory, "codex"), CODEX_SESSION_DIR: path.join(directory, "sessions") },
+      env: { ...process.env, NEGUS_INSTALL_ROOT: directory, NEGUS_UI_STATE_ROOT: path.join(directory, "runtime/ui-feishu"), CODEX_HOME: path.join(directory, "codex"), CODEX_SESSION_DIR: path.join(directory, "sessions") },
     });
     child.once("exit", () => { exited = true; });
     child.once("error", () => { exited = true; });
@@ -94,20 +106,23 @@ export const smokeRelease = async (release, inputRoot = sourceRoot) => {
 export const snapshotRelease = async ({ revision, build = false, fixedRoot, source } = {}) => {
   // Explicit full rebuild also establishes a trustworthy baseline for older installations.
   if (build && !fixedRoot) {
-    await fs.mkdir(runtime,{recursive:true});
-    const dir=await fs.mkdtemp(path.join(runtime,'release-src-'));
-    try {
-      const {sourceInventory,copyDependencies}=await import('./negus-reviewed-source.mjs');
-      const inventory=await sourceInventory(dir);
-      await copyDependencies(dir);
-      return await snapshotRelease({revision,build,fixedRoot:dir,source:inventory});
-    } finally {await fs.rm(dir,{recursive:true,force:true});}
+    return withSourceSnapshot((dir, inventory) =>
+      snapshotRelease({ revision, build, fixedRoot: dir, source: inventory }));
   }
   const inputRoot=fixedRoot || sourceRoot;
   await fs.mkdir(releasesRoot, { recursive: true });
   const id = Date.now() + "-" + randomUUID().slice(0, 8);
   const directory = path.join(releasesRoot, id);
   await fs.mkdir(directory);
+  try {
+    return await assembleRelease({ directory, id, revision, inputRoot, build, source });
+  } catch (error) {
+    await fs.rm(directory, { recursive: true, force: true });
+    throw error;
+  }
+};
+
+async function assembleRelease({ directory, id, revision, inputRoot, build, source }) {
   if (revision) {
     const git = process.env.NEGUS_GIT_BIN || "git";
     const { stdout } = await exec(git, ["rev-parse", "--verify", revision + "^{commit}"], { cwd: sourceRoot });
@@ -120,19 +135,22 @@ export const snapshotRelease = async ({ revision, build = false, fixedRoot, sour
     await fs.rm(archive);
     revision = sha;
   } else {
+    const plugins = path.join(inputRoot, 'negus-plugins');
+    if (await fs.stat(plugins).catch(error => { if (error.code !== 'ENOENT') throw error; })) {
+      await fs.cp(plugins, path.join(directory, 'negus-plugins'), { recursive: true });
+    }
     for (const relative of codePaths) await fs.cp(path.join(inputRoot, relative), path.join(directory, relative), { recursive: true, verbatimSymlinks: true });
     await fs.copyFile(path.join(inputRoot, "package.json"), path.join(directory, "package.json"));
   }
   await fs.cp(path.join(inputRoot, "node_modules"), path.join(directory, "node_modules"), { recursive: true, verbatimSymlinks: true });
   const webRoot = path.join(directory, "ui-feishu/dist");
   if (build) {
-    await run(process.execPath, [path.join(inputRoot, "ui-feishu/node_modules/typescript/bin/tsc"), "-b"], { cwd: path.join(inputRoot, "ui-feishu") });
-    await run(process.execPath, [path.join(inputRoot, "ui-feishu/node_modules/vite/bin/vite.js"), "build", "--config", "vite.config.ts", "--outDir", webRoot, "--emptyOutDir"], { cwd: path.join(inputRoot, "ui-feishu") });
+    await buildFrontend(inputRoot, webRoot);
   } else {
     await fs.cp(path.join(inputRoot, "ui-feishu/dist"), webRoot, { recursive: true, verbatimSymlinks: true });
+    await validateBuild(webRoot);
   }
-  await validateBuild(webRoot);
-  const release = { id, directory, entryScript: path.join(directory, "windows/scripts/remote-room-demo.mjs"), loaderScript: path.join(directory, "ui-feishu/server/register.mjs") };
+  const release = { id, directory, entryScript: path.join(directory, "windows/server/main.mjs") };
   await smokeRelease(release,inputRoot);
   await writeJson(path.join(directory, "release.json"), { ...release, source, revision: revision || "working-copy", verifiedAt: new Date().toISOString(), digest: await digestTree(directory) });
   return release;

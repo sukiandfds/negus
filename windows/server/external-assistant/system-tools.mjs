@@ -1,0 +1,152 @@
+import { providerModel } from './model-tools.mjs';
+import { publicSource } from './public-source.mjs';
+import { z } from 'zod';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { readIntelligenceEfficiency } from '../../../ui-feishu/shared/features/intelligence-efficiency/data/intelligenceEfficiencyApi.mjs';
+import { helperPath } from '../computer-control/runtime.mjs';
+import { readJsonFile } from '../persistence/json-file.mjs';
+import { saveModelDefaults } from '../models/model-channels.mjs';
+import { invoke } from './invoke.mjs';
+import { denied } from './access.mjs';
+
+const exec = promisify(execFile);
+const primary = (p,root) => {
+  if (p.kind!=='personal' || path.resolve(p.root)!==path.resolve(root)) throw denied();
+};
+
+export function registerSystemTools({ deps, register, id, select, workError }) {
+  const { projectRoot, events, device, modelProviders, modelDefaults, channelRoutes, imageRoutes, conversationRoutes } = deps;
+  const admin = (name,description,schema,run,write=false) => register(name,description,schema,(a,p,_,ctx)=>{
+    primary(p,projectRoot);
+    return run(a,p,ctx);
+  },false,write);
+  register('public_source_read','读取公开 HTTPS 文本，使用无查询参数的公开页面地址',{publicRef:z.url().max(2048)},publicSource);
+  register('system_status','查看服务和页面运行状态',{},async()=>({
+    device:select(device,['name','startedAt']),health:'ready',version:await deps.readWebVersion(),
+  }));
+  admin('web_update','通知已连接网页检查最新版，沿用网页空闲刷新规则',{},async()=>{
+    const {buildId}=await deps.readWebVersion();
+    return {buildId,state:'accepted'};
+  },true);
+  register('thread_residency','查看本项目已载入内存的对话',{},async(_,p)=>{
+    const allowed = new Set(p.conversations.map(c=>c.threadId));
+    return {threadIds:(await deps.readLoadedThreads()).filter(id=>allowed.has(id))};
+  });
+  register('events_read','从上次游标继续读取项目活动',{after:id.optional(),limit:z.int().min(1).max(100).default(50)},
+    (a,p)=>events.list(p.projectId,a.after,a.limit));
+  register('diagnostics_list','查看项目调用异常和任务失败',{after:id.optional()},async(a,p)=>{
+    const page=await events.list(p.projectId,a.after);
+    return {next:page.next,entries:page.events.filter(e=>['denied','failed','interrupted'].includes(e.state))};
+  });
+  register('model_benchmark_list','读取 Codex Radar 公开评分、时间和成本',{},readIntelligenceEfficiency);
+  admin('model_defaults_set','选择已配置渠道中的默认模型',{modelProviderId:id,model:id,effort:id.optional()},
+    a=>saveModelDefaults(modelProviders,modelDefaults,{
+      providerId:a.modelProviderId,model:providerModel(a),effort:a.effort,
+    }),true);
+  admin('channel_probe','从已有供应商刷新模型目录',{modelProviderId:id},async a=>{
+    const result=await modelProviders.refreshProviderModels(a.modelProviderId);
+    return {modelProviderId:a.modelProviderId,count:result.count};
+  },true);
+  const channel = '/api/model-channels';
+  const sharedId = id.regex(/^ccswitch_.+/);
+  admin('channel_catalog_refresh','刷新指定或全部已连接渠道的模型目录',{modelProviderId:id.optional()},async a=>{
+    const {results}=await invoke(channelRoutes,channel+'/catalog',{body:{action:'refresh',providerId:a.modelProviderId}});
+    return {results:results.map(row=>({
+      ...select(row,['id','name','owner','count','protected']),failed:!!row.error,
+    }))};
+  },true);
+  for (const action of ['discover','test']) {
+    admin('channel_'+action,action==='test'?'用已有渠道测试模型回复':'查询已有渠道可用的模型及推理强度',
+      {modelProviderId:sharedId,...(action==='test' && {model:id})},async a=>{
+        const entries=await modelProviders.sharedConfig.list(undefined,{force:true});
+        const entry=entries.find(e=>'ccswitch_'+e.id===a.modelProviderId);
+        if (!entry?.configured) throw workError('请选择已配置的共享渠道');
+        return invoke(channelRoutes,channel,{body:{action,id:entry.id,baseUrl:entry.baseUrl,keyMode:'keep',model:a.model}});
+      },true);
+  }
+  admin('channel_model_set','按 channel_list 中的版本修改渠道默认模型',
+    {modelProviderId:sharedId,version:id,model:id},a=>invoke(channelRoutes,channel,{
+      body:{action:'saveDefaultModel',id:a.modelProviderId.slice(9),model:a.model,expectedVersion:a.version},
+    }),true);
+  admin('channel_label_set','按 channel_list 中的版本仅修改非在用共享渠道的名称',{
+    modelProviderId:id,version:id,label:z.string().trim().min(1).max(160),
+  },a=>invoke(channelRoutes,channel,{body:{action:'rename',id:a.modelProviderId.replace(/^ccswitch_/u,''),
+    name:a.label,expectedVersion:a.version}}),true);
+
+  for (const [kind,resource] of [['skill','skills'],['experiment','experiments']]) {
+    const route='/api/codex/'+resource;
+    const schema={provider:id.optional()};
+    const list=a=>invoke(conversationRoutes,route,{query:{provider:a.provider,refresh:a.refresh?'1':undefined}});
+    const visible=rows=>rows.items.map(row=>select(row,['name','description','displayName','enabled','stage']));
+    admin('codex_'+kind+'_list',kind==='skill'?'列出原生技能':'列出原生 Beta 功能',{...schema,refresh:z.boolean().optional()},async a=>{
+      const rows=await list(a);
+      return {items:visible(rows),errors:rows.errors};
+    });
+    admin('codex_'+kind+'_set',kind==='skill'?'按唯一名称启停技能':'启停原生 Beta 功能',
+      {...schema,name:id,enabled:z.boolean()},async a=>{
+        const matches=(await list(a)).items.filter(r=>r.name===a.name);
+        if (matches.length!==1) throw workError('请指定目录内唯一名称');
+        const body={name:a.name,enabled:a.enabled,...(kind==='skill' && {path:matches[0].path})};
+        const rows=await invoke(conversationRoutes,route,{query:{provider:a.provider},body});
+        return {item:visible(rows).find(r=>r.name===a.name)};
+      },true);
+  }
+  const imageSettings='/api/settings/image-generation';
+  const imageList=data=>({revision:data.revision,defaultId:data.defaultId,
+    configurations:data.configurations.map(item=>select(item,['id','name','model','hasGroupKey','hasUserKey']))});
+  admin('image_config_list','读取图片模型配置与默认项',{},async()=>imageList(await invoke(imageRoutes,imageSettings)));
+  admin('image_config_select','选择已有图片供应商',{id,revision:id},async a=>imageList(
+    await invoke(imageRoutes,imageSettings,{body:{action:'default',id:a.id,revision:a.revision}})),true);
+  admin('image_config_update','修改已有图片配置的名称和模型',{id,revision:id,name:id.optional(),model:id.optional()},async a=>{
+    if (!a.name && !a.model) throw workError('请填写名称或模型');
+    return imageList(await invoke(imageRoutes,imageSettings,{body:{
+      action:'save',id:a.id,revision:a.revision,name:a.name,model:a.model,
+    }}));
+  },true);
+  admin('image_config_probe','用已配置的连接查询图片模型或测试出图',{id,mode:z.enum(['discover','test'])},
+    a=>invoke(imageRoutes,imageSettings,{body:{action:a.mode,id:a.id,groupKeyMode:'keep'}}),true);
+  const { connection } = deps;
+  admin('connection_status','读取 Cloudflare 连接状态',{},()=>connection.status());
+  admin('connection_test','测试已连接的 Cloudflare 账号',{},async()=>{
+    const {tools}=await connection.tools();
+    return {ok:true,toolCount:tools.length};
+  },true);
+  admin('cloud_resource_list','只读列举已连接账户的指定资源',{kind:z.enum(['accounts','workers','d1','kv','r2'])},async a=>{
+    if (!(await connection.status()).connected) return {connected:false,resources:[]};
+    const names={accounts:'accounts_list',workers:'workers_list',d1:'d1_databases_list',kv:'kv_namespaces_list',r2:'r2_buckets_list'};
+    const name=names[a.kind];
+    if (!(await connection.tools()).tools.some(t=>t.name===name)) throw workError('已连接的云服务没有提供该只读列表');
+    const response=await connection.call({name,arguments:{}});
+    if (response.isError) throw workError('云资源读取失败');
+    const payload=response.structuredContent || JSON.parse(response.content[0].text);
+    const rows=Array.isArray(payload)?payload:payload.result || payload[a.kind];
+    if (!Array.isArray(rows)) throw workError('服务未返回资源列表');
+    return {connected:true,resources:rows.map(v=>select(v,['id','name','title','created_on','modified_on']))};
+  });
+  admin('computer_capabilities','检查本机自动化组件与权限，按需读取',{},async()=>{
+    if (!existsSync(helperPath)) return {installed:false};
+    const {stdout}=await exec(helperPath,['permissions'],{timeout:4000});
+    return {installed:true,permissions:JSON.parse(stdout)};
+  });
+  admin('ingress_status','读取本实例公网入口和连接进程状态',{},async()=>{
+    const state=await readJsonFile(path.join(projectRoot,'runtime/negus-tunnel.json'),{});
+    let running=false;
+    if (Number.isSafeInteger(state.pid) && state.pid>1) {
+      try { process.kill(state.pid,0);running=true; } catch {}
+    }
+    return {configured:!!state.hostname,running};
+  });
+  register('repository_get','查看授权项目工作区的分支和最近提交',{limit:z.int().min(1).max(50).default(10)},async(a,p)=>{
+    if (!p.root || p.employeeId || !existsSync(path.join(p.root,'.git'))) return {repository:false};
+    const git=async args=>(await exec('git',['--no-pager','-C',p.root,...args],{timeout:5000})).stdout.trim();
+    const branch=await git(['branch','--show-current']);
+    const log=await git(['log','--no-show-signature','-n',String(a.limit),'--format=%H%x09%aI%x09%s']);
+    return {repository:true,branch,commits:log.split('\n').filter(Boolean).map(line=>{
+      const [revision,date,...title]=line.split('\t');
+      return {revision,date,title:title.join(' ')};
+    })};
+  });
+}

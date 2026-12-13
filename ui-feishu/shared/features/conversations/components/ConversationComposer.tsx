@@ -1,8 +1,8 @@
-import { contentPreview } from "../../../../../windows/server/content-preview.mjs";
-import { toolOptions, useNativeSkills } from "./toolOptions";
-import { MessageInput } from "./MessageInput";
+import { useCommandMenu } from "./useCommandMenu";
+import { contentPreview } from "../../../../../windows/server/conversations/content-preview.mjs";
+import { MessageAction, MessageInput } from "./MessageInput";
 import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
-import { ListEnd, Send, Sparkles, Square } from "lucide-react";
+import { ListEnd } from "lucide-react";
 import { AttachmentButton, AttachmentPreviews } from "../../attachments/components/AttachmentDraft";
 import { useAttachmentDraft } from "../../attachments/hooks/useAttachmentDraft";
 import { ContextControl } from "../../context-management/components/ContextControl";
@@ -17,32 +17,11 @@ import { heartbeatAssistantText, parseHeartbeatUser } from "../rendering/heartbe
 import { GoalConfirmation } from "../../goals/components/GoalConfirmation";
 import { GoalControl } from "../../goals/components/GoalControl";
 import { goalElapsedSeconds, type EditableGoalStatus, type ThreadGoal } from "../../goals/model/types";
-import { goalCapabilityOptions } from "../../goals/model/capability";
-import { SlashCommandMenu, type SlashCommandOption } from "./SlashCommandMenu";
 import { QuoteDraft, type MessageQuote } from "./QuoteDraft";
 import { MessageEditingBar } from "./MessageEditingBar";
-import { useDismissibleLayer } from "../../../shared/hooks/useDismissibleLayer";
 import styles from "./ConversationComposer.module.css";
 
 const visibleMessageText = (message: SessionMessage) => parseHeartbeatUser(message.text)?.instructions ?? heartbeatAssistantText(message.text) ?? message.text;
-
-interface SlashState { start: number; end: number; query: string; replaceDraft?: boolean }
-
-const slashCommands: SlashCommandOption[] = [
-  { id: "compact", command: "/compact", group: "会话", label: "压缩上下文", detail: "整理当前对话上下文" },
-  { id: "stop", command: "/stop", group: "会话", label: "停止任务", detail: "停止当前正在运行的任务" },
-  { id: "review", command: "/review", group: "Codex", label: "审查当前项目", detail: "调用原生 Codex reviewer" },
-  ...goalCapabilityOptions,
-  ...toolOptions,
-];
-
-const findSlash = (value: string, caret: number): SlashState | null => {
-  const beforeCaret = value.slice(0, caret);
-  const match = beforeCaret.match(/^\s*\/([^\s/]*)$/u);
-  if (!match) return null;
-  const start = beforeCaret.search(/\//u);
-  return start >= 0 ? { start, end: caret, query: match[1] || "" } : null;
-};
 
 export interface ConversationComposerHandle {
   quoteMessage: (message: SessionMessage) => void;
@@ -111,9 +90,6 @@ export function ConversationComposer({
   const [queueNext, setQueueNext] = useState(false);
   const [quote, setQuote] = useState<MessageQuote | null>(null);
   const [goalConfirmation, setGoalConfirmation] = useState(false);
-  const [slash, setSlash] = useState<SlashState | null>(null);
-  const [activeSlash, setActiveSlash] = useState(0);
-  const [collapsedSlashGroups, setCollapsedSlashGroups] = useState<Record<string, boolean>>({});
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const promptId = useId();
   const submittingRef = useRef(false);
@@ -128,6 +104,8 @@ export function ConversationComposer({
     "file" in block && block.file ? [block.file] : []
   )) || [];
   const hasContent = Boolean(text.trim() || draft.attachments.length || inheritedAttachments.length);
+  const skillProvider = shownModel.includes('::') ? shownModel.split('::')[0] : models.find(m => m.model === shownModel)?.modelProviderId;
+  const commands = useCommandMenu({ text, setText, textareaRef, onInterrupt, disabled: inputDisabled, provider: skillProvider });
   useImperativeHandle(ref, () => ({
     hasDraft: () => Boolean(editing || hasContent || quote || submittingRef.current || draft.uploading),
     insertForward: value => {
@@ -142,8 +120,9 @@ export function ConversationComposer({
     quoteMessage: message => {
       if (!selected || archived) return;
       onCancelEdit();
-      setQuote({ id: message.id, preview: visibleMessageText(message) === message.text ? contentPreview(message) : contentPreview({text: visibleMessageText(message)}), authorName: message.authorName || (message.role === "user" ? "我" : "助手"),
-        text: visibleMessageText(message) || message.blocks?.map(block => "file" in block && block.file ? block.file.name : `[${block.type}]`).join(" ") || "附件" });
+      const visible = visibleMessageText(message);
+      setQuote({ id: message.id, preview: contentPreview(visible === message.text ? message : { text: visible }), authorName: message.authorName || (message.role === "user" ? "我" : "助手"),
+        text: visible || message.blocks?.map(block => "file" in block && block.file ? block.file.name : `[${block.type}]`).join(" ") || "附件" });
       requestAnimationFrame(() => textareaRef.current?.focus({ preventScroll: true }));
     },
     editQueuedMessage: async (item, remove) => {
@@ -158,7 +137,7 @@ export function ConversationComposer({
       setText(item.text);
       setQuote(null);
       draft.restoreFiles(item.attachments);
-      setSlash(null);
+      commands.close();
       try {
         if (!await remove(item.id)) {
           setText("");
@@ -174,72 +153,14 @@ export function ConversationComposer({
       }
     },
   }));
-  const skillProvider = shownModel.includes('::') ? shownModel.split('::')[0] : models.find(m => m.model === shownModel)?.modelProviderId;
-  const skills = useNativeSkills(Boolean(slash), skillProvider);
-  const slashOptions = slash
-    ? [...slashCommands, ...skills].filter((option) => option.command.slice(1).toLocaleLowerCase().startsWith(slash.query.toLocaleLowerCase()))
-    : [];
-  const visibleSlashOptions = slashOptions.filter((option) => !collapsedSlashGroups[option.group]);
-
-  const updateSlash = (value: string, caret: number) => {
-    setSlash(findSlash(value, caret));
-    setActiveSlash(0);
-  };
-
-  const insertSlashCommand = (option: SlashCommandOption) => {
-    if (!slash) return;
-    if (option.id === "stop") {
-      setSlash(null);
-      void onInterrupt();
-      return;
-    }
-    const next = slash.replaceDraft
-      ? `${option.command} ${text.trim()}`
-      : `${text.slice(0, slash.start)}${option.command} ${text.slice(slash.end)}`;
-    const caret = slash.replaceDraft ? next.length : slash.start + option.command.length + 1;
-    setText(next);
-    setSlash(null);
-    requestAnimationFrame(() => {
-      textareaRef.current?.focus();
-      textareaRef.current?.setSelectionRange(caret, caret);
-    });
-  };
-
-  const toggleSlashGroup = (group: string) => {
-    setCollapsedSlashGroups((current) => ({ ...current, [group]: !current[group] }));
-    setActiveSlash(0);
-  };
-
-  const openSlashMenu = () => {
-    if (slash) {
-      setSlash(null);
-      return;
-    }
-    const textarea = textareaRef.current;
-    const caret = textarea?.selectionStart ?? text.length;
-    const hasDraft = Boolean(text.trim());
-    setSlash({ start: hasDraft ? 0 : caret, end: hasDraft ? text.length : caret, query: "", replaceDraft: hasDraft });
-    setActiveSlash(0);
-  };
-
-  useDismissibleLayer({
-    active: Boolean(slash),
-    onDismiss: () => setSlash(null),
-    isInside: target => target instanceof Element && Boolean(target.closest("[data-skill-panel]")),
-  });
-
   useEffect(() => {
     if (!editingMessage) return;
     setText(visibleMessageText(editingMessage));
     setQuote(null);
-    setSlash(null);
+    commands.close();
     draft.clear();
     requestAnimationFrame(() => textareaRef.current?.focus());
   }, [draft.clear, editingMessage?.id]);
-
-  useEffect(() => {
-    if (activeSlash >= visibleSlashOptions.length) setActiveSlash(0);
-  }, [activeSlash, visibleSlashOptions.length]);
 
   const submit = async (confirmedGoal = false) => {
     const disabled = inputDisabled || !hasContent;
@@ -253,12 +174,18 @@ export function ConversationComposer({
     submittingRef.current = true;
     const submittedText = text;
     const submittedQuote = quote;
+    let uploaded: MediaFile[] = [];
+    const restoreDraft = () => {
+      if (uploaded.length) draft.restoreFiles(uploaded);
+      setText(current => current || submittedText);
+      setQuote(current => current || submittedQuote);
+    };
     const messageText = quote ? `${[`引用 ${quote.authorName}：`, quote.text].join("\n").split(/\r?\n/u).map(line => `> ${line}`).join("\n")}\n\n${submittedText}` : submittedText;
     if (!editing && !quote && !draft.attachments.length && !inheritedAttachments.length) {
       const command = submittedText.trim().toLocaleLowerCase();
       if (command === "/compact" || command === "/stop" || command === "/review") {
         setText("");
-        setSlash(null);
+        commands.close();
         try {
           const accepted = command === "/compact"
             ? await onCompactContext()
@@ -272,7 +199,6 @@ export function ConversationComposer({
         return;
       }
     }
-    let uploaded: MediaFile[] = [];
     try {
       const preparedThread = !goalMatch && onPrepareSend ? await onPrepareSend(sendToQueue) : undefined;
       if (preparedThread === false) return;
@@ -283,7 +209,7 @@ export function ConversationComposer({
         return accepted;
       };
       setText("");
-      setSlash(null);
+      commands.close();
       if (!editing && !goalMatch && draft.attachments.length) {
         const transfer = draft.prepareMessageAttachments();
         setSendingDraft(true);
@@ -298,11 +224,7 @@ export function ConversationComposer({
         } finally {
           transfer.dispose();
         }
-        if (!accepted) {
-          if (uploaded.length) draft.restoreFiles(uploaded);
-          setText(current => current || submittedText);
-          setQuote(current => current || submittedQuote);
-        }
+        if (!accepted) restoreDraft();
         return;
       }
       uploaded = draft.attachments.length ? await draft.uploadAll() : [];
@@ -316,27 +238,18 @@ export function ConversationComposer({
           ? await onSetGoal(goalMatch[1]?.trim() || "", submittedAttachments)
           : await onChangeGoalStatus("active"))
         : await send(submittedAttachments);
-      if (!accepted) {
-        setQuote(current => current || submittedQuote);
-        if (uploaded.length) draft.restoreFiles(uploaded);
-        setText((current) => current || submittedText);
-      }
+      if (!accepted) restoreDraft();
     } catch {
-      setQuote(current => current || submittedQuote);
-      if (uploaded.length) draft.restoreFiles(uploaded);
-      setText((current) => current || submittedText);
+      restoreDraft();
     } finally {
       setSendingDraft(false);
       submittingRef.current = false;
     }
   };
 
-  useEffect(() => {
-    const textarea = textareaRef.current;
-    if (!textarea) return;
-    textarea.style.height = "auto";
-    textarea.style.height = `${textarea.scrollHeight}px`;
-  }, [text]);
+  const stopping = ((status.active && status.phase !== "submitted") || goal?.status === "active") && !hasContent;
+  const actionLabel = draft.uploading ? "取消图片上传" : stopping ? "停止当前任务" : sendLabel;
+  const action = draft.uploading ? draft.cancelUpload : stopping ? onInterrupt : submit;
 
   return (
       <div className={styles.positioner} data-update-blocked={Boolean(text || draft.attachments.length || quote || editing || sendingDraft || draft.uploading || queueing || goalConfirmation) || undefined}>
@@ -359,14 +272,7 @@ export function ConversationComposer({
           draft.addFiles(event.dataTransfer.files);
         }}
       >
-        <SlashCommandMenu
-          options={slashOptions}
-          collapsedGroups={collapsedSlashGroups}
-          activeIndex={activeSlash}
-          onActiveChange={setActiveSlash}
-          onToggleGroup={toggleSlashGroup}
-          onSelect={insertSlashCommand}
-        />
+        {commands.menu}
         {editingMessage ? <MessageEditingBar preview={visibleMessageText(editingMessage) || "附件指令"} onCancel={() => {
           setText("");
           draft.clear();
@@ -392,57 +298,16 @@ export function ConversationComposer({
           disabled={inputDisabled}
           onChange={(event) => {
             setText(event.target.value);
-            updateSlash(event.target.value, event.target.selectionStart);
+            commands.update(event.target.value, event.target.selectionStart);
           }}
           submit={submit} onFiles={draft.addFiles}
-          onClick={(event) => updateSlash(event.currentTarget.value, event.currentTarget.selectionStart)}
-          onKeyDown={(event) => {
-            if (slash && visibleSlashOptions.length) {
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                const direction = event.key === "ArrowDown" ? 1 : -1;
-                setActiveSlash((index) => (index + direction + visibleSlashOptions.length) % visibleSlashOptions.length);
-                return;
-              }
-              if (event.key === "Enter") {
-                const exactCommand = slashOptions.some((option) => option.command.slice(1).toLocaleLowerCase() === slash.query.toLocaleLowerCase());
-                if (exactCommand) {
-                  setSlash(null);
-                } else {
-                  event.preventDefault();
-                  insertSlashCommand(visibleSlashOptions[activeSlash] || visibleSlashOptions[0]);
-                  return;
-                }
-              } else if (event.key === "Tab") {
-                event.preventDefault();
-                insertSlashCommand(visibleSlashOptions[activeSlash] || visibleSlashOptions[0]);
-                return;
-              }
-              if (event.key === "Escape") {
-                event.preventDefault();
-                setSlash(null);
-                return;
-              }
-            }
-          }}
+          onClick={(event) => commands.update(event.currentTarget.value, event.currentTarget.selectionStart)}
+          onKeyDown={commands.onKeyDown}
         />
         <div className={styles.footer}>
           <div className={styles.leadingControls} onPointerDown={() => textareaRef.current?.blur()}>
             <AttachmentButton disabled={inputDisabled} onFiles={draft.addFiles} />
-            <button
-              className={styles.commandButton}
-              type="button"
-              aria-label="打开技能面板"
-              title="打开技能面板"
-              data-skill-panel
-              aria-expanded={Boolean(slash)}
-              aria-haspopup="listbox"
-              onMouseDown={(event) => event.preventDefault()}
-              disabled={inputDisabled}
-              onClick={openSlashMenu}
-            >
-              <Sparkles aria-hidden="true" />
-            </button>
+            {commands.button}
             <button
               className={styles.commandButton}
               type="button"
@@ -475,39 +340,8 @@ export function ConversationComposer({
               onThresholdChange={onAutoCompactThresholdChange}
             />
           </div>
-          {draft.uploading ? (
-            <button
-              className={styles.sendButton}
-              type="button"
-              aria-label="取消图片上传"
-              title="取消图片上传"
-              onClick={draft.cancelUpload}
-            >
-              <Square className={styles.stopIcon} aria-hidden="true" />
-            </button>
-          ) : ((status.active && status.phase !== "submitted") || goal?.status === "active") && !hasContent ? (
-            <button
-              className={styles.sendButton}
-              type="button"
-              aria-label="停止当前任务"
-              title="停止当前任务"
-              disabled={inputDisabled}
-              onClick={() => void onInterrupt()}
-            >
-              <Square className={styles.stopIcon} aria-hidden="true" />
-            </button>
-          ) : (
-            <button
-              className={styles.sendButton}
-              type="button"
-              title={sendLabel}
-              aria-label={sendLabel}
-              disabled={inputDisabled || !hasContent}
-              onClick={() => void submit()}
-            >
-              <Send aria-hidden="true" />
-            </button>
-          )}
+          <MessageAction label={actionLabel} action={action} stop={draft.uploading || stopping}
+            disabled={!draft.uploading && (inputDisabled || (!stopping && !hasContent))} />
         </div>
       </div>
     </div>

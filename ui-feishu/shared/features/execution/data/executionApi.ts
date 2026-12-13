@@ -24,7 +24,9 @@ export type SendMessageAttempt =
 
 interface InterruptResult {
   threadId: string;
-  turnId: string;
+  turnId?: string;
+  pausedGoal?: boolean;
+  goalWarning?: string;
   status: string;
 }
 

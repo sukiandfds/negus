@@ -2,17 +2,20 @@ import { ArrowUpRight, BriefcaseBusiness, ClipboardList, Eye, RefreshCw, Sparkle
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { formatRecordedTimestamp as formatProjectManagementTimestamp } from "../../shared/format/dateTime";
-import { createProjectPageDraft, fetchProjectManagement, fetchProjectManagementEntry, readProjectManagementCache } from "./data/projectManagementApi";
-import { EntryDetailPanel } from "./components/EntryDetailPanel";
-import { EntrySummaryRow } from "./components/EntrySummaryRow";
-import { UpdateLogPanel } from "./components/UpdateLogPanel";
+import { createProjectPageDraft, fetchProjectManagement, fetchProjectManagementEntry } from "./data/projectManagementApi";
+import { onFeatureChange } from "../../shared/api/projectEvents";
+import { recordUse } from "../../shared/api/recordUse";
+import { EntryDetailPanel } from "../project-entries/EntryDetailPanel";
+import { EntrySummaryRow } from "../project-entries/EntrySummaryRow";
+import { UpdateLogPanel } from "../project-entries/UpdateLogPanel";
 import { ProjectMemoryPanel } from "./components/ProjectMemoryPanel";
+import type { GroupRoom } from "../group-chat/model/types";
 import { openAgentConversation } from "../agent-sharing/navigation/openAgentConversation";
 import type { ProjectManagementDocument, ProjectManagementEntry, ProjectPageDraft } from "./model/types";
-import styles from "./ProjectManagementApp.module.css";
+import styles from "../project-entries/ProjectPage.module.css";
 
-export function ProjectManagementApp() {
-  const [document, setDocument] = useState<ProjectManagementDocument | null>(() => readProjectManagementCache());
+export function ProjectManagementApp({ projectId, room }: { projectId: string; room?: GroupRoom }) {
+  const [document, setDocument] = useState<ProjectManagementDocument | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<ProjectManagementEntry | null>(null);
   const [error, setError] = useState("");
   const [detailError, setDetailError] = useState("");
@@ -27,14 +30,14 @@ export function ProjectManagementApp() {
   const summaryRequestRef = useRef<AbortController | null>(null);
   const detailRequestRef = useRef<AbortController | null>(null);
 
-  const load = useCallback((force = false) => {
+  const load = useCallback(() => {
     summaryRequestRef.current?.abort();
     const controller = new AbortController();
     summaryRequestRef.current = controller;
     setLoading(true);
     setError("");
-    fetchProjectManagement(controller.signal, { force })
-      .then(setDocument)
+    fetchProjectManagement(projectId, controller.signal)
+      .then(data => { if (!controller.signal.aborted) setDocument(data); })
       .catch((reason: unknown) => {
         if (reason instanceof DOMException && reason.name === "AbortError") return;
         setError(reason instanceof Error ? reason.message : "项目管理数据读取失败");
@@ -42,13 +45,14 @@ export function ProjectManagementApp() {
       .finally(() => {
         if (summaryRequestRef.current === controller) setLoading(false);
       });
-    return () => controller.abort();
-  }, []);
+  }, [projectId]);
 
   useEffect(() => {
-    const cleanup = load();
+    load();
+    const unsubscribe = onFeatureChange(feature => { if (feature === "project_draft_create") load(); });
     return () => {
-      cleanup?.();
+      unsubscribe();
+      summaryRequestRef.current?.abort();
       detailRequestRef.current?.abort();
     };
   }, [load]);
@@ -58,15 +62,19 @@ export function ProjectManagementApp() {
     [document],
   );
 
-  const openEntry = useCallback((entry: ProjectManagementEntry) => {
+  const openEntry = useCallback((entry: ProjectManagementEntry, feature = "project_entry_get") => {
     detailRequestRef.current?.abort();
     const controller = new AbortController();
     detailRequestRef.current = controller;
     setSelectedEntry(entry);
     setDetailLoading(true);
     setDetailError("");
-    fetchProjectManagementEntry(entry.id, controller.signal)
-      .then(setSelectedEntry)
+    fetchProjectManagementEntry(projectId, entry.id, controller.signal)
+      .then(data => {
+        if (controller.signal.aborted) return;
+        setSelectedEntry(data);
+        recordUse(feature);
+      })
       .catch((reason: unknown) => {
         if (reason instanceof DOMException && reason.name === "AbortError") return;
         setDetailError(reason instanceof Error ? reason.message : "条目详情读取失败");
@@ -74,7 +82,7 @@ export function ProjectManagementApp() {
       .finally(() => {
         if (detailRequestRef.current === controller) setDetailLoading(false);
       });
-  }, []);
+  }, [projectId]);
 
   const closeEntry = useCallback(() => {
     detailRequestRef.current?.abort();
@@ -92,7 +100,7 @@ export function ProjectManagementApp() {
       await openAgentConversation({
         agentId: "manager",
         projectContext: {
-          id: document.project.id,
+          id: projectId || document.project.id,
           title: document.project.title,
           phase: document.project.phase,
           goal: document.project.goal,
@@ -103,7 +111,7 @@ export function ProjectManagementApp() {
     } finally {
       setManagerOpening(false);
     }
-  }, [document?.project, managerOpening]);
+  }, [document?.project, managerOpening, projectId]);
 
   const submitPageDraft = useCallback(async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -111,8 +119,8 @@ export function ProjectManagementApp() {
     setPageDraftSubmitting(true);
     setPageDraftError("");
     try {
-      const draft = await createProjectPageDraft({ request: pageRequest.trim(), location: pageLocation.trim() });
-      setDocument((current) => current ? { ...current, pageDrafts: [draft, ...(current.pageDrafts || [])] } : current);
+      await createProjectPageDraft(projectId, { request: pageRequest.trim(), location: pageLocation.trim() });
+      load();
       setPageRequest("");
       setPageLocation("");
     } catch (reason) {
@@ -120,7 +128,9 @@ export function ProjectManagementApp() {
     } finally {
       setPageDraftSubmitting(false);
     }
-  }, [pageLocation, pageDraftSubmitting, pageRequest]);
+  }, [pageLocation, pageDraftSubmitting, pageRequest, projectId, load]);
+
+  const refresh = () => { recordUse("project_entries"); load(); };
 
   return (
     <main className={styles.page}>
@@ -131,7 +141,7 @@ export function ProjectManagementApp() {
           <span>独立数据源 · 摘要优先，详情下钻</span>
         </div>
         <span className={styles.headerSpacer} />
-        <button className={styles.refreshButton} type="button" onClick={() => load(true)} disabled={loading} title="重新读取项目管理文件">
+        <button className={styles.refreshButton} type="button" onClick={refresh} disabled={loading} title="重新读取项目管理文件">
           <RefreshCw aria-hidden="true" />
           <span>{loading ? "读取中" : "刷新"}</span>
         </button>
@@ -144,7 +154,7 @@ export function ProjectManagementApp() {
             <div className={styles.errorState} role="alert">
               <strong>项目管理数据暂时不可用</strong>
               <span>{error}</span>
-              <button type="button" onClick={() => load(true)}>重试</button>
+              <button type="button" onClick={refresh}>重试</button>
             </div>
           ) : null}
 
@@ -176,7 +186,7 @@ export function ProjectManagementApp() {
                     <h2 id="page-builder-title"><Sparkles aria-hidden="true" />按需求创建页面</h2>
                     <p>告诉 Negus 需要什么功能、放在哪里；先生成可检查的结构化草稿，不会自动发布。</p>
                   </div>
-                  <span className={styles.draftCount}>{document.pageDrafts?.length || 0} 个草稿</span>
+                  {document.pageDrafts?.length ? <a href="#page-drafts" className={styles.draftCount} onClick={() => recordUse("project_drafts")}>{document.pageDrafts.length} 个草稿</a> : null}
                 </div>
                 <form className={styles.pageBuilderForm} onSubmit={submitPageDraft}>
                   <label>
@@ -193,10 +203,10 @@ export function ProjectManagementApp() {
                   </div>
                   {pageDraftError ? <span className={styles.pageBuilderError} role="alert">{pageDraftError}</span> : null}
                 </form>
-                {document.pageDrafts?.length ? <div className={styles.pageDraftList}>{document.pageDrafts.map((draft) => <PageDraftCard key={draft.id} draft={draft} />)}</div> : <p className={styles.empty}>还没有页面草稿。提交一条需求后，结构化预览会出现在这里。</p>}
+                {document.pageDrafts?.length ? <div id="page-drafts" className={styles.pageDraftList}>{document.pageDrafts.map((draft) => <PageDraftCard key={draft.id} draft={draft} />)}</div> : <p className={styles.empty}>还没有页面草稿。提交一条需求后，结构化预览会出现在这里。</p>}
               </section>
 
-              <ProjectMemoryPanel document={document} onOpenEntry={openEntry} />
+              <ProjectMemoryPanel document={document} historyRoom={room} onOpenEntry={entry => openEntry(entry, "project_memory_get")} />
 
               <section className={styles.section}>
                 <div className={styles.sectionHeading}>
@@ -260,14 +270,17 @@ export function ProjectManagementApp() {
 }
 
 function PageDraftCard({ draft }: { draft: ProjectPageDraft }) {
+  useEffect(() => {
+    if (location.hash === "#" + draft.id) document.getElementById(draft.id)?.scrollIntoView({ block: "nearest" });
+  }, [draft.id]);
   return (
-    <article className={styles.pageDraftCard}>
+    <article id={draft.id} className={styles.pageDraftCard}>
       <div className={styles.pageDraftHeader}>
         <div><span className={styles.entryId}>{draft.id}</span><h3>{draft.title}</h3></div>
         <span className={styles.draftStatus}><Eye aria-hidden="true" />{draft.statusLabel}</span>
       </div>
       <p className={styles.pageDraftRequest}>{draft.request}</p>
-      <p className={styles.pageDraftLocation}>页面位置：{draft.location}</p>
+      <p className={styles.pageDraftLocation}>页面位置：{draft.location}{draft.creatorName && " · 创建者 " + draft.creatorName}</p>
       <div className={styles.pageDraftComponents}>
         {draft.components.map((component) => <span key={component.id} title={component.description}>{component.label}</span>)}
       </div>

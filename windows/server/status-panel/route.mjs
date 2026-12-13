@@ -1,9 +1,10 @@
+import {runTaskAction} from '../tasks/task-routes.mjs';
 import {readTopics} from './topics.mjs';
 import {topicCalendar} from './topic-projection.mjs';
 import {digest,taskRows} from './resources.mjs';
 import { readJson, sendJson } from '../http/request-utils.mjs';
 import { panelHistory } from './activity.mjs';
-import { approveProfileCandidate, listProfileCandidates, rejectProfileCandidate } from '../profile-service.mjs';
+import { approveProfileCandidate, listProfileCandidates, rejectProfileCandidate } from '../settings/profile-service.mjs';
 export function statusPanelRoute({projectRoot,conversations,employeeRuntime, agentTasks, readAutomations, authorizeAgentThread}) {
   const recent = new Map(), versions=new Map();
   return async (req,res,url)=>{
@@ -34,9 +35,10 @@ export function statusPanelRoute({projectRoot,conversations,employeeRuntime, age
     const scope=url.searchParams.get('section');
     if(scope==='tasks' && req.method==='POST'){
       const id=url.searchParams.get('stop');
-      const task=agentTasks.tasks().find(t=>t.id===id && t.background && t.source?.kind==='conversation' && t.source.threadId===threadId);
+      const task=taskRows(agentTasks.tasks()).find(t=>t.id===id && t.threadId===threadId && t.canStop);
       if(!task)throw Object.assign(Error('当前对话没有这项后台任务'),{statusCode:404});
-      await agentTasks.cancelTask(id);sendJson(res,{accepted:true},202);return true;
+      await runTaskAction(agentTasks,{service:agentTasks},id,'stop');
+      sendJson(res,{accepted:true},202);return true;
     }
     if(req.method!=='GET')return false;
     // Old clients keep their original response. New clients receive only changed rows.
@@ -59,8 +61,8 @@ export function statusPanelRoute({projectRoot,conversations,employeeRuntime, age
       const turnId=url.searchParams.get('turnId');
       if(!turnId)throw Object.assign(Error('请选择活动'),{statusCode:400});
       const session=binding?.agentId && employeeRuntime?.ownsConversation?.(binding)
-        ? await employeeRuntime.readSession(binding.agentId)
-        : await conversations.findSession(threadId,'all');
+        ? await employeeRuntime.readSession(binding.agentId,{readOnly:true})
+        : await conversations.findSession(threadId,'all',{readOnly:true});
       const outputs=(session?.messages || []).filter(m=>m.role==='assistant' && (m.protocolTurnId||m.turnId)===turnId)
         .flatMap(m=>{
           const blocks=(m.blocks||[]).filter(b=>b.type!=='markdown' && b.type!=='options');
@@ -76,7 +78,7 @@ export function statusPanelRoute({projectRoot,conversations,employeeRuntime, age
       reply(taskRows(agentTasks?.tasks?.()).filter(t=>t.threadId===threadId));return true;
     }
     const info=binding?.agentId && employeeRuntime?.ownsConversation?.(binding)
-      ? null
+      ? await employeeRuntime.getPanelHistoryInfo(binding.agentId)
       : await conversations.getPanelHistoryInfo(threadId);
     if(!info){reply({activities:[]});return true;}
     const cached=recent.get(threadId);

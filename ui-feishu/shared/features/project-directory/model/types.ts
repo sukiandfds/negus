@@ -1,3 +1,4 @@
+import type { BodyPreview } from "../../conversations/model/types";
 import type { ExecutionPhase } from "../../execution/model/types";
 
 export type ProjectKind = "personal" | "employee" | "other" | string;
@@ -32,6 +33,9 @@ export interface DirectoryProject {
 }
 
 export interface DirectoryConversation {
+  createdBy?: 'user' | 'assistant';
+  creatorName?: string;
+  cachedPreview?: BodyPreview;
   nativeSubagent?: boolean;
   parentThreadId?: string | null;
   id: string;

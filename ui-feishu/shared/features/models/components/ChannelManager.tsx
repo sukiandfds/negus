@@ -1,87 +1,14 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, MoreHorizontal, Plus, RefreshCw, Save, X } from 'lucide-react';
-import { fetchJson, postJson } from '../../../shared/api/http';
-import { createCachedResource } from '../../../shared/state/localCache';
+import { postJson } from '../../../shared/api/http';
+import { useChannelCatalog, type Channel } from '../hooks/useChannelCatalog';
 import styles from './ChannelManager.module.css';
-import { acceptSavedDefaults, type ModelDefaults, channelProviderId, providerIdForModel, refreshModelDefaults, useModelDefaults, writeModelDefaults } from '../model/modelDefaults';
+import { acceptSavedDefaults, type ModelDefaults, channelProviderId, providerIdForModel, refreshModelDefaults, writeModelDefaults } from '../model/modelDefaults';
 import { formatReasoningEffort } from '../model/reasoningEffortLabels';
 import { ModelCatalogFeedback } from './ModelCatalogFeedback';
 import { refreshConfiguredModels, refreshModelCatalog, type CatalogResult } from '../data/modelCatalogRefresh';
 import type { CodexModel } from '../model/types';
-
-export type Channel = { version?: string; owner?: "shared" | "native" | "builtin"; codexInUse?: boolean; hasCredential?: boolean; configured?: boolean; reasoningEffort?: string; id: string; name: string; baseUrl?: string; model?: string; availableModel?: string; multiplier?: string; editable: boolean; switchable?: boolean; priceRatio?: number; priceGroup?: string; modelKey?: string; isCurrent?: boolean };
-const channelCacheKey = 'negus-model-channels-v2';
-const validChannels = (value: unknown): value is Channel[] => Array.isArray(value)
-  && value.every((entry) => Boolean(entry) && typeof entry === 'object'
-    && typeof (entry as Channel).id === 'string' && typeof (entry as Channel).name === 'string');
-type ChannelList = { channels: Channel[]; pricing?: Record<string, number> };
-const channelCatalog = createCachedResource<ChannelList>(channelCacheKey + ':metadata', (value): value is ChannelList =>
-  Boolean(value) && validChannels((value as ChannelList).channels),
-  (next, previous) => ({ ...next, pricing: next.pricing || previous?.pricing }));
-let channelRevalidated = false;
-const refreshChannels = (force = false) => {
-  return channelCatalog.refresh(async () => {
-    const result = await fetchJson<{ channels: Channel[]; pricing?: Record<string, number> }>(
-      `/api/model-channels${force ? '?refresh=1' : ''}`,
-      AbortSignal.timeout(15000),
-    );
-    return result;
-  }, force).then(result => result.channels);
-};
-export const readChannels = (force = false) => {
-  const cached = channelCatalog.getSnapshot().data;
-  if (!force && cached && channelRevalidated) return Promise.resolve(cached.channels);
-  if (!force) channelRevalidated = true;
-  return refreshChannels(force);
-};
-export const buildBuiltInChannels = (models: CodexModel[], currentModel: string, channels: Channel[] = []): Channel[] => [...new Set(models.map((entry) => entry.modelProviderId || 'current'))]
-  .filter((id) => id !== 'current' && !id.startsWith('ccswitch_'))
-  .flatMap((id) => {
-    const available = models.filter((entry) => (entry.modelProviderId || 'current') === id && entry.available !== false);
-    const model = available.find((entry) => entry.model === currentModel) || available.find((entry) => entry.isDefault) || available[0];
-    const pricing = channels.find((entry) => entry.id === id);
-    return model ? [{ configured: pricing?.configured, reasoningEffort: pricing?.reasoningEffort, baseUrl: pricing?.baseUrl, priceRatio: pricing?.priceRatio, priceGroup: pricing?.priceGroup, multiplier: pricing?.multiplier, id, name: model.providerDisplayName || id,
-      model: pricing?.model || model.model, availableModel: model.model, modelKey: model.model, editable: false, switchable: true }] : [];
-  });
-
-export function useChannelCatalog(models: CodexModel[], currentModel: string, active = true) {
-  const cached = useSyncExternalStore(channelCatalog.subscribe, channelCatalog.getSnapshot);
-  const channels = cached.data?.channels || [];
-  const defaults = useModelDefaults();
-  const builtInChannels = buildBuiltInChannels(models, currentModel, channels);
-  const load = async (force = false) => {
-    const next = await readChannels(force);
-    return next;
-  };
-  useEffect(() => {
-    if (!active) return;
-    void readChannels().catch(() => {});
-    const refresh = () => { void readChannels(true).catch(() => {}); };
-    window.addEventListener('negus-channels-updated', refresh);
-    return () => window.removeEventListener('negus-channels-updated', refresh);
-  }, [active]);
-  const sharedChannels = channels.filter((entry) => !entry.modelKey && entry.id !== 'current').map((entry) => {
-    const providerId = channelProviderId(entry);
-    const available = models.filter((model) => model.available !== false && (model.modelProviderId || 'current') === providerId);
-    const model = available.find((item) => item.model === currentModel)
-      || available.find((item) => item.model.split('::').at(-1) === entry.model)
-      || available.find((item) => item.isDefault) || available[0];
-    return { ...entry, availableModel: model?.model };
-  });
-  const managed = channels.some(entry => entry.owner);
-  const allChannels = managed ? channels.filter(entry => entry.id !== 'current').map(entry => {
-    const id = channelProviderId(entry);
-    const available = models.filter(model => model.available !== false && (model.modelProviderId || 'current') === id);
-    const preferred = available.find(model => model.model.split('::').at(-1) === entry.model)
-      || available.find(model => model.isDefault) || available[0];
-    return { ...entry, availableModel: preferred?.model };
-  }) : [...builtInChannels, ...sharedChannels];
-  const archived = defaults.archivedProviderIds;
-  const managementChannels = allChannels.filter(entry => entry.switchable !== false && !archived.includes(channelProviderId(entry)) && (entry.availableModel || entry.configured));
-  const channelOptions = managementChannels.filter(entry => entry.availableModel);
-  return { channels, managementChannels, channelOptions, load, managed, defaults };
-}
 
 export function ChannelManager({ onClose, currentModel, models }: { onClose: () => void; currentModel: string; models: CodexModel[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -124,7 +51,7 @@ export function ChannelManager({ onClose, currentModel, models }: { onClose: () 
     setTestModel(model);
     if (!testing && (!protectedEntry || modelOnly)) setDraft({ ...draft, model, reasoningEffort: modelOnly ? draft.reasoningEffort : '' });
   };
-  const draftProvider = draft.id ? 'ccswitch_' + draft.id : 'ccswitch_' + draft.sourceId;
+  const draftProvider = 'ccswitch_' + (draft.id || draft.sourceId);
   const sourceChannel = channels.find(channel => channel.id === (draft.id || draft.sourceId));
   const sameEndpoint = sourceChannel?.baseUrl?.replace(/\/$/u, '') === draft.baseUrl.replace(/\/$/u, '');
   const discoveredEfforts = capabilities.find(m => m.model === draft.model)?.supportedReasoningEfforts;
@@ -144,17 +71,16 @@ export function ChannelManager({ onClose, currentModel, models }: { onClose: () 
   const open = (source?: Channel, copy = false, test = false) => {
     if (!confirmLeave()) return;
     setMenu(''); resetFeedback(); setPendingDefault(null);
+    const derive = copy || source?.modelKey || (source?.owner && source.owner !== 'shared');
     const next = {
-      ...empty, id: copy ? '' : source?.modelKey || (source?.owner && source.owner !== 'shared') ? '' : source?.id || '',
-      sourceId: copy || source?.modelKey || (source?.owner && source.owner !== 'shared') ? source?.id || '' : '',
+      ...empty, id: derive ? '' : source?.id || '', sourceId: derive ? source?.id || '' : '',
       name: (source?.name || '') + (copy ? ' 副本' : ''),
       baseUrl: source?.baseUrl || '', model: (source?.model || '').split('::').at(-1) || '',
       reasoningEffort: source?.reasoningEffort || '',
       keyMode: source?.hasCredential || source?.configured ? 'keep' : 'clear',
     };
-    setSelectedEntry(source); setDraft(next); setInitial(JSON.stringify(next)); setEditing(true); setTesting(test);
+    setSelectedEntry(source); setDraft(next); setInitial(copy ? 'copy' : JSON.stringify(next)); setEditing(true); setTesting(test);
     setTestModel(next.model); setChoices([]);
-    if (copy) setInitial('copy');
   };
   const requestBody = () => ({ ...draft, id: draft.id || undefined, sourceId: draft.sourceId || undefined });
   const query = async (action: 'discover' | 'test') => {
@@ -175,6 +101,13 @@ export function ChannelManager({ onClose, currentModel, models }: { onClose: () 
     setPendingDefault({ providerId, model: providerId + '::' + model.split('::').at(-1),
       effort: sameProvider ? defaults.effort : entry.reasoningEffort || '' });
   };
+  const clearEditor = () => {
+    setPendingDefault(null);
+    setEditing(false);
+    setTesting(false);
+    setDraft(empty);
+    setInitial(JSON.stringify(empty));
+  };
   const save = async () => {
     setBusy(true); resetFeedback();
     try {
@@ -194,7 +127,7 @@ export function ChannelManager({ onClose, currentModel, models }: { onClose: () 
         await writeModelDefaults(target);
       }
       try { await Promise.all([load(true), refreshModelDefaults()]); } catch { syncFailed = true; }
-      setPendingDefault(null); setEditing(false); setTesting(false); setDraft(empty); setInitial(JSON.stringify(empty));
+      clearEditor();
       if (defaultsSyncFailed) setError('配置已保存，全局默认模型同步失败。请检查默认配置文件和写入权限后重新设置默认配置。');
       else setNotice(syncFailed ? '已保存；同步失败，请刷新配置后查看。' : '已保存');
     } catch (reason) { setError(reason instanceof Error ? reason.message : '保存失败'); }
@@ -222,7 +155,7 @@ export function ChannelManager({ onClose, currentModel, models }: { onClose: () 
     } catch (reason) { setError(reason instanceof Error ? reason.message : '刷新失败'); }
     finally { setBusy(false); }
   };
-  const back = () => { if (confirmLeave()) { setEditing(false); setTesting(false); setPendingDefault(null); setDraft(empty); setInitial(JSON.stringify(empty)); resetFeedback(); } };
+  const back = () => { if (confirmLeave()) { clearEditor(); resetFeedback(); } };
   return createPortal(<dialog ref={dialog} className={styles.dialog} onCancel={event => { event.preventDefault(); close(); }}>
     <header><button type="button" aria-label="返回" disabled={busy} onClick={editing ? back : close}><ArrowLeft size={18} /></button>
       <h2>{editing ? testing ? '测试配置' : draft.id ? '编辑配置' : '添加配置' : '配置'}</h2>

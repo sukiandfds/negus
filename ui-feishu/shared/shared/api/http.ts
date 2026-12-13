@@ -77,7 +77,7 @@ const requestJson = async <T,>(pathname: string, {
     throw method === "GET" ? new HttpError(message, response.status) : new Error(message);
   }
   if (requireJsonContentType && !(response.headers.get("content-type") || "").toLowerCase().includes("application/json")) {
-    throw new Error("当前链接未连接到项目数据服务，请使用 pnpm start:demo 输出的 9360 链接");
+    throw new Error("当前链接未连接到项目数据服务，请核对 Negus 服务地址和端口");
   }
   if (payload === null) {
     if (method === "GET") throw new Error("项目数据返回格式错误");

@@ -41,14 +41,3 @@ export const writeStorage = <T>(key: string, value: T, area: StorageArea = "loca
     return false;
   }
 };
-
-export const removeStorage = (key: string, area: StorageArea = "local"): boolean => {
-  const storage = getStorage(area);
-  if (!storage) return false;
-  try {
-    storage.removeItem(key);
-    return true;
-  } catch {
-    return false;
-  }
-};

@@ -5,7 +5,7 @@ import { CurrentTasksWidget } from "./CurrentTasksWidget";
 import { AutomationsWidget } from "./AutomationsWidget";
 import { LiveClock } from "./LiveClock";
 import type { useDesktopWorkspace } from "./useDesktopWorkspace";
-import { COLUMNS, ROW, clampRect, overlaps, type DesktopRect, type DesktopTile } from "./desktopLayout";
+import { COLUMNS, ROW, clampRect, nextRegionTitle, overlaps, type DesktopRect, type DesktopTile } from "../../../../windows/server/desktop/layout.mjs";
 import { recognizeStroke, shapeRect, type Point, type RegionShape, type StrokeResult } from "./desktopShapes";
 import styles from "./EditableDesktop.module.css";
 
@@ -96,7 +96,7 @@ export function EditableDesktop({ workspace, onDiscuss, editing, onEditingChange
     const rect = shapeRect(result.rect, shape, canvas.current.getBoundingClientRect().width);
     if (workspace.tiles.some((tile) => overlaps(tile, rect))) { setHint("这个范围与已有组件重叠，请在空白处重新画。"); return; }
     const id = crypto.randomUUID();
-    workspace.update({ ...rect, id, kind: "content", shape, title: `新区域 ${workspace.tiles.filter((tile) => tile.kind === "content").length + 1}` });
+    workspace.update({ ...rect, id, kind: "content", shape, title: nextRegionTitle(workspace.tiles) });
     workspace.setSelectedId(id); setFocused(id); setHint("");
     // Drawing only creates and selects a region. No message/model execution.
   };
@@ -123,7 +123,7 @@ export function EditableDesktop({ workspace, onDiscuss, editing, onEditingChange
     onClickCapture={(event) => { if (suppressClick.current) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false; } }}
     onContextMenu={(event) => { if (editing) event.preventDefault(); }}>
     {!editing && <a className={styles.photoShortcut} href="/api/apps/lynn/">仿拍生图 <ArrowDownRight size={16} /></a>}
-    {workspace.storageError && <p className={styles.hint} role="alert">布局保存失败，请暂时不要刷新。</p>}
+    {workspace.storageError && <p className={styles.hint} role="alert">布局同步失败，请刷新后重试。</p>}
     {hint && <div className={styles.feedback} role="status">{hint}</div>}
     <div ref={canvas} className={`${styles.canvas} ${editing ? styles.editing : ""} ${dragging ? styles.dragging : ""}`} style={{ height }} aria-label="桌面绘制区域"
       onPointerDown={(event) => { if (editing && (event.target as HTMLElement).dataset.drawSurface !== undefined) start(event, "draw"); }}>

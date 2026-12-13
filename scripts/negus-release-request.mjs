@@ -1,3 +1,4 @@
+import { review, requestsBlocker } from './negus-release-policy.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -18,30 +19,15 @@ const entries = async sub => {
   catch (e) { if (e.code === 'ENOENT') return []; throw e; }
 };
 export async function workspace() { return (await reviewedScope()).scope; }
-const requireReview = (manifest,scope) => {
-  if (manifest.risk === 'low' && scope.files.some(f=> /^(scripts\/negus-|ui-feishu\/(kernel|shared)\/|windows\/server\/(http\/maintenance-gate|request-handler|execution-tracker|background-tasks\/))/u.test(f))) throw Error('整包含共用入口，须独立审核');
-  if (manifest.target === 'frontend' && scope.files.some(f => /^(windows\/(server|scripts)\/|scripts\/|employees\/|ui-feishu\/(server|kernel)\/|(?:package(?:-lock)?\.json|pnpm-lock\.yaml)$)/u.test(f))) throw Error('整包含后端文件，须按后端范围核对');
-};
 const verify = async version => {
-  if ((await workspace()).version !== version) throw Object.assign(Error('工作区已变化；按完整 develop 重新核对'),{deferred:true});
+  if ((await workspace()).version !== version) throw Object.assign(Error('工作区已变化；按完整源码重新核对'),{deferred:true});
 };
-async function review(manifest, task, tasks, scope) {
-  if (!manifest || manifest.version !== scope.version || manifest.head !== scope.head || !Array.isArray(manifest.files) ||
-      JSON.stringify([...manifest.files].sort()) !== JSON.stringify(scope.files) || !manifest.evidence?.trim() ||
-      manifest.pending !== false || !['frontend','backend'].includes(manifest.target)) throw Error('整包版本、文件清单、定向验收或待审状态不符');
-  requireReview(manifest,scope);
-  if (manifest.risk === 'independent') {
-    const reviewer = tasks.find(t=>t.id === manifest.reviewTaskId);
-    if (!reviewer?.agentId || reviewer.agentId === task.agentId || reviewer.state !== 'completed' ||
-        !reviewer.result?.split(/\r?\n/u).some(line=>line.trim() === '发布审核通过 '+scope.version)) throw Error('缺少对应完整版本的独立审核通过记录');
-  } else if (manifest.risk !== 'low') throw Error('核心、共用或反复问题须独立审核');
-}
 export async function submit(id, manifest) {
   const tasks = await ledger(), task = tasks.find(t=>t.id === id);
   if (!task?.source?.threadId || !task.agentId || task.kind === 'external' || (task.kind === 'followup' && !task.assistantFollowup) ||
       task.cancelRequested || task.state !== 'running') throw Error('申请须来自正在执行且有原处回传的员工任务');
   const scope = await workspace();
-  await review(manifest, task, tasks, scope);
+  review(manifest, task, tasks, scope);
   const previous = await readJson(batchFile(scope.version));
   if (previous && terminal.has(previous.phase)) {
     if (previous.phase !== 'verified') throw Error('同版作业已经结束：'+previous.phase+'；核对原因后再申请');
@@ -55,8 +41,7 @@ export async function submit(id, manifest) {
   await fs.mkdir(path.dirname(dest),{recursive:true});
   const tmp = dest+'.'+randomUUID()+'.tmp';
   try {
-    const handle = await fs.open(tmp,'wx',0o600);
-    try { await handle.writeFile(JSON.stringify(record)); await handle.sync(); } finally { await handle.close(); }
+    await fs.writeFile(tmp, JSON.stringify(record), { flag: 'wx', mode: 0o600, flush: true });
     try { await fs.link(tmp,dest); }
     catch(e) { if(e.code !== 'EEXIST') throw e; const old = await readJson(dest); if(old.version !== record.version || old.target !== record.target) throw Error('本任务已有其他版本的申请'); }
     const parent = await fs.open(path.dirname(dest),'r');
@@ -116,14 +101,12 @@ const production = {
   }
 };
 const terminal = new Set(['verified','failed','rolled-back','rollback-failed']);
-const ended = new Set(['completed','interrupted','failed']);
 export async function advance(deps = production) {
   const origins = await entries('origins');
   if(!origins.length) return;
   await withLock('negus-release-coordinator', async () => {
-    const tasks = await deps.tasks();
-    for(const version of new Set(origins.map(r=>r.version))) {
-      const requests = origins.filter(r=>r.version === version);
+    const states = new Map((await deps.tasks()).map(task => [task.id, task.state]));
+    for (const [version, requests] of Map.groupBy(origins, request => request.version)) {
       const file = batchFile(version);
       const batch = await readJson(file) || {version,id:randomUUID(),phase:'queued',attempts:0};
       if(terminal.has(batch.phase)) continue;
@@ -156,9 +139,8 @@ export async function advance(deps = production) {
           }
           await verifyLive(); continue;
         }
-        if(requests.some(r=>!tasks.find(t=>t.id === r.taskId))) { await wait('申请对应的原任务账本缺失'); continue; }
-        if(requests.some(r=>!ended.has(tasks.find(t=>t.id === r.taskId).state))) { await wait('等待发起任务结束'); continue; }
-        if(requests.some(r=>tasks.find(t=>t.id === r.taskId).state !== 'completed')) { await wait('发起任务中断或失败，需核对'); continue; }
+        const reason = requestsBlocker(requests, states);
+        if (reason) { await wait(reason); continue; }
         if((await deps.inspect()).version !== version) { await wait('工作区已变化；须重新核对整包'); continue; }
         if(new Set(requests.map(r=>r.target)).size !== 1) { await wait('同版申请的发布范围不一致'); continue; }
         const existing = await deps.existing();
@@ -195,7 +177,7 @@ async function recheck(id, manifest) {
     const scope=await workspace(), tasks=await ledger(), task=tasks.find(t=>t.id===id);
     if(!task || task.source?.threadId !== req.threadId || task.state !== 'completed') throw Error('须核对已结束原任务与回传地址');
     if(req.risk === 'independent' && manifest.risk !== req.risk) throw Error('原申请要求独立审核');
-    await review(manifest,task,tasks,scope);
+    review(manifest,task,tasks,scope);
     const target = await readJson(batchFile(scope.version));
     if(target?.started) {
       if(target.phase !== 'verified' || manifest.target !== target.target) throw Error('目标版本已有执行记录，请核对实际版本');

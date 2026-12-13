@@ -11,12 +11,30 @@ const exec = promisify(execFile);
 const git = async (...args) => (await exec('git',args,{cwd:sourceRoot,maxBuffer:64*1024*1024})).stdout;
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const sorted = xs => [...xs].sort();
+// Only packaged sources belong to a standalone build. Runtime and work directories stay local.
+async function installSources() {
+  if (sourceRoot !== root) throw Error('发布来源须为当前安装目录');
+  if (await fs.lstat(path.join(root, '.git')).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  })) {
+    if ((await git('rev-parse','--show-toplevel')).trim() !== root ||
+        (await git('branch','--show-current')).trim() !== 'develop') throw Error('发布须在完整 develop 工作区执行');
+    const files = await git('ls-files','-co','--exclude-standard','-z');
+    return { head: (await git('rev-parse','HEAD')).trim(), names: files.split('\0').filter(Boolean) };
+  }
+  const patterns = ['package.json', 'pnpm-*.yaml', 'scripts/**', 'negus-plugins/**', 'windows/**', 'employees/*/{employee.json,system-prompt.md}', 'ui-feishu/**'];
+  const exclude = ['**/node_modules', 'ui-feishu/dist', '**/*.tsbuildinfo'];
+  const names = [];
+  for await (const entry of fs.glob(patterns, { cwd: root, exclude, withFileTypes: true })) {
+    if (!entry.isDirectory()) names.push(path.relative(root, path.join(entry.parentPath, entry.name)));
+  }
+  return { names };
+}
+
 export async function sourceInventory(copyTo) {
-  if(sourceRoot !== root || (await git('rev-parse','--show-toplevel')).trim() !== root || (await git('branch','--show-current')).trim() !== 'develop') throw Error('发布来源须为安装目录的完整 develop 工作区');
-  const head=(await git('rev-parse','HEAD')).trim();
-  const names=sorted(new Set((await git('ls-files','-co','--exclude-standard','-z')).split('\0').filter(Boolean)));
+  const { head, names } = await installSources();
   const files=Object.create(null);
-  for(const name of names) {
+  for(const name of sorted(new Set(names))) {
     let file=path.join(root,name);
     const st=await fs.lstat(file).catch(e=>{if(e.code!=='ENOENT') throw e;});
     if(!st) continue;
@@ -31,7 +49,7 @@ export async function sourceInventory(copyTo) {
     for await(const bytes of createReadStream(file)) h.update(bytes);
     files[name]=(st.mode & 0o111 ? 'x:' : 'f:')+h.digest('hex');
   }
-  return {head,files};
+  return { head: head || hash(files), files };
 }
 export async function runningSource() {
   const cfg=await config();
@@ -57,16 +75,22 @@ export async function reviewedScope(copyTo) {
   const live={releaseId:baseline.releaseId,buildId:baseline.buildId};
   return {source,scope:{head:source.head,files,baseline:live,version:sourceVersion(live,source)}};
 }
-export async function withReviewedSource(expected, build) {
-  const dir=await fs.mkdtemp(path.join(runtime,'reviewed-src-'));
+export async function withSourceSnapshot(build, review) {
+  await fs.mkdir(runtime, { recursive: true });
+  const dir = await fs.mkdtemp(path.join(runtime, 'reviewed-src-'));
   try {
-    const {scope,source}=await reviewedScope(dir);
-    if(scope.version!==expected) throw Object.assign(Error('固定源码与审核版本不同，重新核对整包'),{deferred:true});
+    const { source, scope } = review ? await reviewedScope(dir) : { source: await sourceInventory(dir) };
+    if (review && scope.version !== review.version) {
+      throw Object.assign(Error('固定源码与审核版本不同，重新核对整包'), { deferred: true });
+    }
     await copyDependencies(dir);
-    return await build(dir,source,scope.baseline);
+    return await build(dir, source, scope?.baseline);
   } finally {await fs.rm(dir,{recursive:true,force:true});}
 }
-export async function copyDependencies(dir) {
+export function withReviewedSource(version, build) {
+  return withSourceSnapshot(build, { version });
+}
+async function copyDependencies(dir) {
   for(const sub of ['node_modules','ui-feishu/node_modules']) {
     // Dependencies are installed artifacts. Give the build its own copy as Vite writes to its cache.
     await fs.cp(path.join(root,sub),path.join(dir,sub),{recursive:true,verbatimSymlinks:true,mode:constants.COPYFILE_FICLONE});

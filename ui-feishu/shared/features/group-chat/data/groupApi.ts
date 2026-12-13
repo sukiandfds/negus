@@ -1,4 +1,4 @@
-import { fetchJson, patchJson, postJson, withAccessToken } from "../../../shared/api/http";
+import { fetchJson, patchJson, postJson } from "../../../shared/api/http";
 import type { GroupAgent, GroupInterruptResponse, GroupMessage, GroupMessagePage, GroupRoom, GroupRoomListResponse, GroupSendResponse, GroupSnapshot, StoredMember } from "../model/types";
 
 const roomQuery = (roomId: string) => roomId ? `?roomId=${encodeURIComponent(roomId)}` : "";
@@ -59,5 +59,4 @@ export const groupApi = {
     { roomId },
     signal,
   ),
-  eventsUrl: () => withAccessToken("/events"),
 };

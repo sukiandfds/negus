@@ -1,8 +1,18 @@
 import {createHash} from 'node:crypto';
 export const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('base64url').slice(0,22);
+export function taskThreadIds(source, execution) {
+  return [...new Set([source, execution].filter(Boolean))];
+}
 export function taskRows(tasks){
-  return (tasks||[]).filter(t=>t.background && t.source?.kind==='conversation').map(t=>({threadId:t.source.threadId,
-    id:t.id,title:t.title,state:t.state,result:t.error||t.result||'',at:t.createdAt,check:t.runtime?.panelCheck}));
+  return (tasks || []).flatMap(task => {
+    const {source, runtime} = task;
+    if (!task.background || !['conversation', 'assistant'].includes(source?.kind)) return [];
+    return taskThreadIds(source.threadId, runtime?.threadId || task.threadId).map(threadId => ({
+      threadId, id:task.id, title:task.title, state:task.state, at:task.createdAt,
+      result:task.error || task.result || '', check:runtime?.panelCheck,
+      canStop:threadId === (source.threadId || runtime?.threadId || task.threadId),
+    }));
+  });
 }
 function versions(rows){
   const groups=new Map();

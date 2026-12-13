@@ -70,6 +70,7 @@ export interface SessionSummary {
   archivable?: boolean;
   conversationKind?: string;
   createdBy?: 'user' | 'assistant';
+  creatorName?: string;
   readOnly?: boolean;
   forkedFromId?: string | null;
   cwd?: string | null;

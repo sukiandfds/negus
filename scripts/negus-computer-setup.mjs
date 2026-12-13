@@ -10,7 +10,19 @@ if(process.platform!=='darwin')throw new Error('Negus Computer setup currently s
 const app=path.resolve(helperPath,'../../..');
 await fs.mkdir(path.dirname(helperPath),{recursive:true});
 const source=fileURLToPath(new URL('../windows/server/computer-control/NegusComputer.swift',import.meta.url));
-const plist=`<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>local.negus.computer</string><key>CFBundleName</key><string>Negus Computer</string><key>CFBundleExecutable</key><string>NegusComputer</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1</string><key>LSUIElement</key><true/><key>NSScreenCaptureUsageDescription</key><string>Negus uses screenshots to carry out your computer-control requests.</string></dict></plist>`;
+const plist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>CFBundleIdentifier</key><string>local.negus.computer</string>
+    <key>CFBundleName</key><string>Negus Computer</string>
+    <key>CFBundleExecutable</key><string>NegusComputer</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSUIElement</key><true/>
+    <key>NSScreenCaptureUsageDescription</key><string>Negus uses screenshots to carry out your computer-control requests.</string>
+  </dict>
+</plist>`;
 // Do not replace an already authorized binary unless its source changed.
 const stamp=path.join(installRoot,'runtime/negus-computer-source.swift');
 const content=await fs.readFile(source,'utf8');

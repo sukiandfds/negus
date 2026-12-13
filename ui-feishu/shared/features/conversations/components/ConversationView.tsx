@@ -3,6 +3,7 @@ import { terminalPhases } from "../../../../../windows/server/execution/protocol
 import { executionHandoff } from "../state/executionHandoff";
 import { Fragment, type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { CircleAlert, CalendarClock, Clock3, LoaderCircle, Target } from "lucide-react";
+import { Avatar } from "../../../components/Avatar";
 import { JumpToLatest } from "../../../components/JumpToLatest/JumpToLatest";
 import type { ContentSyncState, SessionDetail, SessionMessage } from "../model/types";
 import { MessageActions } from "./MessageActions";
@@ -28,6 +29,7 @@ const messageListKey = (message: SessionMessage) => (
 
 export function Message({
   message,
+  assistantId,
   onQuote,
   quoteDisabled = false,
   streaming = false,
@@ -56,6 +58,7 @@ export function Message({
   selectDisabled = false,
 }: {
   message: SessionMessage;
+  assistantId?: string;
   onQuote?: () => void;
   quoteDisabled?: boolean;
   streaming?: boolean;
@@ -90,10 +93,13 @@ export function Message({
   const copyText = heartbeatUser?.instructions ?? assistantText ?? message.text;
   const richBlocks = message.blocks?.some((block) => block.type !== "markdown") ?? false;
   const formattedTime = queued ? "等候中" : formatConversationTimestamp(message.createdAt);
+  const own = message.role === "user" && !message.displaySourceAgentId;
+  const sender = message.displaySourceAgentId || message.authorId || assistantId || "assistant";
   const reserveTimestamp = !executionPlaceholder && (message.role === "assistant" || Boolean(message.displaySourceAgentId));
   if (assistantText === "" && !streaming && !executionStatus && !executionPlaceholder && !richBlocks) return null;
   return (
-    <><article className={`${styles.message} ${message.role === "user" && !message.displaySourceAgentId ? styles.user : styles.assistant}`}>
+    <><article className={`${styles.message} ${own ? styles.user : styles.assistant}`}>
+      <Avatar name={own ? "我" : message.authorName || ""} agentId={own ? undefined : sender} />
       {message.authorName ? <span className={styles.authorName}>{message.authorName}</span> : null}
       {formattedTime || reserveTimestamp ? (
         <time className={styles.timestamp} dateTime={queued ? undefined : message.createdAt} aria-hidden={!formattedTime}>
@@ -106,7 +112,7 @@ export function Message({
           <span>由已安排任务发送</span>
         </div>
       ) : null}
-      {!executionPlaceholder ? <div className={`${styles.body} ${message.role === "user" && !message.displaySourceAgentId ? styles.userBubble : styles.assistantBody}`}>
+      {!executionPlaceholder ? <div className={`${styles.body} ${own ? styles.userBubble : styles.assistantBody}`}>
         {!queued && message.modelSwitchState !== "switching" && message.deliveryState === "pending" ? <Clock3 className={styles.waiting} role="status" aria-label="正在确认指令是否已送达" /> : null}
         {message.modelSwitchState !== "switching" && message.deliveryState === "sending" ? <LoaderCircle className={styles.sending} role="status" aria-label="发送中" /> : null}
         {streaming ? <><ContentRenderer message={shown} threadId={threadId} /><i className={styles.cursor} /></> : heartbeatUser ? <CollapsedMarkdown text={heartbeatUser.instructions} /> : <ContentRenderer message={shown} threadId={threadId} />}
@@ -169,6 +175,7 @@ interface ConversationViewProps {
   selectedMessages?: ReadonlySet<string> | null;
   onSelectMessage?: (id: string) => void;
   assistantName?: string;
+  assistantId?: string;
   onQuoteMessage?: (message: SessionMessage) => void;
   queue?: ReactNode;
   queuedMessages?: { message: SessionMessage; content: ReactNode; waiting: boolean }[];
@@ -206,6 +213,7 @@ export function ConversationView({
   selectedMessages,
   onSelectMessage,
   assistantName,
+  assistantId,
   onQuoteMessage,
   queue,
   queuedMessages = [],
@@ -390,6 +398,7 @@ export function ConversationView({
                   {selectedMessages && !item.executionPlaceholder && forwardableMessage(item.message).text.trim() ? <label className={styles.selectMessage}><input type="checkbox" aria-label={`选择消息 ${item.message.id}`} checked={selectedMessages.has(item.id)} onChange={() => onSelectMessage?.(item.id)} />选择</label> : null}
                   {item.content ?? <Message
                         message={item.message}
+                        assistantId={assistantId}
                         failureReported={showExecution && Boolean(executionStatus.turnId)
                           && executionStatus.turnId === (item.message.protocolTurnId || item.message.turnId)
                           && (executionStatus.phase === "failed" || executionStatus.phase === "systemError")

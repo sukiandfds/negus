@@ -24,3 +24,26 @@ export const turnCompletion = (turn, fallback = "completed") => ({
 export const startConversationThread = (client, params) => client.request("thread/start", params);
 export const resumeConversationThread = (client, params) =>
   client.request("thread/resume", { persistExtendedHistory: true, ...params });
+
+export const publicUserInputRequest = (message) => {
+  if (!message || message.method !== "item/tool/requestUserInput") return null;
+  const params = message.params || {};
+  return {
+    requestId: message.id,
+    threadId: String(params.threadId || ""),
+    turnId: String(params.turnId || ""),
+    itemId: String(params.itemId || ""),
+    isBlocking: params.isBlocking !== false,
+    questions: (Array.isArray(params.questions) ? params.questions : []).slice(0, 3).map((question) => ({
+      id: String(question?.id || ""),
+      header: String(question?.header || "").slice(0, 120),
+      question: String(question?.question || "").slice(0, 4000),
+      isOther: question?.isOther === true,
+      isSecret: question?.isSecret === true,
+      options: Array.isArray(question?.options) ? question.options.slice(0, 20).map((option) => ({
+        label: String(option?.label || "").slice(0, 240),
+        description: String(option?.description || "").slice(0, 1000),
+      })) : null,
+    })).filter((question) => question.id && question.question),
+  };
+};

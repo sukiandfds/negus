@@ -1,5 +1,5 @@
 import { ExecutionNotice } from "../../execution/components/ExecutionTimeline";
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { JumpToLatest } from "../../../components/JumpToLatest/JumpToLatest";
 import { useReturnToBottom } from "../../../components/JumpToLatest/useReturnToBottom";
 import { emptyStatus } from "../../context-management/hooks/useContextManagement";
@@ -8,7 +8,6 @@ import { deliveryPatch, messageContentBlocks } from "../../conversations/state/o
 import type { SessionMessage } from "../../conversations/model/types";
 import type { ExecutionStatus } from "../../execution/model/types";
 import type { GroupMessage, GroupMessageHistory, GroupStreamingMessage } from "../model/types";
-import { avatarColor } from "../../../shared/presentation/avatarColor";
 import styles from "./MessageTimeline.module.css";
 
 
@@ -41,7 +40,7 @@ export const groupSessionMessage = (message: GroupMessage, currentMemberId: stri
   id: message.id,
   submissionId: message.clientMessageId || undefined,
   role: message.type === "human" && message.authorId === currentMemberId ? "user" : "assistant",
-  authorId: message.authorId,
+  authorId: message.authorId || message.agentId || undefined,
   authorName: message.authorName,
   text: message.text,
   blocks: messageContentBlocks(message.id, message.text, message.attachments || []),
@@ -280,7 +279,6 @@ export function MessageTimeline({
               key={timelineMessageKey(message)}
               data-message-id={message.id}
               data-focused={highlightedId === message.id ? "" : undefined}
-              style={{ "--agent-color": avatarColor(message.agentId || message.authorId) } as CSSProperties}
             >
               {selectedMessages && selectable ? <label className={styles.selectMessage}><input type="checkbox" aria-label={`选择消息 ${message.id}`} checked={selectedMessages.has(message.id)} onChange={() => onSelectMessage?.(message.id)} />选择</label> : null}
               {message.type === "system" && message.failure ? <ExecutionNotice text={message.text} /> : <TimelineMessage
@@ -304,9 +302,9 @@ export function MessageTimeline({
         })}
         {(history?.date || history?.hasNewer) ? null : orphanStreams.map(([workId, value]) => {
           return (
-            <div key={workId} style={{ "--agent-color": avatarColor(value.agentId) } as CSSProperties}>
+            <div key={workId}>
               <Message
-                message={{ id: workId, role: "assistant", authorName: "Codex Agent", text: "", createdAt: value.startedAt }}
+                message={{ id: workId, role: "assistant", authorId: value.agentId, authorName: value.agentName || value.agentId, text: "", createdAt: value.startedAt }}
                 executionPlaceholder
                 executionStatus={groupExecution(workId, "正在回复", value.text, null)}
                 contextStatus={emptyStatus(workId)}
