@@ -10,6 +10,7 @@ import { denied } from './access.mjs';
 import { assistantSource, projectData } from './project-data.mjs';
 import { createConfiguredImageClient } from '../image-generation/configured-image-client.mjs';
 import { createImageSettingsStore, requireImageConnection } from '../image-generation/image-settings.mjs';
+import { imageProviderArgs, imageProviderOptions, imageReferenceIndex } from '../image-generation/image-tool-inputs.mjs';
 import { normalizeProviderImageSize } from '../image-generation/image-contract.mjs';
 
 const author = (project, taskId, actor) => {
@@ -93,26 +94,34 @@ export function registerOutputTools({ deps, register, id, records, workError, re
     } finally { service.abandonJob(job.jobId); }
   });
 
+  register('list_image_models', '读取当前可用的图片模型和默认候选，可选查询价格，不生成图片。',
+    { pricing: z.boolean().optional() }, async ({ pricing }) => {
+      const client = deps.imageCatalog || createConfiguredImageClient({ store: deps.imageSettings });
+      const models = await client.listModels();
+      return { models, default_model: models[0] || null, ...(pricing ? await client.listPrices(models) : {}) };
+    });
+
   const prompt = z.string().trim().min(1).max(24000);
   const resolution = z.enum(['1K','2K','4K']).default('1K');
-  const image = { task: id, prompt, size: z.string().trim().min(1).max(24).optional(), resolution };
+  const image = { task: id, prompt, size: z.string().trim().min(1).max(24).optional(), resolution, ...imageProviderOptions };
   const request = operation => async (a, p, _, ctx) => {
     resolveTask(p, a.task);
     const { task, inputs = [], files = inputs, options, count = 1 } = a;
-    const params = { task, files, count, ...(options || { prompt: a.prompt, size: a.size, resolution: a.resolution }) };
-    if (params.size) {
-      try { normalizeProviderImageSize(params.size, params.resolution); }
+    const params = { task, files, count, ...(options || { prompt: a.prompt, size: a.size, resolution: a.resolution, ...imageProviderArgs(a) }) };
+    for (const size of [params.size, params.target_size].filter(Boolean)) {
+      try { normalizeProviderImageSize(size, params.resolution); }
       catch { throw workError('尺寸请填写宽高比或像素尺寸，如 3:4 或 1024x1024'); }
     }
+    if (params.aspect_source_image_index > files.length) throw workError('参考图序号超过本次附图数量');
     const { target, revision } = await prepareImages(deps, p, operation, params);
     const kind = { image_generate: '生成图片', image_edit: '编辑图片', photo_job: '照片工作台' }[operation];
-    const summary = `${kind} · 任务 ${task} · 发送 ${files.length} 张原图，输出 ${count} 张 ${params.resolution} ${params.ratio || params.size || ''} · ${params.prompt.slice(0, 500)}`;
+    const summary = `${kind} · 任务 ${task} · 发送 ${files.length} 张原图，输出 ${count} 张 ${params.resolution} ${params.ratio || params.size || params.target_size || ''}${params.model ? ' · 模型 ' + params.model : ''} · ${params.prompt.slice(0, 500)}`;
     return deps.requestApproval(p, ctx, { operation, target, revision, summary, params });
   };
   write('image_generate', '申请向图片供应商发送提示词并生成项目成果，须本人批准。',
     { ...image, count: z.int().min(1).max(4).default(1) }, request('image_generate'));
   write('image_edit', '申请以项目图片为素材改图，须本人批准。',
-    { ...image, inputs: z.array(id).min(1).max(6) }, request('image_edit'));
+    { ...image, inputs: z.array(id).min(1).max(6), aspect_source_image_index: imageReferenceIndex(6) }, request('image_edit'));
   write('photo_job_create', '申请在 Lynn 照片工作台处理 2 至 4 张项目照片，须本人批准。', {
     task: id, files: z.array(id).min(2).max(4),
     options: z.strictObject({ prompt, ratio: z.enum(['1:1','3:4','4:3','9:16','16:9','2.35:1']), resolution }),
@@ -193,7 +202,7 @@ export async function executeOutput(deps, { projectId, actor, params, operation,
       await fs.writeFile(file, input.bytes, { mode: 0o600 });
       paths.push(file);
     }
-    const args = { prompt, resolution, size, n: count };
+    const args = { prompt, resolution, size, n: count, ...imageProviderArgs(params) };
     const result = paths.length ? await client.edit({ ...args, image_paths: paths }) : await client.generate(args);
     const files = [];
     for (const output of result.outputs) {

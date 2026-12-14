@@ -24,12 +24,13 @@ export function createExecutionState(stateFile) {
         if (!status?.threadId) continue;
         const needsRestartNormalization = status.phase === "systemError"
           && status.label === "Codex 自动恢复失败";
+        const userStopped = status.interruptionReason === "userStop";
         statuses.set(status.threadId, status.active || needsRestartNormalization ? {
           ...status,
           phase: "interrupted",
-          label: "项目服务已重启，上一任务已中断",
-          interruptionReason: "serviceRestart",
-          notices: [...new Set([...(status.notices || []), "项目服务已重启，上一任务已中断"])],
+          label: userStopped ? "Codex 已中断" : "项目服务已重启，上一任务已中断",
+          interruptionReason: userStopped ? "userStop" : "serviceRestart",
+          notices: userStopped ? status.notices : [...new Set([...(status.notices || []), "项目服务已重启，上一任务已中断"])],
           active: false,
           streamingItemId: "",
           streamingText: "",
@@ -104,5 +105,5 @@ export function createExecutionState(stateFile) {
     },
   };
 
-  return { statuses, completedMessages, history, historyChanged, messageTimes, eventEpoch, schedulePersist, close };
+  return { statuses, completedMessages, history, historyChanged, messageTimes, eventEpoch, schedulePersist, persistNow: writer.persist, close };
 }

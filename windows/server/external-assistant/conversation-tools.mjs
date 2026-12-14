@@ -1,4 +1,4 @@
-import { conversationBinding as binding } from './project-data.mjs';
+import { conversationBinding as binding, missingProjectThread, projectThread } from './project-data.mjs';
 import { searchConversations } from '../conversations/routes/conversation-history-routes.mjs';
 import { versionFor } from './approval-tools.mjs';
 import { z } from 'zod';
@@ -10,7 +10,7 @@ import { isReasoningEffort } from '../models/reasoning-efforts.mjs';
 import { isInternalTaskResult } from '../conversations/content-preview.mjs';
 import { invoke } from './invoke.mjs';
 import { readPins } from '../project-directory/routes.mjs';
-import { sortPinned } from '../project-directory/conversation-order.mjs';
+import { mainMessageTime, sortPinned } from '../project-directory/conversation-order.mjs';
 
 export function registerConversationTools({ deps, register, thread, select, id, workError, rooms, threadFields, ownedTasks, archived, protectedValues=[] }) {
   const { conversationRoutes, conversationForward, followUpQueue, museMessages, execution } = deps;
@@ -24,10 +24,12 @@ export function registerConversationTools({ deps, register, thread, select, id, 
     const search = a.query && await searchConversations(deps,a.query,!!a.archive,AbortSignal.timeout(30000));
     if (term) rows = rows.filter(c=>c.title?.toLowerCase().includes(term) || search?.matches.has(c.threadId));
     const { times } = await readPins(deps.projectRoot);
-    rows = sortPinned(rows.map(row => ({
-      ...row, time: row.lastActivityAt || row.updatedAt,
-      agentId: row.agentId || p.employeeId, main: row.main ?? (row.threadId === p.mainThreadId),
-    })), new Map(Object.entries(times)));
+    rows = sortPinned(rows.map(row => {
+      const agentId = row.agentId || p.employeeId;
+      const main = row.main ?? (row.threadId === p.mainThreadId);
+      const time = main && agentId ? mainMessageTime(row) : row.lastActivityAt || row.updatedAt;
+      return { ...row, time, agentId, main };
+    }), new Map(Object.entries(times)));
     const start = a.cursor ? rows.findIndex(c=>c.threadId === a.cursor) + 1 : 0;
     if (a.cursor && !start) throw denied();
     const page = rows.slice(start,start+(a.limit ?? rows.length));
@@ -42,8 +44,9 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   function command(name, description, schema, action, map = () => ({})) {
     register(name,description,{thread:id,...schema},async (a,p,_,ctx)=>{
       const restore = name === 'conversation_archive_set' && !a.archived;
-      const row = restore ? (await archived(p)).find(c=>c.threadId===a.thread) : thread(p,a.thread);
-      if (!row || row.nativeSubagent || row.targetProjectId && row.targetProjectId !== p.projectId) throw denied();
+      const row = restore ? (await archived(p)).find(c=>c.threadId===a.thread) : projectThread(p,a.thread);
+      if (!row || row.targetProjectId && row.targetProjectId !== p.projectId) throw missingProjectThread(a.thread);
+      if (row.nativeSubagent) throw Object.assign(denied(), { auditReason: 'native_subagent' });
       const mapped=map(a,ctx);
       const body = { ...binding(p,row), ...mapped };
       if (name==='goal_set' && mapped.objective) body.createOnly = true;
@@ -144,16 +147,17 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   };
   register('execution_get','查看当前执行状态与步骤',{thread:id},(a,p)=>status(p,a.thread));
   register('activity_list','查看当前轮次活动',{thread:id},(a,p)=>({activities:status(p,a.thread).activities || []}));
-  register('turn_interrupt','停止自己的轮次，修复档可停止本项目其他轮次',{thread:id,turn:id},async(a,p,_,ctx)=>{
+  register('turn_interrupt','停止已连接项目内的指定当前轮次',{thread:id,turn:id},async(a,p)=>{
     const current = status(p,a.thread);
-    if (!current.active || current.turnId !== a.turn || (!ctx.repair && !museMessages.ownsTurn(a.thread,a.turn,ctx.actor))) throw denied();
+    if (current.turnId !== a.turn) throw denied();
     return invoke(conversationRoutes,'/api/session/interrupt',{body:{...binding(p,thread(p,a.thread)),turnId:a.turn}});
   },false,true);
 
   register('submission_get','按回执编号或原提交号查询排队、运行与失败状态',{thread:id,submissionId:id},async(a,p,_,ctx)=>{
+    const row = thread(p,a.thread);
     const submissionId = museMessages.resolveSubmission(ctx.actor,p.projectId,a.thread,a.submissionId);
     const result = await invoke(conversationRoutes,'/api/session/submission',{
-      query:{...binding(p,thread(p,a.thread)),submissionId},
+      query:{...binding(p,row),submissionId},
     });
     if (result.state === 'unknown') throw denied();
     return result;

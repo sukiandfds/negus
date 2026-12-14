@@ -128,8 +128,29 @@ export const createConversationInteractionRoutes = ({ execution, media, followUp
         const { goal } = await source.getGoal(threadId);
         if (goal && goal.status !== "complete") return { confirmReplacement: true };
       }
-      return source.setGoal(threadId, { objective, status, tokenBudget });
+      try {
+        return await source.setGoal(threadId, { objective, status, tokenBudget });
+      } catch (error) {
+        // Only expose fixed messages. Native errors can contain private runtime details.
+        if (/timeout|timed out|超时/i.test(error?.message)) {
+          return { error: "目标保存超时，请刷新目标状态后再决定是否重试" };
+        }
+        if (objective === undefined) {
+          // Verify the missing goal independently of native error wording.
+          try {
+            const { goal } = await source.getGoal(threadId, { timeoutMs: 500 });
+            if (goal === null) return { error: "当前对话没有目标，请先设置目标" };
+          } catch {
+            return { error: "目标更新失败，读取当前目标也失败了，请刷新对话后重试" };
+          }
+        }
+        return { error: "目标保存失败，请刷新目标状态后重试" };
+      }
     });
+    if (result.error) {
+      sendJson(response, { error: result.error }, 409);
+      return true;
+    }
     if (!result.confirmReplacement && objective !== undefined && body.submissionId) {
       const submissionId = String(body.submissionId);
       const createdAt = new Date().toISOString();

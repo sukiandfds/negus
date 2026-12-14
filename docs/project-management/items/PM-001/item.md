@@ -52,3 +52,13 @@ related: []
 
 - `docs/project-management/INDEX.md`
 - `docs/project-management/SCHEMA.md`
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 本机 project_entries/entry_get/progress/status 成功，生产 MCP 读回目录、需求与进度。网页同条记录待对读。
+- **涉及文件：** docs/project-management/{INDEX.md,SCHEMA.md}；windows/server/project-management/{store,routes,page-drafts}.mjs；windows/server/project-entries/{markdown,scope}.mjs；windows/server/external-assistant/project-tools.mjs；ui-feishu/shared/features/project-management/*；网页 windows/server/project-management/routes.mjs；MCP windows/server/external-assistant/project-tools.mjs；共用 project-management/store.mjs 与 project-progress/store.mjs。
+- **共用与差异：** MCP project_* 与网页 /api/project-management 共用同一 store。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
+- **底稿：** [生产调用索引.tsv](../../../../work/quality-audit-20261214/生产调用索引.tsv) · [网页-MCP-共用链路.tsv](../../../../work/quality-audit-20261214/网页-MCP-共用链路.tsv)

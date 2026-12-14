@@ -1,6 +1,6 @@
 # 生成或修改图片
 
-Negus 图片能力：用户要求实际生成或编辑图片时，先查找 negus_image 的 generate_image / edit_image 工具（工具可能需要通过工具搜索发现）。
+Negus 图片能力：用户要求实际生成或编辑图片时，先查找 Negus 通用 MCP 的 generate_image / edit_image 工具（工具可能需要通过工具搜索发现）。
 
 工具使用 Negus 设置 → 图片生成中的供应商配置；不要因为内置 image_gen 不可用就要求 OPENAI_API_KEY，也不要改用 shell 自行调用供应商或读取密钥。
 

@@ -20,17 +20,7 @@ import type { SessionMessage } from "../model/types";
 import { createOptimisticMessage, createSubmissionId } from "../state/optimisticMessage";
 import { useConversationDrafts } from "./useConversationDrafts";
 import { useConversationDelivery } from "./useConversationDelivery";
-
-const conversationLocationKey = () => {
-  const params = new URLSearchParams(window.location.search);
-  return JSON.stringify([
-    params.get("thread") || "",
-    params.get("agent") || "",
-    params.get("employee") || "",
-    params.get("conversation") || "",
-    params.get("archived") === "1",
-  ]);
-};
+import { useConversationLocationSync } from "./useConversationLocationSync";
 
 export function useProjectConversations() {
   const conversationScope = currentConversationId();
@@ -104,55 +94,7 @@ export function useProjectConversations() {
     [selection.loadSession, selection.selectedIdRef, resolveUserInput, userInputBusy, userInputRequest]
   );
 
-  const syncLocation = useCallback(async () => {
-    const params = new URLSearchParams(window.location.search);
-    const requestedArchived = params.get("archived") === "1";
-    if (requestedArchived !== catalog.archivedView) {
-      await catalog.setArchiveViewMode(requestedArchived);
-      return;
-    }
-    const requestedId = params.get("thread") || "";
-    const currentId = selection.selectedIdRef.current;
-    if (!requestedId) {
-      if (currentId) selection.clearSelection();
-      await catalog.refreshSessions(false, undefined, false);
-      return;
-    }
-    if (requestedId !== currentId) {
-      await selection.adoptSelection(requestedId);
-    } else {
-      await selection.loadSession(requestedId);
-    }
-    await catalog.refreshSessions(false, requestedId, false);
-  }, [
-    catalog.archivedView,
-    catalog.refreshSessions,
-    catalog.setArchiveViewMode,
-    selection.adoptSelection,
-    selection.clearSelection,
-    selection.loadSession,
-    selection.selectedIdRef,
-  ]);
-
-  const syncLocationRef = useRef(syncLocation);
-  syncLocationRef.current = syncLocation;
-  const locationKeyRef = useRef("");
-  locationKeyRef.current = conversationLocationKey();
-
-  useEffect(() => {
-    const handleNavigation = () => {
-      const nextLocationKey = conversationLocationKey();
-      if (nextLocationKey === locationKeyRef.current) return;
-      locationKeyRef.current = nextLocationKey;
-      void syncLocationRef.current();
-    };
-    window.addEventListener("popstate", handleNavigation);
-    window.addEventListener("negus:navigate", handleNavigation);
-    return () => {
-      window.removeEventListener("popstate", handleNavigation);
-      window.removeEventListener("negus:navigate", handleNavigation);
-    };
-  }, []);
+  useConversationLocationSync(selection, catalog);
 
   const setGoal = async (objective: string, attachments: MediaFile[] = [], appendTranscript = true) => {
     const requestedId = selection.selectedIdRef.current;

@@ -93,3 +93,10 @@
 - 2026-11-19 质管复验问题已补修，定向自测证据见 [补验报告](../../../../work/config-refactor-20261119/fix-verification.md)。源码候选交原质管复验，运行版本未变。
 
 - 2026-11-23：更新共用提示词的理解、执行与沟通规则，合并原先的响应与修改说明。共用提示词测试 2/2 通过；仅更新文件，运行服务未重启。
+
+## 2026-12-14 20:15 +08:00 · 质量审查（MCP 实测）
+
+- 状态：in_progress
+- 本次更新：2026-12-14 质量审查：用户原话与规则文档在档；MCP 提供 topic_draft_put、profile_propose、profile_candidates、profile_rules 等记录入口。本轮未改写用户原话。旧证据路径 windows/server/base-prompt.mjs、background-tasks/model-policy.mjs 已迁移。
+- 用户影响：规则与记录入口仍在；需求表位置已按现结构更新。
+- 证据：work/quality-review-20261214/report.md

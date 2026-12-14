@@ -1,11 +1,13 @@
 # negus Web 协作工作台项目说明
 
+**[全项目首要规则](AGENTS.md)**　所有功能由网页和 MCP 调用同一个业务函数，助手通过 MCP 完成业务验收后再上线。
+
 方向与入口整理：2026-09-29 18:31 +08:00（PM-003）。以下能力说明原核对日期为 2026-09-14，未经本轮重新验收。
 
 本次核对分支：`codex/publish-current-panel`。代码基线：`2114b7c6275db02479b7ff708f47491fab8c53ef`。
 本轮依据现有文档、前端组件、后端路由及服务实现进行静态核对，未启动服务、运行构建或重新进行实机验收。以下“已有实现”不表示已部署，也不替代功能档案的验收状态。
 
-本文件只说明 negus Web 协作工作台。Codex Dream Skin 换肤工具的使用说明放在 `macos/README.md` 和 `windows/README.md`。
+本文件只说明 negus Web 协作工作台。Codex Dream Skin 换肤工具的历史说明放在 `macos/README.md` 和 `windows/README.md`。
 
 ## 项目定位
 
@@ -13,7 +15,7 @@
 
 本文件的能力介绍保留原静态核对基线，不将历史测试结果视为本次验收。当前入口源码默认进入桌面；后端仍在 `windows/server/`，目录名称不等于仅支持 Windows。
 
-Codex Dream Skin 是历史来源，已确定逐步退出；本轮未删除代码，也不把换肤工具作为长期并行产品。下文已有 Codex、群聊和交付物能力是可复用基础，后续投入按新方向评估。
+Codex Dream Skin 是历史来源，已确定逐步退出；旧版换肤资产已删除，不再随仓库提供。项目不把换肤工具作为长期并行产品。下文已有 Codex、群聊和交付物能力是可复用基础，后续投入按新方向评估。
 
 ## 现有实现功能介绍
 
@@ -81,6 +83,8 @@ Agent 成果可以登记为 Artifact，查询版本、预览、下载并提交�
 
 ## 代码结构与模块入口
 
+[产品能力导航](docs/product-map/README.md)
+
 | 路径 | 内容 |
 | --- | --- |
 | `ui-feishu/shared/features/` | React 前端功能模块 |
@@ -90,8 +94,8 @@ Agent 成果可以登记为 Artifact，查询版本、预览、下载并提交�
 | `windows/scripts/remote-room-demo.mjs` | Web 服务组装和启动入口 |
 | `windows/scripts/start-web-demo.ps1`、`restart-web-demo.ps1` | Web 服务启动和重启 |
 | `runtime/` | 会话、执行、群聊、Artifact、员工和媒体数据 |
-| `macos/` | Codex Dream Skin macOS 换肤代码和资源 |
-| `windows/assets/`、`windows/scripts/*dream-skin*` | Codex Dream Skin Windows 换肤代码和资源 |
+| `macos/` | 历史换肤代码与主题预设 |
+| `windows/SKILL.md` | Windows 旧版换肤流程记录 |
 | `docs/` | 项目、功能、架构、研究、管理和历史记录 |
 
 ## 模块查找表
@@ -106,8 +110,8 @@ Agent 成果可以登记为 Artifact，查询版本、预览、下载并提交�
 | Desktop/Web 连续性和实时事件 | `docs/negus-knowledge/features/feature-records/FEAT-005-desktop-web-continuity.md` | `windows/server/app-server-client.mjs`、`app-server-conversation-store.mjs`、`execution-tracker.mjs`、`realtime-hub.mjs` |
 | Artifact、HTML 和 PDF | `docs/negus-knowledge/features/feature-records/FEAT-007-agent-artifacts.md`、`FEAT-008-html-page-pdf-generation.md` | `ui-feishu/shared/features/artifacts/`；`windows/server/artifact-service.mjs`、`web-output-service.mjs`、`request-handler.mjs` |
 | 自然语言生图 | `docs/negus-knowledge/features/feature-records/FEAT-015-image-generation-and-automation-workbench.md` | `ui-feishu/shared/features/` 相关生图入口；`windows/server/image-generation/`、`conversation-routes.mjs` |
-| macOS 换肤 | `macos/README.md`、`macos/SKILL.md` | `macos/` |
-| Windows 换肤 | `windows/README.md`、`windows/SKILL.md` | `windows/assets/`、`windows/scripts/*dream-skin*`、`windows/scripts/injector.mjs` |
+| macOS 旧版换肤 | `macos/README.md`、`macos/SKILL.md` | `macos/` |
+| Windows 旧版换肤 | `windows/CHANGELOG.md`、`windows/SKILL.md` | 仅供查阅历史行为 |
 
 ## 数据和运行链路
 

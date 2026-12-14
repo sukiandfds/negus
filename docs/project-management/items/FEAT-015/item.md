@@ -118,3 +118,22 @@ last_user_visible_change: 网页生图已进入真实 Codex Thread/Turn；2.35�
 2026-12-03 用户反馈：「图片消息发送了 2 次」，核查后要求「快改好」。生图或改图成功由工具自动展示结果一次，助手最终仅用文字确认，不再贴图或重复链接。
 
 2026-12-06 用户明确对话图片工具：「正常的生图流程不需要查模型，报错显示模型不可用不存在才去查询。」生图、改图直接使用当前模型；供应商明确报告模型不存在或不可用时才查询并展示候选，其他错误原样返回。此条针对对话图片工具。
+
+### 2026-12-13 精简版自制插件（本次对话）
+
+用户原话：“negus-plugins/  我觉得放到 negus-core/    文件夹里”，“插件显示的位置先保持不变吧”，“不可以出现需要用户要手动配置之类的步骤”，“但是我们可以提前分好类。”
+精简版独立管理插件，替代主体内写死白边入口的方式。加载分启动、空闲和按需三类，白边空闲预加载。按 negus-core/negus-plugins/README.md 开发，受控重启发现目录并注册网页和 MCP。
+
+2026-12-13 本次对话用户原话：“那就都对齐网页端啊？” 精简版增加边框以插件栏原有 Canvas 渲染为准。网页和 MCP 共用插件 shared/border.mjs 的 renderBorderedImage，替代助手端 Sharp 处理。网页本地下载，助手使用本机浏览器并保存项目文件。
+
+2026-12-13 用户原话：“给网页加一个「保存到项目」，没有必要。”“mcp保留和用户同样的能力，插件也提供本地给mcp调用的接口。”“在正常对话中发给助手，助手收到图不就能处理了？” 本次先做同机：用户在普通对话发图后，助手直接复用该附件，以 MCP 调用网页共用白边函数，在原对话展示一个可预览、下载的成品。这替代上条在普通对话中必须经浏览器、把成品存入项目的约定。独立的项目 MCP 操作保留；网页仍本地处理和下载。多主机时再考虑沿用普通用户的联网入口。开发注意事项更新到插件 README。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 读取图片模型目录与配置成功；未发起生成/改图审批。
+- **后续代码审核：** M8 供应商地址与默认模型配置、M11 客户端公共解析已通过代码审核，生产原入口待复验。
+- **涉及文件：** windows/server/image-generation/{configured-image-client,happyevering-client,fast-image-client,image-contract,image-settings,image-output,routes,lynn-workbench-routes}.mjs；windows/server/external-assistant/{tools,output-tools}.mjs；ui-feishu/shared/features/image-generation/ImageSettings.tsx。
+- **共用与差异：** MCP image_generate/edit_image 与网页经同一配置/路由进入图片服务。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

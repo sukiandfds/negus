@@ -54,3 +54,12 @@ related: [PM-001, FEAT-002, FEAT-019]
 有效决定：三类对话共用系统提示词和工具目录；面板与助手引用同一清单，工具详情按需读取。条目相对于目录文件定位，迁移安装位置无需改盘符。请求用户选择属于工具，沿用会话实际提供的交互能力。
 
 2026-11-23 用户原话：「写入我们negus的系统提示词中。不用太复杂，限定太多，指明路径规则即可」「要求不显示真实敏感信息即可」。系统提示词定义普通对话收到草稿路径后的按需更新规则；话题与主线按当前对话传入，未变的参考内容不重复注入。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** project_memory_get 各字段读取正常；提示词统一由 conversation-prompt.mjs 组装（negusSystemPrompt + 工具说明 + 角色/上下文）。
+- **涉及文件：** windows/server/external-assistant/project-tools.mjs；windows/server/project-management/store.mjs；windows/server/conversations/conversation-prompt.mjs；windows/server/negus-system-prompt.mjs；windows/server/negus-tool-prompt.mjs；ui-feishu/shared/features/project-management/components/ProjectMemoryPanel.tsx。
+- **共用与差异：** MCP 与网页共用项目记忆和提示词来源。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

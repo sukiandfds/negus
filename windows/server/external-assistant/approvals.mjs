@@ -32,13 +32,18 @@ export function approvalInbox(events,deps) {
     const projectId=p.projectId;
     const {actor,credentialId,requestId}=ctx;
     const callId=digest([actor,credentialId,projectId,operation,requestId]);
-    const repair=['queue_remove','goal_clear','conversation_revert','disable_rule','employee_rule_remove','channel_delete','image_config_delete','employee_confirm'].includes(operation);
-    const plan={projectId,actor,credentialId,callId,operation,target,revision,summary,params,repair,manual};
+    const plan={projectId,actor,credentialId,callId,operation,target,revision,summary,params,manual};
     const fingerprint=digest(plan);
     return serialize(async()=>{
       const existing=(await list(projectId)).find(x=>x.id===callId);
       if (existing) {
-        if (existing.fingerprint!==fingerprint) throw denied();
+        if (existing.fingerprint!==fingerprint) {
+          // Pending records keep their original signed payload and owner confirmation.
+          const stored = existing.executable && await readJsonFile(planPath(callId), null);
+          if (!stored || digest(stored)!==existing.fingerprint) throw denied();
+          const {repair: historicalField, ...current} = stored;
+          if (digest(current)!==fingerprint) throw denied();
+        }
         return existing;
       }
       if (params) await writeJsonFileAtomic(planPath(callId),plan,{mode:0o600});

@@ -1,0 +1,75 @@
+{
+  "groups": [
+    {
+      "name": "conv_session",
+      "description": "管理对话、上下文、模型、目标、话题和用户画像。",
+      "actions": [
+        { "name": "context_compact", "tool": "context_compact" },
+        { "name": "context_get", "tool": "context_get" },
+        { "name": "context_policy_set", "tool": "context_policy_set" },
+        { "name": "conversation_archive_set", "tool": "conversation_archive_set" },
+        { "name": "conversation_copy", "tool": "conversation_copy" },
+        { "name": "conversation_create", "tool": "conversation_create" },
+        { "name": "conversation_details", "tool": "conversation_details" },
+        { "name": "conversation_effort_set", "tool": "conversation_effort_set" },
+        { "name": "conversation_fork", "tool": "conversation_fork" },
+        { "name": "conversation_model_get", "tool": "conversation_model_get" },
+        { "name": "conversation_model_set", "tool": "conversation_model_set" },
+        { "name": "conversation_rename", "tool": "conversation_rename" },
+        { "name": "conversation_search", "tool": "conversation_search" },
+        { "name": "conversation_summarize", "tool": "conversation_summarize" },
+        { "name": "conversation_transfer", "tool": "conversation_transfer" },
+        { "name": "conversation_list", "tool": "conversation_list" },
+        { "name": "goal_get", "tool": "goal_get" },
+        { "name": "goal_set", "tool": "goal_set" },
+        { "name": "topic_list", "tool": "topic_list" },
+        { "name": "topic_get", "tool": "topic_get" },
+        { "name": "topic_draft_put", "tool": "topic_draft_put" },
+        { "name": "profile_candidates", "tool": "profile_candidates" },
+        { "name": "profile_rules", "tool": "profile_rules" },
+        { "name": "profile_propose", "tool": "profile_propose" }
+      ]
+    },
+    {
+      "name": "conv_delivery",
+      "description": "收发消息、管理队列、查询执行进度和中断轮次。",
+      "actions": [
+        { "name": "activity_list", "tool": "activity_list" },
+        { "name": "employee_message", "tool": "employee_message" },
+        { "name": "execution_get", "tool": "execution_get" },
+        { "name": "message_copy", "tool": "message_copy" },
+        { "name": "message_get", "tool": "message_get" },
+        { "name": "message_list", "tool": "message_list" },
+        { "name": "message_submit", "tool": "message_submit" },
+        { "name": "queue_add", "tool": "queue_add" },
+        { "name": "queue_dispatch", "tool": "queue_dispatch" },
+        { "name": "queue_edit", "tool": "queue_edit" },
+        { "name": "queue_list", "tool": "queue_list" },
+        { "name": "queue_move", "tool": "queue_move" },
+        { "name": "queue_remove", "tool": "queue_remove" },
+        { "name": "queue_retry", "tool": "queue_retry" },
+        { "name": "submission_get", "tool": "submission_get" },
+        { "name": "turn_interrupt", "tool": "turn_interrupt" },
+        { "name": "turn_outputs", "tool": "turn_outputs" },
+        { "name": "workspace_tile_message", "tool": "workspace_tile_message" }
+      ]
+    },
+    {
+      "name": "conv_forward",
+      "description": "查询转发目标并转发对话或消息。",
+      "actions": [
+        { "name": "conversation_forward", "tool": "conversation_forward" },
+        { "name": "forward_targets", "tool": "forward_targets" },
+        { "name": "message_forward", "tool": "message_forward" }
+      ]
+    },
+    {
+      "name": "conv_question",
+      "description": "查询和回答普通业务问题。",
+      "actions": [
+        { "name": "question_answer", "tool": "question_answer" },
+        { "name": "question_get", "tool": "question_get" }
+      ]
+    }
+  ]
+}

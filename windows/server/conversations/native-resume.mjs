@@ -4,6 +4,15 @@ import { resumeConversationThread } from "../execution/protocol.mjs";
 import { conversationPrompt } from "./conversation-prompt.mjs";
 
 export const threadNotLoaded = (error) => /thread not loaded/i.test(String(error?.message || ""));
+export async function unloadIdleThread(client, threadId) {
+  const existing = await client.request("thread/read", { threadId, includeTurns: false }).catch(error => {
+    if (!threadNotLoaded(error)) throw error;
+  });
+  if (!existing || existing.thread?.status?.type === "notLoaded") return true;
+  if (existing.thread?.status?.type !== "idle") return false;
+  await client.request("thread/unsubscribe", { threadId });
+  return true;
+}
 export const missingPersistedThread = (error) => /thread not loaded|no rollout found|session not found|rollout path missing/i.test(String(error?.message || ""));
 
 export const isSameProjectRoot = (left, right) => {

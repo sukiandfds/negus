@@ -3,7 +3,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { nativeCommand } from '../windows/server/computer-control/mcp-server.mjs';
+import { nativeCommand } from '../windows/server/computer-control/computer-tools.mjs';
 import { installRoot, helperPath } from '../windows/server/computer-control/runtime.mjs';
 const exec=promisify(execFile);
 if(process.platform!=='darwin')throw new Error('Negus Computer setup currently supports macOS only.');

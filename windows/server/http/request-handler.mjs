@@ -4,6 +4,8 @@ import { externalRoutes } from '../external-assistant/routes.mjs';
 import { panelSignals } from '../status-panel/resources.mjs';
 import { taskChatUrl } from "../conversations/links.mjs";
 import { createTaskRoutes } from "../tasks/task-routes.mjs";
+import { createDot } from '../dot/briefing.mjs';
+import { createDotRoutes } from '../dot/routes.mjs';
 import { secureInputRoute } from '../connections/secret-input.mjs';
 import { createCloudflareConnection } from '../connections/cloudflare.mjs';
 import { createConnectionRoutes } from '../connections/routes.mjs';
@@ -36,15 +38,18 @@ import { createModelDefaultsStore } from '../models/model-defaults-store.mjs';
 import path from 'node:path';
 
 export const createRequestHandler = ({
-  topicRecords, museMessages, token, project, projectRoot, device, observerPort, conversations, execution, media, realtime, submissions,
+  topicRecords, chatPluginAttachments, museMessages, token, project, projectRoot, device, observerPort, conversations, execution, media, realtime, submissions,
   conversationForward, followUpQueue, contextManagement, groupRoom, roomDirectory, multiAgentDirectory, artifacts, webOutputs, fushengUsage, readWebVersion, serveStatic,
   agentConversationStore, agentPublicationService,
   employeeRuntime, employeeProjectDirectory, employeeGrowth, modelProviders, projectActivityIndex, projectStatus, agentTasks,
+  ongoingDot, ownerOptions, readAutomations = createDesktopAutomationReader({ projectRoot }),
   usage = featureUsage(projectRoot),
 }) => {
-  const readAutomations = createDesktopAutomationReader();
   const connectPanel=panelSignals({readAutomations,agentTasks});
   const externalEvents = modelProviders?.modelEvents?.events || projectEvents(projectRoot, usage);
+  const dot = createDot({ projectRoot, directory: employeeProjectDirectory, tasks: agentTasks, roomDirectory,
+    multiAgentDirectory, execution, schedules: readAutomations, events: externalEvents,
+    workspaceToken: token, broadcast: realtime.broadcast });
   const modelDefaults = createModelDefaultsStore(path.join(projectRoot, 'runtime/model-defaults.json'));
   const legacyTaskLedger = employeeProjectDirectory && openLegacyTaskLedger({projectRoot});
   const maintenance = createMaintenanceGate({
@@ -79,17 +84,19 @@ export const createRequestHandler = ({
       ? ids.map(employeeRuntime.publicThreadIdForNative).filter(Boolean) : ids)];
   };
   const external = externalRoutes({
-    agentRoutes, connection, readLoadedThreads,
+    agentRoutes, connection, readLoadedThreads, dot, ongoingDot, ownerOptions,
     queueRoutes,
     channelRoutes, workspaceRoutes, usage, broadcast: realtime.broadcast,
     lynnRoutes, webOutputs,
-    conversationRoutes, directoryRoutes, imageRoutes,
+    conversationRoutes, directoryRoutes, imageRoutes, chatPluginAttachments,
     device, topicRecords, conversationForward, projectStatus, projectActivityIndex,
     employeeGrowth, agentPublicationService, contextManagement, projectRoot, execution, employeeRuntime, museMessages, followUpQueue, legacyTaskLedger, events:externalEvents, workspaceToken:token, directory:employeeProjectDirectory, roomDirectory, agentConversationStore, multiAgentDirectory, tasks:agentTasks, artifacts, schedules:readAutomations, conversations, media, fushengUsage, readWebVersion, modelProviders, modelDefaults});
+  ongoingDot?.setApprovals(external.requestApproval, external.listApprovals);
   const routes = [
     usage.clientAction,
     workspaceRoutes,
     external.admin,
+    createDotRoutes(dot, ongoingDot),
     createTaskRoutes({ roomDirectory, multiAgentDirectory, agentTasks, employeeProjectDirectory }),
     createGroupRoutes({ groupRoom, roomDirectory, media, multiAgentDirectory }),
     secureInputRoute,
@@ -169,6 +176,7 @@ export const createRequestHandler = ({
     }
   };
   handle.localServer = () => external.localServer(maintenance.runLocal);
+  handle.runtimeMcp = (authorize, operations, secret) => external.runtimeServer(authorize, operations, secret, maintenance.runLocal);
   handle.close = () => {
     legacyTaskLedger?.close();
     usage.close();

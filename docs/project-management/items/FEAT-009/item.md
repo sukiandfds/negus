@@ -85,11 +85,19 @@ Mac 独立检查退出并恢复；前端只发布页面，后端等当前任务�
 
 **2026-11-30 · 明确要求重启时允许撤销（历史定义，已被 2026-12-02 决定替代）。** 用户原话：“后台有任务，几秒之后会是进行重启。如果用户觉得需要停止的话，用户可以点击停止按钮，就是我们发送按钮这个部分直接停止了就好。”仅在明确要求重启且后台有任务时，在现有时间线系统提示一次，告知即将重启；沿用已有交接等待（目前 15 秒）。在开始停服务前，点输入框发送位置的停止按钮应撤销本次重启，后台原任务继续；不点则按计划重启，不二次确认。未替代 11-29 自动更新等空闲规则。现有 ConversationComposer 的停止入口针对当前任务，negus-supervisor 的延时交接独立运行，二者尚未接通。
 
+**2026-12-14 · 删除脚本原地等待空闲。** 用户原话：“确认它在等服务空闲，删掉这一步”“把这个技能重新整理成最小逻辑和我汇报，我看看到底有多少狗屁逻辑”“列个流程图”。替代 11 月 29 日低风险更新的 `restart --when-idle` 执行方式。明确重启直接走受控交接；后台自动发布仍检查是否可安全切换，忙时结束本次尝试、保留原申请重试，不占着切换作业循环等待。
+
 <a id="restart-resume"></a>
+
+**2026-12-14 · 上线核对。** 重启作业 `1797185562120-39018` 已完成，首次启动成功，活动快照 `1797185553334-21e8ad02`，网页 `feishu-mxm5vmfg`。下述两项修复已随该版上线。重启前无运行中的员工后台任务，原任务恢复依据隔离验收。
 
 **2026-12-02 · 用户明确指令重启：先记状态，重启后续办。** 用户原话：“我没有这个需求。更新需求，用户发布重启指令时，记录各任务状态。然后直接重启。然后重启完成后，上次中断的任务继续。需要区分用户中断还是重启导致的中断。以及重启后如何唤醒之前的任务。让技术出方案，然后让技术和风控讨论，确保最小代码改动，最多共用代码来实现。调研完成后更新需求表，根据需求表的涉及文件来改。”
 
 替代 11-30 撤销等待方案。明确重启按上述顺序；11-29 自动更新等空闲的决定不变。验收：用户主动停止的任务不唤醒；因本次重启中断的任务恢复到原任务，完成后结果回原处且仅一次；已完成的不重跑。需论证快照与停止同时发生、重复恢复、已产生外部效果时如何防重。12 月 2 日仅更新定义。涉及文件见下方 12 月 12 日核对记录，实施范围由技术和风控复核。
+
+**2026-12-14 · 修复停止与重启竞争。** 用户原话：“修复重启后，用户手动停止的任务会继续的问题。”沿用 12 月 2 日定义。网页停止按钮和通用 MCP `turn_interrupt` 共用会话停止入口：通知模型前写入停止记录，重启读回时保留用户停止原因；原会话也可停止刚转入恢复队列的原任务。隔离验收通过：MCP 发出停止后、模型回执前重开状态，停止原因仍是用户停止，未停止对照仍是服务重启；从网页共用接口停止恢复队列中的员工任务，重开账本后仍停止，同批对照已恢复运行。证据：`windows/tests/restart-user-stop.test.mjs`。待发布。
+
+**2026-12-14 · 直接重启按当次任务记录恢复。** 用户澄清：“重启前—查看记录当前任务状态还在运行的任务—重启后—恢复这些任务，难道不应该是这个流程吗？”并要求“那你快修啊修完重启上线！”明确重启共用后台任务的原处续办账本，停服务前用当次维护编号保存正在运行且可核验的后台任务，启动健康后解除同一作业、在原任务和线程续办；前台忙不触发空闲等待。首次从旧门禁切换时，旧版仍依照自己的空闲条件接受保存；旧版拒绝时延用已授权的直接重启。隔离验证用有前台工作的 HTTP 门禁，重开实际任务账本后经 MCP `task_get` 读回同一任务编号、同一线程、新轮次和已完成结果；已完成的对照任务没有再启动。证据：`windows/tests/restart-running-tasks.test.mjs`。
 
 **2026-12-12 关联排查（技术研发对话 11:52）** 用户原话：“等什么等啊？”“每次都相互卡住”。沿用 12 月 2 日定义。已定位以下入口供技术与风控复核：
 
@@ -161,3 +169,14 @@ Mac 独立检查退出并恢复；前端只发布页面，后端等当前任务�
 - 原会话点击停止。发布因外部回执待核对退回等待后，维护锁已释放。原先仅检查锁，导致停止返回 409。`windows/server/routes/conversation-message-routes.mjs` 在原会话授权后核对任务、会话、线程与暂停轮次，待核对单仍由原停止入口取消。receipt-stop 先复现 409，修后实际 HTTP POST /api/session/interrupt 返回 202，账本为 interrupted、cancelRequested=true，补回执、核对并重开账本后启动 0 次。
 - 回退解锁后再次退出。原先仅按 releaseHold 选择兼容模块，清锁后排队记录还在，二次启动却漏载。`scripts/negus-backend.mjs` 与 `scripts/negus-legacy-task-bridge.mjs` 共用 `ui-feishu/kernel/task-kernel.mjs` 的原作业识别，在调度前核对尚未确认启动的续办记录。已取消单排除，启动确认后移入 releaseHistory。已写入原生启动意图的轮次不重复发送。queued-reopen 在排队提交时关闭隔离任务服务，确认锁为空、原单 queued、启动 0 次。独立 Node 进程按持久记录选择并预载校验过的兼容模块，打开实际 1797070241695-e21b1bb0 员工任务服务与回传队列，原单 same 在 thread 上由 before 续到 after，model-A、high，启动 1 次，来源历史 1 条结果。确认后再用原版打开，兼容选择为空，结果仍为 1 条。
 - 隔离复验命令为 `node --test --test-reporter=spec --test-skip-pattern='^(initial|raw-rollback|unknown|lagging|rollback|stop|session-stop)$' windows/tests/release-transition.test.mjs`。新增两项通过。原生模型和来源历史使用夹具，仅载入旧版模块，未改快照、未操作在线服务。待复审。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 本机 version_get、system_status 与 supervisor 版本一致。隔离 7 项定向运行中，两条停止及一条明确重启的续办用例通过。真实模拟门禁保存在跑原单，重开同线程、有新轮次并读回结果；用户停止到达后保持停止。生产未执行重启、发布或停止，当前网页只读版本。
+- **后续代码审核：** M10 部署参数已通过代码审核，生产原入口待复验。
+- **涉及文件：** scripts/negus.mjs；scripts/negus-supervisor.mjs；scripts/negus-backend.mjs；scripts/negus-release-request.mjs；scripts/negus-watchdog.mjs；windows/server/app-update/{routes,web-version}.mjs；windows/server/http/maintenance-gate.mjs；脚本受控 restart、http/maintenance-gate.mjs、tasks/task-kernel.mjs 的 pauseRelease/resumeRelease、task-recovery.mjs；会话停止外部 MCP conversation-tools.mjs 的 turn_interrupt 与网页共用 conversation-interaction-routes.mjs。
+- **共用与差异：** 版本读取共用 web-version；发布/重启为脚本与 supervisor 共用链路。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
+- **底稿：** [隔离-MCP收发与重启续办.log](../../../../work/quality-audit-20261214/隔离-MCP收发与重启续办.log) · [首批-MCP.json](../../../../work/quality-audit-20261214/首批-MCP.json)

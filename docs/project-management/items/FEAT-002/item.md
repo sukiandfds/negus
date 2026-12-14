@@ -529,6 +529,8 @@ taskId + artifactId
 
 群聊消息、员工主对话、群内任务、明确 `@`、未点名接待兜底、零员工群记录、任务结果回传、员工状态回落和员工全局规则已经进入现行代码，当前运行服务已加载近期修复。仍需继续处理的是员工共享群消息策略、员工详情页重设计和真实浏览器/手机完整验收；其中共享上下文和接待顺序仍有未确认产品取舍，不能把助手推断写成最终规则。
 
+**2026-12-14 · 独立质量审查范围。** 按本单授权跳过所有群聊入口及跨条目群聊分支，含 `GROUP-SEND-FAILURE-01`；不改此前验收结论。员工主对话、员工身份和非群后台任务继续纳入，见[员工派工与回传](员工派工与回传.md)及[范围台账](../../../../work/quality-audit-20261214/目录条目.tsv)。
+
 ## 当前证据
 
 - `docs/negus-knowledge/features/feature-records/FEAT-002-group-multi-agent.md`
@@ -1582,3 +1584,13 @@ taskId + artifactId
 用户原话：“员工主对话已写详情并交接，侧栏却只出资料/能力/成长。复用普通对话已有话题展示，让员工侧栏可查看该公共员工会话自己的话题、阶段、时间、需求、关键结果；保留员工能力、资料、成长入口。”
 
 员工主对话详情现复用 FEAT-001 普通对话的 `StatusPanel` 话题展示，保留员工能力、资料、成长入口。所有话题、活动和展开产物读取携带当前公共员工会话的 `conversationId`，服务端先核对员工绑定再读取，避免跨员工。滚动、同配置、交接链、日周分期和视觉重设计不在本次范围。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 两批均跳过群聊入口、专属工具和跨功能分支。静态记录保留 group-message-selector.mjs 的选人模型 deepseek-flash/low。非群任务见[员工派工与回传](员工派工与回传.md#qa-1214)。
+- **涉及文件：** windows/server/group-chat/group-task-service.mjs；windows/server/group-chat/group-room-store.mjs；windows/server/group-chat/group-message-selector.mjs；windows/server/group-chat/routes.mjs；windows/server/group-chat/sharing.mjs；windows/server/external-assistant/room-tools.mjs；ui-feishu/shared/features/group-chat/components/GroupWorkspace.tsx；ui-feishu/shared/features/group-chat/components/MessageTimeline.tsx；群聊范围按源章节、MCP 编号及源码路径分别登记。员工直接历史与派工共用链路见对应专题。
+- **共用与差异：** 群聊复用单聊的消息组件和输入框样式；本轮未验证群聊与 MCP 的业务共用。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
+- **底稿：** [源章节处置.tsv](../../../../work/quality-audit-20261214/源章节处置.tsv) · [MCP逐项状态.tsv](../../../../work/quality-audit-20261214/MCP逐项状态.tsv)

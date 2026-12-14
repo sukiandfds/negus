@@ -4,6 +4,12 @@ import { isAbsolute } from "node:path";
 // A project grant follows the native request, including provider handoffs.
 // Never take cwd, tool permissions or sandbox settings from MCP input.
 const projectAccess = new AsyncLocalStorage();
+const projectMcpConfigs = new WeakSet();
+export function allowProjectMcp(config) {
+  const endpoint = config?.["mcp_servers.negus"];
+  if (endpoint) projectMcpConfigs.add(endpoint);
+  return config;
+}
 export function withProjectAccess(root, run, { expectedTurnId, writable = false } = {}) {
   if (!root || !isAbsolute(root)) throw Object.assign(Error("项目目录不可用"), {statusCode:403});
   return projectAccess.run({root, expectedTurnId, writable}, run);
@@ -29,16 +35,21 @@ export function executionParams(method, params) {
   }
   if (method === 'turn/start') return { ...params, ...turnExecutionPolicy, sandboxPolicy: { ...turnExecutionPolicy.sandboxPolicy } };
   if (!['thread/start', 'thread/resume', 'thread/fork'].includes(method)) return params;
+  const config = scope || params.config?.["mcp_servers.negus"]
+    ? { ...params.config, ...backgroundToolConfig }
+    : params.config;
   if (scope) {
-    const config = { ...params.config, ...backgroundToolConfig };
-    for (const name of ["node_repl", "negus_computer", "negus_cloudflare", "negus_image", "negus_plugins"])
-      config["mcp_servers." + name + ".enabled"] = false;
+    if (config["mcp_servers.negus"] && !projectMcpConfigs.has(config["mcp_servers.negus"]))
+      config["mcp_servers.negus"] = { ...config["mcp_servers.negus"], enabled: false, required: false };
+    config["mcp_servers.node_repl"] = disabledMcpServer();
     return { ...params, config, cwd:scope.root, sandbox:scope.writable ? "workspace-write" : "read-only", approvalPolicy:"never" };
   }
-  return { ...params, ...executionPolicy };
+  return { ...params, ...(config && { config }), ...executionPolicy };
 }
 
-export const backgroundToolConfig = {
-  'mcp_servers.negus_handoffs': { enabled: false, command: process.execPath },
-  'mcp_servers.negus_tasks': { enabled: false, command: process.execPath },
-};
+const disabledMcpServer = () => ({ enabled: false, required: false, command: process.execPath });
+// Older provider profiles may still have these registrations after an update.
+export const backgroundToolConfig = Object.fromEntries(
+  ['negus_handoffs', 'negus_tasks', 'negus_computer', 'negus_cloudflare', 'negus_image', 'negus_plugins']
+    .map(name => ['mcp_servers.' + name, disabledMcpServer()]),
+);

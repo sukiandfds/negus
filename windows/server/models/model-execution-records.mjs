@@ -1,3 +1,4 @@
+import { catalogDefaultEffort } from './model-catalog.mjs';
 import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -87,11 +88,16 @@ export function createModelExecutionRecords(file) {
     return row;
   };
   const active = input => { if (input.submissionId || input.taskId) upsert({ ...normalize(input), state: 'running' }); };
+  const withEffort = settings => {
+    if (!settings?.model || settings.reasoningEffort) return settings;
+    const effort = catalogDefaultEffort(settings.model);
+    return effort ? { ...settings, reasoningEffort: effort } : settings;
+  };
   const rememberSuccess = (threadId, settings, seed = false) => store()
-    .prepare(`INSERT ${seed ? 'OR IGNORE' : 'OR REPLACE'} INTO successful VALUES(?,?)`).run(threadId,JSON.stringify(settings));
+    .prepare(`INSERT ${seed ? 'OR IGNORE' : 'OR REPLACE'} INTO successful VALUES(?,?)`).run(threadId,JSON.stringify(withEffort(settings)));
   const lastSuccess = threadId => {
     const row = hasStore() && store().prepare('SELECT data FROM successful WHERE thread=?').get(threadId);
-    return row ? JSON.parse(row.data) : null;
+    return row ? withEffort(JSON.parse(row.data)) : null;
   };
   const terminal = (threadId, turnId, error, { failed = false, completed = false } = {}) => {
     if (!threadId || !turnId || !hasStore()) return false;

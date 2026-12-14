@@ -43,3 +43,10 @@
 
 - 受控发布 1795107809916-8b5f5414 首次启动成功。正式公网域名的真实浏览器收到上传签名、直传 128 KiB、经媒体接口读取并校验 Mac 原件均成功。这次全程含公网回读共 5.90 秒。
 - 同一 Mac 上 Chrome 向真实上海 COS 上传 128 KiB、5 MiB、20 MiB 分别耗时 0.32、4.11、19.14 秒，电脑取回并验证分别 0.30、0.88、4.92 秒。两天过期规则只覆盖临时前缀，手机蜂窝网络表现需以实际使用数据衡量。
+
+## 2026-12-14 20:15 +08:00 · 质量审查（MCP 实测）
+
+- 状态：in_progress
+- 本次更新：2026-12-14 MCP 实测 ingress_status 返回 configured=true、running=true，share_link 可生成站内链接；访问控制由 windows/server/http/access-control.mjs 共用。公网图片上传速度未测。旧证据的 windows/server/routes/system-routes.mjs 已迁移至 windows/server/http/system-routes.mjs。
+- 用户影响：公网入口运行中、分享链接生成正常；公网大文件上传速度未在本轮复测。
+- 证据：work/quality-review-20261214/report.md；work/quality-review-20261214/results-read1.json

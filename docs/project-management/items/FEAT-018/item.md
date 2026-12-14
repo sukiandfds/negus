@@ -68,3 +68,14 @@ last_user_visible_change: 单聊直接设置原生目标，输入框上方同步
 - **助手检查评价（2026-12-12）：** 390px Chrome 隔离输入框复现旧目标仍显示停止按钮；修正后重启中断时旧目标显示停滞并冻结计时，原生暂停、恢复、正常轮次间停止和达成提示按各自状态显示。定向浏览器测试及类型检查通过。复盘 GOAL-20261212-02。
 - **用户体验评价（2026-12-12，风控质量，GOAL-20261212-03）：** “还是有问题”“1.我应该没有切换模型 2.为什么会误以为我切换模型 3.codex 原版对于相关情况怎么处理的？”用户在解释修正方案后要求“快速修复”。11:09:23、11:09:35 追加均被相同的待应用配置拦截。补充既有共用发送规则：相同模型、渠道、推理档位不重复暂存；插入沿用当前轮次，保留真正的待切换设置供下一次空闲发送。
 - **助手检查评价（2026-12-12）：** 上次重启显示修复已发布 feishu-mxju9qza。此次旧版复现重复暂存及 409；修正员工共用发送后 4 项定向测试通过。390px Chrome 真输入框连接隔离员工运行服务、模拟原生端，点击“插入发送”后同轮收到文本、回执 steered、草稿清空，下一次空闲发送应用新选择。待独立验收和后端发布。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 本机及生产员工会话 goal_get 为空，本机 goal_set 返回通用失败（83fe4dac…）。隔离环境有效目标写入有回执。待从原输入框核对自动回复、运行中追加、重启续跑和手动清除。
+- **后续代码审核：** M2 目标失败原因透传已通过代码审核，生产原入口待复验。
+- **涉及文件：** windows/server/goals/thread-goal-objective.mjs；windows/server/conversations/routes/conversation-interaction-routes.mjs；windows/server/external-assistant/{conversation-tools,approval-tools}.mjs；ui-feishu/shared/features/goals/*；windows/server/employees/employee-runtime-service.mjs；网页 conversations/hooks/useProjectConversations.ts 与共用目标控件；MCP external-assistant/conversation-tools.mjs 的 goal_get/goal_set；共用 conversations/routes/conversation-settings-routes.mjs 与项目目标状态存储。
+- **共用与差异：** MCP goal_get/set/clear_request 调同一 /api/session/goal 路由。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
+- **底稿：** [第二批-MCP只读.json](../../../../work/quality-audit-20261214/第二批-MCP只读.json) · [专项逐项验收.tsv](../../../../work/quality-audit-20261214/专项逐项验收.tsv)

@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { isReasoningEffort } from '../models/reasoning-efforts.mjs';
 import { denied } from './access.mjs';
-import { assistantSource, startedBy } from './project-data.mjs';
+import { assistantSource, startedBy, projectThread } from './project-data.mjs';
 import { runTaskAction } from '../tasks/task-routes.mjs';
+import { checkDispatchSource } from '../tasks/assistant-work.mjs';
 import { taskChatUrl } from '../conversations/links.mjs';
 
 export function registerTaskCommands({
-  deps, register, thread, records, select, id, employees, write, request, resolveTask, ownedTasks,
+  deps, register, records, select, id, employees, write, request, resolveTask, ownedTasks,
 }) {
   const { tasks } = deps;
   const settings = {
@@ -22,20 +23,30 @@ export function registerTaskCommands({
     return task;
   }
   const assign = action => async (a, p, projects, ctx) => {
+    checkDispatchSource(ctx);
     const followup = action === 'task_followup';
     const repair = action === 'repair_task_create';
     const parentId = followup ? a.task : a.parent;
     const parent = parentId && mine(p, parentId, ctx);
     const origin = { ...assistantSource(p, ctx), action, repair: repair || Boolean(parent?.source.repair) };
-    if (origin.repair && !ctx.repair) throw denied();
     if (repair) origin.apply = a.apply;
     else if (parent?.source.apply) origin.apply = true;
-    const agentId = followup ? parent.agentId : a.employee || p.employeeId;
-    if (agentId && !employees(p, projects).has(agentId)) throw denied();
-    if (a.source) {
-      const row = thread(p, a.source);
-      if (row.archived || row.targetProjectId && row.targetProjectId !== p.projectId) throw denied();
+    let agentId = followup ? parent.agentId : a.employee?.trim() || p.employeeId;
+    if (agentId && !employees(p, projects).has(agentId)) {
+      const matches = projects.filter(v => v.employeeId && [v.name, v.projectId, 'employee-' + v.employeeId].includes(agentId));
+      if (matches.length !== 1) throw Object.assign(Error('请从 employee_list 选择唯一的 employeeId。'), { auditReason: 'employee_invalid', publicWorkError: true, statusCode: 400 });
+      agentId = matches[0].employeeId;
     }
+    const validSource = threadId => {
+      const row = projectThread(p, threadId);
+      return row && !row.archived;
+    };
+    if (a.source && !validSource(a.source))
+      throw Object.assign(Error('source 需要本项目有效的对话 threadId。独立派工可省略 source。'), { auditReason: 'source_invalid', publicWorkError: true, statusCode: 400 });
+    const parentThreadId = parent?.source.threadId;
+    const threadId = a.source || ctx.threadIds?.find(validSource)
+      || (validSource(parentThreadId) ? parentThreadId : undefined);
+    if (threadId) origin.threadId = threadId;
     const title = a.title || parent?.title || (a.brief || a.text).slice(0, 120);
     const instructions = [
       a.brief || a.text, a.acceptance && '验收要求：' + a.acceptance,
@@ -43,7 +54,6 @@ export function registerTaskCommands({
         : '请根据所附原文给出供本人审阅的修改建议和统一 diff。只能提供建议和待执行检查；缺少源码时列出缺失的文件。'),
       a.sourceText && '待分析源码：\n' + a.sourceText,
     ].filter(Boolean).join('\n');
-    if (a.source || parent?.source.threadId) origin.threadId = a.source || parent.source.threadId;
     await ctx.checkGrant();
     const task = await tasks.createAssistantTask({
       source: origin, agentId, requestId: request(p, ctx, action), parentTaskId: parentId, followup,
@@ -61,7 +71,7 @@ export function registerTaskCommands({
     };
   };
   write('task_create', '按项目派发后台任务，可指定员工和来源对话。按 task_get 读取执行过程、结果与回传状态。',
-    { ...assignment, employee: id.optional(), source: id.optional() }, assign('task_create'));
+    { ...assignment, employee: id.optional(), source: id.optional().describe('可省略。仅填写本项目未归档的来源对话 threadId。') }, assign('task_create'));
   write('repair_task_create', '委托后台员工修复项目。默认返回建议和待审差异，apply=true 时在授权项目执行修改。',
     { ...assignment, employee: id.optional(), apply:z.boolean().optional(), sourceText: z.string().max(64000).optional() }, assign('repair_task_create'));
   register('repair_diff', '读取已生成的修改建议、待审差异和实际检查状态。', { task: id }, async (a, p) => {
@@ -97,7 +107,7 @@ export function registerTaskCommands({
   });
   write('task_register', '按任务账本核对并补登记已有的助手后台线程。',
     { thread: id, providerRef: id, expectedProviderId: id.nullable().default(null) }, async (a, p, _, ctx) => {
-      if (!ctx.repair || !ownedTasks(p).some(t => t.kind === 'delegation' && t.background && t.runtime?.threadId === a.thread
+      if (!ownedTasks(p).some(t => t.kind === 'delegation' && t.background && t.runtime?.threadId === a.thread
         && t.runtime.modelProviderId === a.providerRef)) throw denied();
       await ctx.checkGrant();
       const result = await tasks.registerExistingBackground({
@@ -106,7 +116,6 @@ export function registerTaskCommands({
       return select(result, ['threadId','title','createdBy','modelProviderId']);
     });
   write('task_reconcile', '按已登记的真实执行编号重新核对任务状态。', { task: id }, async (a, p, _, ctx) => {
-    if (!ctx.repair) throw denied();
     const target = resolveTask(p, a.task);
     await ctx.checkGrant();
     await runTaskAction(tasks, target, a.task, 'reconcile');
@@ -114,21 +123,16 @@ export function registerTaskCommands({
   });
   write('task_redeliver', '对已失败的结果重试原处投递，不重跑任务。', { task: id }, async (a, p, _, ctx) => {
     const target = resolveTask(p, a.task);
-    const { service, task } = target;
-    if (!ctx.repair && !startedBy(task, ctx)) throw denied();
+    const { service } = target;
     const receipt = () => service.deliveries().find(d => d.taskId === a.task);
     await ctx.checkGrant();
     await runTaskAction(tasks, target, a.task, 'retry-delivery');
     return { delivery: select(receipt(), ['id','taskId','state','attempts']) };
   });
-  register('task_stop', '停止本助手任务，修复档可停止授权项目其他任务。用 task_get 查看最终状态。', { task: id }, async (a, p, _, ctx) => {
+  register('task_stop', '停止已连接项目内的指定任务。用 task_get 查看最终状态。', { task: id }, async (a, p, _, ctx) => {
     const target = resolveTask(p, a.task);
-    const { task: original, roomId } = target;
-    const origin = !roomId && deps.tasks?.dispatchOrigin?.(a.task);
-    const delegated = origin?.turnId && deps.museMessages.ownsTurn(origin.threadId, origin.turnId, ctx.actor);
-    if (!ctx.repair && !startedBy(original, ctx) && !delegated) throw denied();
     await ctx.checkGrant();
     const task = await runTaskAction(tasks, target, a.task, 'stop');
     return { task: select(task, ['id','state','cancelRequested']) };
-  }, false, true);
+  }, false, true, {requestId:id.optional()});
 }

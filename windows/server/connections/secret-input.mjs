@@ -4,6 +4,17 @@ import fs from 'node:fs/promises';
 import {pending,slot} from './secret-requests.mjs';
 import { readJson, sendJson } from '../http/request-utils.mjs';
 const endpoint='/api/connections/secret-input';
+export function validGoogleClient(w) {
+  const project = process.env.NEGUS_GOOGLE_PROJECT_ID || 'negus-515610';
+  const redirect = process.env.NEGUS_GOOGLE_REDIRECT_URI || 'https://auth.negus.us.ci/api/auth/callback/google';
+  return !(w?.project_id!==project ||
+    typeof w.client_id!=='string' ||
+    !w.client_id.endsWith('.apps.googleusercontent.com') ||
+    typeof w.client_secret!=='string' ||
+    !w.client_secret.trim() ||
+    !Array.isArray(w.redirect_uris) ||
+    !w.redirect_uris.includes(redirect));
+}
 export const secureInputRoute=async(req,res,url)=>{
   if(url.pathname!==endpoint)return false;
   res.setHeader('Cache-Control','no-store');
@@ -19,7 +30,7 @@ export const secureInputRoute=async(req,res,url)=>{
   if(typeof value!=='string'||!value.trim()){sendJson(res,{error:'请输入凭据'},400);return true}
   if(request.kind==='google'){
   let w;try{w=JSON.parse(value)?.web}catch{}
-  if(w?.project_id!=='negus-515610'||typeof w.client_id!=='string'||!w.client_id.endsWith('.apps.googleusercontent.com')||typeof w.client_secret!=='string'||!w.client_secret.trim()||!Array.isArray(w.redirect_uris)||!w.redirect_uris.includes('https://auth.negus.us.ci/api/auth/callback/google')){sendJson(res,{error:'请检查 Negus 项目、网页客户端和回调地址'},400);return true}
+  if(!validGoogleClient(w)){sendJson(res,{error:'请检查 Negus 项目、网页客户端和回调地址'},400);return true}
   value=JSON.stringify({clientId:w.client_id,clientSecret:w.client_secret});
   }
   const code=await new Promise(resolve=>{const p=spawn('/usr/bin/swift',[fileURLToPath(new URL('./save-google.swift',import.meta.url)),request.kind],{stdio:['pipe','ignore','ignore'],timeout:30000});p.once('error',()=>resolve(1));p.once('close',resolve);p.stdin.on('error',()=>{});p.stdin.end(value);});

@@ -78,7 +78,21 @@ export const createProviderConversationStore = ({ current, providers, createStor
     const publicId = publicByNative.get(id);
     return !publicId ? id : nativeId(publicId) === id ? publicId : null;
   };
+  const removeMissingRoutes = async missing => {
+    const removed = new Set();
+    for (const [id, route] of missing) {
+      if (routes[id] !== route || readyStores.get(owner(id))?.isFreshSession?.(nativeId(id))) continue;
+      delete routes[id];
+      removed.add(id);
+    }
+    if (!removed.size) return;
+    for (const [native, id] of publicByNative) {
+      if (removed.has(id)) publicByNative.delete(native);
+    }
+    await save();
+  };
   const index = {
+    removeMissingRoutes,
     routes, routesLoaded, owner, nativeId, activeSegment, publicByNative, publicThreadIdForNative, mapNative, childOwners,
   };
   const { history, storedRouteInfo, rememberPreviousSettings } = createProviderHistory({

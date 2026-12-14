@@ -41,7 +41,6 @@ async function forward(deps,a,p,projects,ctx,approvedRevision) {
   const {project:target,room,thread} = transferTarget(deps,projects,a);
   const project = target.projectId;
   const crossProject = project !== p.projectId;
-  if (crossProject && !ctx.repair) throw denied();
   const address = () => {
     if (thread) return [thread.threadId,thread.title,thread.conversationId];
     const {id,name,agentIds} = room.info();
@@ -102,14 +101,14 @@ export async function executeForward(deps,plan) {
   const {projectId,params,actor,credentialId,callId,revision} = plan;
   const checkGrant = async () => {
     for (const id of [projectId,params.targetProject]) {
-      if (!await deps.access.allows({actor,credentialId,projectId:id,repair:true})) throw denied();
+      if (!await deps.access.allows({actor,credentialId,projectId:id})) throw denied();
     }
   };
   await checkGrant();
   const projects = await projectsFor(deps.directory,id=>id===projectId || id===params.targetProject);
   const project = projects.find(p=>p.projectId===projectId);
   if (!project) throw denied();
-  return forward(deps,params,project,projects,{actor,credentialId,callId,requestId:callId,checkGrant,repair:true},revision);
+  return forward(deps,params,project,projects,{actor,credentialId,callId,requestId:callId,checkGrant},revision);
 }
 
 export function registerHistoryTools({ deps, register, select, id, thread }) {
@@ -119,9 +118,9 @@ export function registerHistoryTools({ deps, register, select, id, thread }) {
   };
   const target = {thread:id,targetProject:id.optional()};
   const run = (...args) => forward(deps,...args);
-  register('message_forward','按时间顺序转发所选文字到其他对话或群，跨项目需修复权限和本人审批',
+  register('message_forward','按时间顺序转发所选文字到其他对话或群，跨项目需本人审批',
     {...target,messages:z.array(id).min(1).max(100),targetThread:id.optional(),targetRoom:id.optional()},run,false,true);
-  register('conversation_forward','生成 Markdown 快照并排队转发完整对话，跨项目需修复权限和本人审批',
+  register('conversation_forward','生成 Markdown 快照并排队转发完整对话，跨项目需本人审批',
     {...target,targetThread:id},run,false,true);
   const detail = m => {
     const file = item => {

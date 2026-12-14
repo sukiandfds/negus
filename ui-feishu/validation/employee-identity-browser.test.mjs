@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 
-const root=fileURLToPath(new URL('../',import.meta.url)), out=join(root,'../output/employee-identity');
+const root=fileURLToPath(new URL('../',import.meta.url)), out=process.env.IDENTITY_OUTPUT || join(root,'../output/employee-identity');
 const cacheDir=await mkdtemp(join(tmpdir(),'negus-list-'));
 const vite=await createServer({root,cacheDir,configFile:false,esbuild:{jsx:'automatic'},
   define:{__APP_BUILD_ID__:'"fixture"'},resolve:{dedupe:['react','react-dom']},server:{host:'127.0.0.1',port:0}});
@@ -16,6 +16,7 @@ const now='2026-12-12T08:00:00Z';
 const entry=(id,title,main=false)=>({id,title,main,threadId:id,conversationId:main?id:'task-'+id,lastActivityAt:now});
 const projects=Object.entries(roster).map(([id,name])=>({id,kind:'employee',employeeId:id,name,mainThreadId:id,conversations:[entry(id,name,true)]}));
 projects[1].conversations.push(entry('cross','派工摘要'),entry('result','执行摘要'),entry('mine','本人追加'));
+for (const project of projects) project.conversations.push(entry('reply-'+project.id, project.name+'任务'));
 projects.push({id:'normal',name:'普通项目',kind:'personal',conversations:[{...entry('normal','项目对话'),conversationId:'ordinary'}]});
 const body=(role,text,extra={})=>({id:'message',role,text,createdAt:now,...extra});
 const messages={cross:body('user','请核对附件',{authorId:'researcher',authorName:'助手',displaySourceAgentId:'researcher'}),
@@ -41,7 +42,8 @@ try {
     if(u.pathname==='/api/model-channels')json={channels:[]};
     if(u.pathname==='/api/session'){
       if(held)await held;
-      json={session:{...summaries.find(s=>s.threadId===id),messages:[messages[id]||body('assistant','助手：正文原句')]},
+      const reply = id.startsWith('reply-') ? body('assistant', id, {id}) : body('assistant','助手：正文原句');
+      json={session:{...summaries.find(s=>s.threadId===id),messages:[messages[id]||reply]},
         sourceRevision:'r1',status:{type:'execution_status',threadId:id,active:false,phase:'idle',activities:[]},
         context:{phase:'idle',threadId:id},goal:null,queue:[],input:null};
     }
@@ -88,6 +90,17 @@ try {
   held=new Promise(r=>release=r);await page.reload();
   await button('全部').click();await preview('派工摘要','助手：旧版原文');await preview('执行摘要',expected.执行摘要);await image('冷启');
   held=null;release();await preview('派工摘要',expected.派工摘要);await preview('执行摘要',expected.执行摘要);await image('恢复');
+  await button('后台').click();
+  for (const [index, [id, name]] of Object.entries(roster).entries()) {
+    const task = name + '任务';
+    const {bg, icon} = await avatar(task);
+    assert.equal(bg, icons[index].bg, task);
+    assert.equal(icon, icons[index].icon, task);
+    await row(task).click();
+    const reply = page.locator('[data-message-id="reply-' + id + '"] article');
+    const color = await reply.evaluate(el => getComputedStyle(el, '::before').backgroundColor);
+    assert.equal(color, bg, task + '正文头像');
+  }
   await writeFile(join(out,'result.json'),JSON.stringify({passed:true,roster,icons,filters:['全部','员工','后台'],expected,
     ordinary:'助手：项目答复',cold:{structured:expected.执行摘要,legacy:'助手：旧版原文'},restored:expected.派工摘要,statusAndResidentDot:true},null,2));
   console.log('PASS employee identity, authors, files, residency, activity and cold cache restoration');

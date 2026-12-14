@@ -20,7 +20,7 @@ import { migrateGroupAgentThread } from './model-handoff.mjs';
 const clip = (value, length) => String(value || '').trim().slice(0, length);
 
 export async function createGroupTaskService({ stateRoot, room, projectRoot, installationRoot = projectRoot, projectFor, employeeWorkRoots = {}, modelProviders,
-  changingMembers = () => false,
+  changingMembers = () => false, runtimeMcp,
   appServerClient, broadcast = () => {}, resolveAttachments = () => [], resolveArtifacts = () => [], onContextDelivered = async () => {}, bindings, agentTasks, queue, execution, registerSession, providerForThread = async () => null, transferThread, selectGroupAgent = null }) {
   const roomId = room.info().id;
   const log = event => console.log(JSON.stringify({ scope: 'negus-tasks', roomId, at: new Date().toISOString(), ...event }));
@@ -56,7 +56,14 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
   const clientFor = async agent => modelProviders
     ? modelProviders.getClient(modelProviders.resolveRoute({ modelProviderId: agent.modelProviderId || 'current', model: agent.model || '' }))
     : appServerClient;
-  const tools = await createTaskTools({ background: true, groupNotices: true, invoke: async (sourceId, input) => {
+  const tools = createTaskTools({ runtimeMcp, namespace: 'group-handoff:' + roomId, groupNotices: true,
+    identity: sourceId => {
+      const source = kernel.get(sourceId);
+      const agent = source && room.getAgent(source.agentId);
+      if (!agent || source.cancelRequested || terminalStates.has(source.state)) return;
+      const project = room.info().projectId;
+      return { actor: agent.name, nativeTools: true, ...(source.background && {taskId: source.id}), threadIds: [source.runtime.threadId].filter(Boolean), projects: project ? [project] : [] };
+    }, invoke: async (sourceId, input) => {
     const source = kernel.get(sourceId);
     if (!source || terminalStates.has(source.state) || source.cancelRequested) throw Object.assign(Error('来源任务已经结束'), { statusCode: 409 });
     if (source.background) throw Object.assign(Error('后台执行者不能再次派工'), { statusCode: 403 });
@@ -187,7 +194,7 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
       const independent = task.conversationId !== roomId;
       let threadId = task.runtime.threadId || task.resumeThreadId || (recovering || independent ? '' : agent.threadId);
       const taskInstructions = conversationPrompt(task.background ? workerInstructions : agent.instructions, task.background ? '' : groupGuidance(agent, room));
-      const options = taskThreadOptions(executionPolicy, taskInstructions, task.background ? backgroundToolConfig : tools.config(task.id), agent.model);
+      const options = taskThreadOptions(executionPolicy, taskInstructions, task.background ? { ...backgroundToolConfig, ...tools.config(task.id) } : tools.config(task.id), agent.model);
       const registerBackground = () => registerTaskThread({ task, threadId, actor: agent, modelProviderId, cwd: projectRoot,
         providerForThread, registerSession, bindings, bindingScope: { targetProjectId: room.info().projectId, executionRoot: projectRoot } });
       if (recovering) {

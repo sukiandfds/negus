@@ -47,3 +47,12 @@ related: [FEAT-006]
 ## 当前证据
 
 - `docs/negus-knowledge/features/feature-records/FEAT-004-pwa-device-identity.md`
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 静态确认 manifest.webmanifest 与 sw.js 存在；未做手机/平板浏览器实测，无对应 MCP 操作。
+- **涉及文件：** ui-feishu/public/manifest.webmanifest；ui-feishu/public/sw.js；windows/server/http/system-routes.mjs；ui-feishu/shared/features/device/hooks/useDeviceInfo.ts。
+- **共用与差异：** 无跨 MCP 业务操作。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

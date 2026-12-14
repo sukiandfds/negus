@@ -21,7 +21,14 @@ export function employeeSessions({
   registry, conversationStore, projectRoot, readHistory, readSavedHistory, readRevision, records,
   registerMedia, registerSession, statusFor, ensureOpen, clientForThread, freshThreads, threadEmployees,
 }) {
-  const directHistory = (employee, page) => readDirectHistory(readSavedHistory, employee.historySegments, activeSegment(employee), "all", page);
+  const directHistory = (employee, page) => {
+    const active = activeSegment(employee);
+    // Old imports may reference segments outside this employee's registered thread chain.
+    const predecessors = new Set([employee.mainThreadId, ...(employee.runtimeThreadIds || [])]);
+    predecessors.delete(active.threadId);
+    const segments = employee.historySegments.filter(segment => predecessors.has(segment.threadId));
+    return readDirectHistory(readSavedHistory, segments, active, "all", page);
+  };
 
   const readNativeMessages = async (threadId, employeeId) => {
     const runtimeClient = await clientForThread(threadId, registry.require(employeeId));

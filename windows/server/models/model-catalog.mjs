@@ -1,3 +1,4 @@
+import { isReasoningEffort } from './reasoning-efforts.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,23 +7,66 @@ import { zstdDecompressSync } from 'node:zlib';
 
 export const neutralModelInstructions = text => text?.replace(/^You are Codex, (?:an agent|a coding agent) based on GPT-[\w.-]+\.(?=\s|$)/u, 'You are a coding assistant.');
 
-export const sharedModelCatalogArguments = () => {
+const sharedModelCatalogFile = () => {
   const home = path.join(os.homedir(), '.codex');
   const negusCatalog = path.join(home, 'negus-models.json');
-  if (fs.existsSync(negusCatalog)) return ['-c', `model_catalog_json=${JSON.stringify(negusCatalog)}`];
+  if (fs.existsSync(negusCatalog)) return negusCatalog;
   let config;
   try { config = TOML.parse(fs.readFileSync(path.join(home, 'config.toml'), 'utf8')); }
-  catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  catch (error) { if (error.code === 'ENOENT') return ''; throw error; }
   const catalog = config.model_catalog_json;
-  return catalog && fs.existsSync(catalog) ? ['-c', `model_catalog_json=${JSON.stringify(catalog)}`] : [];
+  return catalog && fs.existsSync(catalog) ? catalog : '';
 };
 
+export const sharedModelCatalogArguments = () => {
+  const catalog = sharedModelCatalogFile();
+  return catalog ? ['-c', `model_catalog_json=${JSON.stringify(catalog)}`] : [];
+};
+
+const modelSlug = model => String(model || '').split('::').at(-1);
+let cachedCatalog;
+function catalogEntry(model) {
+  try {
+    const file = sharedModelCatalogFile();
+    if (!file) return;
+    const { mtimeMs } = fs.statSync(file);
+    if (cachedCatalog?.file !== file || cachedCatalog.mtimeMs !== mtimeMs) {
+      const { models } = JSON.parse(fs.readFileSync(file, 'utf8'));
+      cachedCatalog = { file, mtimeMs, entries: new Map(models.map(entry => [entry.slug, entry])) };
+    }
+    return cachedCatalog.entries.get(modelSlug(model));
+  } catch {
+    // A missing or unreadable catalog must not prevent opening saved conversations.
+    return undefined;
+  }
+}
+
+export function catalogDefaultEffort(model) {
+  const entry = catalogEntry(model);
+  const value = entry?.default_reasoning_level;
+  return value && isReasoningEffort(value) && Array.isArray(entry.supported_reasoning_levels)
+    && entry.supported_reasoning_levels.some(level => level?.effort === value) ? value : '';
+}
+
+export function catalogReasoningEfforts(model) {
+  const entry = catalogEntry(model);
+  if (Array.isArray(entry?.supportedReasoningEfforts)) return structuredClone(entry.supportedReasoningEfforts);
+  if (Array.isArray(entry?.supported_reasoning_levels)) {
+    return entry.supported_reasoning_levels.filter(level => level?.effort)
+      .map(({ effort, description }) => ({ reasoningEffort: effort, description: description ?? '' }));
+  }
+}
+
+let bundledModels;
 export const verifiedContextWindow = model => {
-  const name = String(model || '').split('::').at(-1);
-  if (!['deepseek-flash', 'deepseek-v4-pro'].includes(name)) return null;
-  const { models } = JSON.parse(fs.readFileSync(new URL('./deepseek-models.json', import.meta.url), 'utf8'));
-  const entry = models.find(item => item.slug === name);
-  return entry ? Math.floor(entry.context_window * entry.effective_context_window_percent / 100) : null;
+  let entry = catalogEntry(model);
+  if (!Number.isFinite(entry?.context_window) || entry.context_window <= 0) {
+    bundledModels ??= JSON.parse(fs.readFileSync(new URL('./deepseek-models.json', import.meta.url), 'utf8')).models;
+    entry = bundledModels.find(item => item.slug === modelSlug(model));
+  }
+  if (!entry) return null;
+  const percent = entry.effective_context_window_percent;
+  return Number.isFinite(percent) ? Math.floor(entry.context_window * percent / 100) : entry.context_window;
 };
 
 export const neutralThreadInstructions = async file => {

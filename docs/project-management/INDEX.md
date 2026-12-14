@@ -2,7 +2,7 @@
 document_type: project_management_index
 schema_version: 1
 project_id: negus
-last_updated: "2026-12-12"
+last_updated: "2026-12-14"
 ---
 
 # 项目管理目录
@@ -13,10 +13,11 @@ last_updated: "2026-12-12"
 
 ## 按功能找需求
 
-全产品要求：[用户可做的操作均提供 AI 调用与接入接口](items/FEAT-025/item.md#ai-parity)。按功能一起核对用户入口和外部助手接口。
+**[全产品共用规则与用户原话](items/FEAT-025/item.md#ai-parity)**　需求定义 → 开发网页和 MCP 共用的业务函数 → 助手通过 MCP 验收 → 上线 → 用户从实际网页入口使用。
 
 | 功能 | 阅读入口 |
 | --- | --- |
+| Dot → 个人助理、持续交办、主动跟进、提醒与进度 | [FEAT-028 · Dot](items/FEAT-028/item.md#dot) |
 | 消息 → 员工与后台任务头像、摘要署名 | [FEAT-027 · 员工识别](items/FEAT-027/item.md#employee-identity) |
 | 手机消息列表、头像侧栏、对话页 → 对标飞书统一视觉样式 | [FEAT-027 · 列表与详情配色已本地实施，其余设计待调整](items/FEAT-027/item.md) |
 | 消息列表 → 员工日期、排序、摘要与跨端刷新 | [FEAT-001 · 列表同步](items/FEAT-001/从链接进入到最新内容.md#list-sync) |
@@ -25,6 +26,7 @@ last_updated: "2026-12-12"
 | 普通对话 → 空闲后自动释放线程（暂缓：涉及线程唤醒） | [CHAT-IDLE-RELEASE-01](items/FEAT-001/空闲线程自动释放.md) |
 | 对话框 → 系统提示（余额不足、员工切换模型、重启中断） | [CHAT-SYSTEM-NOTICE-01](items/FEAT-001/对话框—系统提示.md) |
 | 对话消息气泡内出现渠道失败等状态提示 | [气泡内的状态提示及逐项对照](items/FEAT-001/对话消息气泡内的状态提示.md#bubble-source-audit) |
+| 任务对话发送报“任务对话须使用原渠道” | [TASK-SEND-ORIGIN-01](items/FEAT-001/发送与历史的失败提示.md#task-send-origin-01) |
 | 发送、插入发送、队列派发、重开历史中的失败原因 | [单聊操作及历史源码核查](items/FEAT-001/发送与历史的失败提示.md) |
 | 群聊发送失败、回执与重试 | [GROUP-SEND-FAILURE-01](items/FEAT-002/item.md#group-send-failure-01) |
 | 发送 /goal 设置目标的反馈 | [GOAL-SET-FEEDBACK-01](items/FEAT-018/item.md#goal-set-feedback-01) |
@@ -53,6 +55,7 @@ last_updated: "2026-12-12"
 | 图片、附件与内容渲染 | [FEAT-003](items/FEAT-003/item.md) |
 | 对话框 → 发送附件（含“附件已过期”子项） | [CHAT-ATTACHMENT-SEND-01](items/FEAT-003/item.md#chat-attachment-send-01) |
 | 列表复制后看历史、同一回复重复 | [旧副本与消息身份](items/FEAT-001/item.md#copy-history-identity) |
+| 消息 → 后台 → 删除对话慢、残留及误报完成 | [BG-DELETE-01](items/FEAT-001/后台对话删除.md#bg-delete-01) |
 | 消息复制、分支、归档 | [FEAT-012](items/FEAT-012/item.md)、[FEAT-013](items/FEAT-013/item.md)、[FEAT-014](items/FEAT-014/item.md)；近期澄清见FEAT-001 |
 | 对话转发与独立摘要 | [FEAT-024](items/FEAT-024/item.md) |
 | 项目经理入口与项目记忆 | [FEAT-019](items/FEAT-019/item.md)、[FEAT-021](items/FEAT-021/item.md) |
@@ -60,6 +63,8 @@ last_updated: "2026-12-12"
 | 配置管理 → 刷新配置、部分分组缺失 | [FEAT-022 · 全部配置刷新](items/FEAT-022/item.md#refresh-configurations) |
 | 编辑配置 → 选择测试模型、修改在用配置的默认模型 | [FEAT-022 · 测试与保存](items/FEAT-022/item.md#edit-active-model) |
 | 模型配置与共享渠道 | [FEAT-022](items/FEAT-022/item.md) |
+| 模型配置 → 余额耗尽后 DeepSeek 整组配置消失（已知问题） | [FEAT-022 · 余额耗尽配置消失](items/FEAT-022/item.md#balance-config-disappear) |
+| 消息 → 从当前位置分支看不到前文（已知问题） | [FEAT-013 · 分支缺前文](items/FEAT-013/item.md#fork-missing-history) |
 | 小改自动发布、多个任务互等上线、后台长任务暂停与续办 | [FEAT-009 · 自动发布协调](items/FEAT-009/item.md#auto-release-coordination) |
 | 用户要求重启 → 记录任务状态、重启后继续 | [FEAT-009 · 明确重启与任务恢复](items/FEAT-009/item.md#restart-resume) |
 | 网页更新、重连检查、空闲自动刷新 | [WEB-UPDATE-01](items/FEAT-009/item.md#web-update-01) |
@@ -72,6 +77,16 @@ last_updated: "2026-12-12"
 | 员工对话 → 目标自动续跑、追加消息与达成提示 | [FEAT-018：运行进度与目标状态](items/FEAT-018/item.md#goal-auto-turn) |
 | Orca 群聊运行时试验 | [FEAT-010](items/FEAT-010/item.md)；已暂停，不是当前路线 |
 | 模块边界与文件精简 | [PM-003](items/PM-003/item.md) |
+
+## 2026-12-14 质量审查汇总
+
+41 个主条目按原目录进入，页内查找“质量审查汇总”。独立审查覆盖其中 14 项及 4 个专题。各页汇总是本次审查的唯一现状，updates.md 和截图初查保留当时记录。模块审核按完成与复核记录归类，派单、隔离验证和代码审核均不计入生产双入口通过。
+
+- [实测报告](../../work/quality-review-20261214/report.md) · [模块计划与后续审核](../../work/quality-review-20261214/module-plan.md) · [独立报告](../../work/quality-audit-20261214/质量审查报告.md) · [18 处原写回索引](../../work/quality-audit-20261214/需求文档改动索引.tsv)
+- 独立审查快照为后端 `1797248794436-e9c65a67`、网页 `feishu-mxn7j3je`。[137 项操作](../../work/quality-audit-20261214/MCP逐项状态.tsv)中 40 项生产部分读回、18 项隔离，生产双入口完整通过 0 项。[按入口核对共用业务](../../work/quality-audit-20261214/网页-MCP-共用链路.tsv)，验收按 [FEAT-025](items/FEAT-025/item.md#ai-parity) 以网页原入口和生产 MCP 读回同一结果为准。
+- 专题包括[列表与正文](items/FEAT-001/从链接进入到最新内容.md#qa-1214)、[模型切换](items/FEAT-001/对话模型切换.md#qa-1214)、[队列与任务发送](items/FEAT-001/发送与历史的失败提示.md#qa-1214)、[员工派工与回传](items/FEAT-002/员工派工与回传.md#qa-1214)。两批均跳过 [Dot](items/FEAT-028/item.md#qa-1214)、[群聊](items/FEAT-002/item.md#qa-1214)及相关分支，静态登记保留。
+- 开发收尾中，M11 图片客户端公共解析、M12 外部消息状态解析、M13a 员工任务授权拆分、M13b 对话位置同步拆分、M14b CI 与测试引用清理、M14c 文档清理及其 `macos/presets/README.md` 补修均已通过代码审核。M13 的 `ConversationView.tsx` 拆分仍属计划项，滚动保护继续有效。已删除依赖缺失脚本的旧 Windows Dream Skin 测试与对应 CI 入口。
+- 已过代码审核的同根授权、员工排序、阶段与结果回传、具名模型参数、任务发送、项目日历和诊断记录均待原入口复验。优先核对旧 00 原链接、普通对话同根项目、具名任务原单、资料总结原记录、原反馈分支和真实跨设备读回。
 
 ## 当前计划
 
@@ -162,6 +177,7 @@ last_updated: "2026-12-12"
 | `FEAT-025` | [对外助手接口（Muse · 00）](items/FEAT-025/item.md) | `feature` | `development` | `items/FEAT-025/` | 38 |
 | `FEAT-026` | [全系统操作记录、运营分析与助手推荐](items/FEAT-026/item.md) | `feature` | `development` | `items/FEAT-026/` | 39 |
 | `FEAT-027` | [前端视觉风格统一（对标飞书）](items/FEAT-027/item.md) | `feature` | `development` | `items/FEAT-027/` | 40 |
+| `FEAT-028` | [Dot 个人助理](items/FEAT-028/item.md#dot) | `feature` | `development` | `items/FEAT-028/` | 41 |
 
 ## 历史排期（原目录，保留追溯）
 

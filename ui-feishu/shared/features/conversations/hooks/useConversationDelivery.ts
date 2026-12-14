@@ -154,6 +154,7 @@ export function useConversationDelivery(
     const existingSubmissionId = retryStartedTurn ? "" : retry?.submissionId;
     const settings = { model: retryModel || visibleModel, reasoningEffort: visibleEffort };
     const current = selection.store.get(requestedThreadId);
+    const keepTaskSettings = current.session?.conversationKind === "task" && !retryModel && !draftSettingsRef.current.has(requestedThreadId);
     const replaced = replacingMessageId ? current.session?.messages.find(item => item.id === replacingMessageId) : undefined;
     const retryUnaccepted = Boolean(existingSubmissionId && (replaced?.deliveryState === "failed" || replaced?.deliveryState === "pending"));
     const continued =
@@ -219,7 +220,7 @@ export function useConversationDelivery(
         selection.updateOptimisticMessage(threadId, optimisticMessage.id, { blocks: optimisticMessage.blocks });
         finishUpload = undefined;
       }
-      if (retry?.deliveryState !== "pending" && (!preparedThread || preparedThread === selection.selectedId) && !selection.store.get(threadId).executionStatus.active) {
+      if (!keepTaskSettings && retry?.deliveryState !== "pending" && (!preparedThread || preparedThread === selection.selectedId) && !selection.store.get(threadId).executionStatus.active) {
         try {
           const result = await commitSettings(
             threadId,

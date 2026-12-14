@@ -1,6 +1,8 @@
 import { createNativeSubagentResolver } from "../conversations/native-subagent-source.mjs";
 
 import { clean, publicStatus, employeeWorkStatus, latestTimestamp } from "./directory-status.mjs";
+import { isVisibleTaskMessage } from "../conversations/content-preview.mjs";
+import { mainMessageTime } from "./conversation-order.mjs";
 
 /**
  * Aggregates the personal project and long-lived employee projects for the
@@ -160,9 +162,12 @@ export const createEmployeeProjectDirectory = ({
       const mainConversationId = clean(employee.conversationId || boundConversation?.conversationId, 120) || null;
       const mainThreadId = clean(employee.mainThreadId || boundConversation?.threadId || boundConversation?.runtimeSessionId, 120) || null;
       const [status, main] = await Promise.all([readEmployeeStatus(employee.id), detailFor(mainThreadId)]);
-      const summary = summarize({...main,threadId:mainThreadId});
+      const listed = sessionsById.get(mainThreadId);
+      const bodyTime = latestTimestamp([main?.latestMessageAt,
+        ...(main?.messages || []).filter(isVisibleTaskMessage).map(message => message.createdAt)]);
+      const summary = summarize({...main, threadId:mainThreadId, updatedAt:bodyTime, latestMessageAt:bodyTime});
       const statusKey = clean(mainThreadId || mainConversationId, 120);
-      const mainActivityAt = summary.updatedAt || null;
+      const mainActivityAt = mainMessageTime(summary, listed);
       const projectId = clean(identity?.projectId, 200) || clean(employee.projectKey, 120) || `employee-${employee.id}`;
       const groupConversations = groupConversationsFor(employee, projectId, conversationStatuses, roomActivity);
       const tasksByThread = new Map();
@@ -174,7 +179,7 @@ export const createEmployeeProjectDirectory = ({
       for (const entry of taskConversations) conversationStatuses[entry.threadId] = entry.status;
       const lastActivityAt = latestTimestamp([
         ...taskConversations.map(entry => entry.lastActivityAt),
-        mainActivityAt,
+        mainActivityAt, main?.updatedAt,
         ...groupConversations.map((conversation) => conversation.lastActivityAt),
       ]);
       const workStatus = employeeWorkStatus(status, groupConversations, taskConversations);
@@ -191,6 +196,7 @@ export const createEmployeeProjectDirectory = ({
           runtimeSessionId: clean(boundConversation?.runtimeSessionId || mainThreadId, 200) || null,
           title: clean(employee.conversationTitle, 240) || "主对话",
           main: true,
+          latestMessageAt: mainActivityAt,
           lastActivityAt: mainActivityAt,
           updatedAt: mainActivityAt,
           cachedPreview: summary.cachedPreview,

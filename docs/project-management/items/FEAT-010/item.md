@@ -36,3 +36,12 @@ related: [FEAT-002, FEAT-009]
 
 - `docs/negus-knowledge/features/feature-records/FEAT-010-orca-group-runtime-adapter.md`
 - `windows/server/runtime-adapters/`
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 已暂停实验，无对应 MCP 操作；原证据中的 windows/server/runtime-adapters/ 不存在。
+- **涉及文件：** docs/negus-knowledge/features/feature-records/FEAT-010-orca-group-runtime-adapter.md。
+- **共用与差异：** —
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

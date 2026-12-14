@@ -1,0 +1,124 @@
+{
+  "groups": [
+    {
+      "name": "employee",
+      "description": "查看员工目录、状态和成长记录，打开主对话、设置模型或提议规则",
+      "actions": [
+        {
+          "name": "employee_growth_get",
+          "tool": "employee_growth_get"
+        },
+        {
+          "name": "employee_list",
+          "tool": "employee_list"
+        },
+        {
+          "name": "employee_model_set",
+          "tool": "employee_model_set"
+        },
+        {
+          "name": "employee_open",
+          "tool": "employee_open"
+        },
+        {
+          "name": "employee_rule_propose",
+          "tool": "employee_rule_propose"
+        },
+        {
+          "name": "employee_status",
+          "tool": "employee_status"
+        }
+      ]
+    },
+    {
+      "name": "source_task",
+      "description": "从来源对话创建、委派、追加和查询后台任务，报告进度",
+      "actions": [
+        {
+          "name": "create_background_task",
+          "tool": "create_background_task"
+        },
+        {
+          "name": "delegate_task",
+          "tool": "delegate_task"
+        },
+        {
+          "name": "followup_background_task",
+          "tool": "followup_background_task"
+        },
+        {
+          "name": "list_tasks",
+          "tool": "list_tasks"
+        },
+        {
+          "name": "report_background_progress",
+          "tool": "report_background_progress"
+        }
+      ]
+    },
+    {
+      "name": "project_assignment",
+      "description": "创建项目任务和修复任务，委派、追加任务或汇报结果",
+      "actions": [
+        {
+          "name": "repair_task_create",
+          "tool": "repair_task_create"
+        },
+        {
+          "name": "task_create",
+          "tool": "task_create"
+        },
+        {
+          "name": "task_delegate",
+          "tool": "task_delegate"
+        },
+        {
+          "name": "task_followup",
+          "tool": "task_followup"
+        },
+        {
+          "name": "task_report",
+          "tool": "task_report"
+        }
+      ]
+    },
+    {
+      "name": "project_task",
+      "description": "登记和查询项目任务，查看进度与修复差异，核对状态、重新投递结果或停止任务",
+      "actions": [
+        {
+          "name": "repair_diff",
+          "tool": "repair_diff"
+        },
+        {
+          "name": "task_get",
+          "tool": "task_get"
+        },
+        {
+          "name": "task_list",
+          "tool": "task_list"
+        },
+        {
+          "name": "task_progress_list",
+          "tool": "task_progress_list"
+        },
+        {
+          "name": "task_reconcile",
+          "tool": "task_reconcile"
+        },
+        {
+          "name": "task_redeliver",
+          "tool": "task_redeliver"
+        },
+        {
+          "name": "task_register",
+          "tool": "task_register"
+        },
+        {
+          "name": "task_stop",
+          "tool": "task_stop"
+        }
+      ]
+    }
+  ]
+}

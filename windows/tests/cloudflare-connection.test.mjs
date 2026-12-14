@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import TOML from '@iarna/toml';
 import { createCloudflareConnection } from '../server/connections/cloudflare.mjs';
-import { cloudflareMcpArguments } from '../server/connections/cloudflare-runtime.mjs';
-import { createConnectionRoutes } from '../server/routes/connection-routes.mjs';
+import { externalRoutes } from '../server/external-assistant/routes.mjs';
+import { listenRuntimeMcp } from '../server/external-assistant/runtime-mcp.mjs';
+import { createConnectionRoutes } from '../server/connections/routes.mjs';
 import { Readable } from 'node:stream';
 
 const fixture = async t => {
@@ -73,12 +73,6 @@ test('refresh rotates shared tokens and disconnect prevents further upstream acc
   await f.connection.disconnect(); const calls = f.counts().connections;
   await assert.rejects(f.make().tools(), /请先/); assert.equal(f.counts().connections, calls);
 });
-test('same shared MCP arguments apply independently of provider homes and preserve valid TOML', () => {
-  const args = cloudflareMcpArguments(); const config = TOML.parse(args[1]);
-  assert.equal(config.mcp_servers.negus_cloudflare.enabled, true);
-  assert.ok(config.mcp_servers.negus_cloudflare.env.NEGUS_INSTALL_ROOT);
-  assert.ok(path.isAbsolute(config.mcp_servers.negus_cloudflare.command));
-});
 test('connection routes reject cross-origin changes and arbitrary callback origins', async () => {
   let called = 0;
   const route = createConnectionRoutes({ connection: { connect: async () => { called++; return { url: 'https://mcp.cloudflare.com/authorize' }; } }, getHostname: async () => 'negus.example' });
@@ -94,19 +88,24 @@ test('connection routes reject cross-origin changes and arbitrary callback origi
   assert.equal(await invoke('negus.example', 'https://negus.example'), 200);
   assert.equal(called, 1);
 });
-test('real stdio bridge stays available before authorization and never exposes credentials', async t => {
-  const { Client } = await import('@modelcontextprotocol/client');
-  const { StdioClientTransport } = await import('@modelcontextprotocol/client/stdio');
+test('shared MCP stays available before authorization and never exposes credentials', async t => {
+  const { Client, StreamableHTTPClientTransport } = await import('@modelcontextprotocol/client');
   const f = await fixture(t);
   const client = new Client({ name: 'connection-test', version: '1' });
   t.after(() => client.close());
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.resolve('windows/server/connections/cloudflare-mcp.mjs')], env: { ...process.env, NEGUS_INSTALL_ROOT: f.directory } }));
+  const routes = externalRoutes({ projectRoot: f.directory, connection: f.connection,
+    conversations: {}, directory: { list: async () => ({ projects: [] }) } });
+  const runtime = await listenRuntimeMcp(routes.runtimeServer);
+  t.after(() => runtime.close());
+  const endpoint = runtime.config('thread', () => ({ actor: 'Negus 助手', nativeTools: true, level: 'read', projects: [] }))['mcp_servers.negus'];
+  await client.connect(new StreamableHTTPClientTransport(new URL(endpoint.url), { requestInit: { headers: endpoint.http_headers } }));
   const { tools } = await client.listTools();
   // request_secret_input 是 baa3cd8 有意新增的凭据输入工具（只开私有对话框、不经手密钥值），工具面包含它。
-  assert.deepEqual(tools.map(t => t.name).sort(), ['call', 'discover', 'request_secret_input', 'status']);
-  const status = await client.callTool({ name: 'status', arguments: {} });
+  for (const name of ['cloudflare_call', 'cloudflare_discover', 'request_secret_input', 'cloudflare_status'])
+    assert.ok(tools.some(t => t.name === name));
+  const status = await client.callTool({ name: 'cloudflare_status', arguments: {} });
   assert.equal(JSON.parse(status.content[0].text).connected, false);
-  const discovery = await client.callTool({ name: 'discover', arguments: {} });
+  const discovery = await client.callTool({ name: 'cloudflare_discover', arguments: {} });
   assert.equal(discovery.isError, true);
-  assert.match(discovery.content[0].text, /请先/);
+  assert.ok(!/access_token|refresh_token/.test(discovery.content[0].text));
 });

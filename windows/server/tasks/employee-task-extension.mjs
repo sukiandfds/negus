@@ -1,5 +1,6 @@
 import { prepareAssistantTask, assistantTaskOperations, deliverAssistantResult } from './assistant-work.mjs';
 import { actorName } from '../external-assistant/access.mjs';
+import { createEmployeeTaskAccess } from './employee-task-access.mjs';
 import { createResultDelivery } from './task-delivery.mjs';
 import { backgroundChecks, checkWindow } from '../status-panel/task-check.mjs';
 import { handoffConversationId, bindTaskThread, registerTaskThread, taskThreadOptions, taskConversationOptions } from "./task-thread.mjs";
@@ -11,15 +12,16 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createTaskKernel, terminalStates } from './task-kernel.mjs';
 import { createNativeTaskRuntime } from './native-task-runtime.mjs';
-import { createTaskTools } from './task-tools.mjs';
+import { createTaskTools, employeeProgress } from './task-tools.mjs';
 import { conversationPrompt, workerInstructions as backgroundInstructions } from '../conversations/conversation-prompt.mjs';
-import { backgroundToolConfig, executionPolicy, turnExecutionPolicy } from '../execution/execution-policy.mjs';
+import { allowProjectMcp, backgroundToolConfig, executionPolicy, turnExecutionPolicy } from '../execution/execution-policy.mjs';
+import { unloadIdleThread } from '../conversations/native-resume.mjs';
 import { followupTask } from './task-followup.mjs';
 import { createTaskAttribution } from './task-attribution.mjs';
 
 // Adapts the same kernel to employee conversations and existing task conversations.
 export async function extendEmployeeTasks(original, { stateRoot, projectRoot, projectIdentity, museMessages, registry, modelProviders, appServerClient,
-  releaseDirectory, bindings, execution, queue, conversations, registerSession, providerForThread = async () => null, broadcast = () => {} }) {
+  releaseDirectory, bindings, execution, queue, conversations, registerSession, runtimeMcp, providerForThread = async () => null, broadcast = () => {} }) {
   let kernel;
   let closing = false;
   const taskProviders = new Map();
@@ -42,12 +44,6 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     };
   };
   const ordinaryScope = threadId => `ordinary:${threadId}`;
-  const sourceActor = (providerId, model, sourceThreadId = '') => {
-    const provider = modelProviders?.providers?.().find(entry => entry.id === providerId);
-    const named = provider?.models?.find(entry => entry.model === model);
-    return { id: sourceThreadId ? `assistant:${sourceThreadId}` : `assistant:${providerId || 'current'}:${model || 'default'}`,
-      name: named?.displayName || model || 'Negus 助手' };
-  };
   const instructions = (employee, task) => conversationPrompt(employee.instructions, task?.background ? backgroundInstructions
     : task?.kind === 'delegation' ? `你是任务 ${task.id} 的受派执行人，已接单。直接在本单执行；要求本人完成或禁止转派时，不另建任务、不转给同事。完成后直接在本单回复，结果由系统回传。` : '');
   const followup = async (source, input) => {
@@ -59,13 +55,45 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       actor: source.source?.actor || (source.agentId ? { id: source.agentId, name: registry.require(source.agentId).name } : null) });
   };
   const checks = new Map();
-  const reports = await createTaskTools({ progressOnly: true, invoke: async (taskId,input) => {
-    const monitor=checks.get(taskId);
-    if(!monitor || input.action!=='progress' || !input.requestId || !input.text?.trim()) throw Error('后台任务未运行或缺少阶段结果');
-    await monitor.progress(input.requestId,input.text.trim());
-    return {reported:true};
-  }});
- const tools = await createTaskTools({ background: true, invoke: async (scope, input) => {
+  const { sourceActor, projectAt, employeeProject, backgroundGrant } = createEmployeeTaskAccess({ projectRoot, projectIdentity, modelProviders });
+  const backgroundMcp = (task, employee, modelExecution, panelTask, reportProgress) => {
+    const external = task.source?.kind === 'assistant';
+    const config = runtimeMcp?.config('background:' + task.id, () => {
+      const current = kernel.get(task.id);
+      if (!current || terminalStates.has(current.state) || (external && current.source?.kind !== 'assistant')) return;
+      return backgroundGrant(current, employee, modelExecution);
+    }, panelTask ? {
+      reportProgress: async ({ requestId, text }) => {
+        const monitor = checks.get(task.id);
+        if (!monitor) throw Object.assign(Error('后台任务当前不在运行'), { statusCode: 409 });
+        await monitor.progress(requestId, text);
+        return { reported: true };
+      },
+    } : reportProgress ? { reportProgress } : undefined);
+    return external ? allowProjectMcp(config) : config;
+  };
+  const backgroundConversationMcp = (thread, task, employee) =>
+    runtimeMcp?.config('background-conversation:' + thread.id, () => {
+      const current = kernel.get(task.id) || providerTasks(thread.id).find(row => row.id === task.id);
+      if (current?.runtime.threadId !== thread.id) return;
+      return backgroundGrant(current, employee);
+    });
+  const tools = createTaskTools({ runtimeMcp, namespace: 'employee-handoff', identity: async scope => {
+    if (scope.startsWith('ordinary:')) {
+      const threadId = scope.slice('ordinary:'.length);
+      const provider = await providerForThread(threadId);
+      const info = provider && await conversations?.getSessionResumeInfo?.(threadId, { readOnly: true }).catch(() => null);
+      const project = projectAt(info?.cwd);
+      return { actor: sourceActor(provider, info?.model, threadId).name, ...(project && { dotOrigin: threadId }), nativeTools: true, pluginActor: 'negus-assistant', threadIds: [threadId], projects: project ? [project] : [] };
+    }
+    const task = kernel?.get(scope);
+    const binding = scope.startsWith('conversation:') && bindings.findByRuntimeSession('codex', scope.slice('conversation:'.length));
+    const employeeId = scope.startsWith('employee:') ? scope.slice('employee:'.length) : binding?.agentId || task?.agentId;
+    if (!employeeId || task?.background) return;
+    const employee = registry.require(employeeId);
+    const project = task?.workProjectId || task?.source?.projectId || binding?.targetProjectId || employeeProject(employeeId);
+    return { actor: employee.name, ...(!binding && !task && employee.mainThreadId && { dotOrigin: employee.mainThreadId, dotAgent: employee.id }), pluginActor: employee.id, threadIds: [binding?.conversationId, binding?.runtimeSessionId || task?.runtime?.threadId || employee.mainThreadId].filter(Boolean), nativeTools: task?.source?.kind !== 'assistant', projects: project ? [project] : [] };
+  }, invoke: async (scope, input) => {
     if (kernel.releaseHold() && input.action !== 'list') throw Object.assign(Error('发布期间暂停派发'), { statusCode: 503 });
     const employeeScope = scope.startsWith('employee:');
     const ordinary = scope.startsWith('ordinary:');
@@ -181,7 +209,14 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       ? conversationPrompt('', backgroundInstructions)
       : instructions(employee, task);
     const panelTask = agentless && task.background && task.source.kind === 'conversation';
-    const monitor = panelTask && backgroundChecks({
+    const notify = async (id, text) => {
+      const submissionId = 'progress:' + task.id + ':' + id;
+      const receipt = await queue.enqueue({ threadId: task.source.threadId, submissionId, stableDispatchId: submissionId,
+        text: `[Negus任务阶段结果 ${task.id}]\n阶段结果：${text}\n请汇报此阶段结果。后台任务仍在继续，不要再次派发。` });
+      if (receipt.state === 'failed') throw Error(receipt.error || '阶段结果投递失败');
+    };
+    const reportProgress = !agentless && employeeProgress(kernel, task, employee, notify);
+    const monitor = panelTask ? backgroundChecks({
       read:()=>kernel.get(task.id)?.runtime?.panelCheck,
       save:panelCheck=>controls.checkpoint({panelCheck}),
       probe:async()=>{
@@ -191,23 +226,31 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
         if(!turn)throw Error('未找到本次执行');
         return turn.status;
       },
-      notify:async(id,text)=>{
-        const receipt=await queue.enqueue({threadId:task.source.threadId,submissionId:'progress:'+task.id+':'+id,
-          stableDispatchId:'progress:'+task.id+':'+id,text:`[Negus任务阶段结果 ${task.id}]\n阶段结果：${text}\n请汇报此阶段结果。后台任务仍在继续，不要再次派发。`});
-        if(receipt.state==='failed')throw Error(receipt.error||'阶段结果投递失败');
-      }
-    });
-    const watch = monitor ? {onStarted:async()=>{checks.set(task.id,monitor);await monitor.start();},onFinished:()=>{monitor.close();checks.delete(task.id);reports.release(task.id);}} : {};
-    const options = taskThreadOptions(executionPolicy, taskInstructions, panelTask ? {...backgroundToolConfig,...reports.config(task.id)} : task.background ? backgroundToolConfig : tools.config(task.id), employee.model);
+      notify,
+    }) : null;
+    const watch = {
+      ...(monitor && { onStarted: async () => { checks.set(task.id, monitor); await monitor.start(); } }),
+      ...(task.background && { onFinished: () => {
+        monitor?.close();
+        checks.delete(task.id);
+        runtimeMcp?.release('background:' + task.id);
+      } }),
+    };
+    if (!recovering && controls.signal.aborted) return { client, threadId: threadId || 'cancelled-before-start', input: [] };
+    const options = taskThreadOptions(executionPolicy, taskInstructions, task.background
+      ? { ...backgroundToolConfig, ...(!recovering && backgroundMcp(task, employee, modelExecution, panelTask, reportProgress)) }
+      : tools.config(task.id, reportProgress), employee.model);
     if (recovering) {
       if (threadId) await register();
       return { client, threadId, modelExecution, ...watch };
     }
-    if (controls.signal.aborted) return { client, threadId: threadId || 'cancelled-before-start', input: [] };
     let previousTurnIds = [];
     if (threadId) {
       try {
         await register();
+        if (task.source?.kind === 'assistant' && options.config?.['mcp_servers.negus']) {
+          await unloadIdleThread(client, threadId);
+        }
         const resumed = await resumeConversationThread(client, { ...options, threadId });
         previousTurnIds = (resumed?.thread?.turns || []).map(turn => turn.id);
         await controls.checkpoint({ threadId, modelProviderId, model: employee.model, reasoningEffort: employee.reasoningEffort });
@@ -255,11 +298,31 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     taskById: id => kernel.get(id), recordInput: (...args) => kernel.recordInput(...args), closing: () => closing,
     releaseDirectory, execution, registry, providerForThread, employeeSourceClient, clientFor, sourceActor, queue,
   });
-  kernel = await createTaskKernel({ stateFile: path.join(stateRoot, 'tasks.json'), runtime, log,
+  const dotExecutor = Promise.withResolvers();
+  const dotShutdown = new AbortController();
+  kernel = await createTaskKernel({ deferStart: true, stateFile: path.join(stateRoot, 'tasks.json'), log, runtime: {
+    ...runtime,
+    async execute(task, controls) {
+      if (task.kind !== 'dot') return runtime.execute(task, controls);
+      const signal = AbortSignal.any([dotShutdown.signal, controls.signal]);
+      if (signal.aborted) return { status: 'interrupted' };
+      let abort;
+      const stopped = new Promise(resolve => {
+        abort = () => resolve(null);
+        signal.addEventListener('abort', abort, { once: true });
+      });
+      const executor = await Promise.race([dotExecutor.promise, stopped]);
+      signal.removeEventListener('abort', abort);
+      return executor ? executor(task, { ...controls, signal }) : { status: 'interrupted' };
+    },
+    cancel: task => task.kind === 'dot' ? undefined : runtime.cancel(task),
+    detach: () => { dotShutdown.abort(); return runtime.detach(); },
+  },
     prepareTask: (task, parent) => prepareAssistantTask(task, parent, { registry, bindings, projectIdentity, conversations }),
     broadcast(event) {
       if (!['task_accepted', 'task_progress', 'task_started', 'task_terminal'].includes(event.event)) return broadcast(event);
       const task = kernel?.get(event.taskId);
+      if (event.event === 'task_terminal') runtimeMcp?.release('background:' + event.taskId);
       if (task?.runtime.threadId && task.background) broadcast({ type: 'sessions_changed', threadId: task.runtime.threadId });
       broadcast(event);
     },
@@ -274,14 +337,26 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       } else registry.require(input.agentId);
       if (input.kind === 'external' && (!input.runtime.threadId || !input.runtime.turnId)) throw Error('缺少来源执行信息'); },
     deliver: async ({ id, task, retryRequested, attempts }) => {
+      if (task.kind === 'dot') return { internal: true }; // The owning matter verifies and publishes the result.
       if (task.kind === 'external' || (task.kind === 'followup' && !task.assistantFollowup)) return { nativeTurnId: task.runtime.turnId };
       tools.release(task.id);
       if (task.source?.kind === 'assistant') {
-        return deliverAssistantResult(modelProviders.modelEvents.events, task, attempts);
+        const event = await deliverAssistantResult(modelProviders.modelEvents.events, task, attempts);
+        if (!task.source.threadId) return event;
+        return { ...event, ...await delivery.send({ id, task, retryRequested }) };
       }
       return delivery.send({ id, task, retryRequested });
     },
   });
+  let threadIds;
+  try {
+    const lists = await Promise.all([conversations.listSessions("all", false), conversations.listSessions("all", true)]);
+    if (!lists.every(Array.isArray)) throw new Error('会话列表格式错误');
+    threadIds = new Set(lists.flat().map(session => session.threadId));
+  } catch (error) {
+    log({ event: 'task_cleanup_skipped', code: error?.code || 'session_list_failed' });
+  }
+  await kernel.start(threadIds);
   // FEAT-001: completed tasks stay in the directory and need their original conversation binding too.
   for (const task of kernel.list()) {
     if (!terminalStates.has(task.state) || ['external', 'followup'].includes(task.kind) || !task.runtime.threadId || !task.conversationId || !task.agentId
@@ -289,7 +364,16 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     await bindTaskThread(bindings, task);
   }
   return { ...original,
-    ...assistantTaskOperations({ kernel, modelProviders, registry }),
+    setDotExecutor: executor => dotExecutor.resolve(executor),
+    dotTask: key => kernel.list().find(task => task.kind === 'dot' && task.dotJobKey === key),
+    enqueueDotTask: ({ id, jobKey, projectId, title, source, agentId }) => kernel.enqueue({
+      kind: 'dot', dotItemId: id, dotJobKey: jobKey, agentId, title, workProjectId: projectId,
+      lane: 'dot:' + id, requestKey: jobKey, conversationId: source.conversationId || source.threadId,
+      source: { kind: 'dot', matterSource: source.kind, actor: { id: source.agentId || source.actor, name: source.actor },
+        projectId, threadId: source.threadId, messageId: source.turnId, callId: source.callId },
+      instructions: '', suppressContinuation: true,
+    }),
+    ...assistantTaskOperations({ kernel, modelProviders, registry, projectRoot }),
     registerExistingBackground: async input => {
       const session = await conversations.registerExistingBackground(input);
       broadcast({ type: 'sessions_changed', threadId: session.threadId });
@@ -351,11 +435,12 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       if (!task && binding?.conversationKind !== 'task') {
         const existing = original.runtimeOptions(thread);
         if (existing || original.ownsThread(thread.id) || registry.list().some(employee => employee.mainThreadId === thread.id)) return existing;
-        return { ordinaryConversation: true, resume: { ...executionPolicy, config: tools.config(ordinaryScope(thread.id)) },
+        const config = tools.config(ordinaryScope(thread.id));
+        return { ordinaryConversation: true, reloadToolsWhenIdle: Boolean(config['mcp_servers.negus']), resume: { ...executionPolicy, config },
           turn: { ...turnExecutionPolicy } };
       }
       if (!task && original.ownsThread(thread.id)) return original.runtimeOptions(thread);
-      return taskConversationOptions({ thread, task, binding, registry, tools, instructions, museMessages });
+      return taskConversationOptions({ thread, task, binding, registry, tools, instructions, museMessages, backgroundConversationMcp });
     },
     ownsThread: threadId => Boolean(belongs({ id: threadId })) || original.ownsThread(threadId)
       || bindings.findByRuntimeSession?.('codex', threadId)?.conversationKind === 'task',
@@ -381,18 +466,12 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       }
       return entries;
     },
-    dispatchOrigin: id => {
-      const task=kernel.get(id);
-      if(task?.kind!=='delegation' || !task.parentTaskId)return null;
-      const parent=kernel.get(task.parentTaskId);
-      return parent?.kind==='external' && parent.runtime.threadId===task.source?.threadId ? parent.runtime : null;
-    },
     cancelRelatedTasks: async (threadId, turnId) => {
       if (!threadId || !turnId) return;
       const roots = kernel.tasksForThread(threadId).filter(task => task.runtime.turnId === turnId).map(task => task.id);
       if (!roots.length) return;
       const children = kernel.descendants(roots, false);
-      await Promise.all(roots.map(id => kernel.cancel(id, { suppressContinuation: true, nativeAlreadyInterrupted: true })));
+      await Promise.all(roots.map(id => kernel.cancel(id, { suppressContinuation: true, skipNativeInterrupt: true })));
       await Promise.all(children.filter(task => !terminalStates.has(task.state))
         .map(task => kernel.cancel(task.id, { suppressContinuation: true })));
     },
@@ -404,6 +483,6 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     pauseRelease: kernel.pauseRelease, resumeRelease: kernel.resumeRelease,
     releaseBlocked: () => original.hasPendingWork() || kernel.releaseBlocked(),
     hasPendingWork: () => original.hasPendingWork() || kernel.hasPendingWork(),
-    close: async () => { closing = true; await kernel.close(); await reports.close(); await tools.close(); await original.close(); },
+    close: async () => { closing = true; await kernel.close(); await tools.close(); await original.close(); },
   };
 }

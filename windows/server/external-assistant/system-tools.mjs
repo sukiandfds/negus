@@ -17,6 +17,47 @@ const primary = (p,root) => {
   if (p.kind!=='personal' || path.resolve(p.root)!==path.resolve(root)) throw denied();
 };
 
+async function diagnostics(events, project, after, actor) {
+  const abnormal = e => ['denied','failed','interrupted'].includes(e.state);
+  if (typeof actor !== 'string' || !actor.trim()) {
+    const page = await events.list(project, after);
+    return {next:page.next, entries:page.events.filter(abnormal)};
+  }
+  // Keep independent positions so equal timestamps and later appends never skip a row.
+  let projectId = after, accessId;
+  if (after?.startsWith('d:')) {
+    const parts = after.split(':');
+    if (parts.length !== 3 || !parts[2]) throw Error('活动游标无效');
+    try {
+      projectId = decodeURIComponent(parts[1]) || undefined;
+      accessId = decodeURIComponent(parts[2]);
+    } catch {
+      throw Error('活动游标无效');
+    }
+  }
+  const {events:rows} = await events.list(project, projectId);
+  const access = (await events.history('@access')).filter(e => e.actor === actor && e.state === 'denied');
+  let j = accessId ? access.findIndex(e => e.id === accessId) + 1 : 0;
+  if (accessId && !j) throw Error('活动游标无效');
+  const entries = [];
+  let i = 0;
+  for (let n = 0; n < 100 && (rows[i] || access[j]); n++) {
+    if (access[j] && (!rows[i] || access[j].at < rows[i].at)) {
+      const {id, callId, tool, state, at} = access[j++];
+      accessId = id;
+      entries.push({id, project:'@access', actor, callId, tool, state, at});
+    } else {
+      const row = rows[i++];
+      projectId = row.id;
+      if (abnormal(row)) entries.push(row);
+    }
+  }
+  const next = accessId
+    ? `d:${encodeURIComponent(projectId || '')}:${encodeURIComponent(accessId)}`
+    : projectId || null;
+  return {next, entries};
+}
+
 export function registerSystemTools({ deps, register, id, select, workError }) {
   const { projectRoot, events, device, modelProviders, modelDefaults, channelRoutes, imageRoutes, conversationRoutes } = deps;
   const admin = (name,description,schema,run,write=false) => register(name,description,schema,(a,p,_,ctx)=>{
@@ -37,10 +78,8 @@ export function registerSystemTools({ deps, register, id, select, workError }) {
   });
   register('events_read','从上次游标继续读取项目活动',{after:id.optional(),limit:z.int().min(1).max(100).default(50)},
     (a,p)=>events.list(p.projectId,a.after,a.limit));
-  register('diagnostics_list','查看项目调用异常和任务失败',{after:id.optional()},async(a,p)=>{
-    const page=await events.list(p.projectId,a.after);
-    return {next:page.next,entries:page.events.filter(e=>['denied','failed','interrupted'].includes(e.state))};
-  });
+  register('diagnostics_list','查看项目调用异常、任务失败和本人的访问拒绝',{after:id.optional()},
+    (a,p,_,ctx)=>diagnostics(events,p.projectId,a.after,ctx?.actor));
   register('model_benchmark_list','读取 Codex Radar 公开评分、时间和成本',{},readIntelligenceEfficiency);
   admin('model_defaults_set','选择已配置渠道中的默认模型',{modelProviderId:id,model:id,effort:id.optional()},
     a=>saveModelDefaults(modelProviders,modelDefaults,{

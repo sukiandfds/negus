@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "domain",
+    "title",
+    "capabilities"
+  ],
+  "properties": {
+    "domain": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]*$"
+    },
+    "title": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "requirements",
+          "entries",
+          "interaction",
+          "mcp",
+          "business",
+          "gaps"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^CAP-[A-Z][A-Z0-9]*-[0-9]{3,}$"
+          },
+          "title": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "minItems": 0
+          },
+          "requirements": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "\\S",
+              "format": "repo-file"
+            },
+            "minItems": 1
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "page",
+                "control",
+                "event",
+                "file"
+              ],
+              "properties": {
+                "page": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "control": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "condition": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "event": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "api": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "file": {
+                  "type": "string",
+                  "pattern": "\\S",
+                  "format": "repo-file"
+                }
+              }
+            },
+            "minItems": 0
+          },
+          "interaction": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "mcp": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "tool",
+                "file"
+              ],
+              "properties": {
+                "tool": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_.-]{1,128}$"
+                },
+                "action": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "params": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "file": {
+                  "type": "string",
+                  "pattern": "\\S",
+                  "format": "repo-file"
+                }
+              }
+            },
+            "minItems": 0
+          },
+          "business": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "function",
+                "file",
+                "data"
+              ],
+              "properties": {
+                "function": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "file": {
+                  "type": "string",
+                  "pattern": "\\S",
+                  "format": "repo-file"
+                },
+                "data": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "persistence": {
+                  "type": "string",
+                  "pattern": "\\S"
+                }
+              }
+            },
+            "minItems": 0
+          },
+          "gaps": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "minItems": 0
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "业务操作",
+              "纯展示",
+              "设备本地行为"
+            ]
+          },
+          "authority": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^CAP-[A-Z][A-Z0-9]*-[0-9]{3,}$"
+            },
+            "minItems": 0,
+            "uniqueItems": true
+          }
+        }
+      },
+      "minItems": 1
+    }
+  }
+}

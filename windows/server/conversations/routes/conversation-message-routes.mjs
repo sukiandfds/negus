@@ -158,16 +158,23 @@ export const createConversationMessageRoutes = (context) => {
         if (!['delegation','assistant'].includes(task.kind) || task.runtime?.threadId !== threadId || task.cancelRequested) return false;
         if (task.state === 'running') return hold && task.runtime.turnId === status.turnId;
         const resume = task.resume;
-        return task.state === 'paused' && resume?.job && (resume.job === hold || resume.verificationPending)
-          && resume.threadId === threadId && resume.turnId === task.runtime.turnId
+        return ['paused', 'queued', 'starting'].includes(task.state) && resume?.job
+          && resume.threadId === threadId && resume.turnId === (status.turnId || task.runtime.turnId)
           && (!conversationId || task.conversationId === conversationId);
       });
       if (task) {
+        const turnId = task.resume?.turnId || task.runtime.turnId;
+        await execution.recordUserStop?.(threadId, turnId);
         await agentTasks.cancelTask(task.id, { suppressContinuation: true });
-        await agentTasks.cancelRelatedTasks?.(threadId, task.runtime.turnId);
-        sendJson(response, { threadId, turnId: task.runtime.turnId, status: 'interrupting' }, 202);
+        await agentTasks.cancelRelatedTasks?.(threadId, turnId);
+        sendJson(response, { threadId, turnId, status: 'interrupting' }, 202);
         return true;
       }
+    }
+    if (status.active && status.turnId) {
+      // Commit the stop before the provider emits a terminal event or maintenance resumes the turn.
+      await agentTasks?.cancelRelatedTasks?.(threadId, status.turnId);
+      await execution.recordUserStop?.(threadId, status.turnId);
     }
     const goalSource = sessionSource(binding);
     let activeGoal = false;
@@ -184,7 +191,6 @@ export const createConversationMessageRoutes = (context) => {
     }
     if (isEmployeeDirectBinding(binding)) await employeeRuntime.interrupt(binding.agentId, status.turnId);
     else await conversations.interrupt(threadId, status.turnId);
-    await agentTasks?.cancelRelatedTasks?.(threadId, status.turnId);
     sendJson(response, {
       threadId, turnId: status.turnId, status: "interrupting", pausedGoal: activeGoal && !pauseError,
       ...(pauseError && { goalWarning: activeGoal

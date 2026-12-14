@@ -4,6 +4,11 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 
 export const imageInstallationRoot = process.env.NEGUS_INSTALL_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+export const defaultBaseUrl = "https://api.happyevering.xyz/v1";
+export const defaultLegacyModel = "gpt-image-2";
+export const defaultFastModel = "gpt-image-2.5-flare";
+export const unconfiguredFastModel = "gpt-image-2.6-flare";
+export const defaultOutputDirectory = path.join(imageInstallationRoot, "runtime/generated-images");
 export const imageSettingsFile = path.join(imageInstallationRoot, "runtime/image-settings.json");
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const fields = ["name", "website", "baseUrl", "userId", "model"];

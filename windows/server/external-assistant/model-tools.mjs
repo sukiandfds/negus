@@ -12,6 +12,16 @@ export function providerModel({ model, modelProviderId }) {
   return qualifyModel(modelProviderId, model);
 }
 
+function modelSelectionResponse(selection) {
+  const format = settings => {
+    const prefix = settings?.modelProviderId + '::';
+    return settings?.model?.startsWith(prefix)
+      ? { ...settings, model:settings.model.slice(prefix.length) } : settings;
+  };
+  return { ...selection, current:format(selection.current), next:format(selection.next),
+    lastSuccessfulSettings:format(selection.lastSuccessfulSettings) };
+}
+
 export function registerModelTools({ deps, register, select, id, workError, thread, conversations }) {
   const models=async()=>(await conversations.listModels())
     .map(m=>({...select(m,['id','model','modelProviderId','displayName','providerDisplayName','available','experimental','description','isDefault']),
@@ -45,19 +55,20 @@ export function registerModelTools({ deps, register, select, id, workError, thre
   };
   if (conversations.getModelSelection) register('conversation_model_get','读取授权对话的当前、下次以及最后成功的模型和渠道',{thread:id},async(a,p)=>{
     thread(p,a.thread);
-    return selectionFor(p,a.thread);
+    return modelSelectionResponse(await selectionFor(p,a.thread));
   });
   register('conversation_model_set','为授权会话选择模型、渠道及思考强度，按返回的 threadId 继续对话',
     {thread:id,model:id,modelProviderId:id,effort:id.optional()},async(a,p,_,ctx)=>{
       const target = thread(p,a.thread);
       if (!canSend(target,p.projectId)) throw denied();
       await ctx.checkGrant();
-      return invoke(deps.conversationRoutes,'/api/session/model',{
+      const selection = await invoke(deps.conversationRoutes,'/api/session/model',{
         externalActor:ctx.actor,
         modelChange:{callId:ctx.callId,actor:ctx.actor,credentialId:ctx.credentialId,project:p.projectId,title:target.title || ''},
         body:{...conversationBinding(p,target),model:providerModel(a),modelProviderId:a.modelProviderId,reasoningEffort:a.effort},
       });
-    },false,true);
+      return modelSelectionResponse(selection);
+    },false,true,{requestId:id.optional()});
   register('conversation_create','在授权普通项目中新建对话，可省略模型使用默认配置',
     {model:id.optional(),modelProviderId:id.optional()},async(a,p,_,ctx)=>{
       if (p.kind==='employee' || !p.root) throw workError('请选择可新建普通对话的项目');
@@ -68,5 +79,5 @@ export function registerModelTools({ deps, register, select, id, workError, thre
       });
       return {...select(session,['threadId','title','createdBy','creatorName']),projectId:p.projectId,
         model:a.model || session.model,modelProviderId:a.modelProviderId || session.modelProviderId || session.modelProvider};
-    },false,true);
+    },false,true,{requestId:id.optional()});
 }

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import test from "node:test";
-import { createProjectActivityIndex } from "../server/project-activity-index.mjs";
-import { createProjectReviewRoutes } from "../server/routes/project-review-routes.mjs";
+import { createProjectActivityIndex } from "../server/project-status/project-activity-index.mjs";
+import { createProjectReviewRoutes } from "../server/project-status/routes.mjs";
 
 const project = {
   projectId: "project:business:alpha",
@@ -231,4 +231,42 @@ test("exposes the activity index through a read-only route", async () => {
     date: "2026-08-14",
     timeZoneOffsetMinutes: 480,
   }]);
+});
+
+test("MCP project_activity exposes employee exclusion but hides unmarked conflicts", async (t) => {
+  const { Client, InMemoryTransport } = await import("@modelcontextprotocol/client");
+  const { externalTools } = await import("../server/external-assistant/tools.mjs");
+  const employee = { projectId: "project:employee:developer", kind: "employee", name: "Developer" };
+  const projects = [project, employee];
+  let conflict = false;
+  const projectActivityIndex = createProjectActivityIndex({
+    projectDirectory: { get(id) {
+      if (conflict) throw Object.assign(new Error("internal revision mismatch"), { statusCode: 409 });
+      return projects.find(p => p.projectId === id);
+    } },
+    conversations: { listSessions: async () => [], findSession: async () => null },
+    readGitCommits: async () => [],
+  });
+  const server = externalTools({
+    projectRoot: process.cwd(), conversations: {}, projectActivityIndex,
+    access: { authorize: async () => ({ actor: "fixture", projects: projects.map(p => p.projectId) }) },
+    directory: { list: async () => ({ projects }) },
+    events: { async append() {}, history: async () => [], currentState: event => event },
+  });
+  const client = new Client({ name: "fixture", version: "1" });
+  const [left, right] = InMemoryTransport.createLinkedPair();
+  await server.connect(left);
+  t.after(() => server.close());
+  await client.connect(right);
+  t.after(() => client.close());
+  const query = async ({ projectId }, expectedError) => {
+    const result = await client.callTool({ name: "project_activity",
+      arguments: { project: projectId, date: "2026-08-14", offset: 480 } });
+    assert.equal(Boolean(result.isError), expectedError, result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  };
+  assert.equal((await query(employee, true)).error, "员工项目不纳入项目日历和审阅索引，请选择普通项目查询活动。");
+  assert.deepEqual((await query(project, false)).activities, []);
+  conflict = true;
+  assert.equal((await query(project, true)).error, "对象状态发生变化，请重新读取后操作");
 });

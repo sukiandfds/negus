@@ -11,6 +11,7 @@ export function createResultDelivery({ taskById, recordInput, closing, releaseDi
     recoverDelivery: (delivery, task, parent) => {
       if (delivery.error !== blockedMessage || task?.state !== 'completed' || !systemInterrupted(parent)) return false;
       const status = execution.getStatus(task.source?.threadId);
+      if (status.interruptionReason === 'userStop') return false;
       return status.active || ['idle', 'completed'].includes(status.phase) || status.interruptionReason === 'serviceRestart';
     },
     async send({ id, task, retryRequested }) {
@@ -21,12 +22,13 @@ export function createResultDelivery({ taskById, recordInput, closing, releaseDi
         while ((release = await releaseResult(task.id, releaseDirectory))?.pending && !closing()) await new Promise(resolve => setTimeout(resolve, 500));
         if (closing()) throw Error('服务关闭，结果投递将在下次启动时核对');
       }
-      const registeredEmployee = source.kind === 'conversation' ? null : registry.require(source.agentId);
+      const assistant = source.kind === 'assistant';
+      const registeredEmployee = assistant || source.kind === 'conversation' ? null : registry.require(source.agentId);
       const recordedSourceProvider = await providerForThread(source.threadId);
       const sourceEmployee = registeredEmployee
         ? { ...registeredEmployee, modelProviderId: recordedSourceProvider || registeredEmployee.modelProviderId,
           ...(recordedSourceProvider ? { model: '' } : {}) }
-        : { modelProviderId: source.providerId, model: '' };
+        : { modelProviderId: assistant ? recordedSourceProvider : source.providerId, model: '' };
       const client = registeredEmployee?.mainThreadId === source.threadId
         ? await employeeSourceClient(registeredEmployee, source.threadId) : await clientFor(sourceEmployee);
       const marker = `[Negus任务结果 ${task.id}]`;
@@ -43,6 +45,7 @@ export function createResultDelivery({ taskById, recordInput, closing, releaseDi
       const sourceBlocked = (includeParent = true) => {
         const status = execution.getStatus(source.threadId);
         const parent = parentTask();
+        if (status.interruptionReason === 'userStop') return true;
         return !status.active && !sourceRestarted() && ((includeParent && (parent?.cancelRequested || parent?.state === 'failed' || (parent?.state === 'interrupted' && !systemInterrupted(parent))))
           || ['failed', 'interrupted', 'systemError', 'waitingOnApproval', 'waitingOnUserInput'].includes(status.phase));
       };

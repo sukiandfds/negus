@@ -1,0 +1,86 @@
+{
+  "groups": [
+    {
+      "name": "media_file",
+      "description": "读取和上传文件，导出消息附件",
+      "actions": [
+        {
+          "name": "file_read",
+          "tool": "file_read"
+        },
+        {
+          "name": "file_upload",
+          "tool": "file_upload"
+        },
+        {
+          "name": "message_file_get",
+          "tool": "message_file_get"
+        }
+      ]
+    },
+    {
+      "name": "media_artifact",
+      "description": "列出、打开和登记项目成果，创建网页报告",
+      "actions": [
+        {
+          "name": "artifact_list",
+          "tool": "artifact_list"
+        },
+        {
+          "name": "artifact_open",
+          "tool": "artifact_open"
+        },
+        {
+          "name": "artifact_record",
+          "tool": "artifact_record"
+        },
+        {
+          "name": "web_output_create",
+          "tool": "web_output_create"
+        }
+      ]
+    },
+    {
+      "name": "project_image",
+      "description": "申请编辑或生成项目图片",
+      "actions": [
+        {
+          "name": "image_edit",
+          "tool": "image_edit"
+        },
+        {
+          "name": "image_generate",
+          "tool": "image_generate"
+        }
+      ]
+    },
+    {
+      "name": "chat_image",
+      "description": "在对话中直接编辑或生成图片",
+      "actions": [
+        {
+          "name": "edit_image",
+          "tool": "edit_image"
+        },
+        {
+          "name": "generate_image",
+          "tool": "generate_image"
+        }
+      ]
+    },
+    {
+      "name": "photo_job",
+      "description": "创建仿拍任务，查询进度和获取结果",
+      "actions": [
+        {
+          "name": "photo_job_create",
+          "tool": "photo_job_create"
+        },
+        {
+          "name": "photo_job_get",
+          "tool": "photo_job_get"
+        }
+      ]
+    }
+  ]
+}

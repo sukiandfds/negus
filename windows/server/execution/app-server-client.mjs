@@ -1,11 +1,7 @@
 import { conversationContext } from "../conversations/conversation-context.mjs";
 import { executionParams, initializeTransport } from "./execution-policy.mjs";
-import { cloudflareMcpArguments } from '../connections/cloudflare-runtime.mjs';
-import { chatPluginMcpArguments } from '../chat-plugin-mcp.mjs';
-import { imageMcpArguments } from "../image-generation/image-runtime.mjs";
 import { resolveCodexCommand, buildAppServerEnvironment, providerSettings, modelProviderNoProxyHosts, streamRetryArguments } from "./codex-launch.mjs";
 export { resolveCodexCommand, buildAppServerEnvironment, modelProviderNoProxyHosts, streamRetryArguments };
-import { computerMcpArguments, nativeComputerMcpArguments } from "../computer-control/runtime.mjs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -101,7 +97,7 @@ export const createAppServerClient = ({
       environment.NO_PROXY, environment.no_proxy, process.env.NO_PROXY, process.env.no_proxy,
       ...modelProviderNoProxyHosts(effectiveHome, providers),
     ].filter(Boolean).flatMap((value) => String(value).split(",")).map((value) => value.trim()).filter(Boolean))].join(",");
-    const spawned = spawn(selected.command, [...selected.prefixArgs, "app-server", "-c", 'web_search="live"', ...streamRetryArguments(effectiveHome, providers), ...sharedModelCatalogArguments(), ...imageMcpArguments(), ...computerMcpArguments(), ...nativeComputerMcpArguments(), ...cloudflareMcpArguments(), ...chatPluginMcpArguments()], {
+    const spawned = spawn(selected.command, [...selected.prefixArgs, "app-server", "-c", 'web_search="live"', ...streamRetryArguments(effectiveHome, providers), ...sharedModelCatalogArguments()], {
       cwd: workingDirectory,
       env: buildAppServerEnvironment({
         environment: noProxy ? { ...environment, NO_PROXY: noProxy, no_proxy: noProxy } : environment,

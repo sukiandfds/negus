@@ -1,0 +1,214 @@
+tool	action	id	entries
+model_catalog	model_list	CAP-CFG-001	对话输入框 → 模型设置 / 展开模型设置 → 模型;模型设置 → 编辑配置 / 配置列表 → 默认配置标记;模型设置 / 模型旁的查看智力效率 → 刷新智力效率
+model_catalog	model_defaults_get	CAP-CFG-001	对话输入框 → 模型设置 / 展开模型设置 → 模型;模型设置 → 编辑配置 / 配置列表 → 默认配置标记;模型设置 / 模型旁的查看智力效率 → 刷新智力效率
+model_catalog	model_benchmark_list	CAP-CFG-001	对话输入框 → 模型设置 / 展开模型设置 → 模型;模型设置 → 编辑配置 / 配置列表 → 默认配置标记;模型设置 / 模型旁的查看智力效率 → 刷新智力效率
+cfg_channel	model_defaults_set	CAP-CFG-002	模型设置 → 编辑配置 / 配置操作 → 设为默认 → 保存
+model_catalog	channel_list	CAP-CFG-003	对话输入框 → 模型设置 / 配置下拉框;模型设置 → 编辑配置 / 配置列表 → 分组倍率
+cfg_channel	channel_catalog_refresh	CAP-CFG-004	模型设置 → 编辑配置 / 刷新配置;对话输入框 → 模型设置 / 刷新配置模型
+cfg_channel	channel_probe	CAP-CFG-004	模型设置 → 编辑配置 / 刷新配置;对话输入框 → 模型设置 / 刷新配置模型
+cfg_channel	channel_discover	CAP-CFG-005	模型设置 → 编辑配置 / 编辑 → 查询模型 → 查询结果
+cfg_channel	channel_test	CAP-CFG-006	模型设置 → 编辑配置 / 测试配置 → 测试模型 → 测试
+cfg_channel	channel_label_set	CAP-CFG-007	模型设置 → 编辑配置 / 操作 → 编辑 → 名称、默认模型、默认思考等级 → 保存
+cfg_channel	channel_model_set	CAP-CFG-007	模型设置 → 编辑配置 / 操作 → 编辑 → 名称、默认模型、默认思考等级 → 保存
+approval	channel_delete_request	CAP-CFG-008	模型设置 → 编辑配置 / 操作 → 删除 → 确认
+approval	owner_action_request	CAP-CFG-008	模型设置 → 编辑配置 / 操作 → 删除 → 确认
+approval	approval_list	CAP-CFG-008	模型设置 → 编辑配置 / 操作 → 删除 → 确认
+approval	channel_cleanup_request	CAP-CFG-009	刷新配置结果 / 空目录提示 → 确认删除
+approval	approval_request	CAP-CFG-009	刷新配置结果 / 空目录提示 → 确认删除
+approval	owner_action_request	CAP-CFG-009	刷新配置结果 / 空目录提示 → 确认删除
+approval	approval_list	CAP-CFG-009	刷新配置结果 / 空目录提示 → 确认删除
+cfg_image	image_config_list	CAP-CFG-010	设置 → 图片生成 / 刷新配置 → 选择图片配置
+model_catalog	list_image_models	CAP-CFG-010	设置 → 图片生成 / 刷新配置 → 选择图片配置
+cfg_image	image_config_select	CAP-CFG-011	设置 → 图片生成 / 选择图片配置 → 设为默认配置
+cfg_image	image_config_update	CAP-CFG-012	设置 → 图片生成 / 添加配置、复制配置或编辑 → 保存配置;设置 → 图片生成 / 用户 Key、分组 Key
+approval	owner_action_request	CAP-CFG-012	设置 → 图片生成 / 添加配置、复制配置或编辑 → 保存配置;设置 → 图片生成 / 用户 Key、分组 Key
+cfg_image	image_config_probe	CAP-CFG-013	设置 → 图片生成 / 分组模型 → 查询模型、测试生图
+approval	image_config_delete_request	CAP-CFG-014	设置 → 图片生成 / 删除配置
+approval	owner_action_request	CAP-CFG-014	设置 → 图片生成 / 删除配置
+approval	approval_list	CAP-CFG-014	设置 → 图片生成 / 删除配置
+cfg_connection	connection_status	CAP-CFG-015	设置 → 账号连接 / Cloudflare → 测试连接
+cfg_connection	connection_test	CAP-CFG-015	设置 → 账号连接 / Cloudflare → 测试连接
+cfg_cloudflare	cloudflare_status	CAP-CFG-015	设置 → 账号连接 / Cloudflare → 测试连接
+cfg_cloudflare	cloudflare_discover	CAP-CFG-015	设置 → 账号连接 / Cloudflare → 测试连接
+cfg_connection	cloud_resource_list	CAP-CFG-016	
+cfg_cloudflare	cloudflare_call	CAP-CFG-016	
+approval	owner_action_request	CAP-CFG-017	设置 → 账号连接 / Cloudflare → 连接或断开
+approval	approval_list	CAP-CFG-017	设置 → 账号连接 / Cloudflare → 连接或断开
+approval	owner_action_request	CAP-CFG-018	模型设置 → 编辑配置 / 添加配置、复制或编辑 → API 地址、替换或清空 → 保存
+approval	approval_list	CAP-CFG-018	模型设置 → 编辑配置 / 添加配置、复制或编辑 → API 地址、替换或清空 → 保存
+approval	owner_action_request	CAP-CFG-019	项目状态 / 检查模型 → 查询模型
+approval	owner_action_request	CAP-CFG-020	账户用量 / 设置账户令牌或更新账户令牌 → 保存账户令牌
+request_secret_input		CAP-CFG-021	当前对话 / 私密输入框 → 保存或关闭
+approval	owner_action_request	CAP-CFG-021	当前对话 / 私密输入框 → 保存或关闭
+cfg_codex	codex_skill_list	CAP-CFG-022	设置 → Codex 原生功能 / Codex 环境 → 功能类别 → 技能 → 刷新或切换条目开关;对话输入框 / 输入 / 打开命令菜单 → Skills
+cfg_codex	codex_skill_set	CAP-CFG-022	设置 → Codex 原生功能 / Codex 环境 → 功能类别 → 技能 → 刷新或切换条目开关;对话输入框 / 输入 / 打开命令菜单 → Skills
+cfg_codex	codex_experiment_list	CAP-CFG-023	设置 → Codex 原生功能 / Codex 环境 → 功能类别 → 实验功能 → 刷新或切换条目开关
+cfg_codex	codex_experiment_set	CAP-CFG-023	设置 → Codex 原生功能 / Codex 环境 → 功能类别 → 实验功能 → 刷新或切换条目开关
+approval	cloud_change_request	CAP-CFG-024	设置 → 外部助手活动 / 等待本人审批 → 批准或驳回
+conv_session	conversation_list	CAP-CONV-001	消息列表 / 搜索联系人、对话;消息列表 / 查看已归档对话／返回活动对话;会话行 / 置顶／取消置顶
+conv_session	conversation_search	CAP-CONV-001	消息列表 / 搜索联系人、对话;消息列表 / 查看已归档对话／返回活动对话;会话行 / 置顶／取消置顶
+project_pin		CAP-CONV-001	消息列表 / 搜索联系人、对话;消息列表 / 查看已归档对话／返回活动对话;会话行 / 置顶／取消置顶
+conv_delivery	message_list	CAP-CONV-002	消息列表 / 会话行;对话正文 / 向上翻阅旧消息
+conv_delivery	message_get	CAP-CONV-002	消息列表 / 会话行;对话正文 / 向上翻阅旧消息
+conv_delivery	turn_outputs	CAP-CONV-002	消息列表 / 会话行;对话正文 / 向上翻阅旧消息
+conv_session	conversation_create	CAP-CONV-003	消息列表 / 添加 → 新建对话;会话行 / 重命名 → 确认名称
+conv_session	conversation_rename	CAP-CONV-003	消息列表 / 添加 → 新建对话;会话行 / 重命名 → 确认名称
+conv_delivery	message_submit	CAP-CONV-004	对话输入框 / 发送／插入发送;失败消息 / 重试
+conv_delivery	submission_get	CAP-CONV-004	对话输入框 / 发送／插入发送;失败消息 / 重试
+conv_delivery	employee_message	CAP-CONV-004	对话输入框 / 发送／插入发送;失败消息 / 重试
+conv_delivery	execution_get	CAP-CONV-005	对话输入框 / 停止当前任务;对话详情 / 正在运行 → 停止本轮
+conv_delivery	turn_interrupt	CAP-CONV-005	对话输入框 / 停止当前任务;对话详情 / 正在运行 → 停止本轮
+conv_delivery	queue_list	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
+conv_delivery	queue_add	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
+conv_delivery	queue_edit	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
+conv_delivery	queue_move	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
+conv_delivery	queue_retry	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
+conv_delivery	queue_dispatch	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
+conv_delivery	queue_remove	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
+model_catalog	model_list	CAP-CONV-007	对话输入框 / 模型、渠道和思考强度;对话详情 / 最后成功发送
+conv_session	conversation_model_get	CAP-CONV-007	对话输入框 / 模型、渠道和思考强度;对话详情 / 最后成功发送
+conv_session	conversation_model_set	CAP-CONV-007	对话输入框 / 模型、渠道和思考强度;对话详情 / 最后成功发送
+conv_session	conversation_effort_set	CAP-CONV-007	对话输入框 / 模型、渠道和思考强度;对话详情 / 最后成功发送
+conv_session	conversation_archive_set	CAP-CONV-008	活动会话列表 / 会话菜单 → 归档;已归档对话 / 会话菜单 → 恢复
+conv_session	conversation_details	CAP-CONV-009	对话详情 / 活动／日程／会话信息
+conv_session	conversation_copy	CAP-CONV-010	会话行更多操作 / 复制 → 创建;消息操作 / 从这里继续
+conv_session	conversation_fork	CAP-CONV-010	会话行更多操作 / 复制 → 创建;消息操作 / 从这里继续
+conv_session	conversation_transfer	CAP-CONV-011	切换配置弹窗 / 创建新对话
+conv_session	conversation_summarize	CAP-CONV-012	
+conv_forward	forward_targets	CAP-CONV-013	会话行更多操作 / 转发;转发对话 / 转发
+conv_forward	conversation_forward	CAP-CONV-013	会话行更多操作 / 转发;转发对话 / 转发
+conv_forward	message_forward	CAP-CONV-014	消息多选栏 / 转发消息;转发消息弹窗 / 转发
+conv_delivery	message_copy	CAP-CONV-015	消息操作 / 复制内容
+approval	conversation_review	CAP-CONV-016	对话输入框 / 审查当前项目（/review）
+approval	conversation_revert_request	CAP-CONV-017	历史用户消息 / 重新编辑;对话输入框 / 发送修改后的消息
+conv_session	context_get	CAP-CONV-018	对话输入框 / 上下文用量;对话输入框 / 自动压缩
+conv_session	context_policy_set	CAP-CONV-018	对话输入框 / 上下文用量;对话输入框 / 自动压缩
+conv_session	context_compact	CAP-CONV-019	对话输入框 / 立即压缩
+conv_session	goal_get	CAP-CONV-020	对话目标栏 / 目标摘要;对话输入框 / 发送 /goal 和目标内容;对话目标栏 / 编辑目标并保存;对话目标栏 / 暂停目标或恢复目标
+conv_session	goal_set	CAP-CONV-020	对话目标栏 / 目标摘要;对话输入框 / 发送 /goal 和目标内容;对话目标栏 / 编辑目标并保存;对话目标栏 / 暂停目标或恢复目标
+approval	goal_clear_request	CAP-CONV-021	对话目标栏 / 清除目标或关闭目标提示
+conv_question	question_get	CAP-CONV-022	对话提问弹窗 / Codex 需要您的选择;对话提问弹窗 / 提交并继续
+conv_question	question_answer	CAP-CONV-022	对话提问弹窗 / Codex 需要您的选择;对话提问弹窗 / 提交并继续
+media_file	file_upload	CAP-MEDIA-001	单聊和群聊 / 附件按钮 → 选择文件;对话输入框 / 粘贴文件;群聊输入框 / 添加附件
+conv_delivery	message_submit	CAP-MEDIA-003	对话输入框 / 发送或插入发送;对话输入框 / 加入等候队列
+conv_delivery	employee_message	CAP-MEDIA-003	对话输入框 / 发送或插入发送;对话输入框 / 加入等候队列
+conv_delivery	queue_add	CAP-MEDIA-003	对话输入框 / 发送或插入发送;对话输入框 / 加入等候队列
+room_post		CAP-MEDIA-004	群聊输入框 / 添加附件 → 发送
+conv_delivery	message_get	CAP-MEDIA-005	消息正文 / 附件卡 → 悬停状态或点击下载;群聊消息 / 已发送附件卡
+media_file	message_file_get	CAP-MEDIA-005	消息正文 / 附件卡 → 悬停状态或点击下载;群聊消息 / 已发送附件卡
+media_file	file_read	CAP-MEDIA-005	消息正文 / 附件卡 → 悬停状态或点击下载;群聊消息 / 已发送附件卡
+media_file	message_file_get	CAP-MEDIA-006	对话正文 / 图片缩略图;大图查看器 / 保存图片、下载原图
+media_file	file_read	CAP-MEDIA-006	对话正文 / 图片缩略图;大图查看器 / 保存图片、下载原图
+conv_delivery	turn_outputs	CAP-MEDIA-010	对话历史 / 滚动至该轮助手回复
+media_artifact	artifact_record	CAP-MEDIA-011	
+media_artifact	artifact_record	CAP-MEDIA-012	
+media_artifact	artifact_list	CAP-MEDIA-013	外部助手项目活动 / 选择项目 → 待审批事项
+media_artifact	artifact_open	CAP-MEDIA-015	对话正文 / 点击已引用的项目 PDF 链接
+media_file	file_read	CAP-MEDIA-015	对话正文 / 点击已引用的项目 PDF 链接
+media_artifact	web_output_create	CAP-MEDIA-016	
+model_catalog	list_image_models	CAP-MEDIA-017	对话输入框 / 输入生图要求并发送;外部助手项目活动 / 选择项目 → 待审批事项
+chat_image	generate_image	CAP-MEDIA-017	对话输入框 / 输入生图要求并发送;外部助手项目活动 / 选择项目 → 待审批事项
+project_image	image_generate	CAP-MEDIA-017	对话输入框 / 输入生图要求并发送;外部助手项目活动 / 选择项目 → 待审批事项
+chat_image	edit_image	CAP-MEDIA-018	对话输入框 / 附参考图或指明上次成图，发送修改要求;外部助手项目活动 / 选择项目 → 待审批事项
+project_image	image_edit	CAP-MEDIA-018	对话输入框 / 附参考图或指明上次成图，发送修改要求;外部助手项目活动 / 选择项目 → 待审批事项
+image_border		CAP-MEDIA-019	自制插件 / 增加边框 → 选择图片 → 下载默认尺寸或原尺寸;对话输入框 / 给已发送的图片增加边框
+photo_job	photo_job_create	CAP-MEDIA-020	个人工作台 / 退出编辑 → 仿拍生图;外部助手项目活动 / 选择项目 → 待审批事项
+photo_job	photo_job_get	CAP-MEDIA-021	个人工作台 / 仿拍生图 → 进入独立工作台
+media_file	file_read	CAP-MEDIA-021	个人工作台 / 仿拍生图 → 进入独立工作台
+dot_ongoing_create		CAP-MEDIA-022	持续事项 / 委派草稿 → 把核验通过的草稿保存为项目成果;持续事项 / 最新成果或历史结果 → 下载项目成果
+dot_ongoing_list		CAP-MEDIA-022	持续事项 / 委派草稿 → 把核验通过的草稿保存为项目成果;持续事项 / 最新成果或历史结果 → 下载项目成果
+media_file	file_read	CAP-MEDIA-022	持续事项 / 委派草稿 → 把核验通过的草稿保存为项目成果;持续事项 / 最新成果或历史结果 → 下载项目成果
+project_list		CAP-PROJ-001	消息 / 项目;消息 → 项目 / 项目行 → 展开或点击对话
+conv_session	conversation_list	CAP-PROJ-001	消息 / 项目;消息 → 项目 / 项目行 → 展开或点击对话
+project_pin		CAP-PROJ-003	
+project_read	project_get	CAP-PROJ-003	
+project_read	project_get	CAP-PROJ-004	设置 → 项目管理 / 项目概览
+project_read	project_memory_get	CAP-PROJ-004	设置 → 项目管理 / 项目概览
+project_read	project_memory_get	CAP-PROJ-006	设置 → 项目管理 / 与项目经理讨论
+employee	employee_open	CAP-PROJ-006	设置 → 项目管理 / 与项目经理讨论
+project_read	project_memory_get	CAP-PROJ-007	设置 → 项目管理 / 项目记忆 → 最近更新或产品决策;设置 → 项目管理 / 完整群聊历史 → 读取完整历史
+room_messages		CAP-PROJ-007	设置 → 项目管理 / 项目记忆 → 最近更新或产品决策;设置 → 项目管理 / 完整群聊历史 → 读取完整历史
+project_read	project_progress	CAP-PROJ-008	设置 → 项目进度 / 当前计划、进行中、更新日志或分类条目
+project_read	project_status	CAP-PROJ-009	设置 → 设备与更新 / 项目状态 → 展开会话 → 定位到这条指令
+project_read	project_activity	CAP-PROJ-010	
+project_read	project_status	CAP-PROJ-010	
+project_read	project_entries	CAP-PROJ-011	设置 → 项目管理 / 重新读取项目管理文件、分类展开
+project_read	project_entry_get	CAP-PROJ-012	设置 → 项目管理 / 计划、分类、最近更新或关联条目
+project_draft_create		CAP-PROJ-013	设置 → 项目管理 / 填写需求和位置 → 生成预览草稿
+project_read	project_drafts	CAP-PROJ-014	设置 → 项目管理 / 草稿数量 → 页面草稿卡片
+public_source_read		CAP-PROJ-016	Dot → 持续事项 / 添加文件或公开网页 → 公开网页;Dot → 持续事项 / 进展、成果和依据
+dot_ongoing_create		CAP-PROJ-016	Dot → 持续事项 / 添加文件或公开网页 → 公开网页;Dot → 持续事项 / 进展、成果和依据
+system_view	system_status	CAP-SYS-001	设置 · 设备与更新 / 设备连接
+system_view	version_get	CAP-SYS-002	网页 / 启动或恢复连接时检查更新
+instance_admin	web_update	CAP-SYS-003	网页已更新 / 刷新网页
+system_view	thread_residency	CAP-SYS-004	消息列表 / 刷新会话
+system_view	events_read	CAP-SYS-005	设置 · 外部助手活动 / 查看范围 → 活动时间线
+system_view	external_activity_list	CAP-SYS-005	设置 · 外部助手活动 / 查看范围 → 活动时间线
+system_view	diagnostics_list	CAP-SYS-006	外部助手活动 / 活动时间线 → 项目或接入与目录查询
+system_view	workspace_current_tasks	CAP-SYS-008	工作台 / 当前任务 → 任务列表／刷新当前任务
+system_view	workspace_get	CAP-SYS-008	工作台 / 当前任务 → 任务列表／刷新当前任务
+system_view	schedule_list	CAP-SYS-009	工作台 / 自动化任务 → 查看全部与执行记录;对话详情 / 查看全部日程
+workspace_personal	workspace_layout_get	CAP-SYS-010	工作台 / 编辑布局／完成编辑;工作台 · 编辑布局 / 框选、移动、缩放、固定、移除组件
+workspace_personal	workspace_tile_set	CAP-SYS-010	工作台 / 编辑布局／完成编辑;工作台 · 编辑布局 / 框选、移动、缩放、固定、移除组件
+conv_delivery	workspace_tile_message	CAP-SYS-011	工作台 / 组件菜单 → 针对该区域对话 → 发送
+workspace_personal	workspace_preference_get	CAP-SYS-012	消息列表 / 全部会话／来自用户／来自助手／员工会话;模型能力榜 / 隐藏模型;项目状态 / 展开项目进度条目
+workspace_personal	workspace_preference_set	CAP-SYS-012	消息列表 / 全部会话／来自用户／来自助手／员工会话;模型能力榜 / 隐藏模型;项目状态 / 展开项目进度条目
+instance_admin	computer_capabilities	CAP-SYS-013	
+computer_control	computer_permissions	CAP-SYS-013	
+computer_control	computer_screenshot	CAP-SYS-014	
+computer_control	computer_click	CAP-SYS-014	
+computer_control	computer_type_text	CAP-SYS-014	
+computer_control	computer_press_key	CAP-SYS-014	
+computer_control	computer_scroll	CAP-SYS-014	
+computer_control	computer_open_url	CAP-SYS-014	
+approval	approval_list	CAP-SYS-015	外部助手活动 / 查看范围 → 等待本人审批
+approval	approval_request	CAP-SYS-016	
+approval	owner_action_request	CAP-SYS-016	
+conv_session	topic_list	CAP-SYS-018	对话详情 · 活动 / 话题记录 → 展开／收起
+conv_session	topic_get	CAP-SYS-018	对话详情 · 活动 / 话题记录 → 展开／收起
+conv_session	topic_draft_put	CAP-SYS-019	
+conv_session	profile_candidates	CAP-SYS-020	
+conv_session	profile_rules	CAP-SYS-020	
+conv_session	profile_propose	CAP-SYS-021	
+approval	owner_action_request	CAP-SYS-022	
+approval	deployment_request	CAP-SYS-023	
+approval	maintenance_request	CAP-SYS-024	
+approval	data_delete_request	CAP-SYS-025	
+approval	repository_change_request	CAP-SYS-026	
+project_assignment	repair_task_create	CAP-SYS-027	
+project_task	repair_diff	CAP-SYS-028	对话详情 · 活动 / 展开关联后台任务
+system_view	repository_get	CAP-SYS-029	
+dot_briefing		CAP-SYS-030	主导航 / Dot
+conv_delivery	activity_list	CAP-SYS-031	对话正文 / 执行状态栏 → 展开／收起
+instance_admin	ingress_status	CAP-SYS-032	
+instance_admin	usage_get	CAP-SYS-033	标题栏 / 钱包 → 刷新用量
+system_view	share_link	CAP-SYS-034	
+approval	external_send_request	CAP-SYS-035	
+employee	employee_list	CAP-TASK-001	消息 / 员工
+employee	employee_status	CAP-TASK-002	员工对话详情 / 员工能力面板
+employee	employee_open	CAP-TASK-003	消息 / 员工 → 员工行;项目管理概览 / 与项目经理讨论
+employee	employee_model_set	CAP-TASK-005	员工单聊 / 输入框 → 模型和思考强度
+project_assignment	task_delegate	CAP-TASK-006	
+source_task	delegate_task	CAP-TASK-006	
+source_task	create_background_task	CAP-TASK-007	消息 / 后台
+project_assignment	task_create	CAP-TASK-007	消息 / 后台
+source_task	followup_background_task	CAP-TASK-008	
+project_assignment	task_followup	CAP-TASK-008	
+source_task	report_background_progress	CAP-TASK-009	
+project_assignment	task_report	CAP-TASK-010	
+project_task	task_progress_list	CAP-TASK-011	消息 / 打开收到阶段通知的来源对话
+source_task	list_tasks	CAP-TASK-012	消息 / 后台 → 任务对话;消息 / 后台对话行
+project_task	task_list	CAP-TASK-012	消息 / 后台 → 任务对话;消息 / 后台对话行
+project_task	task_get	CAP-TASK-012	消息 / 后台 → 任务对话;消息 / 后台对话行
+project_task	task_get	CAP-TASK-013	消息 / 原来源对话 → 查看处理结果
+system_view	events_read	CAP-TASK-013	消息 / 原来源对话 → 查看处理结果
+project_task	task_register	CAP-TASK-014	
+project_task	task_stop	CAP-TASK-015	
+project_task	task_reconcile	CAP-TASK-016	
+project_task	task_redeliver	CAP-TASK-017	
+employee	employee_growth_get	CAP-TASK-019	员工对话详情 · 成长 / 成长面板
+employee	employee_rule_propose	CAP-TASK-020	员工对话详情 · 成长 / 添加规则 → 保存规则
+approval	disable_rule_request	CAP-TASK-022	员工对话详情 · 成长 / 停用
+approval	employee_confirm_request	CAP-TASK-023	员工对话详情 / 修改权限 → 确认执行修改
+approval	employee_rule_remove_request	CAP-TASK-024	员工对话详情 · 成长 / 删除
+room_list		CAP-TASK-027	消息 / 群聊行

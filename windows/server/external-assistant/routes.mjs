@@ -1,7 +1,7 @@
 import { fileAccess } from './file-tools.mjs';
 import { writeReceipts } from './receipts.mjs';
 import path from 'node:path';
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
+import { dispatchMcpHttp } from './mcp-http.mjs';
 import { readJson, sendJson } from '../http/request-utils.mjs';
 import { readJsonFile } from '../persistence/json-file.mjs';
 import { externalAccess, denied, localGrant } from './access.mjs';
@@ -23,6 +23,8 @@ export function externalRoutes(deps) {
   const state=async(actor)=>({owner:true,...await access.status(actor),directory:(await directory.list()).projects.map(({projectId,name})=>({projectId,name}))});
   return {
     requestApproval:approvals.request,
+    listApprovals:approvals.list,
+    runtimeServer: (authorize, runtimeOperations, secret, runLocal) => tools({ events, secret, runLocal, runtimeOperations, access: { ...access, authorize } }),
     localServer: runLocal => tools({ events, runLocal, access: { ...access, authorize: () => localGrant(projectRoot) } }),
     async admin(req,res,url) {
       if(url.pathname!=='/api/external-assistant') return false;
@@ -59,7 +61,7 @@ export function externalRoutes(deps) {
       }
       if(b.action==='grant'){
         const ids=new Set((await directory.list()).projects.map(p=>p.projectId));
-        sendJson(res,await access.grant(b.revision,b.projects,ids,b.allProjects,b.actor,b.level));
+        sendJson(res,await access.grant(b.revision,b.projects,ids,b.allProjects,b.actor));
       } else if(b.action==='issue'){
         const {secret,...s}=await access.issue(b.revision,b.actor);
         sendJson(res,{...s,link:(official && /^[a-z0-9.-]+$/i.test(official)?'https://'+official:origin)+'/mcp/muse?access='+secret});
@@ -86,27 +88,18 @@ export function externalRoutes(deps) {
       const body=await readJson(req,maxMcpBytes);
       let logged=false;
       const trace={...events,append:(...args)=>{logged=true;return events.append(...args);}};
-      const server=tools({secret,events:trace});
-      const transport=new WebStandardStreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
-      try {
-        await server.connect(transport);
-        const headers=new Headers();
-        for(const key of ['accept','content-type','mcp-protocol-version']) if(req.headers[key]) headers.set(key,req.headers[key]);
-        const request=new Request('https://negus.invalid/mcp/muse',{method:'POST',headers,body:JSON.stringify(body)});
-        const result=await transport.handleRequest(request,{parsedBody:body});
-        const payload=Buffer.from(await result.arrayBuffer());
-        if(!logged){
-          // Protocol rejections and unknown tool names must also be visible; never
-          // log caller-defined names, arguments or arbitrary RPC ids.
-          const method=['initialize','notifications/initialized','ping','tools/list'].includes(body?.method)?body.method:'unregistered_or_invalid_request';
-          const authorizedProject=credential.projects.includes(body?.params?.arguments?.project)?body.params.arguments.project:'@access';
-          await events.append(authorizedProject,{actor:credential.actor,tool:method,state:method==='unregistered_or_invalid_request'||!result.ok?'denied':'completed'});
-        }
-        const current=await access.authorize(secret);
-        if(current.revision!==credential.revision)throw denied();
-        res.writeHead(result.status,{'Content-Type':result.headers.get('content-type')||'application/json'});
-        res.end(payload);
-      } finally {await server.close();}
+      const result=await dispatchMcpHttp(tools({secret,events:trace}),req.headers,body);
+      if(!logged){
+        // Protocol rejections and unknown tool names must also be visible; never
+        // log caller-defined names, arguments or arbitrary RPC ids.
+        const method=['initialize','notifications/initialized','ping','tools/list'].includes(body?.method)?body.method:'unregistered_or_invalid_request';
+        const authorizedProject=credential.projects.includes(body?.params?.arguments?.project)?body.params.arguments.project:'@access';
+        await events.append(authorizedProject,{actor:credential.actor,tool:method,state:method==='unregistered_or_invalid_request'||!result.ok?'denied':'completed'});
+      }
+      const current=await access.authorize(secret);
+      if(current.revision!==credential.revision)throw denied();
+      res.writeHead(result.status,{'Content-Type':result.type||'application/json'});
+      res.end(result.body);
     }
   };
 }

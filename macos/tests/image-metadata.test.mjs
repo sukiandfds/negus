@@ -12,8 +12,10 @@ import {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const macosRoot = path.resolve(here, "..");
 
-const portal = await fs.readFile(path.join(macosRoot, "assets", "portal-hero.png"));
-assert.deepEqual(readImageMetadata(portal, ".png"), {
+const pngHeader = Buffer.from("89504e470d0a1a0a0000000d494844520000000000000000", "hex");
+pngHeader.writeUInt32BE(2168, 16);
+pngHeader.writeUInt32BE(725, 20);
+assert.deepEqual(readImageMetadata(pngHeader, ".png"), {
   width: 2168,
   height: 725,
   ratio: 2168 / 725,
@@ -21,7 +23,7 @@ assert.deepEqual(readImageMetadata(portal, ".png"), {
   aspect: "ultrawide",
   taskMode: "banner",
 });
-const malformedPng = Buffer.from(portal);
+const malformedPng = Buffer.from(pngHeader);
 malformedPng[0] = 0;
 assert.equal(readImageMetadata(malformedPng, ".png"), null);
 

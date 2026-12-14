@@ -49,7 +49,7 @@ export async function versionFor(deps,p,operation,params) {
 // Called exclusively after the owner has claimed the exact fingerprint in the review panel.
 export async function executeApproved(deps,plan) {
   const {projectId,operation,revision,params,actor,credentialId}=plan;
-  if (!await deps.access.allows({actor,credentialId,projectId,repair:plan.repair})) throw denied();
+  if (!await deps.access.allows({actor,credentialId,projectId})) throw denied();
   const [p] = await projectsFor(deps.directory,id=>id===projectId);
   if (!p) throw denied();
   if (operation==='employee_confirm') {
@@ -100,7 +100,7 @@ export async function executeApproved(deps,plan) {
 export function registerApprovals({deps,register,thread,id,workError}) {
   const ownerActions={
     review:'处理待审批事项',assistant_issue:'发放助手接入令牌',assistant_revoke:'撤销助手接入令牌',
-    assistant_grant:'调整助手项目范围和权限',credentials_view:'本人查看凭证',credentials_update:'本人更新凭证',
+    assistant_grant:'调整助手接入项目范围',credentials_view:'本人查看凭证',credentials_update:'本人更新凭证',
     connection_connect:'连接云账号',connection_disconnect:'解除云账号连接',share_link:'生成带访问权限的分享链接',
     channel_save:'添加或修改模型配置',channel_delete:'删除模型配置',channel_cleanup:'清理空渠道',
     image_config_save:'添加或修改图片配置',image_config_delete:'删除图片配置',usage_credentials_set:'更新用量账号',

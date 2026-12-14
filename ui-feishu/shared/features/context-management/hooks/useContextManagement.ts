@@ -38,7 +38,9 @@ export function useContextManagement(threadId: string, store: ConversationStore)
     if (event.compactionRevision != null && current.compactionRevision != null && event.compactionRevision < current.compactionRevision) return;
     if (!newerCompaction && ['completed', 'failed'].includes(current.phase) && ['queued', 'compacting'].includes(event.phase)) return;
     if (!newerCompaction && current.updatedAt && event.updatedAt && Date.parse(event.updatedAt) < Date.parse(current.updatedAt)) return;
-    event = { ...event, compactionRevision: event.compactionRevision ?? current.compactionRevision,
+    event = { ...event,
+      lastSuccessfulSettings: event.lastSuccessfulSettings === undefined ? current.lastSuccessfulSettings : event.lastSuccessfulSettings,
+      compactionRevision: event.compactionRevision ?? current.compactionRevision,
       usageSourceRevision: current.usageSourceRevision };
     const keepSettings = Boolean(current.selectedSettings || store.synced.has(event.threadId) || store.modelChoices.has(event.threadId));
     const completed = event.phase === "completed" && current.phase !== "completed";

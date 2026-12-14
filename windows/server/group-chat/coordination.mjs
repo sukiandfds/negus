@@ -69,7 +69,7 @@ export function createGroupCoordination({ room, modelProviders, getKernel, closi
       return `用户要求多人协作，但当前消息没有明确实际工作内容或岗位，不能自行固定员工分工，也不能自己包办。请在群内用一条简短消息询问需要哪些具体工作、由哪些岗位负责；不要创建员工任务，不要假装已经分工。用户说明具体工作后，再按实际能力创建任务。`;
     }
     if (!plan.assignments?.length) return '';
-    return `本次消息已识别为明确多人协作或跨岗位任务。你必须使用 negus_handoffs.delegate_task 逐项创建下列员工任务，不能让其他员工只停留在文字提及，也不能自己代替他们执行：${JSON.stringify(plan.assignments.map(({ agentId, agentName, focus, requestId, title, instructions }) => ({ agentId, agentName, focus, requestId, title, instructions })))}。每个 requestId 只调用一次，notifySource 使用 false，不要扩大到未列出的员工。群聊过程、子任务结果和最终交付由系统按任务来源统一处理；你的回复不要向群聊重复分工、过程或提前宣称完成。`;
+    return `本次消息已识别为明确多人协作或跨岗位任务。你必须使用 negus.delegate_task 逐项创建下列员工任务，不能让其他员工只停留在文字提及，也不能自己代替他们执行：${JSON.stringify(plan.assignments.map(({ agentId, agentName, focus, requestId, title, instructions }) => ({ agentId, agentName, focus, requestId, title, instructions })))}。每个 requestId 只调用一次，notifySource 使用 false，不要扩大到未列出的员工。群聊过程、子任务结果和最终交付由系统按任务来源统一处理；你的回复不要向群聊重复分工、过程或提前宣称完成。`;
   };
   const scheduleOwnerFinalization = async taskId => {
     if (closing()) return;

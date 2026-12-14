@@ -27,6 +27,8 @@ import type { ChatTab, Conversation, ConversationFilter, Section } from '../shar
 import { readValidStorage } from '../shared/shared/state/storage';
 import { useWorkspacePreference } from '../shared/features/desktop/useWorkspacePreference';
 import { AppUpdateNotice } from '../shared/features/app-update/components/AppUpdateNotice';
+import { DotPage } from '../shared/features/dot/DotPage';
+import { useDot } from '../shared/features/dot/useDot';
 
 const defaultOrigins = ['user', 'assistant', 'employee'];
 const originsStorageKey = 'negus:conversation-origins';
@@ -61,8 +63,11 @@ export function FeishuApp() {
   const usage = useUsageMonitor();
   const device = useDeviceInfo(c.connected);
   const [section, setSection] = useState<Section>(
-    initialView === 'employees' ? 'employees' : initialView === 'tasks' ? 'tasks' : pluginSection(initialView) ?? 'messages'
+    initialView === 'dot' ? 'dot' : initialView === 'employees' ? 'employees' : initialView === 'tasks' ? 'tasks' : pluginSection(initialView) ?? 'messages'
   );
+  const dot = useDot(section === 'dot');
+  const dotUpdate = dot.updates.updates.map(update => update.id + ':' + update.revision).join('/');
+  const [dismissedDotUpdate, dismissDotUpdate] = useState('');
   const groups = useGroupChats();
   const pins = usePinnedConversations();
   const [creatingGroup, setCreatingGroup] = useState(false);
@@ -90,7 +95,7 @@ export function FeishuApp() {
   const [sharing, setSharing] = useState(false);
   const closeSharing = useCallback(() => setSharing(false), []);
   const [tab, setTab] = useState<ChatTab>('messages');
-  const [mobileChat, setMobileChat] = useState(initialRoute.hasChat);
+  const [mobileChat, setMobileChat] = useState(initialView !== 'dot' && initialRoute.hasChat);
   const [railOpen, setRailOpen] = useState(false);
   const groupRoom = roomId ? groups.rooms.find(room => room.id === roomId) : undefined;
   const employee = viewDirectory.projects.find(
@@ -119,13 +124,16 @@ export function FeishuApp() {
       setLegacyGroup(next.view === 'group');
       setSettings(next.view === 'settings');
       const plugin = pluginSection(next.view);
-      if (next.view === 'employees') setSection('employees');
+      if (next.view === 'dot') setSection('dot');
+      else if (next.view === 'employees') setSection('employees');
       else if (next.view === 'tasks') setSection('tasks');
       else if (plugin) setSection(plugin);
       else if (next.view === 'group' || next.view === 'conversation' || next.agentId) setSection('messages');
+      // The home page and direct ?thread= links have no explicit view.
+      else setSection(current => current === 'dot' ? 'messages' : current);
       setTab('messages');
       setDetails(false);
-      setMobileChat(next.hasChat || next.view === 'group');
+      setMobileChat(next.view !== 'dot' && (next.hasChat || next.view === 'group'));
     };
     window.addEventListener('negus:navigate', navigate);
     window.addEventListener('popstate', navigate);
@@ -145,7 +153,7 @@ export function FeishuApp() {
     replaceRoute(url);
   }, [groups.rooms, legacyGroup, roomId]);
   useEffect(() => {
-    if (!agentId || new URLSearchParams(location.search).get('thread') || autoOpenedAgent.current === agentId) return;
+    if (section === 'dot' || !agentId || new URLSearchParams(location.search).get('thread') || autoOpenedAgent.current === agentId) return;
     const target = viewDirectory.projects.find(project => project.employeeId === agentId);
     if (!target) return;
     autoOpenedAgent.current = agentId;
@@ -156,19 +164,31 @@ export function FeishuApp() {
     }).catch(() => {
       autoOpenedAgent.current = '';
     });
-  }, [agentId, viewDirectory.projects]);
+  }, [agentId, viewDirectory.projects, section]);
+  const changeSection = useCallback((next: Section) => {
+    const url = new URL(location.href);
+    if (next === 'dot' && url.searchParams.get('view') !== 'dot') {
+      url.searchParams.set('view', 'dot');
+      history.pushState({}, '', url.pathname + url.search);
+    } else if (next !== 'dot' && url.searchParams.get('view') === 'dot') {
+      if (next === 'employees' || next === 'tasks') url.searchParams.set('view', next);
+      else url.searchParams.set('view', url.searchParams.get('roomId') ? 'group' : 'conversation');
+      replaceRoute(url);
+    }
+    setSection(next);
+    setMobileChat(false);
+  }, []);
   useEffect(() => {
     const search = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        setSection('messages');
-        setMobileChat(false);
+        changeSection('messages');
         requestAnimationFrame(() => document.getElementById('conversation-search')?.focus());
       }
     };
     window.addEventListener('keydown', search);
     return () => window.removeEventListener('keydown', search);
-  }, []);
+  }, [changeSection]);
   const showTasks = filter === 'background' || section === 'tasks';
   const { visibleRoster, selected, forwardTargets, hasRoster } = useConversationRoster(
     viewDirectory, viewC, groups.rooms, pins.pinned, filter, origins, showTasks
@@ -239,6 +259,13 @@ export function FeishuApp() {
   };
   const back = () => setMobileChat(false);
   const share = () => setSharing(true);
+  const openDotOrigin = (href: string) => {
+    const params = new URL(href, location.origin).searchParams;
+    const threadId = params.get('thread');
+    const targetRoom = params.get('roomId');
+    void open({ id: threadId || targetRoom || '', name: '', subtitle: '', threadId,
+      roomId: targetRoom || undefined, agentId: params.get('agent') || undefined, conversationId: params.get('conversation') });
+  };
   return (
     <div
       data-update-blocked={
@@ -255,23 +282,22 @@ export function FeishuApp() {
           tab !== 'messages'
         ) || undefined
       }
-      className={`feishu-app ${mobileChat ? 'show-chat' : ''} ${railOpen ? 'rail-open' : ''} ${section.startsWith('plugin:') ? 'plugin-open' : ''}`}
+      className={`feishu-app ${mobileChat ? 'show-chat' : ''} ${railOpen ? 'rail-open' : ''} ${section === 'dot' ? 'dot-open' : ''} ${section.startsWith('plugin:') ? 'plugin-open' : ''}`}
     >
       <ChatSkin />
       <AppUpdateNotice surface="conversation" />
       <AppRail
         section={section}
         connected={c.connected}
+        dotUnread={dot.updates.unreadCount}
         open={railOpen && !mobileChat}
         onClose={() => setRailOpen(false)}
         onSearch={() => {
-          setSection('messages');
-          setMobileChat(false);
+          changeSection('messages');
           document.getElementById('conversation-search')?.focus();
         }}
         onSectionChange={next => {
-          setSection(next);
-          setMobileChat(false);
+          changeSection(next);
           setFilter(next === 'employees' ? 'employees' : 'all');
           setOpenError('');
         }}
@@ -351,6 +377,15 @@ export function FeishuApp() {
         />
       )}
       {section.startsWith('plugin:') && <PluginPage key={section} section={section} onBack={() => setSection('messages')} />}
+      {section === 'dot' && <DotPage dot={dot} opening={Boolean(opening)} openError={openError}
+        onOrigin={openDotOrigin}
+        onAssistant={target => void open({ id: target.agentId, name: '', subtitle: '', ...target })} />}
+      {section !== 'dot' && mobileChat && dotUpdate && dotUpdate !== dismissedDotUpdate && (
+        <div className="dot-quick-alert">
+          <button type="button" onClick={() => { setOpenError(''); changeSection('dot'); }}>Dot · {dot.updates.unreadCount} 条关注更新</button>
+          <button type="button" aria-label="关闭 Dot 提醒" onClick={() => dismissDotUpdate(dotUpdate)}>×</button>
+        </div>
+      )}
       {creatingGroup && (
         <CreateGroupDialog
           directory={directory}

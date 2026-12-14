@@ -1242,3 +1242,10 @@ context-management-service.mjs增加8行，补原生轮次完成/中断终态收
 - 2026-12-12 · 技术研发：按已确认右侧方案接入正式话题和日结逐事项。普通与员工入口收展收、窄屏多阶段日结和跨日轮次归属通过；[正式入口截图与浏览器记录](../../../../output/detail-matter-acceptance/)。本地验证，未发布。
 
 2026-12-12 原生功能接入（develop 工作区）：用 Codex 0.177.3 的 thread/search 查 6 个目录，按公开会话 ID 合并并过滤，浏览器隔离验收以 246 条可见会话搜索 Negus，命中 193 条，打开首项后接口 200、30 条消息。skills/list、skills/config/write 和 experimentalFeature/list、config/value/write 在隔离环境完成浏览器双向切换。类型检查通过，后端定向测试 42 通过、1 跳过。astr 和 VIP 的 gpt-6.3-astra 实时握手均在上游失败。视频理解需要 Files 与 video_read；astr 的标准文件请求返回缺少模型参数。未发布。
+
+## 2026-12-14 20:15 +08:00 · 质量审查（MCP 实测）
+
+- 状态：pending_review
+- 本次更新：2026-12-14 本机 MCP 实测单聊主链路：新建、改名、列表、两轮发送（含“收到”回复）、附件一轮、提交查询、历史/正文/复制、分叉、归档恢复、队列增改删、模型读写、搜索、详情均成功；与网页共用 /api/session/* 业务路由。发现普通对话运行态 MCP 因 projectAt 同根多项目歧义返回空授权（P0）。
+- 用户影响：本机 MCP 的单聊业务可用且与网页同源；普通对话内置 MCP 当前全部 403，需修 projectAt 后才可用。
+- 证据：work/quality-review-20261214/report.md；work/quality-review-20261214/test-conv-messages.json

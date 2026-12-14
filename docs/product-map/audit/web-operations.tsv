@@ -1,0 +1,138 @@
+原编号	用户入口板块	原操作	建议工具名	能力编号	映射状态	说明
+MCP-1	对话与消息	列出会话／查找活动与归档历史	conversation_list,conversation_search	CAP-CONV-001,CAP-PROJ-001	已登记	拆分为多项能力，列表筛选和搜索历史分属两个工具，见 QA-ORDER、QA-SEARCH。
+MCP-2	对话与消息	翻阅消息／按游标读正文、附件、署名和稳定轮次	message_list	CAP-CONV-002	已登记	打开会话并翻阅历史。
+MCP-3	对话与消息	定位与复制消息／按标识读取指定版本的可复制内容	message_get,message_copy	CAP-CONV-002,CAP-CONV-015	已登记	拆分为多项能力，按标识读取和取得复制文本分开，见 QA-MESSAGE-COPY。
+MCP-4	对话与消息	新建／在选定项目建立真实会话	conversation_create	CAP-CONV-003	合并到能力	与MCP-5共用能力。新建对话和重命名。
+MCP-5	对话与消息	改名／更新现有标题	conversation_rename	CAP-CONV-003	合并到能力	与MCP-4共用能力。新建对话和重命名。
+MCP-6	对话与消息	内部发送、补充、重试／投递到指定会话并复用提交号去重	message_submit	CAP-CONV-004	合并到能力	与MCP-7共用能力。发送、重试并查询消息状态。
+MCP-7	对话与消息	提交状态／确认超时的发送是否被接受	submission_get	CAP-CONV-004	合并到能力	与MCP-6共用能力。发送、重试并查询消息状态。
+MCP-8	对话与消息	执行情况／查看占用、流式执行与终态	execution_get	CAP-CONV-005	合并到能力	与MCP-9a共用能力。停止正在执行的回复。
+MCP-9a	对话与消息	停止 00 自己发起的轮次／以服务端记录的原始发起身份为准	turn_interrupt	CAP-CONV-005	合并到能力	与MCP-8共用能力。停止正在执行的回复。保留原发起身份分支。
+MCP-9b	对话与消息	停止真人或员工自主发起的轮次／不能因同项目或同一执行员工降档	turn_interrupt	CAP-CONV-005	合并到能力	与MCP-8共用能力。停止正在执行的回复。保留原发起身份分支。
+MCP-10	对话与消息	审查代码／启动原生 review 轮次并返回发现	conversation_review	CAP-CONV-016	已登记	在当前会话启动项目代码审查。
+MCP-11	对话与消息	回退、重新编辑／截去指定轮次以后的记录；重发是另一次提交	conversation_revert_request	CAP-CONV-017	已登记	重新编辑历史消息并回退到该轮之前。
+MCP-12	对话与消息	复制对话／创建独立历史副本	conversation_copy	CAP-CONV-010	合并到能力	与MCP-13共用能力。复制完整对话或从指定轮次继续。
+MCP-13	对话与消息	分叉／从指定已完成轮次继续	conversation_fork	CAP-CONV-010	合并到能力	与MCP-12共用能力。复制完整对话或从指定轮次继续。
+MCP-14	对话与消息	换渠道续聊／以已有历史在选定渠道建副本	conversation_transfer	CAP-CONV-011	已登记	切换渠道时创建新对话续聊。
+MCP-15	对话与消息	归档与恢复／更改目录可见性，保留正文	conversation_archive_set	CAP-CONV-008	已登记	归档和恢复会话。
+MCP-16	对话与消息	转发目标／列出允许接收的项目内会话	forward_targets	CAP-CONV-013	已登记	选择目标并转发完整对话。
+MCP-17	对话与消息	独立摘要／生成可复用摘要，可能消耗模型额度	conversation_summarize	CAP-CONV-012	已登记	单独生成对话摘要。
+MCP-18	对话与消息	转发摘要／投递给另一个授权会话	conversation_forward	CAP-CONV-013	方案已调整	FEAT-024 已确定转发完整可见对话快照，不调用摘要模型。独立摘要见 CAP-CONV-012。
+MCP-19	对话与消息	待答问题／查看选项、请求来源和有效状态	question_get	CAP-CONV-022	合并到能力	与MCP-20共用能力。查看并回答对话中的普通业务选择。
+MCP-20	对话与消息	普通业务选择／00 仅回答委托内问题；要求真人决定的留给界面	question_answer	CAP-CONV-022	合并到能力	与MCP-19共用能力。查看并回答对话中的普通业务选择。
+MCP-21	对话与消息	后续队列／列出等待执行的指令	queue_list	CAP-CONV-006	合并到能力	与MCP-23共用能力。排队和调整后续指令。
+MCP-22	对话与消息	排队／暂存指令及附件	queue_add	CAP-CONV-006,CAP-MEDIA-003	已登记	排队和调整后续指令、向对话发送附件或加入等候队列。
+MCP-23	对话与消息	编辑排队项／修改未发送正文	queue_edit	CAP-CONV-006	合并到能力	与MCP-21共用能力。排队和调整后续指令。
+MCP-24	对话与消息	调整顺序／移动未发送项	queue_move	CAP-CONV-006	合并到能力	与MCP-21共用能力。排队和调整后续指令。
+MCP-25	对话与消息	重试或立即发送／重新投递同一队列项	queue_dispatch	CAP-CONV-006	合并到能力	与MCP-21共用能力。排队和调整后续指令。
+MCP-26	对话与消息	移除排队项／删除已落盘的指令	queue_remove	CAP-CONV-006	合并到能力	与MCP-21共用能力。排队和调整后续指令。逐项状态记载直接移除，旧申请名不在快照。
+MCP-27	对话与消息	模型与思考强度／改变本会话下一次执行配置	conversation_model_set	CAP-CONV-007	已登记	切换对话模型和思考强度。
+MCP-28	对话与消息	上下文／读取用量、阈值、压缩状态	context_get	CAP-CONV-018	合并到能力	与MCP-29共用能力。查看上下文用量并设置自动压缩阈值。
+MCP-29	对话与消息	压缩策略／设置会话阈值	context_policy_set	CAP-CONV-018	合并到能力	与MCP-28共用能力。查看上下文用量并设置自动压缩阈值。
+MCP-30	对话与消息	立即压缩／触发原生上下文压缩	context_compact	CAP-CONV-019	已登记	立即压缩当前对话上下文。
+MCP-31	对话与消息	Goal 查询／读取目标、状态、预算与实际消耗	goal_get	CAP-CONV-020	合并到能力	与MCP-32共用能力。查看、设置、暂停、继续或完成原生目标。
+MCP-32	对话与消息	Goal 管理／设目标及预算、暂停、继续或完成	goal_set	CAP-CONV-020	合并到能力	与MCP-31共用能力。查看、设置、暂停、继续或完成原生目标。
+MCP-33	对话与消息	清除 Goal／移除目标记录	goal_clear_request	CAP-CONV-021	已登记	清除当前对话的原生目标。
+MCP-34	员工与派活	员工与能力／列出岗位、可选员工和能力说明	employee_list	CAP-TASK-001	已登记	查看员工目录和岗位。
+MCP-35	员工与派活	员工状态／查询其绑定、占用及进度	employee_status	CAP-TASK-002	已登记	查看员工状态和当前进度。
+MCP-36	员工与派活	进入员工单聊／按需建立或复用长期会话	employee_open	CAP-TASK-003	已登记	打开或复用员工长期单聊。
+MCP-37	员工与派活	给员工留言／在现有绑定内以 00 身份提出指令	employee_message	CAP-CONV-004	合并到能力	与MCP-6共用能力。发送、重试并查询消息状态。
+MCP-38	员工与派活	员工模型设置／设置员工运行模型与强度	employee_model_set	CAP-TASK-005	已登记	设置员工渠道、模型和思考强度。
+MCP-39	员工与派活	同步委派／按员工职责建子任务，保留父子关系	task_delegate	CAP-TASK-006	已登记	指定员工委派子任务（同步委派核对）。
+MCP-40	员工与派活	后台派工／建独立后台任务并返回真实启动确认	task_create	CAP-TASK-007	已登记	从来源对话或项目创建后台任务。
+MCP-41	员工与派活	继续派工／在原任务追加要求且保留来源	task_followup	CAP-TASK-008	已登记	在原后台任务追加要求。
+MCP-42	员工与派活	员工阶段回传／展示真实执行者提交的阶段结果	task_progress_list	CAP-TASK-011	已登记	查看阶段记录和署名。
+MCP-43	员工与派活	00 阶段回传／仅记录自己承担部分，不能冒用员工署名	task_report	CAP-TASK-010	已登记	外部助手实名登记阶段结果。
+MCP-44	员工与派活	员工成长／查看事实、规则、技能与待审提案	employee_growth_get	CAP-TASK-019	已登记	查看员工成长记录。
+MCP-45	员工与派活	成长规则／提议新增或停用规则，不绕过成长审核	employee_rule_propose,disable_rule_request	CAP-TASK-020,CAP-TASK-022	已登记	拆分为多项能力，新增候选与停用规则分开。
+MCP-46	员工与派活	删除员工规则／提交永久移除申请	employee_rule_remove_request	CAP-TASK-024	已登记	删除员工规则。
+MCP-47	员工与派活	确认员工修改、决定成长提案／决定是否生效			方案无工具	仅本人界面。
+MCP-48	项目与任务	项目目录与身份／辨别普通、业务、员工和个人项目，返回稳定编号	project_list	CAP-PROJ-001	已登记	查看项目目录并展开已有对话。
+MCP-49	项目与任务	项目详情／读名称、归属与运行模式，不暴露宿主绝对路径	project_get	CAP-PROJ-004	已登记	查看项目身份、目标和阶段。
+MCP-50	项目与任务	固定项目／保存项目目录置顶状态	project_pin	CAP-PROJ-003	已登记	置顶或取消置顶项目，核对会话置顶。
+MCP-51	项目与任务	项目经理与项目记忆／查找管理入口、已记录决定与记忆	project_memory_get	CAP-PROJ-006,CAP-PROJ-007	已登记	与项目经理讨论、查项目记忆、产品决策与公共群历史。
+MCP-52	项目与任务	项目进度／查看里程碑和进度记录	project_progress	CAP-PROJ-008	已登记	查看项目进度、计划和进度日志。
+MCP-53	项目与任务	项目状态与日历／查看项目状态、按日追溯活动	project_status,project_activity	CAP-PROJ-009,CAP-PROJ-010	已登记	拆分为多项能力，项目状态查询与按日追溯活动分别登记。
+MCP-54	项目与任务	项目管理目录／查分类、排序和条目	project_entries	CAP-PROJ-011	已登记	浏览和刷新项目管理目录。
+MCP-55	项目与任务	条目详情／读用户原话、有效定义与验收记录	project_entry_get	CAP-PROJ-012	已登记	查看管理条目原话、更新和证据。
+MCP-56	项目与任务	页面草稿／按已有管理入口建立草稿	project_draft_create	CAP-PROJ-013	已登记	生成项目页面预览草稿。
+MCP-57	项目与任务	草稿浏览／列出草稿并查看内容	project_drafts	CAP-PROJ-014	已登记	查看页面草稿列表与内容。
+MCP-58	项目与任务	任务账本／查来源、执行人、父子关系、结果及回传	task_list	CAP-TASK-012	已登记	查询任务账本、执行过程和子任务。
+MCP-59	项目与任务	登记既有后台任务／按真实已有线程补绑定，不能认领真人任务	task_register	CAP-TASK-014	已登记	登记已有后台线程。
+MCP-60	项目与任务	核对执行／按 thread 和 turn 校准真实状态	task_reconcile	CAP-TASK-016	已登记	核对真实执行状态。
+MCP-61a	项目与任务	停止 00 自己发起的任务／以服务端记录的原始发起身份为准	task_stop	CAP-TASK-015	合并到能力	与MCP-61b共用能力。按任务编号停止执行。保留原发起身份分支。
+MCP-61b	项目与任务	停止真人或员工自主发起的任务／不能因同项目或同一执行员工降档	task_stop	CAP-TASK-015	合并到能力	与MCP-61a共用能力。按任务编号停止执行。保留原发起身份分支。
+MCP-62	项目与任务	重试回传／向原项目内来源重投结果	task_redeliver	CAP-TASK-017	已登记	重试向原来源回传结果。
+MCP-63	项目与任务	定期任务／查看桌面或当前对话的计划与读取异常	schedule_list	CAP-SYS-009	已登记	查看自动化任务和执行记录。
+MCP-64	项目与任务	工作台／查看当前任务和计划；时钟与布局编辑属设备偏好	workspace_get	CAP-SYS-008	已登记	查看当前任务与目标进度。
+MCP-65	话题、画像与审批	轮次活动／查看时间、阶段和步骤	activity_list	CAP-SYS-031	已登记	展开当前轮次的执行活动。
+MCP-66	话题、画像与审批	话题记录／查看主线、累计摘要和已有决定	topic_list	CAP-SYS-018	已登记	查看和展开话题记录及周期总结。
+MCP-67	话题、画像与审批	话题更新／在成功轮次发布草稿，失败不发布	topic_draft_put	CAP-SYS-019	已登记	记录或更新进行中轮次的话题草稿。
+MCP-68	话题、画像与审批	画像候选／查看可披露的候选及处理状态；全局候选不得跨项目泄出	profile_candidates	CAP-SYS-020	合并到能力	与MCP-70共用能力。查看画像候选和已生效规则。
+MCP-69	话题、画像与审批	提出画像规则／走既有候选去重与上限，不改缓存注入	profile_propose	CAP-SYS-021	已登记	提交画像候选。
+MCP-70	话题、画像与审批	画像应用／查看项目可用的已生效非敏感规则	profile_rules	CAP-SYS-020	合并到能力	与MCP-68共用能力。查看画像候选和已生效规则。
+MCP-71	话题、画像与审批	审批收件箱与详情／按项目汇总不同来源的等待项及结果【新增聚合】	approval_list	CAP-SYS-015	已登记	查看审批收件箱和处理结果。
+MCP-72	话题、画像与审批	申请审批／为具体动作保存目标、参数摘要、版本与发起身份【新增共用契约】	approval_request	CAP-SYS-016	已登记	提交操作提案或请求本人办理。
+MCP-73	话题、画像与审批	批准或驳回／包括画像、成长、成果审核、员工确认与未来不可逆动作			方案无工具	仅本人界面。
+MCP-74	文件与产出	附件上传／登记项目文件；上传计划及本地或对象存储分流由服务端办理	file_upload	CAP-MEDIA-001	已登记	选择、粘贴和上传附件。
+MCP-75	文件与产出	下载与预览／只读消息已关联文件，支持分段读取	file_read,message_file_get	CAP-MEDIA-005,CAP-MEDIA-006	已登记	拆分为多项能力，附件下载与原图读取分别登记，按消息取得附件编号后可分段读取。
+MCP-76	文件与产出	轮次产出／列出某轮的文件、图片和内容块	turn_outputs	CAP-MEDIA-010	已登记	查看指定轮次的回复、图片与文件。
+MCP-77	文件与产出	成果登记、修订／建立版本并绑定原任务或消息	artifact_record	CAP-MEDIA-011,CAP-MEDIA-012	已登记	登记项目文件为成果、提交成果新版本。
+MCP-78	文件与产出	成果列表与详情／查看版本、审核状态及来源	artifact_list	CAP-MEDIA-013	已登记	查找成果、来源和版本记录。
+MCP-79	文件与产出	网页及 PDF 交付／查看已有 HTML 预览和对应下载件	artifact_open	CAP-MEDIA-015	已登记	打开 HTML 网页成果和 PDF 文件。
+MCP-80	文件与产出	生成网页及 PDF／由项目任务生成配套文件并登记	web_output_create	CAP-MEDIA-016	已登记	从报告生成 HTML 与 PDF 两件成果。
+MCP-81	文件与产出	自然语言生图／按要求生成并归入任务	image_generate	CAP-MEDIA-017	已登记	用自然语言生成图片。
+MCP-82	文件与产出	连续改图／根据已归属的参考图修改	image_edit	CAP-MEDIA-018	已登记	按参考图顺序连续改图。
+MCP-83	文件与产出	增加边框／按现有图片操作生成副本	image_border	CAP-MEDIA-019	已登记	增加白边、预览和下载成品。
+MCP-84	文件与产出	Lynn 照片工作台／上传素材、提交照片处理并跟踪结果；独立应用挂载	photo_job_create,file_upload,photo_job_get	CAP-MEDIA-020,CAP-MEDIA-001,CAP-MEDIA-021	已登记	拆分为多项能力，上传、提交和跟踪分开，状态查询另见 MCP-85。
+MCP-85	文件与产出	照片工作台状态／查询其任务和结果资源	photo_job_get	CAP-MEDIA-021	已登记	查看仿拍任务状态并取得成品。
+MCP-86	群聊与分享	群目录与快照／查群、成员名单、参与状态与项目	room_list	CAP-TASK-027	暂缓	原审查排除群聊。目录仅作关联参考。
+MCP-87	群聊与分享	群历史／分页读消息、引用、附件及发布来源	room_messages	CAP-PROJ-007	暂缓	原审查排除群聊。目录仅作关联参考。
+MCP-88	群聊与分享	创建与设置群／创建项目群或更新名称、成员	room_create,room_update		暂缓	群聊暂缓，创建群和更新群设置仅见于工具快照，目录未登记。
+MCP-89	群聊与分享	加入与在线状态／登记 00 自身在线；不接受真人成员号	room_presence		暂缓	原审查排除群聊。快照有工具，目录无直接登记。
+MCP-90	群聊与分享	群消息／发送内部消息、引用、指定员工或交给现有选择器	room_post	CAP-MEDIA-004	暂缓	原审查排除群聊。目录仅作关联参考。
+MCP-91	群聊与分享	修改群消息／修改 00 自己可编辑的消息	room_message_edit		暂缓	原审查排除群聊。快照有工具，目录无直接登记。
+MCP-92	群聊与分享	中断群讨论／停止本群在执行的讨论	room_interrupt		暂缓	原审查排除群聊。快照有工具，目录无直接登记。
+MCP-93	群聊与分享	群内员工设置／按群调整模型与强度	room_model_set		暂缓	原审查排除群聊。快照有工具，目录无直接登记。
+MCP-94	群聊与分享	群目标与成果发布／列出可分享的内部目的地	room_share_targets		暂缓	原审查排除群聊。快照有工具，目录无直接登记。
+MCP-95	群聊与分享	分享单聊或群消息／向同项目群发布副本，保留原署名与引用	room_share		暂缓	原审查排除群聊。快照有工具，目录无直接登记。
+MCP-96	群聊与分享	群转发／向指定群投递并按现有规则触发接收	room_forward		暂缓	原审查排除群聊。快照有工具，目录无直接登记。
+MCP-97	群聊与分享	群公告／以 00 身份向本项目群发布通知	room_notice		暂缓	原审查排除群聊。快照有工具，目录无直接登记。
+MCP-98	群聊与分享	外部分享、对外发送／指定收件方及内容版本，确认后发送	external_send_request	CAP-SYS-035	已登记	申请由本人对外发送。
+MCP-99	群聊与分享	访问链接／现有带访问令牌的链接只在本人界面取得			方案无工具	无工具。
+MCP-100	设置、连接与系统	设备与服务状态／查设备显示名、连接、健康与维护状态	system_status	CAP-SYS-001	已登记	查看设备连接和服务状态。
+MCP-101	设置、连接与系统	版本与更新日志／读取服务和网页版本及变更	version_get	CAP-SYS-002	部分覆盖	仅覆盖网页版本查询，缺少后端版本和变更日志。
+MCP-102	设置、连接与系统	实时事件／按项目续读授权事件，重连不漏项【新增外部投影】	events_read	CAP-SYS-005	合并到能力	与MCP-135共用能力。按项目续读外部助手活动。
+MCP-103	设置、连接与系统	默认模型与选择／读取应用默认、渠道目录和可用模型	model_list	CAP-CFG-001	合并到能力	与MCP-105共用能力。查看模型目录、默认值和榜单。
+MCP-104	设置、连接与系统	修改模型默认值／选择已配置渠道、模型及强度	model_defaults_set	CAP-CFG-002	已登记	设置 Negus 默认模型和思考强度。
+MCP-105	设置、连接与系统	模型榜单／查看评分、成本及耗时来源	model_benchmark_list	CAP-CFG-001	合并到能力	与MCP-103共用能力。查看模型目录、默认值和榜单。
+MCP-106	设置、连接与系统	渠道及价格／读取脱敏元数据、倍率、连接状态	channel_list	CAP-CFG-003	已登记	查看渠道、倍率和公开价格。
+MCP-107	设置、连接与系统	发现、测试及刷新模型目录／使用已有连接探测，不接收密钥	channel_probe,channel_discover,channel_test,channel_catalog_refresh	CAP-CFG-004,CAP-CFG-005,CAP-CFG-006	已登记	拆分为多项能力，发现、试用与刷新有独立入口。
+MCP-108	设置、连接与系统	渠道非凭证设置／仅允许改展示与非敏感字段；连接地址变更涉及凭证流向，留界面	channel_label_set	CAP-CFG-007	已登记	修改渠道名称、默认模型和思考等级。
+MCP-109	设置、连接与系统	删除渠道、清理空目录／按已核验版本申请，不触碰凭证；若连带删除凭证仅本人界面	channel_cleanup_request,channel_delete_request	CAP-CFG-009,CAP-CFG-008	已登记	拆分为多项能力，清理空目录与删除单个渠道分开。
+MCP-110	设置、连接与系统	用量监控／读取浮生用量、额度及刷新时间	usage_get	CAP-SYS-033	已登记	查看和刷新钱包用量、余额与分组倍率。
+MCP-111	设置、连接与系统	图片设置／查看供应商脱敏摘要与默认项	image_config_list	CAP-CFG-010	已登记	查看图片供应商配置和模型价格。
+MCP-112	设置、连接与系统	切换图片默认项、发现模型、测试出图／用已有配置执行	image_config_select,image_config_probe	CAP-CFG-011,CAP-CFG-013	已登记	拆分为多项能力，选择默认项与查询模型、测试出图分开。
+MCP-113	设置、连接与系统	Cloudflare 连接／读连接与权限摘要；连接授权和解除仅本人界面	connection_status	CAP-CFG-015	已登记	查看和测试 Cloudflare 连接。
+MCP-114	设置、连接与系统	Cloudflare 资源／以列举的资源与操作查询；不透传任意云工具	cloud_resource_list	CAP-CFG-016	已登记	列出已连接的云资源。
+MCP-115	设置、连接与系统	云资源变更／限定资源与具体差异；不可逆或对外生效先审批	cloud_change_request	CAP-CFG-024	已登记	申请云资源变更，由本人执行。
+MCP-116	设置、连接与系统	GitHub／看仓库、分支、提交、PR、检查结果	repository_get	CAP-SYS-029	部分覆盖	已覆盖仓库分支与近期提交查询，缺少 PR 和检查结果。
+MCP-117	设置、连接与系统	项目代码修复／将项目限定的修改和验证交现有任务执行	repair_task_create	CAP-SYS-027	已登记	创建项目代码修复任务。
+MCP-118	设置、连接与系统	对外发帖、推送、合并主分支／锁定目标、版本及实际差异	repository_change_request	CAP-SYS-026	已登记	申请仓库变更或推送。
+MCP-119	设置、连接与系统	部署、恢复、回退／列明项目、版本、环境和验证方式	deployment_request	CAP-SYS-023	已登记	申请发布、部署或回退。
+MCP-120	设置、连接与系统	删除数据／仅提交特定对象与版本，不接受通配操作	data_delete_request	CAP-SYS-025	已登记	申请删除指定数据。
+MCP-121	设置、连接与系统	电脑能力／读取权限状态；整屏、点击、输入、打开网址不直通本人桌面	computer_capabilities	CAP-SYS-013	已登记	检查电脑组件和系统权限。
+MCP-122	设置、连接与系统	安全输入、模型及图片密钥、用量账号、Google/Resend、云账号授权／查看、保存、替换、删除凭证			方案无工具	仅本人界面。
+MCP-123	设置、连接与系统	发放及撤销 00 接入令牌／本人管理带令牌链接【新增】			方案无工具	仅本人界面。
+MCP-124	设置、连接与系统	账户登录、绑定、退出／独立账号站的邮箱验证码及 Google 登录流程			方案无工具	仅本人界面。
+MCP-125	配套能力与客户端操作	维护窗口／进入或解除会影响其他用户的服务维护	maintenance_request	CAP-SYS-024	已登记	申请重启或维护服务。
+MCP-126	配套能力与客户端操作	系统日志与异常／按项目查看脱敏运行记录，不返回原始请求、环境或凭据	diagnostics_list	CAP-SYS-006	已登记	查看调用异常与拒绝记录。
+MCP-127	配套能力与客户端操作	公网入口与隧道／检查可达性与受控进程状态	ingress_status	CAP-SYS-032	已登记	查看公网入口配置和连接进程状态。
+MCP-128	配套能力与客户端操作	网页搜索、公开网页读取／获取公开资料并记入本项目活动	public_source_read	CAP-PROJ-016	部分覆盖	仅支持按地址读取公开网页，缺少关键词搜索。
+MCP-129	配套能力与客户端操作	代码变更与对比／读取指定项目版本差异及验证结果	repair_diff	CAP-SYS-028	已登记	查看修复任务结果和代码差异。
+MCP-130	配套能力与客户端操作	对话置顶与筛选、草稿、消息多选复制／各端本地偏好；00 用会话查询、读取或自己的草稿，不改用户剪贴板	conversation_list,message_get	CAP-CONV-001,CAP-CONV-002	纯展示/本地行为	已有会话查询与消息读取能力，置顶、筛选偏好、草稿和多选复制由客户端处理，无独立 MCP。
+MCP-131	配套能力与客户端操作	历史定位、返回底部、跨端续读、PWA 缓存、刷新更新／客户端呈现与版本切换			方案无工具	无独立工具。版本查询仅辅助定位。
+MCP-132	配套能力与客户端操作	工作台组件布局、时钟、菜单栏及桌面皮肤安装恢复／设备呈现，不接管本人桌面			方案无工具	无独立工具。
+MCP-133	配套能力与客户端操作	Markdown、代码、表格、图表、音视频播放、图片放大／按原消息内容块渲染	message_get,file_read	CAP-CONV-002,CAP-MEDIA-005,CAP-MEDIA-006	纯展示/本地行为	已有消息和文件读取能力，内容渲染、播放和图片放大由客户端处理，无独立 MCP。
+MCP-134	配套能力与客户端操作	电脑实机操作、宿主命令、云任意调用／现有员工能力，不给 00 透传入口；实际效果须受同一权限约束			方案无工具	无通用工具。
+MCP-135	配套能力与客户端操作	00 活动详情／按身份、项目、时间与关联对象回看全过程【新增视图与查询】	external_activity_list	CAP-SYS-005	合并到能力	与MCP-102共用能力。按项目续读外部助手活动。

@@ -1,8 +1,8 @@
 # Asset provenance
 
-## Bundled demo hero
+## Legacy demo hero (removed)
 
-- File: `assets/portal-hero.png`
+- Former file: `portal-hero.png` (deleted and no longer distributed). The hash identifies the historical copy.
 - SHA-256: `cec7a03d1ca8f60add2bfb7d3fcd3fe29225ffeb3f68f98301f140535c470ac5`
 - Created: 2026-07-15 via gpt-image-2 (fuck.codexapis.com)
 - Purpose: default banner / task background preset for light red-white product hero

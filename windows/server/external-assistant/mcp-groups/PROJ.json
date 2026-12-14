@@ -1,0 +1,18 @@
+{
+  "groups": [
+    {
+      "name": "project_read",
+      "description": "查询指定项目的基本信息、项目记忆、条目及详情、进度、状态、活动和页面草稿。",
+      "actions": [
+        {"name":"project_activity","tool":"project_activity"},
+        {"name":"project_drafts","tool":"project_drafts"},
+        {"name":"project_entries","tool":"project_entries"},
+        {"name":"project_entry_get","tool":"project_entry_get"},
+        {"name":"project_get","tool":"project_get"},
+        {"name":"project_memory_get","tool":"project_memory_get"},
+        {"name":"project_progress","tool":"project_progress"},
+        {"name":"project_status","tool":"project_status"}
+      ]
+    }
+  ]
+}

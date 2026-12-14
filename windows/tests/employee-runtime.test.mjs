@@ -3,11 +3,11 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createEmployeeProjectDirectory } from "../server/employee-project-directory.mjs";
-import { createEmployeeProjectRegistry } from "../server/employee-project-registry.mjs";
-import { createEmployeeRuntimeService } from "../server/employee-runtime-service.mjs";
-import { createExecutionTracker } from "../server/execution-tracker.mjs";
-import { createEmployeeProjectDirectoryRoutes } from "../server/routes/employee-project-directory-routes.mjs";
+import { createEmployeeProjectDirectory } from "../server/project-directory/employee-project-directory.mjs";
+import { createEmployeeProjectRegistry } from "../server/project-directory/employee-project-registry.mjs";
+import { createEmployeeRuntimeService } from "../server/employees/employee-runtime-service.mjs";
+import { createExecutionTracker } from "../server/execution/execution-tracker.mjs";
+import { createEmployeeProjectDirectoryRoutes } from "../server/project-directory/routes.mjs";
 
 const fixture = async (t, { execution = null, onTurnCompleted = null, taskService = null, growthService = null, readHistory, readRuntimeContext, registerSession } = {}) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "negus-employee-runtime-"));
@@ -747,7 +747,7 @@ test("employee native goal notifications and controls share the owned client", a
 });
 
 const taskService = {
-  leaderConfig: id => id === 'researcher' ? { 'mcp_servers.negus_tasks': { command: 'task-tools' } } : {},
+  leaderConfig: id => id === 'researcher' ? { 'mcp_servers.negus': { url: 'http://127.0.0.1:1/mcp' } } : {},
 };
 
 test('product leader starts with task tools and sends first message without resuming an empty thread', async t => {
@@ -757,7 +757,7 @@ test('product leader starts with task tools and sends first message without resu
   await f.runtime.sendMessage({ employeeId: 'researcher', text: '调研竞品' });
   assert.equal(f.calls.filter(c => c.method === 'thread/resume').length, 0);
   const start = f.calls.find(c => c.method === 'thread/start');
-  assert.ok(start.params.config['mcp_servers.negus_tasks']);
+  assert.ok(start.params.config['mcp_servers.negus']);
   assert.match(start.params.developerInstructions, /dispatch\/SKILL\.md/);
   assert.match(f.calls.find(c => c.method === 'turn/start').params.developerInstructions, /dispatch\/SKILL\.md/);
 });
@@ -775,9 +775,9 @@ for (const state of ['idle', 'active', 'unknown']) test(`existing product leader
     : original(method, params);
   await f.runtime.open('researcher');
   const unloads = f.calls.filter(c => c.method === 'thread/unsubscribe');
-  assert.equal(unloads.length, 1);
+  assert.equal(unloads.length, state === 'idle' ? 1 : 0);
   assert.equal(f.calls.some(c => c.method === 'thread/start'), false);
-  if (state === 'idle') assert.ok(f.calls.find(c => c.method === 'thread/resume').params.config['mcp_servers.negus_tasks']);
+  if (state === 'idle') assert.ok(f.calls.find(c => c.method === 'thread/resume').params.config['mcp_servers.negus']);
   if (state === 'active') {
     const status = (await f.runtime.getStatus('researcher')).status;
     assert.equal(status.active, true);

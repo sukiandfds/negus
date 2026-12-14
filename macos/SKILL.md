@@ -1,14 +1,14 @@
 ---
 name: codex-dream-skin-studio
-description: Install, customize, launch, verify, repair, update, or restore Codex Dream Skin Studio on macOS. Use when a user wants to turn a personal image into one continuous full-window Codex wallpaper with adaptive readability layers while preserving the native interface, or needs safe CDP theme troubleshooting and rollback.
+description: Historical reference for the legacy macOS Dream Skin package. Required runtime assets were removed.
 compatibility: macOS, official Codex Desktop app, signed bundled Node.js 20 or newer
 ---
 
 # Codex Dream Skin Studio
 
-This file is an optional Codex capability entry. The delivery is a complete standalone project; users do not need to install it as a Skill.
+> The legacy assets were deleted and are no longer distributed. The steps and files below describe a complete older installation. Do not run these instructions from this checkout.
 
-## Workflow
+## Legacy workflow
 
 1. Run `Install Codex Dream Skin.command` from the complete project folder.
 2. Run `Customize Codex Dream Skin.command`, choose an image in Finder, and enter a theme name.
@@ -26,11 +26,11 @@ This file is an optional Codex capability entry. The delivery is a complete stan
 - Require explicit authorization before restarting an already-running Codex instance.
 - Stop an injector only when its recorded PID, executable, command line, and start time all match.
 
-## Key resources
+## Legacy resources
+
+Removed files included `dream-skin.css` and `renderer-inject.js`.
 
 - `README.md`: user installation and customization guide.
 - `scripts/injector.mjs`: CDP connection, injection, removal, verification, and screenshots.
-- `assets/dream-skin.css`: live native interface styling.
-- `assets/renderer-inject.js`: idempotent DOM integration and cleanup.
 - `scripts/doctor-macos.sh`: signed-runtime, payload, and optional live-session self-check.
 - `references/qa-inventory.md`: release and visual acceptance criteria.

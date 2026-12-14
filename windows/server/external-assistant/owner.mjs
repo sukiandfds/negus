@@ -6,13 +6,13 @@ import { readJsonFile, writeJsonFileAtomic } from '../persistence/json-file.mjs'
 const exec = promisify(execFile);
 const digest = value => createHash('sha256').update(value).digest('hex');
 const error = (message,statusCode) => Object.assign(Error(message),{statusCode});
-const origin='https://auth.negus.us.ci';
 const approveBinding = async email => {
   if(process.platform!=='darwin') throw error('请由主机管理员预设 NEGUS_OWNER_ACCOUNT_ID 后登录',403);
   // Pass the identity as data, never interpolate it in script source.
   await exec('/usr/bin/osascript',['-e','on run argv','-e','display dialog ("将这个已验证的 Negus 账号绑定为唯一管理者？" & return & item 1 of argv) buttons {"取消","绑定此账号"} default button "取消" with title "Negus 本人账号绑定"','-e','do shell script "/usr/bin/true" with administrator privileges','-e','end run','--',email],{timeout:90000});
 };
 export function ownerSessions(root,{ request=fetch, confirmBinding=approveBinding, configured=process.env.NEGUS_OWNER_ACCOUNT_ID }={}) {
+  const origin = process.env.NEGUS_AUTH_ORIGIN || 'https://auth.negus.us.ci';
   const file=path.join(root,'runtime','external-assistant-owner.json');
   const sessions=new Map(), expires=15*60000;
   let binding;

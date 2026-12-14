@@ -38,10 +38,18 @@ export function useConversationModel(
   const recordedModel = contextManagement.status.threadId === selection.selectedId ? contextManagement.status.model : "";
   const successfulSettings = contextManagement.status.threadId === selection.selectedId
     ? contextManagement.status.lastSuccessfulSettings : undefined;
-  const savedModel = successfulSettings?.model || "";
-  const savedProvider = successfulSettings?.modelProviderId;
-  const persistedModel = resolveVisibleModel(modelManager.models, modelDefaults,
-    savedModel && savedProvider && savedProvider !== "current" && !savedModel.includes("::") ? savedProvider + "::" + savedModel : savedModel, "");
+  const task = selection.session?.conversationKind === "task" ? selection.session : undefined;
+  const savedModel = task ? recordedModel || task.model || successfulSettings?.model || "" : successfulSettings?.model || "";
+  const savedProvider = task?.modelProviderId || successfulSettings?.modelProviderId;
+  const employeeDirect = selection.session?.conversationKind === "direct" || Boolean(new URLSearchParams(window.location.search).get("agent"));
+  // A cold employee view has no success record yet. Only a completed read can establish an empty history.
+  const loadingEmployeeModel = (employeeDirect || (!selection.session && selection.loadingSession))
+    && Boolean(selection.selectedId) && !isPendingThread(selection.selectedId)
+    && !savedModel && !contextManagement.ready && successfulSettings === undefined;
+  const modelName = task && savedProvider ? savedModel.split("::").at(-1) || "" : savedModel;
+  const boundModel = modelName && savedProvider && savedProvider !== "current" && !modelName.includes("::")
+    ? savedProvider + "::" + modelName : modelName;
+  const persistedModel = task ? boundModel : loadingEmployeeModel ? "" : resolveVisibleModel(modelManager.models, modelDefaults, boundModel, "");
   const draftSettingsRef = useRef(new Map<string, { model: string; reasoningEffort: string }>());
   const [, setDraftVersion] = useState(0);
   useEffect(() => {
@@ -51,7 +59,7 @@ export function useConversationModel(
   const modelDraft = draftSettingsRef.current.get(selection.selectedId);
   const visibleModel = modelDraft?.model || persistedModel;
   const visibleEffort = modelDraft?.reasoningEffort
-    ?? resolveVisibleEffort(modelManager.models, modelDefaults, visibleModel, successfulSettings?.reasoningEffort || "");
+    ?? resolveVisibleEffort(modelManager.models, modelDefaults, visibleModel, task?.reasoningEffort || successfulSettings?.reasoningEffort || "");
   if (status.active && status.threadId === selection.selectedId) {
     const previous = runningModelRef.current.get(selection.selectedId);
     if (!previous || !previous.model || previous.turnId !== status.turnId) runningModelRef.current.set(selection.selectedId, { turnId: status.turnId, model: recordedModel || visibleModel });
@@ -84,13 +92,13 @@ export function useConversationModel(
 
   const providerOf = (model: string) => providerIdForModel(modelManager.models, model);
   const currentProvider = () => (selection.session?.modelProviderId || providerIdForModel(modelManager.models, persistedModel));
-  const employeeDirect = selection.session?.conversationKind === "direct" || Boolean(new URLSearchParams(window.location.search).get("agent"));
-  const crossProvider = Boolean(!selection.session?.unboundCopy && visibleModel && persistedModel && providerOf(visibleModel) !== currentProvider());
+  const crossProvider = Boolean((!task || modelDraft) && !selection.session?.unboundCopy && visibleModel && persistedModel && providerOf(visibleModel) !== currentProvider());
   const prepareSend = async (queue = false): Promise<string | false> => {
     const threadId = selection.selectedIdRef.current;
     if (!threadId || threadId !== selection.selectedId || switchResponse.current) return false;
     setSendPreparationError(null);
     const fail = (message: string) => { setSendPreparationError({ threadId, message }); return false as const; };
+    if (loadingEmployeeModel && !modelDraft) return fail("正在读取上次使用的模型，请稍后发送或先选择模型");
     if (isPendingThread(threadId) || !crossProvider) return threadId;
     if (status.active) return fail("当前任务运行中，请完成后再发送到其他配置");
     if (queue) return fail("切换配置需要先退出等候队列模式，再点击发送");

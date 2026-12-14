@@ -103,18 +103,18 @@ export function registerRoomTools({ deps, register, select, id, rooms, workError
   const shareSource = { sourceRoom: id.optional(), thread: id.optional(), conversationId: id.optional() };
   register('room_share_targets', '按群和员工、员工会话或消息编号查看可分享的群。', {
     ...shareSource, employee: id.optional(), message: id.optional(),
-  }, async (a, p, projects, ctx) => {
+  }, async (a, p, projects) => {
     const from = await shareOrigin(deps, a, p, projects);
     const targets = from.room ? shareTargets(roomDirectory, from.room, from.agent.id)
       : await deps.agentConversationStore.getShareTargets({ conversationId: from.binding.conversationId });
     const allowed = new Set(targets.rooms.map(r => r.id));
-    const scope = new Set((ctx.repair ? projects : [p]).map(project => project.projectId));
+    const scope = new Set(projects.map(project => project.projectId));
     return { ...targets, rooms: roomDirectory.list()
       .filter(r => scope.has(r.projectId) && !r.archived && r.id !== a.sourceRoom && allowed.has(r.id))
       .map(({ id, name, projectId }) => ({ id, name, projectId, requiresApproval: projectId !== p.projectId })) };
   });
   function registerTransfer(operation, label, schema) {
-    write(operation, label + '。跨项目须修复权限及本人审批。', schema, async ({ project, requestId, ...args }, p, projects, ctx) => {
+    write(operation, label + '。跨项目须本人审批。', schema, async ({ project, requestId, ...args }, p, projects, ctx) => {
       args.deliveryId = request(p, ctx, operation);
       const result = await transfer(deps, operation, p, projects, args, ctx);
       return result.message ? { ...result, message: publicMessage(result.message) } : result;

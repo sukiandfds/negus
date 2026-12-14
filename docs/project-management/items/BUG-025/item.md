@@ -32,3 +32,14 @@ Codex原生cua_repl首次getState实测可列应用，但浏览器清单失败�
 交互：设置 → 账号连接 → 连接 Cloudflare → 在 Cloudflare 官方页面登录、选择权限和账号 → 回到 Negus。公网回调绑定启动授权的浏览器，PKCE、10分钟有效期及一次性 state；只接受配置中的公网域名或本机地址，凭据不返回页面/模型。断开删除 Negus 本地凭据，Cloudflare 侧撤销授权可在其控制台完成。工具每次读取共享连接，连接或断开不要求用户重建对话。
 
 实现范围：`windows/server/connections/cloudflare*.mjs`、`routes/connection-routes.mjs`、`app-server-client.mjs`、单聊和员工共用提示词、设置页。基线 develop / 340baaaadc9a0a6bec28047ad565d55bd38228ec。预计业务新增250～400行，修改15～25行，另加回归测试及SDK依赖。发布和验证证据见 updates.md。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 本机 MCP 读到电脑已安装且辅助功能、录屏权限开启，连接状态为未连接。cloudflare_status 和 computer_permissions 拒绝本机身份。生产员工来源查询连接状态被拒，隔离环境读回未连接。真实桌面操作和 Cloudflare 授权、资源操作待验。
+- **后续代码审核：** M3 身份拒绝提示、M7 账号与回调配置已通过代码审核，生产原入口待复验。
+- **涉及文件：** windows/server/computer-control/computer-tools.mjs；windows/server/computer-control/runtime.mjs；windows/server/connections/connection-tools.mjs；windows/server/connections/cloudflare.mjs；ui-feishu/shared/features/connections/ConnectionsSettings.tsx；scripts/negus-computer-setup.mjs；网页连接管理走 windows/server/connections/routes.mjs，MCP connections/connection-tools.mjs；连接、凭据与本人授权沿现有同一服务。电脑工具走 computer-control/computer-tools.mjs；不以工具注册替代真实桌面验证。
+- **共用与差异：** 连接服务共用，电脑与 Cloudflare 操作要求会话运行身份。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
+- **底稿：** [第二批-MCP只读.json](../../../../work/quality-audit-20261214/第二批-MCP只读.json) · [隔离-MCP可撤回及确认.log](../../../../work/quality-audit-20261214/隔离-MCP可撤回及确认.log)

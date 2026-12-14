@@ -3,7 +3,8 @@ import path from "node:path";
 import { imageSize } from "image-size";
 import { createHappyEveringImageClient } from "./happyevering-client.mjs";
 import { createFastImageClient } from "./fast-image-client.mjs";
-import { createImageSettingsStore, requireImageConnection } from "./image-settings.mjs";
+import { createImageSettingsStore, requireImageConnection, defaultFastModel, unconfiguredFastModel,
+  defaultOutputDirectory, imageInstallationRoot } from "./image-settings.mjs";
 import { providerImageRequestFromArgs } from "./image-contract.mjs";
 
 // Read at invocation time: saving settings affects the next tool call, not an in-flight image.
@@ -18,9 +19,9 @@ export const createConfiguredImageClient = ({ store = createImageSettingsStore()
     if (settings.revision && !entry) throw new Error("请在设置 → 图片生成中选择默认配置");
     const options = entry ? {
       ...requireImageConnection(entry),
-      model: mode === "legacy" ? entry.model || undefined : process.env.NEGUS_FAST_IMAGE_MODEL || "gpt-image-2.5-flare",
+      model: mode === "legacy" ? entry.model || undefined : process.env.NEGUS_FAST_IMAGE_MODEL || defaultFastModel,
       awaitOutput,
-      outputDirectory: path.resolve(outputDirectory || process.env.NEGUS_IMAGE_OUTPUT_DIR || path.join(process.cwd(), "runtime/generated-images")),
+      outputDirectory: path.resolve(imageInstallationRoot, outputDirectory || process.env.NEGUS_IMAGE_OUTPUT_DIR || defaultOutputDirectory),
     } : {};
     const catalog = createCatalog(options);
     if (operation === "listModels") return catalog.listModels();
@@ -28,7 +29,7 @@ export const createConfiguredImageClient = ({ store = createImageSettingsStore()
     // Preserve explicit resolution switching for the existing GPT Image family.
     const configuredModel = entry ? entry.model : process.env.NEGUS_IMAGE_MODEL || process.env.LYNN_IMAGE_MODEL || "";
     const model = configuredModel && !(args.resolution && /^gpt-image-2(?:-[24]k)?$/u.test(configuredModel)) ? configuredModel : undefined;
-    const chosen = args.model || model || (!configuredModel && mode !== "legacy" ? options.model || process.env.NEGUS_FAST_IMAGE_MODEL || "gpt-image-2.6-flare" : undefined);
+    const chosen = args.model || model || (!configuredModel && mode !== "legacy" ? options.model || process.env.NEGUS_FAST_IMAGE_MODEL || unconfiguredFastModel : undefined);
     let size = args.size;
     if (!size && /^gpt-image-2\.5-/u.test(model || "") && args.image_paths?.length) {
       const index = (args.aspect_source_image_index || 1) - 1;

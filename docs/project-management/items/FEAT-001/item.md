@@ -2065,3 +2065,13 @@ B2 定向测试修正：总监核对受保护的 `ConversationView.tsx` 本就�
 用户原话（本次对话）：“能都接入进去吗？也不要自己的实现了。”“顺便看一下接入的风险。”“可是Astra 6.3不就是支持实时语音吗？什么叫漏掉其他渠道的记录？有什么风险？”
 
 对话正文搜索以 Codex 原生搜索替代普通对话的预览字符串过滤，合并各历史目录，以可见会话限定结果；联系人与群聊等 Negus 目录名称仍可查找。技能面板沿用 11 月 27 日的入口和名称，安装技能和实验功能由 Codex 读取与管理。音视频按实际供应商与原生接口支持核验。涉及 ConversationRows、NativeCodexSettings、toolOptions、native-codex、provider-conversation-store 和 model-provider-service。验收跨渠道搜索后打开原会话、切换技能和实验开关后回读。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 本机 MCP（Codex-local）实测 conversation_create/rename/list/search、message_submit（2 轮文本 + 1 轮附件）、submission_get、message_list/get/copy、conversation_details、topic_list、conversation_fork/copy/archive_set(含恢复)、queue_add/edit/remove、conversation_model_get/set、share_link、forward_targets、context_get、execution_get 全部成功。普通对话在同根多项目下曾返回空授权，见 [FEAT-025](../FEAT-025/item.md#qa-1214)。[列表与正文](从链接进入到最新内容.md#qa-1214)、[模型](对话模型切换.md#qa-1214)、[队列](发送与历史的失败提示.md#qa-1214)分别记录末步证据。
+- **后续代码审核：** M13b 地址同步拆分已通过代码审核，生产原入口待复验。
+- **涉及文件：** windows/server/conversations/routes/conversation-message-routes.mjs；windows/server/conversations/routes/conversation-history-routes.mjs；windows/server/conversations/routes/conversation-commands.mjs；windows/server/conversations/routes/conversation-interaction-routes.mjs；windows/server/conversations/routes/conversation-settings-routes.mjs；windows/server/conversations/conversation-service.mjs；windows/server/conversations/app-server-conversation-store.mjs；windows/server/conversations/provider-conversation-store.mjs；windows/server/conversations/jsonl-conversation-store.mjs；windows/server/conversations/native-resume.mjs；windows/server/conversations/conversation-prompt.mjs；windows/server/execution/execution-tracker.mjs；windows/server/external-assistant/{conversation-tools,history-tools,messages}.mjs；ui-feishu/src/FeishuApp.tsx；ui-feishu/shared/features/conversations/{components/ChatWorkspace.tsx,components/ConversationView.tsx,components/ConversationComposer.tsx,hooks/useProjectConversations.ts,hooks/useConversationCatalog.ts,state/conversationStore.ts}。
+- **共用与差异：** MCP 经 invoke() 调网页 /api/session/* 路由与 conversation-service。目录曾分别组装，排序差异见列表专题。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

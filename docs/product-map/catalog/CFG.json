@@ -1,0 +1,1283 @@
+{
+  "domain": "CFG",
+  "title": "模型与配置",
+  "capabilities": [
+    {
+      "id": "CAP-CFG-001",
+      "title": "查看模型目录、默认值和榜单",
+      "requirements": [
+        "docs/project-management/items/FEAT-022/item.md",
+        "docs/project-management/items/FEAT-022/item.md#menu-local",
+        "docs/project-management/items/FEAT-022/item.md#negus-default-task"
+      ],
+      "entries": [
+        {
+          "page": "对话输入框 → 模型设置",
+          "control": "展开模型设置 → 模型",
+          "event": "setOpen、refreshModelCatalog",
+          "file": "ui-feishu/shared/features/models/components/ModelSettingsControl.tsx",
+          "api": "GET /api/models"
+        },
+        {
+          "page": "模型设置 → 编辑配置",
+          "control": "配置列表 → 默认配置标记",
+          "event": "useChannelCatalog、refreshModelDefaults",
+          "file": "ui-feishu/shared/features/models/components/ChannelManager.tsx",
+          "api": "GET /api/model-defaults"
+        },
+        {
+          "page": "模型设置",
+          "control": "模型旁的查看智力效率 → 刷新智力效率",
+          "event": "toggle、refresh",
+          "file": "ui-feishu/shared/features/intelligence-efficiency/components/IntelligenceEfficiencyControl.tsx",
+          "api": "GET https://codexradar.com/"
+        }
+      ],
+      "interaction": "查看模型、支持的思考等级和已保存默认值。智力效率按版本筛选，展示同次读取的评分、时间和成本。",
+      "mcp": [
+        {
+          "tool": "model_catalog",
+          "action": "model_list",
+          "params": "includeUnavailable 可选，默认过滤停用项",
+          "file": "windows/server/external-assistant/model-tools.mjs"
+        },
+        {
+          "tool": "model_catalog",
+          "action": "model_defaults_get",
+          "file": "windows/server/external-assistant/model-tools.mjs"
+        },
+        {
+          "tool": "model_catalog",
+          "action": "model_benchmark_list",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "listModels",
+          "file": "windows/server/conversations/conversation-service.mjs",
+          "data": "当前对话服务的模型目录"
+        },
+        {
+          "function": "listModels",
+          "file": "windows/server/models/model-provider-service.mjs",
+          "data": "原生模型与供应商目录"
+        },
+        {
+          "function": "read",
+          "file": "windows/server/models/model-defaults-store.mjs",
+          "data": "已保存的选择",
+          "persistence": "runtime/model-defaults.json"
+        },
+        {
+          "function": "backgroundTaskRoute",
+          "file": "windows/server/tasks/model-policy.mjs",
+          "data": "MCP 单列的执行回退来源"
+        },
+        {
+          "function": "readIntelligenceEfficiency",
+          "file": "ui-feishu/shared/features/intelligence-efficiency/data/intelligenceEfficiencyApi.mjs",
+          "data": "Codex Radar 公开榜单"
+        }
+      ],
+      "related": [
+        "CAP-CFG-002",
+        "CAP-CFG-003",
+        "CAP-CONV-007"
+      ],
+      "gaps": [
+        "网页默认值接口只读已保存配置，MCP 另返回 executionFallback。"
+      ]
+    },
+    {
+      "id": "CAP-CFG-002",
+      "title": "设置 Negus 默认模型和思考强度",
+      "requirements": [
+        "docs/project-management/items/FEAT-022/item.md#negus-default-task",
+        "docs/project-management/items/FEAT-022/item.md#edit-active-model"
+      ],
+      "entries": [
+        {
+          "page": "模型设置 → 编辑配置",
+          "control": "配置操作 → 设为默认 → 保存",
+          "event": "setDefault、save、writeModelDefaults",
+          "file": "ui-feishu/shared/features/models/components/ChannelManager.tsx",
+          "api": "POST /api/model-defaults/selection"
+        }
+      ],
+      "interaction": "先暂选，保存后供新对话和未指定模型的新派工使用。切换配置时带入渠道思考等级，原配置沿用已存强度。",
+      "mcp": [
+        {
+          "tool": "cfg_channel",
+          "action": "model_defaults_set",
+          "params": "modelProviderId、model、可选 effort",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "saveModelDefaults",
+          "file": "windows/server/models/model-channels.mjs",
+          "data": "核对渠道与模型归属"
+        },
+        {
+          "function": "save",
+          "file": "windows/server/models/model-defaults-store.mjs",
+          "data": "默认选择和强度",
+          "persistence": "runtime/model-defaults.json"
+        }
+      ],
+      "related": [
+        "CAP-CFG-001",
+        "CAP-CFG-007"
+      ],
+      "gaps": [
+        "MCP 可显式传 effort，网页设为默认时由配置带入。"
+      ]
+    },
+    {
+      "id": "CAP-CFG-003",
+      "title": "查看渠道、倍率和公开价格",
+      "requirements": [
+        "docs/project-management/items/FEAT-022/item.md#menu-local",
+        "docs/project-management/items/FEAT-011/item.md",
+        "docs/project-management/items/FEAT-022/item.md#balance-config-disappear"
+      ],
+      "entries": [
+        {
+          "page": "对话输入框 → 模型设置",
+          "control": "配置下拉框",
+          "event": "展开菜单读取本地配置",
+          "file": "ui-feishu/shared/features/models/components/ModelSettingsControl.tsx",
+          "api": "GET /api/model-channels?pricing=0"
+        },
+        {
+          "page": "模型设置 → 编辑配置",
+          "control": "配置列表 → 分组倍率",
+          "event": "load",
+          "file": "ui-feishu/shared/features/models/components/ChannelManager.tsx",
+          "api": "GET /api/model-channels，强制刷新用 refresh=1"
+        }
+      ],
+      "interaction": "展开菜单只读本地配置，管理列表显示渠道倍率。渠道查询返回价格表及可用状态。",
+      "mcp": [
+        {
+          "tool": "model_catalog",
+          "action": "channel_list",
+          "params": "refresh 可选，返回 channels、pricing 和版本",
+          "file": "windows/server/external-assistant/model-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "listChannels",
+          "file": "windows/server/models/model-channels.mjs",
+          "data": "共享、内置与原生渠道"
+        },
+        {
+          "function": "readPublicRatios",
+          "file": "windows/server/usage-monitor/fusheng-usage-service.mjs",
+          "data": "公开价格倍率"
+        },
+        {
+          "function": "readChannelRatios",
+          "file": "windows/server/usage-monitor/fusheng-usage-service.mjs",
+          "data": "按渠道匹配分组倍率"
+        }
+      ],
+      "related": [
+        "CAP-CFG-001",
+        "CAP-CFG-004",
+        "CAP-CFG-007"
+      ],
+      "gaps": [
+        "MCP 另合并 channelAvailability，网页列表接口未执行这一步。"
+      ]
+    },
+    {
+      "id": "CAP-CFG-004",
+      "title": "刷新全部配置或探测当前渠道目录",
+      "requirements": [
+        "docs/project-management/items/FEAT-022/item.md#refresh-configurations"
+      ],
+      "entries": [
+        {
+          "page": "模型设置 → 编辑配置",
+          "control": "刷新配置",
+          "event": "refreshConfiguration",
+          "file": "ui-feishu/shared/features/models/components/ChannelManager.tsx",
+          "api": "POST /api/model-channels/catalog · refresh"
+        },
+        {
+          "page": "对话输入框 → 模型设置",
+          "control": "刷新配置模型",
+          "event": "refresh",
+          "file": "ui-feishu/shared/features/models/components/ModelSettingsControl.tsx",
+          "api": "POST /api/model-channels/catalog · refresh，旧入口 GET /api/models?refreshProvider=…"
+        }
+      ],
+      "interaction": "按渠道刷新，分别显示失败和空目录。刷新后重新读取模型，空目录另行确认删除。",
+      "mcp": [
+        {
+          "tool": "cfg_channel",
+          "action": "channel_catalog_refresh",
+          "params": "可选 modelProviderId，省略刷新全部",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        },
+        {
+          "tool": "cfg_channel",
+          "action": "channel_probe",
+          "params": "modelProviderId，返回模型数量",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "refreshChannelCatalog",
+          "file": "windows/server/models/model-channels.mjs",
+          "data": "逐个处理目标配置并为可清理项生成票据"
+        },
+        {
+          "function": "refreshProviderModels",
+          "file": "windows/server/models/model-provider-service.mjs",
+          "data": "指定供应商的模型目录"
+        }
+      ],
+      "related": [
+        "CAP-CFG-003",
+        "CAP-CFG-005",
+        "CAP-CFG-009"
+      ],
+      "gaps": [
+        "channel_probe 直接刷新单个供应商，未经过批量刷新结果和清理票据流程。",
+        "channel_catalog_refresh 只返回失败标记等摘要，省略网页使用的错误详情和清理票据。"
+      ]
+    },
+    {
+      "id": "CAP-CFG-005",
+      "title": "查询渠道模型与推理档位",
+      "requirements": [
+        "docs/project-management/items/FEAT-022/item.md#refresh-configurations",
+        "docs/project-management/items/FEAT-022/item.md#edit-active-model"
+      ],
+      "entries": [
+        {
+          "page": "模型设置 → 编辑配置",
+          "control": "编辑 → 查询模型 → 查询结果",
+          "event": "query('discover')",
+          "file": "ui-feishu/shared/features/models/components/ChannelManager.tsx",
+          "api": "POST /api/model-channels · discover"
+        }
+      ],
+      "interaction": "查询结果供选择，选中后仍需保存才改配置。",
+      "mcp": [
+        {
+          "tool": "cfg_channel",
+          "action": "channel_discover",
+          "params": "已有共享渠道 modelProviderId",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "createProviderProbe",
+          "file": "windows/server/models/provider-probe.mjs",
+          "data": "解析草稿连接并读取模型和能力"
+        }
+      ],
+      "related": [
+        "CAP-CFG-004",
+        "CAP-CFG-006",
+        "CAP-CFG-007",
+        "CAP-CFG-018"
+      ],
+      "gaps": [
+        "网页可查询草稿，MCP 仅复用已存连接。"
+      ]
+    },
+    {
+      "id": "CAP-CFG-006",
+      "title": "测试渠道模型回复",
+      "requirements": [
+        "docs/project-management/items/FEAT-022/item.md#edit-active-model"
+      ],
+      "entries": [
+        {
+          "page": "模型设置 → 编辑配置",
+          "control": "测试配置 → 测试模型 → 测试",
+          "event": "query('test')",
+          "file": "ui-feishu/shared/features/models/components/ChannelManager.tsx",
+          "api": "POST /api/model-channels · test"
+        }
+      ],
+      "interaction": "使用测试模型请求回复，显示通过或失败原因，保留原默认值。",
+      "mcp": [
+        {
+          "tool": "cfg_channel",
+          "action": "channel_test",
+          "params": "共享渠道 modelProviderId、model",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "createProviderProbe",
+          "file": "windows/server/models/provider-probe.mjs",
+          "data": "所选模型的实际回复"
+        }
+      ],
+      "related": [
+        "CAP-CFG-005",
+        "CAP-CFG-007"
+      ],
+      "gaps": [
+        "网页也能测试编辑中的草稿，MCP 只测试已保存渠道。"
+      ]
+    },
+    {
+      "id": "CAP-CFG-007",
+      "title": "修改渠道名称、默认模型和思考等级",
+      "requirements": [
+        "docs/project-management/items/FEAT-022/item.md#edit-active-model",
+        "docs/project-management/items/FEAT-022/item.md#negus-default-task"
+      ],
+      "entries": [
+        {
+          "page": "模型设置 → 编辑配置",
+          "control": "操作 → 编辑 → 名称、默认模型、默认思考等级 → 保存",
+          "event": "open、save",
+          "file": "ui-feishu/shared/features/models/components/ChannelManager.tsx",
+          "api": "POST /api/model-channels · 普通保存或 saveDefaultModel"
+        }
+      ],
+      "interaction": "受保护且允许改模型的配置仅开放默认模型。保存当前默认渠道时同步全局模型，分别反馈写入和同步结果。",
+      "mcp": [
+        {
+          "tool": "cfg_channel",
+          "action": "channel_label_set",
+          "params": "modelProviderId、version、label",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        },
+        {
+          "tool": "cfg_channel",
+          "action": "channel_model_set",
+          "params": "共享渠道 modelProviderId、version、model",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "rename",
+          "file": "windows/server/models/cc-switch-config-service.mjs",
+          "data": "按版本只改名称"
+        },
+        {
+          "function": "save",
+          "file": "windows/server/models/cc-switch-config-service.mjs",
+          "data": "共享渠道草稿或只改默认模型"
+        },
+        {
+          "function": "saveChannel",
+          "file": "windows/server/models/model-defaults-store.mjs",
+          "data": "提交渠道变更并同步当前默认项"
+        }
+      ],
+      "related": [
+        "CAP-CFG-002",
+        "CAP-CFG-003",
+        "CAP-CFG-006",
+        "CAP-CFG-018"
+      ],
+      "gaps": [
+        "网页改名提交完整草稿，MCP 走 rename。渠道思考等级没有独立 MCP 写入工具。"
+      ]
+    },
+    {
+      "id": "CAP-CFG-008",
+      "title": "删除单个渠道或申请删除",
+      "requirements": [
+        "docs/project-management/items/FEAT-022/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "模型设置 → 编辑配置",
+          "control": "操作 → 删除 → 确认",
+          "event": "remove",
+          "file": "ui-feishu/shared/features/models/components/ChannelManager.tsx",
+          "api": "POST /api/model-channels · delete"
+        }
+      ],
+      "interaction": "本人确认删除后刷新列表。助手申请经审批后重新检查目标及版本，再执行删除并回读结果。",
+      "mcp": [
+        {
+          "tool": "approval",
+          "action": "channel_delete_request",
+          "params": "id、revision 取渠道版本",
+          "file": "windows/server/external-assistant/approval-tools.mjs"
+        },
+        {
+          "tool": "approval",
+          "action": "owner_action_request",
+          "params": "ownerAction=channel_delete，target 仅公开名称或编号",
+          "file": "windows/server/external-assistant/approval-tools.mjs"
+        },
+        {
+          "tool": "approval",
+          "action": "approval_list",
+          "params": "id 查询结果",
+          "file": "windows/server/external-assistant/tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "checkRemoval",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "data": "个人身份、项目根目录、版本和无凭证条件"
+        },
+        {
+          "function": "executeApproved",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "data": "批准的删除计划"
+        },
+        {
+          "function": "removeChannel",
+          "file": "windows/server/models/model-channels.mjs",
+          "data": "渠道占用状态、共享配置和关联默认值"
+        }
+      ],
+      "related": [
+        "CAP-CFG-003",
+        "CAP-CFG-009",
+        "CAP-CFG-018"
+      ],
+      "gaps": [
+        "网页删除只传 id，审批执行额外传 expectedVersion。"
+      ],
+      "authority": "助手申请限无凭证、未配置且非当前的共享项。涉及凭证由本人处理。"
+    },
+    {
+      "id": "CAP-CFG-009",
+      "title": "确认清理刷新后为空的渠道",
+      "requirements": [
+        "docs/project-management/items/FEAT-022/item.md#refresh-configurations",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "刷新配置结果",
+          "control": "空目录提示 → 确认删除",
+          "event": "remove",
+          "file": "ui-feishu/shared/features/models/components/ModelCatalogFeedback.tsx",
+          "api": "POST /api/model-channels/catalog · delete-empty"
+        }
+      ],
+      "interaction": "网页提交票据，逐项复查版本与目录，显示删除结果。取消则保留配置。",
+      "mcp": [
+        {
+          "tool": "approval",
+          "action": "channel_cleanup_request",
+          "params": "target、revision，仅提案",
+          "file": "windows/server/external-assistant/approval-tools.mjs"
+        },
+        {
+          "tool": "approval",
+          "action": "approval_request",
+          "params": "原动作=channel_cleanup，target、revision",
+          "file": "windows/server/external-assistant/approval-tools.mjs"
+        },
+        {
+          "tool": "approval",
+          "action": "owner_action_request",
+          "params": "ownerAction=channel_cleanup，target",
+          "file": "windows/server/external-assistant/approval-tools.mjs"
+        },
+        {
+          "tool": "approval",
+          "action": "approval_list",
+          "params": "id 查询本人反馈",
+          "file": "windows/server/external-assistant/tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "registerApprovals",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "data": "清理提案及本人操作请求"
+        },
+        {
+          "function": "createModelChannelRoutes",
+          "file": "windows/server/models/model-channels.mjs",
+          "data": "校验 tickets 并重新探测"
+        },
+        {
+          "function": "removeChannel",
+          "file": "windows/server/models/model-channels.mjs",
+          "data": "仍为空且通过保护检查的渠道"
+        }
+      ],
+      "related": [
+        "CAP-CFG-004",
+        "CAP-CFG-008"
+      ],
+      "gaps": [
+        "助手申请只记录决定，审批后没有自动调用 delete-empty 的执行链。"
+      ],
+      "authority": "由本人在刷新结果中确认清理。"
+    },
+    {
+      "id": "CAP-CFG-010",
+      "title": "查看图片供应商配置和模型价格",
+      "requirements": [
+        "docs/project-management/items/FEAT-015/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "设置 → 图片生成",
+          "control": "刷新配置 → 选择图片配置",
+          "event": "run('load')、select",
+          "file": "ui-feishu/shared/features/image-generation/ImageSettings.tsx",
+          "api": "GET /api/settings/image-generation"
+        }
+      ],
+      "interaction": "查看配置列表和默认项，选择只切换编辑对象。助手可另查当前图片客户端的候选模型与价格。",
+      "mcp": [
+        {
+          "tool": "cfg_image",
+          "action": "image_config_list",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        },
+        {
+          "tool": "model_catalog",
+          "action": "list_image_models",
+          "params": "pricing 可选，返回模型及首个候选",
+          "file": "windows/server/external-assistant/output-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "publicImageSettings",
+          "file": "windows/server/image-generation/image-settings.mjs",
+          "data": "供应商配置摘要、默认编号和修订号"
+        },
+        {
+          "function": "createConfiguredImageClient",
+          "file": "windows/server/image-generation/configured-image-client.mjs",
+          "data": "图片模型及可选价格"
+        }
+      ],
+      "related": [
+        "CAP-CFG-011",
+        "CAP-CFG-012",
+        "CAP-CFG-013"
+      ],
+      "gaps": [
+        "设置页没有对应 list_image_models 的价格查询控件，分组查询使用另一条探测路径。"
+      ]
+    },
+    {
+      "id": "CAP-CFG-011",
+      "title": "切换默认图片供应商",
+      "requirements": [
+        "docs/project-management/items/FEAT-015/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "设置 → 图片生成",
+          "control": "选择图片配置 → 设为默认配置",
+          "event": "run('default')",
+          "file": "ui-feishu/shared/features/image-generation/ImageSettings.tsx",
+          "api": "POST /api/settings/image-generation · default"
+        }
+      ],
+      "interaction": "选择已有非默认项并提交，按返回快照显示新默认配置。",
+      "mcp": [
+        {
+          "tool": "cfg_image",
+          "action": "image_config_select",
+          "params": "id、revision",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "mutate",
+          "file": "windows/server/image-generation/image-settings.mjs",
+          "data": "配置编号和当前修订号",
+          "persistence": "runtime/image-settings.json"
+        }
+      ],
+      "related": [
+        "CAP-CFG-010",
+        "CAP-CFG-012"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-CFG-012",
+      "title": "添加、复制或编辑图片配置",
+      "requirements": [
+        "docs/project-management/items/FEAT-015/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "设置 → 图片生成",
+          "control": "添加配置、复制配置或编辑 → 保存配置",
+          "event": "select、run('save')",
+          "file": "ui-feishu/shared/features/image-generation/ImageSettings.tsx",
+          "api": "POST /api/settings/image-generation · save"
+        },
+        {
+          "page": "设置 → 图片生成",
+          "control": "用户 Key、分组 Key",
+          "event": "SecretField onChange 更新草稿，保存配置后提交",
+          "api": "POST /api/settings/image-generation · save",
+          "file": "ui-feishu/shared/features/image-generation/SettingsFields.tsx"
+        }
+      ],
+      "interaction": "保存供应商名称、连接信息和分组模型，成功后按新快照重新选中配置。",
+      "mcp": [
+        {
+          "tool": "cfg_image",
+          "action": "image_config_update",
+          "params": "id、revision，name 和 model 至少一项",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        },
+        {
+          "tool": "approval",
+          "action": "owner_action_request",
+          "params": "ownerAction=image_config_save，target",
+          "file": "windows/server/external-assistant/approval-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "mutate",
+          "file": "windows/server/image-generation/image-settings.mjs",
+          "data": "按修订号合并配置草稿",
+          "persistence": "runtime/image-settings.json"
+        }
+      ],
+      "related": [
+        "CAP-CFG-010",
+        "CAP-CFG-011",
+        "CAP-CFG-013",
+        "CAP-CFG-014"
+      ],
+      "gaps": [
+        "MCP 直接更新仅覆盖已有项的名称和模型。新增、复制、修改地址及凭证需本人操作。"
+      ],
+      "authority": "账号与密钥只在本人界面填写。"
+    },
+    {
+      "id": "CAP-CFG-013",
+      "title": "查询图片分组模型或测试生图",
+      "requirements": [
+        "docs/project-management/items/FEAT-015/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "设置 → 图片生成",
+          "control": "分组模型 → 查询模型、测试生图",
+          "event": "run('discover')、run('test')",
+          "file": "ui-feishu/shared/features/image-generation/ImageSettings.tsx",
+          "api": "POST /api/settings/image-generation · discover 或 test"
+        }
+      ],
+      "interaction": "查询填充候选模型。测试实际请求生成图片，单独显示成功或错误。",
+      "mcp": [
+        {
+          "tool": "cfg_image",
+          "action": "image_config_probe",
+          "params": "原动作=discover，id，mode=discover；或 原动作=test，id，mode=test",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "resolveDraft",
+          "file": "windows/server/image-generation/image-settings.mjs",
+          "data": "解析已存供应商或网页草稿"
+        },
+        {
+          "function": "createImageSettingsRoutes",
+          "file": "windows/server/image-generation/routes.mjs",
+          "data": "供应商模型列表或测试图片请求"
+        }
+      ],
+      "related": [
+        "CAP-CFG-010",
+        "CAP-CFG-012"
+      ],
+      "gaps": [
+        "网页可测试草稿，助手按已有配置编号探测。"
+      ],
+      "authority": "测试生图可能产生供应商费用。"
+    },
+    {
+      "id": "CAP-CFG-014",
+      "title": "删除图片配置或申请删除",
+      "requirements": [
+        "docs/project-management/items/FEAT-015/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "设置 → 图片生成",
+          "control": "删除配置",
+          "event": "run('delete')",
+          "file": "ui-feishu/shared/features/image-generation/ImageSettings.tsx",
+          "api": "POST /api/settings/image-generation · delete"
+        }
+      ],
+      "interaction": "删除后重新读取列表。助手申请获批后再次核对修订号并执行。",
+      "mcp": [
+        {
+          "tool": "approval",
+          "action": "image_config_delete_request",
+          "params": "id、revision",
+          "file": "windows/server/external-assistant/approval-tools.mjs"
+        },
+        {
+          "tool": "approval",
+          "action": "owner_action_request",
+          "params": "ownerAction=image_config_delete，target",
+          "file": "windows/server/external-assistant/approval-tools.mjs"
+        },
+        {
+          "tool": "approval",
+          "action": "approval_list",
+          "params": "id 查询结果",
+          "file": "windows/server/external-assistant/tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "checkRemoval",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "data": "核对项目根目录、个人身份、修订号及账号凭证状态"
+        },
+        {
+          "function": "executeApproved",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "data": "已批准的图片配置删除计划"
+        },
+        {
+          "function": "mutate",
+          "file": "windows/server/image-generation/image-settings.mjs",
+          "data": "目标配置及默认项",
+          "persistence": "runtime/image-settings.json"
+        }
+      ],
+      "related": [
+        "CAP-CFG-010",
+        "CAP-CFG-012"
+      ],
+      "gaps": [],
+      "authority": "带用户编号、用户密钥或分组密钥的配置由本人删除。"
+    },
+    {
+      "id": "CAP-CFG-015",
+      "title": "查看和测试 Cloudflare 连接",
+      "requirements": [
+        "docs/project-management/items/BUG-025/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "设置 → 账号连接",
+          "control": "Cloudflare → 测试连接",
+          "event": "打开读取状态、run('test')",
+          "file": "ui-feishu/shared/features/connections/ConnectionsSettings.tsx",
+          "api": "GET /api/connections/cloudflare、POST 同路径 test"
+        }
+      ],
+      "interaction": "查看工作空间的连接状态。测试读取官方工具清单并返回工具数量。",
+      "mcp": [
+        {
+          "tool": "cfg_connection",
+          "action": "connection_status",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        },
+        {
+          "tool": "cfg_connection",
+          "action": "connection_test",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        },
+        {
+          "tool": "cfg_cloudflare",
+          "action": "cloudflare_status",
+          "params": "Negus 会话运行身份",
+          "file": "windows/server/connections/connection-tools.mjs"
+        },
+        {
+          "tool": "cfg_cloudflare",
+          "action": "cloudflare_discover",
+          "params": "Negus 会话运行身份，返回工具及输入格式",
+          "file": "windows/server/connections/connection-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "createCloudflareConnection",
+          "file": "windows/server/connections/cloudflare.mjs",
+          "data": "status 读取共享授权状态，tools 调用官方工具列表"
+        }
+      ],
+      "related": [
+        "CAP-CFG-016",
+        "CAP-CFG-017"
+      ],
+      "gaps": [
+        "会话专用工具与通用状态、测试工具并存，discover 返回清单而非数量。"
+      ]
+    },
+    {
+      "id": "CAP-CFG-016",
+      "title": "列出已连接的云资源",
+      "requirements": [
+        "docs/project-management/items/BUG-025/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [],
+      "interaction": "按资源类型读取编号、名称和时间等摘要。未连接时返回 connected=false 和空列表。",
+      "mcp": [
+        {
+          "tool": "cfg_connection",
+          "action": "cloud_resource_list",
+          "params": "kind 取 accounts、workers、d1、kv 或 r2",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        },
+        {
+          "tool": "cfg_cloudflare",
+          "action": "cloudflare_call",
+          "params": "会话运行身份，name、arguments 按已发现的只读工具填写",
+          "file": "windows/server/connections/connection-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "createCloudflareConnection",
+          "file": "windows/server/connections/cloudflare.mjs",
+          "data": "status、tools 和 call 访问同一 Cloudflare 连接"
+        }
+      ],
+      "related": [
+        "CAP-CFG-015",
+        "CAP-CFG-017"
+      ],
+      "gaps": [
+        "账号连接页没有资源列表。cloud_resource_list 限定类型并筛选字段，cloudflare_call 按官方工具格式调用。"
+      ],
+      "authority": "此项只记录查询。云资源写入需另行授权。"
+    },
+    {
+      "id": "CAP-CFG-017",
+      "title": "连接、重新授权或断开 Cloudflare",
+      "requirements": [
+        "docs/project-management/items/BUG-025/item.md",
+        "docs/project-management/items/FEAT-006/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "设置 → 账号连接",
+          "control": "Cloudflare → 连接或断开",
+          "event": "run('connect')、run('disconnect')",
+          "file": "ui-feishu/shared/features/connections/ConnectionsSettings.tsx",
+          "api": "POST /api/connections/cloudflare，回调 /integrations/cloudflare/callback"
+        }
+      ],
+      "interaction": "本人前往官方页面授权，回到 Negus 查看共享连接。断开清除本地授权。",
+      "mcp": [
+        {
+          "tool": "approval",
+          "action": "owner_action_request",
+          "params": "ownerAction=connection_connect，target；或 ownerAction=connection_disconnect，target",
+          "file": "windows/server/external-assistant/approval-tools.mjs"
+        },
+        {
+          "tool": "approval",
+          "action": "approval_list",
+          "params": "id 查询本人反馈",
+          "file": "windows/server/external-assistant/tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "createConnectionRoutes",
+          "file": "windows/server/connections/routes.mjs",
+          "data": "浏览器来源、授权回调及断开请求"
+        },
+        {
+          "function": "createCloudflareConnection",
+          "file": "windows/server/connections/cloudflare.mjs",
+          "data": "connect、callback 和 disconnect 管理工作空间授权"
+        }
+      ],
+      "related": [
+        "CAP-CFG-015",
+        "CAP-CFG-016"
+      ],
+      "gaps": [],
+      "authority": "助手仅发起本人操作请求，授权、账号选择和解除在本人界面完成。"
+    },
+    {
+      "id": "CAP-CFG-018",
+      "title": "添加、复制渠道及管理渠道凭证",
+      "requirements": [
+        "docs/project-management/items/FEAT-022/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "模型设置 → 编辑配置",
+          "control": "添加配置、复制或编辑 → API 地址、替换或清空 → 保存",
+          "event": "open、setDraft、save",
+          "file": "ui-feishu/shared/features/models/components/ChannelManager.tsx",
+          "api": "POST /api/model-channels"
+        }
+      ],
+      "interaction": "已保存的密钥只显示掩码和状态。本人可保留、替换或清空，保存才写入。",
+      "mcp": [
+        {
+          "tool": "approval",
+          "action": "owner_action_request",
+          "params": "ownerAction=channel_save，target；或 ownerAction=credentials_view，target；或 ownerAction=credentials_update，target",
+          "file": "windows/server/external-assistant/approval-tools.mjs"
+        },
+        {
+          "tool": "approval",
+          "action": "approval_list",
+          "params": "id 查询本人反馈",
+          "file": "windows/server/external-assistant/tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "save",
+          "file": "windows/server/models/cc-switch-config-service.mjs",
+          "data": "共享配置草稿、复制来源及密钥处理方式"
+        }
+      ],
+      "related": [
+        "CAP-CFG-005",
+        "CAP-CFG-007",
+        "CAP-CFG-008",
+        "CAP-CFG-019",
+        "CAP-CFG-020",
+        "CAP-CFG-021"
+      ],
+      "gaps": [
+        "credentials_view 只提交本人操作请求，渠道编辑页没有已存密钥明文回显入口。"
+      ],
+      "authority": "本人处理凭证和连接地址。请求只填公开名称或编号，删除整项见渠道删除。"
+    },
+    {
+      "id": "CAP-CFG-019",
+      "title": "用临时密钥检查浮生可用模型",
+      "requirements": [
+        "docs/project-management/items/FEAT-022/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "项目状态",
+          "control": "检查模型 → 查询模型",
+          "event": "check",
+          "file": "ui-feishu/shared/features/project-status/ModelCheckDialog.tsx",
+          "api": "POST /api/fusheng/models/check"
+        }
+      ],
+      "interaction": "本人输入后查询本次可用模型，展示排序结果，不保存本次输入。",
+      "mcp": [
+        {
+          "tool": "approval",
+          "action": "owner_action_request",
+          "params": "ownerAction=provider_model_check，target",
+          "file": "windows/server/external-assistant/approval-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "createModelChannelRoutes",
+          "file": "windows/server/models/model-channels.mjs",
+          "data": "本次查询的上游模型响应"
+        },
+        {
+          "function": "readProviderModels",
+          "file": "windows/server/models/provider-model-catalog.mjs",
+          "data": "解析返回的模型列表"
+        }
+      ],
+      "related": [
+        "CAP-CFG-005",
+        "CAP-CFG-018"
+      ],
+      "gaps": [],
+      "authority": "助手只请求本人执行。"
+    },
+    {
+      "id": "CAP-CFG-020",
+      "title": "查看用量账号配置状态和保存账号",
+      "requirements": [
+        "docs/project-management/items/FEAT-011/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "账户用量",
+          "control": "设置账户令牌或更新账户令牌 → 保存账户令牌",
+          "event": "打开读取状态、saveCredentials",
+          "file": "ui-feishu/shared/features/usage-monitor/components/UsageSummaryControl.tsx",
+          "api": "GET、POST /api/usage/fusheng/credentials"
+        }
+      ],
+      "interaction": "读取是否配置和用户编号，保存后清空输入并刷新用量。",
+      "mcp": [
+        {
+          "tool": "approval",
+          "action": "owner_action_request",
+          "params": "ownerAction=usage_credentials_set，target",
+          "file": "windows/server/external-assistant/approval-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "credentialStatus",
+          "file": "windows/server/usage-monitor/fusheng-usage-service.mjs",
+          "data": "用量账号配置状态"
+        },
+        {
+          "function": "saveCredentials",
+          "file": "windows/server/usage-monitor/fusheng-usage-service.mjs",
+          "data": "本人提交的用量账号设置"
+        }
+      ],
+      "related": [
+        "CAP-CFG-003",
+        "CAP-CFG-018"
+      ],
+      "gaps": [
+        "账号路由仅提供状态读取和保存，没有单独删除操作。"
+      ],
+      "authority": "助手只请求本人填写，查询用量不读取令牌明文。"
+    },
+    {
+      "id": "CAP-CFG-021",
+      "title": "在对话私密输入框保存凭证或取消",
+      "requirements": [
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "当前对话",
+          "control": "私密输入框 → 保存或关闭",
+          "event": "finish(false)、finish(true)",
+          "file": "ui-feishu/shared/features/conversations/components/SecretInputDialog.tsx",
+          "api": "/api/connections/secret-input?thread=…"
+        }
+      ],
+      "interaction": "请求在指定对话打开私密输入框，本人提交或关闭，普通消息不承载凭证。",
+      "mcp": [
+        {
+          "tool": "request_secret_input",
+          "params": "thread、kind（google 或 resend）、label、instruction",
+          "file": "windows/server/connections/connection-tools.mjs"
+        },
+        {
+          "tool": "approval",
+          "action": "owner_action_request",
+          "params": "ownerAction=secret_input，target",
+          "file": "windows/server/external-assistant/approval-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "secureInputRoute",
+          "file": "windows/server/connections/secret-input.mjs",
+          "data": "按线程处理私密输入请求和取消"
+        }
+      ],
+      "related": [
+        "CAP-CFG-018"
+      ],
+      "gaps": [
+        "request_secret_input 限当前运行身份绑定的线程及两种指定类型，owner_action_request 只登记本人操作请求。"
+      ],
+      "authority": "仅本人填写和提交，工具参数只描述所需内容。"
+    },
+    {
+      "id": "CAP-CFG-022",
+      "title": "查看与启停 Codex 原生技能",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/item.md#native-codex-1212",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "设置 → Codex 原生功能",
+          "control": "Codex 环境 → 功能类别 → 技能 → 刷新或切换条目开关",
+          "event": "setProvider、setSection、setRefresh、toggle",
+          "file": "ui-feishu/shared/features/native-codex/NativeCodexSettings.tsx",
+          "api": "GET /api/codex/skills?provider=…&refresh=1、POST /api/codex/skills?provider=…"
+        },
+        {
+          "page": "对话输入框",
+          "control": "输入 / 打开命令菜单 → Skills",
+          "event": "useNativeSkills",
+          "file": "ui-feishu/shared/features/conversations/components/toolOptions.ts",
+          "api": "GET /api/codex/skills?provider=…",
+          "condition": "仅展示已启用的原生技能"
+        }
+      ],
+      "interaction": "按环境查看技能名称、说明、启用状态和加载错误数。切换时校验名称与路径，写入后强制刷新并核对开关。",
+      "mcp": [
+        {
+          "tool": "cfg_codex",
+          "action": "codex_skill_list",
+          "params": "provider、refresh 可选",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        },
+        {
+          "tool": "cfg_codex",
+          "action": "codex_skill_set",
+          "params": "name（目录内唯一名称）、enabled，provider 可选",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "nativeCodexRoutes",
+          "file": "windows/server/execution/native-codex.mjs",
+          "data": "按 provider 选择客户端，调用 skills/config/write 保存技能开关"
+        },
+        {
+          "function": "skills",
+          "file": "windows/server/execution/native-codex.mjs",
+          "data": "skills/list 读取项目根目录的技能及加载错误"
+        }
+      ],
+      "related": [
+        "CAP-CFG-001",
+        "CAP-CFG-023"
+      ],
+      "gaps": [
+        "网页按名称和路径定位技能。MCP 列表省略路径，设置时按唯一名称补全路径，重名时拒绝切换。"
+      ],
+      "authority": "默认使用当前 Codex 环境，开关影响共用所选环境配置的会话。"
+    },
+    {
+      "id": "CAP-CFG-023",
+      "title": "查看与启停 Codex 原生 Beta 功能",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/item.md#native-codex-1212",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "设置 → Codex 原生功能",
+          "control": "Codex 环境 → 功能类别 → 实验功能 → 刷新或切换条目开关",
+          "event": "setProvider、setSection、setRefresh、toggle",
+          "file": "ui-feishu/shared/features/native-codex/NativeCodexSettings.tsx",
+          "api": "GET /api/codex/experiments?provider=…&refresh=1、POST /api/codex/experiments?provider=…"
+        }
+      ],
+      "interaction": "按环境查看 Beta 阶段的实验功能。切换后重载配置并读回开关，重启后仍生效。",
+      "mcp": [
+        {
+          "tool": "cfg_codex",
+          "action": "codex_experiment_list",
+          "params": "provider、refresh 可选",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        },
+        {
+          "tool": "cfg_codex",
+          "action": "codex_experiment_set",
+          "params": "name（目录内唯一名称）、enabled，provider 可选",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "nativeCodexRoutes",
+          "file": "windows/server/execution/native-codex.mjs",
+          "data": "校验 Beta 名称，通过 config/value/write 更新 features.<name> 并重载配置"
+        },
+        {
+          "function": "betaFeatures",
+          "file": "windows/server/execution/native-codex.mjs",
+          "data": "experimentalFeature/list 分页读取并筛选 stage 为 beta 的条目"
+        }
+      ],
+      "related": [
+        "CAP-CFG-001",
+        "CAP-CFG-022"
+      ],
+      "gaps": [],
+      "authority": "默认使用当前 Codex 环境，开关影响共用所选环境配置的会话。"
+    },
+    {
+      "id": "CAP-CFG-024",
+      "title": "申请云资源变更，由本人执行",
+      "requirements": [
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "设置 → 外部助手活动",
+          "control": "等待本人审批 → 批准或驳回",
+          "event": "act(review)",
+          "file": "ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx",
+          "api": "GET /api/external-assistant?waiting=…、POST /api/external-assistant",
+          "condition": "仅处理已提交的申请"
+        }
+      ],
+      "interaction": "助手提交云资源对象、版本和原因。本人在网页审批，助手用 approval_list 按申请编号查询决定。",
+      "mcp": [
+        {
+          "tool": "approval",
+          "action": "cloud_change_request",
+          "params": "target、revision、reason",
+          "file": "windows/server/external-assistant/approval-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "registerApprovals",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "data": "将 cloud_change 提案交给 requestApproval，不附执行参数"
+        },
+        {
+          "function": "request",
+          "file": "windows/server/external-assistant/approvals.mjs",
+          "data": "登记项目、发起身份、对象、版本和申请原因"
+        },
+        {
+          "function": "externalRoutes",
+          "file": "windows/server/external-assistant/routes.mjs",
+          "data": "网页读取待审批列表并提交 review 决定"
+        },
+        {
+          "function": "decide",
+          "file": "windows/server/external-assistant/approvals.mjs",
+          "data": "核对申请指纹，记录 approved 或 rejected，批准后不自动变更资源"
+        }
+      ],
+      "related": [
+        "CAP-CFG-016",
+        "CAP-SYS-015",
+        "CAP-SYS-016",
+        "CAP-SYS-017"
+      ],
+      "gaps": [
+        "网页没有发起云资源变更申请的控件，审批记录只反映本人决定。"
+      ],
+      "authority": "助手仅申请和查询。仅本人审批并亲自执行云资源变更。"
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { createOngoingDot } from './dot/ongoing.mjs';
 import { serviceEndpoint } from "../../scripts/negus-service-common.mjs";
 import { createEmployeeWorkspace } from "./employees/workspace.mjs";
 import { executionPolicy, turnExecutionPolicy } from "./execution/execution-policy.mjs";
@@ -31,8 +32,9 @@ import { createFollowUpQueueService } from "./follow-up-queue/follow-up-queue-se
 import { createContextManagementService } from "./context-management/context-management-service.mjs";
 import { createRequestHandler } from "./http/request-handler.mjs";
 import { featureUsage } from "./http/feature-usage.mjs";
+import { listenRuntimeMcp } from './external-assistant/runtime-mcp.mjs';
 import { listenLocalMcp } from './external-assistant/local.mjs';
-import { listenChatPluginMcp } from './chat-plugin-mcp.mjs';
+import { createChatPluginAttachments } from './chat-plugin-attachments.mjs';
 import { createStaticFileServer } from "./http/static-files.mjs";
 import { createWebVersionReader } from "./app-update/web-version.mjs";
 import { createArtifactService } from "./artifacts/artifact-service.mjs";
@@ -91,8 +93,7 @@ const submissions = createSubmissionStore({
 let followUpQueue;
 let agentTasks;
 const usage = featureUsage(projectRoot);
-const closeChatPluginMcp = await listenChatPluginMcp(projectRoot, media, usage)
-  .catch(error => console.warn('[chat plugin MCP]', error.code || error.message));
+const chatPluginAttachments = createChatPluginAttachments(media);
 function onTurnTerminal(event) {
   usage.finishTurn(event);
   return followUpQueue?.handleTurnTerminal(event);
@@ -269,11 +270,14 @@ contextManagement = await createContextManagementService({
     ? employeeRuntime.compactContext(threadId)
     : conversations.compactContext(threadId),
 });
+const runtimeMcpReady = Promise.withResolvers();
+const runtimeMcp = await listenRuntimeMcp(async (...args) => (await runtimeMcpReady.promise)(...args));
 agentTasks = await createBackgroundTaskService({
   stateFile: path.join(projectRoot, "runtime", "background-tasks.json"), registry: employeeRegistry,
-  conversations, modelProviders, bindings: employeeConversationStore, queue: followUpQueue, execution, broadcast: realtime.broadcast,
+  conversations, modelProviders, bindings: employeeConversationStore, queue: followUpQueue, execution, runtimeMcp, projectIdentity, broadcast: realtime.broadcast,
 });
 agentTasks = await extendEmployeeTasks(agentTasks, {
+      runtimeMcp,
       projectRoot, projectIdentity, museMessages,
       releaseDirectory: path.join(projectRoot, "runtime", "release-requests"),
       stateRoot: path.join(process.env.NEGUS_UI_STATE_ROOT || path.join(projectRoot, 'runtime', 'ui-feishu'), 'employee-tasks'),
@@ -378,7 +382,7 @@ await registerGroupRooms({ stateRoot: path.resolve(process.env.NEGUS_UI_STATE_RO
   projects: () => projectIdentity.list(), employees: () => employeeRegistry.listRuntimeProfiles(), broadcast: realtime.broadcast,
   onMessageCreated: groupHistory.onMessageCreated,
   defaultModelSettings: employeeDefaultSettings,
-  createServiceOptions: (identity, room) => ({ installationRoot: projectRoot, projectRoot: identity.root || projectRoot,
+  createServiceOptions: (identity, room) => ({ runtimeMcp, installationRoot: projectRoot, projectRoot: identity.root || projectRoot,
     projectFor: id => projectIdentity.get(id)?.root,
     // Group work is performed on the selected project, so every employee sees
     // the same repository and can review one another's changes.  The private
@@ -392,7 +396,15 @@ await registerGroupRooms({ stateRoot: path.resolve(process.env.NEGUS_UI_STATE_RO
     registerSession: appServerConversations.registerSession, providerForThread: threadId => appServerConversations.getRecordedProviderForThread(threadId),
   }),
 });
-const requestHandler = createRequestHandler({usage, museMessages, topicRecords,
+const ongoingDot = await createOngoingDot({ projectRoot, directory: employeeProjectDirectory, tasks: agentTasks, execution,
+  registry: employeeRegistry, modelProviders, artifacts, media, museMessages, roomDirectory: groupRoomDirectory,
+  readOrigin: origin => employeeRuntime.ownsThread(origin.threadId) && origin.agentId
+    ? employeeRuntime.readSession(origin.agentId, { readOnly: true, limit: 8 })
+    : conversations.findSession(origin.threadId, 'all', { readOnly: true, limit: 8 }),
+  multiAgentDirectory, workspaceToken: token, events: modelProviders.modelEvents?.events, broadcast: realtime.broadcast,
+});
+museMessages.setSupplementalReports(ongoingDot.reports);
+const requestHandler = createRequestHandler({usage, ongoingDot, museMessages, topicRecords, chatPluginAttachments,
   conversationForward, agentTasks,
   token, project, projectRoot, device, observerPort, conversations, execution, media, realtime, submissions,
   followUpQueue, contextManagement, groupRoom, roomDirectory: groupRoomDirectory, multiAgentDirectory, artifacts, webOutputs, fushengUsage, readWebVersion, serveStatic,
@@ -400,6 +412,7 @@ const requestHandler = createRequestHandler({usage, museMessages, topicRecords,
   employeeProjectDirectory, employeeGrowth,
   modelProviders, projectActivityIndex, projectStatus,
 });
+runtimeMcpReady.resolve(requestHandler.runtimeMcp);
 const server = http.createServer(requestHandler);
 const closeLocalMcp = await listenLocalMcp(projectRoot, requestHandler.localServer)
   .catch(error => console.warn('[local MCP]', error.code || error.message));
@@ -410,7 +423,9 @@ const close = async () => {
   closing = true;
   server.close();
   closeLocalMcp?.();
-  closeChatPluginMcp?.();
+  await ongoingDot.close();
+  await runtimeMcp.close();
+  chatPluginAttachments.close();
   projectStatus.close();
   museMessages.close();
   realtime.close();

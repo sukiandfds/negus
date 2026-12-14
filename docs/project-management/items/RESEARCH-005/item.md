@@ -52,3 +52,12 @@ product_base_commit: 427a708fa85f4564822caeac97c6601bd97b4745
 ## 当前证据
 
 报告包含各模块源码链接、静态事实和待执行验收矩阵。研究基线为上述 SHA 加已有工作区变更；本次不声称已部署或真实用户验收。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 已完成调研；操作记录能力对应 FEAT-026。
+- **涉及文件：** windows/server/http/feature-usage.mjs；windows/server/external-assistant/project-events.mjs；docs/negus-knowledge/research/NEGUS_SYSTEM_LOGGING_RESEARCH_2026-10-06.md。
+- **共用与差异：** —
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

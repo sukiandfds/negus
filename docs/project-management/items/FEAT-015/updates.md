@@ -85,3 +85,14 @@
 - 当前方案：Luna 5.6 负责自然语言理解，项目建立模型无关的 Capability 执行层；对话、工作台、定时任务和外部 Agent Runtime 复用同一个生图能力。
 - 未执行：没有修改产品代码，没有调用生图 API，没有增加 UI，没有启动服务或测试。
 - 证据：`docs/negus-knowledge/features/feature-records/FEAT-015-image-generation-and-automation-workbench.md`；`docs/negus-knowledge/research/IMAGE_GENERATION_CAPABILITY_AND_AUTOMATION_WORKBENCH_RESEARCH_2026-08-04.md`。
+
+- 2026-12-13 精简版 feishu-mxlwq4e6 上线。MCP image_border 生成 1040×1581 PNG，file_read 读回 34638 字节。网页保留本机画布，助手使用 Sharp。
+
+- 2026-12-13 白边助手改为调用网页 Canvas 渲染。用户要求“也不用验了改好就是了”，仅改源码。旧版 MCP 验收对应 Sharp 路径。
+
+## 2026-12-14 20:15 +08:00 · 质量审查（MCP 实测）
+
+- 状态：in_progress
+- 本次更新：2026-12-14 MCP 实测 list_image_models 返回 5 个模型（默认 gpt-image-2.5-flare）、image_config_list 返回 1 套配置（密钥已隐藏）；生成/改图需本人批准未触发。发现图片供应商 URL 与默认模型在多个文件重复硬编码。
+- 用户影响：图片模型目录与配置可读；生成需审批；硬编码导致更换供应商/默认模型需改多处。
+- 证据：work/quality-review-20261214/report.md

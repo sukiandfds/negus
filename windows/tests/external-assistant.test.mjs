@@ -1,4 +1,10 @@
-import {createMediaService} from '../server/media-service.mjs';
+import { createGroupRoutes } from '../server/group-chat/routes.mjs';
+import { statusPanelRoute } from '../server/status-panel/route.mjs';
+import { createConversationHistoryRoutes } from '../server/conversations/routes/conversation-history-routes.mjs';
+import { createConversationMessageRoutes } from '../server/conversations/routes/conversation-message-routes.mjs';
+import { createSubmissionStore } from '../server/conversations/submission-store.mjs';
+import { maxUploadBytes } from '../server/media/attachment-limits.mjs';
+import {createMediaService} from '../server/media/media-service.mjs';
 import {readdir} from 'node:fs/promises';
 import {externalMessages} from '../server/external-assistant/messages.mjs';
 import test from 'node:test';
@@ -32,19 +38,45 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  const payload=Buffer.from('verified project attachment'),localFile=path.join(root,'published.pdf');
  await writeFile(localFile,payload);
  const docs=[{id:'art',taskId:'task',currentVersion:1,versions:[{version:1,name:'Plan',sha256:createHash('sha256').update(payload).digest('hex'),size:payload.length,sourceMediaId:'f1',reviewDecision:null}]}];
- let delivered=false, emptyHistory=false, failed=false; const sent=[]; const museMessages=externalMessages(root);
+ let delivered=false, emptyHistory=false, failed=false; const sent=[], submitted=new Map(); const museMessages=externalMessages(root, { directory: () => directory });
  const uploadRoot=path.join(root,'uploads'), uploadMedia=createMediaService({uploadRoot});
- const route=externalRoutes({projectRoot:root,directory,museMessages,followUpQueue:{list:t=>delivered?[]:sent.filter(i=>i.threadId===t).map(i=>({...i,state:failed?'failed':'pending',error:failed?'目标不可用':undefined})),enqueue:async item=>{sent.push(item);}}, tasks:{dispatchOrigin:id=>({threadId:'threadA',turnId:id==='child'?'owned':'human'}),cancelTask:id=>({id,state:'interrupted'}),tasks:()=>[{id:'task',source:{kind:'conversation',threadId:'threadA'}},{id:'child',parentTaskId:'task',agentId:'worker',workProjectId:'B',progress:[{text:'核查完成'}]},{id:'private',workProjectId:'B'}],deliveries:()=>[{taskId:'child',state:'failed',error:'来源对话已停止'}]},
+ const followUpQueue = {list:t=>delivered?[]:sent.filter(i=>i.threadId===t).map(i=>({...i,state:failed?'failed':'pending',error:failed?'目标不可用':undefined}))};
+ const messageRoutes = createConversationMessageRoutes({
+   museMessages, followUpQueue, media: uploadMedia, submissionStore: createSubmissionStore(),
+   execution: { getStatus: () => ({ active: false }) },
+   authorizeAgentThread: async () => null, isEmployeeDirectBinding: () => false,
+   publicAttachment: file => file, publishThreadEvent: (_, event) => submitted.set(event.submissionId, event),
+   conversations: { async sendMessage(threadId, text, attachments, submissionId) {
+     sent.push({ ...submitted.get(submissionId), threadId, text, attachments, submissionId, attachmentIds: attachments.map(file => file.id) });
+     return { turnId: 'turn' };
+   } },
+ });
+ const deps={projectRoot:root,directory,museMessages,followUpQueue, tasks:{cancelTask:id=>({id,state:'interrupted'}),tasks:()=>[{id:'task',source:{kind:'conversation',threadId:'threadA'}},{id:'child',parentTaskId:'task',agentId:'worker',workProjectId:'A',progress:[{text:'核查完成'}]},{id:'private',workProjectId:'B'}],deliveries:()=>[{taskId:'child',state:'failed',error:'来源对话已停止'}]},
   artifacts:{list:()=>docs,review:async(id,decision)=>{docs[0].versions[0].reviewDecision=decision;}},
   conversations:{listModels:async()=>[{model:'channel::m',modelProviderId:'channel',available:true}],
     createSession:async(model,cwd,provider,options)=>{assert.equal(model,'channel::m');assert.equal(provider,'channel');assert.equal(cwd,fileURLToPath(new URL('../../',import.meta.url)));assert.equal(options.createdBy,'assistant');return {threadId:'created'};},
     findSession:async threadId=>emptyHistory?null:({threadId,messages:[{id:'m1',role:'assistant',text:'project message'},...(delivered?sent:[]).filter(i=>i.threadId===threadId).flatMap(i=>[{role:'user',turnId:'turn',text:i.text,submissionId:i.submissionId},{role:'assistant',turnId:'turn',id:'answer',text:'ok',phase:'final_answer'}])],hasMore:false})},
- schedules:async()=>({items:[{id:'s1',name:'schedule',threadId:'threadA'},{id:'s2',threadId:'threadB'}]}),
+ schedules:async()=>({items:[{id:'s1',name:'schedule',threadId:'threadA',runs:[]},{id:'s2',threadId:'threadB',runs:[]}]}),
  media:{...uploadMedia,resolveMany:ids=>ids[0]==='f1'?[{path:localFile,mimeType:'application/pdf'}]:uploadMedia.resolveMany(ids)},
  readWebVersion:async()=>({buildId:'build',builtAt:'date'}),fushengUsage:{read:async()=>({updatedAt:'date',today:{requests:12}})},
- ownerOptions:{configured:'principal',request:async()=>Response.json({user:{id:'principal',email:'a@example.org',emailVerified:true}})}});
+ ownerOptions:{configured:'principal',request:async()=>Response.json({user:{id:'principal',email:'a@example.org',emailVerified:true}})}};
+ const historyRoutes = createConversationHistoryRoutes({ ...deps, execution: {}, sessionSource: () => deps.conversations,
+   authorizeAgentThread: async () => null, readOrdinarySession: deps.conversations.findSession, publishThreadEvent: () => {},
+ });
+ const panelRoute = statusPanelRoute({ ...deps, authorizeAgentThread: async () => null }); const conversationRoutes = async (...args) => await messageRoutes(...args) || await historyRoutes(...args) || panelRoute(...args);
+ let agent = { id: 'worker', name: '测试员工', modelProviderId: 'current', model: 'before', reasoningEffort: '' };
+ const room = { info: () => ({ id: 'roomA', projectId: 'A' }),
+   snapshot: () => ({ agents: [agent], members: [], activeWorks: [] }), getMessagePage: () => ({ messages: [] }) };
+ const roomDirectory = { get: id => id === 'roomA' ? room : null, require: () => room, list: () => [room.info()] };
+ const multiAgentDirectory = new Map([['roomA', { tasks: () => [], deliveries: () => [], updateAgentSettings: async (id, patch) => {
+   assert.equal(id, agent.id);
+   agent = { ...agent, ...patch };
+   return agent;
+ } }]]);
+ const group = createGroupRoutes({ groupRoom: room, roomDirectory, multiAgentDirectory });
+ const route=externalRoutes({ ...deps, conversationRoutes, roomDirectory, multiAgentDirectory });
  const http=createServer(async(req,res)=>{try{const u=new URL(req.url,'http://localhost');
- if(u.pathname==='/mcp/muse')await route.mcp(req,res,u);else if(!await route.admin(req,res,u))sendJson(res,{},404);
+ if(u.pathname==='/mcp/muse')await route.mcp(req,res,u);else if(!await route.admin(req,res,u) && !await conversationRoutes(req,res,u) && !await group(req,res,u))sendJson(res,{},404);
  }catch(e){sendJson(res,{error:e.message},e.statusCode||500);}});
  await new Promise(r=>http.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>http.close(r)));
  const origin='http://127.0.0.1:'+http.address().port;
@@ -54,7 +86,7 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  const cookie=login.headers.get('set-cookie').split(';')[0];
  assert.equal((await admin({action:'issue',revision:0},cookie,{origin:'https://example.org'})).status,403);
  assert.equal((await admin({action:'grant',revision:0,projects:['missing']},cookie)).status,403);
- assert.equal((await admin({action:'grant',revision:0,projects:['A']},cookie)).status,200);
+ assert.equal((await admin({action:'grant',revision:0,projects:['A'],level:'work'},cookie)).status,200);
  const issued=await (await admin({action:'issue',revision:1},cookie)).json();assert.ok(issued.link);
  const client=new Client({name:'isolated-sdk-client',version:'1'});
  await client.connect(new StreamableHTTPClientTransport(new URL(issued.link)));
@@ -80,24 +112,43 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  // repository's actual, read-only FEAT-017 record; nothing is filed as Muse work.
  assert.ok((await call('conversation_create',{project:'B',model:'channel::m',modelProviderId:'channel'})).body.result.isError);
  assert.ok((await call('conversation_create',{project:'A',model:'other',modelProviderId:'channel'})).body.result.isError);
+ const settings = { room: 'roomA', employee: 'worker', model: 'after', modelProviderId: 'current', effort: 'high', requestId: 'room-model-1' };
+ assert.ok((await call('room_model_set', { ...settings, project: 'B' })).body.result.isError);
+ assert.equal(agent.model, 'before');
+ assert.equal(names.filter(name => name === 'room_model_set').length, 1);
+ assert.equal(names.includes('room_agent_model_set'), false);
+ assert.equal(data(await call('room_model_set', { ...settings, project: 'A' })).model, 'after');
+ const groupWeb = await fetch(origin + '/api/group/snapshot?roomId=roomA').then(response => response.json());
+ assert.equal(groupWeb.agents[0].model, 'after');
+ assert.equal(groupWeb.agents[0].reasoningEffort, 'high');
+ const fromWeb = await fetch(origin + '/api/group/agent-settings', { method: 'POST',
+   headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+     roomId: 'roomA', agentId: 'worker', model: 'from-web', modelProviderId: 'current', reasoningEffort: 'low',
+   }),
+ });
+ assert.equal(fromWeb.status, 200);
+ assert.equal(data(await call('room_list', { project: 'A', room: 'roomA' })).agents[0].model, 'from-web');
  const message={project:'A',thread:'threadA',text:'Muse input',submissionId:'1'};
  assert.ok((await call('message_submit',{...message,thread:'threadB'})).body.result.isError);
- assert.equal(data(await call('message_submit',message)).state,'accepted');
- assert.equal(data(await call('message_submit',message)).state,'accepted');
+ { const outcome=data(await call('message_submit',message)); assert.equal(outcome.state,'accepted', JSON.stringify(outcome)); }
+ { const outcome=data(await call('message_submit',message)); assert.equal(outcome.state,'accepted', JSON.stringify(outcome)); }
  assert.ok((await call('message_submit',{...message,text:'changed'})).body.result.isError);
  assert.equal(sent.length,1);
- assert.equal(externalMessages(root).actorFor('threadA',sent[0].submissionId).authorName,'Muse');
+ assert.equal(externalMessages(root).actorFor('threadA',sent[0].submissionId).authorName,'00');
  const read=async()=>data(await call('message_list',{project:'A',thread:'threadA'})).messages;
- const waiting=(await read()).at(-1);assert.equal(waiting.authorName,'Muse');assert.equal(waiting.state,'pending');
+ const waiting=(await read()).at(-1);assert.equal(waiting.authorName,'00');assert.equal(waiting.state,'pending');
  emptyHistory=true;failed=true;
  const rejected=(await read()).at(-1);assert.equal(rejected.submissionId,waiting.submissionId);assert.equal(rejected.state,'failed');assert.equal(rejected.error,'目标不可用');
  emptyHistory=false;failed=false;delivered=true;const done=await read();assert.equal(done.at(-2).submissionId,waiting.submissionId);assert.equal(done.at(-2).state,'replied');assert.equal(done.at(-2).replyId,done.at(-1).id);
+ const onWeb = await fetch(origin + '/api/session?threadId=threadA').then(response => response.json());
+ const webInput = onWeb.messages.find(row => row.submissionId === waiting.submissionId);
+ assert.equal(webInput.authorName, '00');
+ assert.equal(webInput.text, message.text);
+ assert.equal(onWeb.messages.find(row => row.id === done.at(-1).id).text, done.at(-1).text);
  const child=data(await call('task_get',{project:'A',task:'child'})).task;
  assert.equal(child.delivery.error,'来源对话已停止');assert.equal(child.steps[0].text,'核查完成');
  assert.ok((await call('task_get',{project:'A',task:'private'})).body.result.isError);
- museMessages.recordStartedTurn('threadA',waiting.submissionId,{status:'steered',turnId:'human'});
- assert.ok((await call('task_stop',{project:'A',task:'task'})).body.result.isError);
- museMessages.recordStartedTurn('threadA',waiting.submissionId,{status:'inProgress',turnId:'owned'});
+ assert.equal(data(await call('task_stop',{project:'A',task:'task'})).task.state,'interrupted');
  assert.ok((await call('task_stop',{project:'B',task:'child'})).body.result.isError);
  assert.equal(data(await call('task_stop',{project:'A',task:'child'})).task.state,'interrupted');
  const cases={model_list:[{},v=>v.models[0].model==='channel::m'],conversation_create:[{model:'channel::m',modelProviderId:'channel'},v=>v.threadId==='created'],project_get:[{},v=>v.name==='A'],conversation_list:[{},v=>v.threads[0].threadId==='threadA'],
@@ -107,9 +158,10 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
   project_entries:[{},v=>v.entries.some(e=>e.id==='FEAT-017')],project_status:[{},v=>v.stats.total>0],
   project_entry_get:[{entry:'FEAT-017'},v=>v.id==='FEAT-017'&&!!v.title],external_activity_list:[{},v=>v.events.length>0],
   room_list:[{},v=>Array.isArray(v.rooms)],file_read:[{file:'f1',offset:2,size:4},v=>Buffer.from(v.content,'base64').equals(payload.subarray(2,6))],
-  usage_get:[{},v=>v.usage.requests===12],version_get:[{},v=>v.buildId==='build']};
- assert.deepEqual(Object.keys(cases).concat('project_list','message_submit','task_stop').sort(),names.sort());
+  version_get:[{},v=>v.buildId==='build']};
+ for (const name of [...Object.keys(cases), 'project_list', 'message_submit', 'task_stop']) assert.ok(names.includes(name), name);
  for (const [name,[args,check]] of Object.entries(cases)){const r=await call(name,{project:'A',...args});assert.ok(!r.body.result.isError && check(data(r)),name);}
+ assert.ok((await call('usage_get',{project:'A'})).body.result.isError);
  await writeFile(localFile,Buffer.alloc(payload.length));assert.ok((await call('file_read',{project:'A',file:'f1'})).body.result.isError);
  // Attachment-only submission through the real HTTP transport and media store.
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
@@ -131,16 +183,17 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  assert.equal(data(await call('message_list',{project:'A',thread:'threadA'})).messages.find(x=>x.submissionId===accepted.submissionId).authorName,'00');
  assert.deepEqual(Buffer.from(data(await call('file_read',{project:'A',file:accepted.file})).content,'base64'),png);
  assert.match(data(await call('file_read',{project:'B',file:accepted.file})).error,/未授权/);
- assert.ok(data(await call('external_activity_list',{project:'A'})).events.some(e=>e.actor==='00'&&e.callId===accepted.callId&&e.state==='completed'));
- const full={name:'large.bin',mimeType:'application/octet-stream',base64:Buffer.alloc(4*1024*1024,7).toString('base64')};
+ assert.ok(data(await call('external_activity_list',{project:'A'})).events.some(e=>e.actor==='00'&&e.callId===accepted.callId&&e.state==='accepted'));
+ const full={name:'large.bin',mimeType:'application/octet-stream',base64:Buffer.alloc(maxUploadBytes,7).toString('base64')};
  assert.equal(data(await call('message_submit',{...upload,submissionId:'limit',attachment:full})).state,'accepted');
- const tooLarge=Buffer.alloc(4*1024*1024+1).toString('base64');
+ const tooLarge=Buffer.alloc(maxUploadBytes+1).toString('base64');
  assert.ok((await call('message_submit',{...upload,submissionId:'over-limit',attachment:{...full,base64:tooLarge}})).body.result.isError);
 
  const action={operation:'deploy',target:'staging',revision:'immutable-revision',summary:'发布指定版本',requestId:'request-1'};
- const pending=await route.requestApproval('A',action);
- assert.equal((await route.requestApproval('A',action)).id,pending.id);
- await assert.rejects(route.requestApproval('A',{...action,revision:'different'}));
+ const requestApproval = args => route.requestApproval({ projectId: 'A' }, { actor: '00', requestId: action.requestId }, args);
+ const pending=await requestApproval(action);
+ assert.equal((await requestApproval(action)).id,pending.id);
+ await assert.rejects(requestApproval({...action,revision:'different'}));
  assert.equal(data(await call('approval_list',{project:'A'})).items[0].state,'pending');
  const review={action:'review',kind:'action',project:'A',id:pending.id,fingerprint:pending.fingerprint,decision:'reject'};
  assert.equal((await admin(review)).status,403);

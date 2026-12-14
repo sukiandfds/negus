@@ -11,7 +11,7 @@
 | `windows/scripts/remote-room-demo.mjs` | 远程入口的配置、依赖组装和启动 |
 | `windows/scripts/summary-*.mjs` | 执行摘要/状态观察辅助程序 |
 | `macos/` | macOS 皮肤、菜单栏、客户端交付和平台脚本 |
-| `windows/assets/`、`macos/assets/` | 平台资源，不进入业务模块 |
+| Dream Skin | Windows 和 macOS 旧版换肤资产已删除，不再随仓库提供。主题样例保留在 `macos/presets/` |
 
 ## 边界
 

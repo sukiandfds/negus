@@ -5,7 +5,7 @@ import { finalModelError } from '../models/model-execution-records.mjs';
 
 const active = task => ['starting', 'running'].includes(task.state);
 
-export async function createBackgroundTaskService({ stateFile, registry, modelProviders, queue, execution, broadcast = () => {} }) {
+export async function createBackgroundTaskService({ stateFile, registry, modelProviders, queue, execution, runtimeMcp, projectIdentity, broadcast = () => {} }) {
   // The kernel owns all new dispatch. Preserve existing threads and their receipts.
   const { tasks = [] } = await readJsonFile(stateFile, {}) || {};
   if (!Array.isArray(tasks)) throw new Error('后台任务记录格式错误');
@@ -39,8 +39,16 @@ export async function createBackgroundTaskService({ stateFile, registry, modelPr
   const runtimeOptions = thread => {
     const task = find(thread.id);
     if (!task) return null;
+    const config = runtimeMcp?.config('legacy-background:' + thread.id, () => {
+      const current = find(thread.id);
+      if (!current || current.id !== task.id) return;
+      const employee = registry.require(current.employeeId);
+      const project = projectIdentity?.getForEmployee?.(employee.id)?.projectId;
+      return { actor: employee.name, nativeTools: true, taskId: current.id, threadIds: [thread.id], projects: project ? [project] : [] };
+    });
     return {
-      resume: { ...executionPolicy, developerInstructions: conversationPrompt(workerInstructions) },
+      reloadToolsWhenIdle: Boolean(config),
+      resume: { ...executionPolicy, developerInstructions: conversationPrompt(workerInstructions), ...(config && { config }) },
       turn: { cwd: registry.require(task.employeeId).projectRoot, ...turnExecutionPolicy,
         developerInstructions: conversationPrompt(workerInstructions),
         ...(task.reasoningEffort ? { effort: task.reasoningEffort } : {}) },

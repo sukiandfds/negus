@@ -238,3 +238,12 @@ updated_by_id: 产品分析
 2026-11-27 用户原话：“可以吧。你改着先。架构不变，精简内容”。保留共用提示、岗位及画像的加载入口和顺序。新功能用十一项样板，已有功能只更新变化项，答疑不填表。
 
 2026-11-27 澄清：“加回这一段”。精简共用提示词时保留原有禁止甩锅、免责的完整首行。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 核实需求表、topic/profile 相关 MCP 工具与现有路径；本轮按用户要求更新现状与涉及文件，未改动原话。
+- **涉及文件：** docs/project-management/；AGENTS.md；AI_ASSISTANT_WORK_RULES.md；windows/server/status-panel/{topics,topic-projection}.mjs；windows/server/settings/profile-service.mjs；windows/server/external-assistant/workspace-tools.mjs；windows/server/tasks/model-policy.mjs；windows/server/negus-system-prompt.mjs。
+- **共用与差异：** 话题/画像候选通过通用 MCP 与网页共用服务。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

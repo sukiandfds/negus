@@ -122,7 +122,11 @@ export const createProjectActivityIndex = ({
       ? projectDirectory.get(requestedId)
       : projectDirectory.list?.().find((entry) => requestedRoot && sameRoot(entry?.root, requestedRoot));
     if (!identity) throw statusError("Project does not exist.", 404);
-    if (identity.kind === "employee") throw statusError("Employee project activity is not part of the project review index.", 409);
+    if (identity.kind === "employee") {
+      const error = statusError("员工项目不纳入项目日历和审阅索引，请选择普通项目查询活动。", 409);
+      error.publicWorkError = true;
+      throw error;
+    }
     return identity;
   };
 

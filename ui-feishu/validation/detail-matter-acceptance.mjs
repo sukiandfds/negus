@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
-const out=fileURLToPath(new URL('../../output/morandi-review/acceptance/',import.meta.url));
+const out=process.env.MATTER_OUTPUT || fileURLToPath(new URL('../../output/morandi-review/acceptance/',import.meta.url));
 const title='话题展开后保留图标、长标题和摘要的原来位置';
 const req='docs/project-management/items/FEAT-001/对话详情.md#detail-expanded';
 export function matterRecords(now){
@@ -12,6 +12,9 @@ export function matterRecords(now){
     {kind:'commit',text:'保存布局调整',ref:'8ae05c1',at:at(0,10,34)},
     {kind:'change',text:'保留话题图标',ref:'ui-feishu/src/features/status-panel/StatusPanel.tsx',at:at(0,10,27)}],
     history:[{title:'窄屏标题和时间对齐',stage:'验证中',at:at(-1,17,35),requirement:req,summary:'标题已对齐，等待视觉验收。'}]},
+    ...['独审通过待上线','独审通过，待上线'].map((stage,i)=>({
+      id:'waiting-'+i, title:'发布事项'+i, stage, at:at(0,9,i), summary:'独审通过，等待发布。'
+    })),
     {id:'cache',title:'返回时保留详情',stage:'开发中',at:at(-1,15,20),summary:'本地缓存已接入，待验证再次打开时的显示。',requirement:req.split('#')[0]}];
 }
 export function matterSection(q,now){
@@ -35,6 +38,9 @@ export async function checkMatter(page,panel,label){
     for(const icon of icons){assert.equal(icon.width,icon.height);assert.deepEqual(icon.offset,[0,0]);assert.equal(icon.ink,'rgb(255, 255, 255)');}
     measurements[name]=icons;await panel.screenshot({path:out+label+'-'+name+'.png'});};
   await head.waitFor();
+  const pending = panel.locator('.sp-topic-title').filter({hasText:'发布事项'}).locator('.sp-tag');
+  assert.deepEqual(await pending.allTextContents(), ['待上线','待上线']);
+  assert.ok(await pending.evaluateAll(tags => tags.every(tag => tag.clientHeight <= 22 && tag.scrollWidth <= tag.clientWidth)));
   const measure=()=>head.evaluate(e=>Object.fromEntries(['i','strong','.sp-tag','time','small'].map(sel=>{
     const n=e.querySelector(sel),b=n.getBoundingClientRect();return [sel,[b.left,b.right,getComputedStyle(n).color]];
   })));

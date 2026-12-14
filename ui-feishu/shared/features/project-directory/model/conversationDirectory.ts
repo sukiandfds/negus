@@ -1,4 +1,4 @@
-import { byLatest, conversationKey } from '../../../../../windows/server/project-directory/conversation-order.mjs';
+import { byLatest, conversationKey, mainMessageTime } from '../../../../../windows/server/project-directory/conversation-order.mjs';
 import { newerExecution, terminalExecution } from '../../conversations/state/conversationStore';
 import { idleStatus } from '../../execution/hooks/useCodexExecution';
 import { conversationStatus } from './presentation';
@@ -8,6 +8,9 @@ import type { ConversationStore, ThreadSnapshot } from '../../conversations/stat
 import type { Conversation, ConversationState, DirectoryState } from './workspaceTypes';
 
 type Entry = DirectoryConversation & { role?: string; targetProjectId?: string | null };
+declare module '../../../../../windows/server/project-directory/conversation-order.mjs' {
+  export function mainMessageTime(entry: DirectoryConversation, session?: ConversationState['sessions'][number]): string | null;
+}
 export { byLatest, conversationKey };
 export const uniqueConversations = (items: Conversation[]) => [...new Map(items.map(item => [conversationKey(item), item])).values()].sort(byLatest);
 export const snapshotStatusByThread = (store: Pick<ConversationStore, 'committed' | 'live' | 'get'>,
@@ -85,7 +88,8 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
       creatorName: entry.creatorName || session?.creatorName,
       nativeSubagent: entry.nativeSubagent || session?.nativeSubagent,
       projectId: entry.targetProjectId || project.projectId || project.id,
-      time: activityTime(entry.threadId || '', directoryIsNewer ? directoryTime : sessionTime || entry.lastActivityAt || entry.updatedAt),
+      time: entry.main && project.employeeId ? mainMessageTime(entry, session)
+        : activityTime(entry.threadId || '', directoryIsNewer ? directoryTime : sessionTime || entry.lastActivityAt || entry.updatedAt),
       active: Boolean(status?.active), label: conversationStatus(status, directory.contextByThread[entry.threadId || '']),
       preview: formatBodyPreview(directoryIsNewer && entry.cachedPreview || session?.cachedPreview || entry.cachedPreview, employeesById,
         entry.nativeSubagent || session?.nativeSubagent ? undefined : project.employeeId, entry.main), session,
@@ -120,12 +124,11 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
           : mainActive ? '正在主对话工作'
             : groupRows.some(row => row.active) ? '正在群聊工作'
               : activeWork.length ? '正在处理后台任务' : '',
-        time: (Date.parse(project.lastActivityAt || '') || 0) > (Date.parse(main.time || '') || 0) ? project.lastActivityAt : main.time,
         children: uniqueConversations(workRows),
       };
       employees.push(employee);
       const employeeRows = rows.map(row => row.main
-        ? { ...row, label: employee.label, time: employee.time }
+        ? { ...row, label: employee.label }
         : row);
       all.push(...employeeRows);
       if (!employeeRows.some(row => conversationKey(row) === conversationKey(main)) && main.threadId) all.push(main);

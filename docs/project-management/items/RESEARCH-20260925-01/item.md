@@ -47,3 +47,12 @@ FEAT-002、FEAT-017、FEAT-023。
 ## 当前证据
 
 公开 GitHub 资料与 HN 讨论可读取；官方站点超时。源码静态核对与本机首页 HEAD 200 不等于浏览器或供应商验收。分支、SHA、既有改动和来源限制详见正文。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 已完成调研；无 MCP 操作。
+- **涉及文件：** docs/negus-knowledge/research/GROK_BOT_AGENT_MANAGEMENT_RESEARCH_2026-09-25.md。
+- **共用与差异：** —
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

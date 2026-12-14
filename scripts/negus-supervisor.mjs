@@ -75,7 +75,7 @@ export const initializeManagedRelease = async () => {
   await publishBuild(path.join(active.directory, "ui-feishu/dist"), (await config()).webRoot);
   await writeJson(releaseStateFile, { active, previous: null, at: new Date().toISOString() });
 };
-export const runReleaseJob = async (job, { beforeStop, progress, deferBusy } = {}) => {
+export const runReleaseJob = async (job, { beforeStop, progress } = {}) => {
   const cfg = await config();
   if ((cfg.state?.pid || null) !== job.expectedPid) throw new Error("Backend PID changed after scheduling; restart cancelled.");
   await verifyRelease(job.candidate);
@@ -90,11 +90,11 @@ export const runReleaseJob = async (job, { beforeStop, progress, deferBusy } = {
     await writeJson(jobFile, job);
     await progress?.(change);
   };
-  await record({ phase: job.handoff ? "handoff" : "waiting-idle" });
+  await record({ phase: job.handoff ? "handoff" : "checking-handoff" });
   const result = await restartWithRecovery({
     candidate: job.candidate, fallback: job.fallback,
-    stop: () => stopWhenIdle(cfg, { releaseId: deferBusy ? job.id : null, handoff: job.handoff,
-      beforeStop, deferBusy, onStopping: () => record({ phase: "stopping" }) }),
+    stop: () => stopWhenIdle(cfg, { releaseId: job.id, handoff: job.handoff,
+      beforeStop, onStopping: () => record({ phase: "stopping" }) }),
     resume: id => resumeReleaseTasks(cfg, id),
     cleanFailed: () => stopOwnedBackend(cfg),
     publish: (release) => publishBuild(path.join(release.directory, "ui-feishu/dist"), cfg.webRoot),
@@ -139,6 +139,8 @@ export const main = async (args = process.argv.slice(2)) => {
     console.log(JSON.stringify(await prepare(at >= 0 ? args[at + 1] : undefined)));
     return;
   }
+  if (action === "restart" && args.includes("--when-idle"))
+    throw new Error("已移除 restart --when-idle。自动发布用 negus-release-request.mjs 登记；明确重启用 restart。");
   if (action === "restart") return withLock("negus-restart-schedule", async () => {
     const existing = await readJson(jobFile);
     if (existing && !["completed", "failed"].includes(existing.phase) && alive(existing.workerPid)) throw new Error("A restart worker is already running.");
@@ -156,7 +158,7 @@ export const main = async (args = process.argv.slice(2)) => {
     await verifyRelease(prepared.fallback);
     const cfg = await config();
     const job = { ...prepared, id: Date.now() + "-" + process.pid, expectedPid: cfg.state?.pid || null,
-      handoff: !args.includes("--when-idle"), phase: "scheduled", scheduledAt: new Date().toISOString() };
+      handoff: true, phase: "scheduled", scheduledAt: new Date().toISOString() };
     await writeJson(jobFile, job);
     // The worker itself runs from the candidate snapshot, so edits to working
     // source after handoff cannot remove its recovery implementation.

@@ -14,7 +14,7 @@ const fail = (message, statusCode = 409) => Object.assign(new Error(message), { 
  * execute/observe return only when a native turn is terminal; checkpoint persists native IDs.
  * deliver MUST deduplicate by delivery.id. Startup never replays an ambiguous native start.
  */
-export async function createTaskKernel({ stateFile, runtime, deliver, prepareTask, validate = () => {},
+export async function createTaskKernel({ stateFile, runtime, deliver, prepareTask, deferStart = false, validate = () => {},
   broadcast = () => {}, log = () => {}, recoverDelivery = () => false, now = () => new Date().toISOString(), recoveryIntervalMs = 15000 }) {
   let state = await readJsonFile(stateFile, { version: 1, tasks: [], deliveries: [] });
   if (state.version !== 1 || !Array.isArray(state.tasks) || !Array.isArray(state.deliveries)) throw new Error('任务记录格式错误');
@@ -185,7 +185,10 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
           if (!parent || parent.cancelRequested || parent.state === 'interrupted')
             return complete(id, { status: 'interrupted', error: '来源任务已停止' });
         }
-        if (task.cancelRequested) controller.abort();
+        if (task.cancelRequested) {
+          if (!recovering) return complete(id, { status: 'interrupted' });
+          controller.abort();
+        }
         const controls = {
           signal: controller.signal,
           checkpoint: patch => checkpoint(id, patch),
@@ -239,7 +242,8 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
         item.state = 'delivered'; item.receipt = receipt ?? null; item.error = '';
         // Result continuation is committed with delivery acknowledgment, with no parent/child lock held.
         const sourceStopped = data.tasks.find(candidate => candidate.id === task.parentTaskId)?.cancelRequested;
-        if (task.replyTo && !task.suppressContinuation && !sourceStopped) {
+        const current = requireTask(data, task.id);
+        if (task.replyTo && !current.cancelRequested && !current.suppressContinuation && !sourceStopped) {
           const key = `continuation:${task.id}`;
           if (!data.tasks.some(candidate => candidate.requestKey === key)) {
             data.tasks.push(newTask({ ...task.replyTo, parentTaskId: task.parentTaskId, resultOf: task.id,
@@ -352,11 +356,11 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
     delete target.requestId;
     return enqueue(target);
   }
-  const cancel = async (id, { suppressContinuation = false, nativeAlreadyInterrupted = false } = {}) => {
+  const cancel = async (id, { suppressContinuation = false, skipNativeInterrupt = false } = {}) => {
     const task = await mutate(data => {
       const task = requireTask(data, id);
       if (terminalStates.has(task.state)) {
-        if (nativeAlreadyInterrupted) task.cancelRequested = true;
+        if (skipNativeInterrupt) task.cancelRequested = true;
         return task;
       }
       if (suppressContinuation) task.suppressContinuation = true;
@@ -367,7 +371,7 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
       } else if (task.state !== 'needs-reconciliation') task.state = 'stopping';
       return task;
     });
-    if (!nativeAlreadyInterrupted) {
+    if (!skipNativeInterrupt) {
       running.get(id)?.controller.abort();
       if (!terminalStates.has(task.state)) await runtime.cancel?.(task);
     }
@@ -393,8 +397,8 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
     hold = '';
     schedule();
   }
-  async function pauseRelease(job) {
-    if (!job || hold || releaseBlocked()) throw fail('有任务正在启动、停止或核对');
+  async function pauseRelease(job, { handoff = false } = {}) {
+    if (!job || hold || (!handoff && releaseBlocked())) throw fail('有任务正在启动、停止或核对');
     hold = job;
     try {
       await mutate(data => { data.releaseHold = job; });
@@ -409,15 +413,19 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
             progressCount: current.progress?.length || 0, ...snapshot };
         }));
         await entry.promise;
-        if (find(task.id)?.resume?.verificationPending) throw fail('暂停时新增的外部操作结果待核对，发布已延后');
+        if (!handoff && find(task.id)?.resume?.verificationPending) throw fail('暂停时新增的外部操作结果待核对，发布已延后');
       }
       await writer.drain();
-      if (hold !== job || running.size || releaseBlocked()) throw fail('后台任务暂停未获确认');
+      if (hold !== job || (!handoff && (running.size || releaseBlocked()))) throw fail('后台任务暂停未获确认');
     } catch (error) {
       if (hold === job) await resumeRelease(job);
       throw error;
     }
   }
+  // Recovery may interrupt active tasks or backfill missing threads. Only prune original terminal rows.
+  const candidates = deferStart ? state.tasks.filter(task => terminalStates.has(task.state)
+    && task.kind !== 'external' && typeof task.runtime?.threadId === 'string' && task.runtime.threadId.trim())
+    .map(task => [task.id, task.runtime.threadId]) : [];
   await mutate(data => recoverTasks(data, Date.parse(now()), recoverDelivery));
   // Backfill each old assignment once, without scheduling another provider request.
   if (prepareTask) for (const task of state.tasks) {
@@ -443,18 +451,32 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
       schedule();
     } finally { verifying.delete(task.id); }
   };
-  const recoveryTimer = setInterval(() => {
+  const recover = () => {
     for (const task of state.tasks) if (task.state === 'paused' && task.resume?.verificationPending)
       void verifyPaused(task).catch(() => emit({ event: 'task_reconciliation_required', taskId: task.id }));
     if (closed || !state.tasks.some(task => task.state === 'needs-reconciliation')) return;
     void mutate(data => {
       data.tasks.forEach(reconcileState);
     }).then(schedule).catch(error => emit({ event: 'task_recovery_failed', code: error.code || 'unknown' }));
-  }, recoveryIntervalMs);
-  recoveryTimer.unref?.();
-  schedule();
+  };
+  let recoveryTimer;
+  const start = async threadIds => {
+    if (recoveryTimer || closed) return;
+    if (threadIds) {
+      const removed = new Set(candidates.filter(([, threadId]) => !threadIds.has(threadId)).map(([id]) => id));
+      if (removed.size) await mutate(data => {
+        data.tasks = data.tasks.filter(task => !removed.has(task.id));
+        data.deliveries = data.deliveries.filter(item => !removed.has(item.taskId));
+      });
+    }
+    candidates.length = 0;
+    recoveryTimer = setInterval(recover, recoveryIntervalMs);
+    recoveryTimer.unref?.();
+    schedule();
+  };
+  if (!deferStart) await start();
   return {
-    releaseHold: () => hold, releaseBlocked, pauseRelease, resumeRelease,
+    start, releaseHold: () => hold, releaseBlocked, pauseRelease, resumeRelease,
     releaseTurns: () => copy(state.tasks.filter(eligible).map(task => task.runtime)),
     enqueue, delegate, waitForStart, recordInput, recordProgress, acceptInput, cancelInput, linkInput, attributeFollowup, cancel,
     onTaskCommit: notify => {commitListeners.add(notify);return ()=>commitListeners.delete(notify);},

@@ -40,12 +40,18 @@ export async function serviceEndpoint() {
 
 export const config = async () => {
   const { state, port } = await serviceEndpoint();
+  const rawObserverPort = process.env.NEGUS_OBSERVER_PORT ?? "9350";
+  const observerPort = Number(rawObserverPort);
+  if (!/^\d+$/u.test(rawObserverPort) || observerPort < 1024 || observerPort > 65535) {
+    throw new Error("Invalid observer port. Set NEGUS_OBSERVER_PORT to an integer from 1024 to 65535.");
+  }
+  const project = process.env.NEGUS_PROJECT?.trim() || "negus";
   const saved = await fs.readFile(path.join(runtime, "access-token"), "utf8").catch((e) => {
     if (e.code === "ENOENT") return ""; throw e;
   });
   const token = (process.env.NEGUS_TOKEN || saved).trim();
   if (!token || /[\r\n]/u.test(token)) throw new Error("Missing valid runtime/access-token; refusing demo-token fallback.");
-  return { port, token, state, webRoot: state?.webRoot || path.join(root, "ui-feishu", "dist"),
+  return { port, observerPort, project, token, state, webRoot: state?.webRoot || path.join(root, "ui-feishu", "dist"),
     deviceName: state?.deviceName || process.env.NEGUS_DEVICE_NAME || (await import("node:os")).hostname() };
 };
 export const http = async (cfg, pathname, { method = "GET", key = "", origin, timeout = 5000 } = {}) => {

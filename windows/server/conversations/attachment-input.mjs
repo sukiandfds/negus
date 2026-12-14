@@ -1,4 +1,4 @@
-import { chatPluginAttachment } from '../chat-plugin-mcp.mjs';
+import { chatPluginAttachment } from '../chat-plugin-attachments.mjs';
 
 export const inputFromAttachments = async (text, attachments = [], { pluginActor } = {}) => {
   const files = attachments.filter((attachment) =>

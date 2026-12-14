@@ -8,6 +8,22 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { conversationSourceRevision } from "./conversation-version-store.mjs";
 
+async function hasLocalHistory(route) {
+  const files = (route.historySegments || []).map(segment => segment.path);
+  files.push(route.resumeInfo?.path);
+  for (const file of files) {
+    if (!file) continue;
+    try {
+      const stat = await fs.stat(file);
+      if (stat.isFile() && stat.size > 0) return true;
+    } catch (error) {
+      // Temporary read failures do not establish deletion.
+      if (error.code !== "ENOENT" && error.code !== "ENOTDIR") return true;
+    }
+  }
+  return false;
+}
+
 // Local history and the already-loaded stores are sufficient for reads.
 export function createProviderHistory({
   index, stateFile, historyFor, readyStores, providers, providerForThread, decorate,
@@ -224,7 +240,10 @@ export function createProviderHistory({
   history.listSessions = async (...args) => {
     await routesLoaded;
     const discovered = new Map();
-    const ids = [...new Set(["current", ...Object.values(routes).map((route) => route.providerId)])];
+    // Registrations made during the query are outside its coverage.
+    const snapshot = new Map(Object.entries(routes));
+    const ids = new Set(["current", ...Array.from(snapshot.keys(), owner)]);
+    const listedProviders = new Set();
     const childConflicts = new Set();
     const parentOwners = new Map();
     const parentOwnerFor = async id => {
@@ -242,7 +261,8 @@ export function createProviderHistory({
     for (const providerId of ids) {
       let listed;
       try {
-        listed = await providerSessions(await historyFor(providerId),args);
+        listed = await providerSessions(await historyFor(providerId), args);
+        listedProviders.add(providerId);
       } catch (error) {
         console.warn(`[conversation-list] Using saved summaries for ${providerId}: ${error.message}`);
         continue;
@@ -271,10 +291,21 @@ export function createProviderHistory({
       .map(decorate));
     const result = visible.flat();
     const known = new Set(result.map((session) => session.threadId));
+    const missing = new Map();
+    const inScope = session => session && !known.has(session.threadId)
+      && Boolean(session.archived) === Boolean(args[1])
+      && (!args[0] || args[0] === "all" || session.source === args[0]);
+    for (const [id, route] of snapshot) {
+      if (!inScope(route.summary) || !listedProviders.has(owner(id))) continue;
+      if (!await hasLocalHistory(route)) missing.set(id, route);
+    }
+    // Archiving can change a summary in place while file checks are pending.
+    for (const [id, route] of missing) {
+      if (!inScope(route.summary) || !listedProviders.has(owner(id))) missing.delete(id);
+    }
+    await index.removeMissingRoutes(missing);
     for (const route of Object.values(routes)) {
-      const session = route.summary;
-      if (session && !known.has(session.threadId) && Boolean(session.archived) === Boolean(args[1])
-        && (!args[0] || args[0] === "all" || session.source === args[0])) result.push(decorate(session));
+      if (inScope(route.summary)) result.push(decorate(route.summary));
     }
     const volumes = new Map();
     await Promise.all(result.map(async (session) => {

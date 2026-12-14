@@ -242,3 +242,12 @@ related: [FEAT-001, FEAT-002]
 - **最后代码更新日期：** 本项仅登记。
 - **助手检查代码评价（2026-12-12）：** 已定位现有工具，待评估对话集成和样本质量。
 - **用户体验评价（2026-12-12）：** 用户要求列入后续开发，具体体验待讨论。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 本机 MCP 实测 message_submit 附件（quality-review.txt）→ file_read 返回原文一致 → message_get 的 blocks 含 type=file → message_file_get 导出成功。前端图片/文件/Mermaid 渲染未在浏览器验证。
+- **涉及文件：** windows/server/media/{media-service,cos-attachments,attachment-content-service}.mjs；windows/server/conversations/{content-blocks,content-preview,attachment-input}.mjs；windows/server/external-assistant/{file-tools,history-tools}.mjs；ui-feishu/shared/features/attachments/*；ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx；ui-feishu/shared/components/MermaidBlock.tsx。
+- **共用与差异：** MCP file_upload/message_submit 调 media-service 与 conversations/routes；附件展示共用同一 content-blocks 数据。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

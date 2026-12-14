@@ -8,3 +8,10 @@
 - TypeScript、Vite及候选快照隔离API/页面/版本检查通过；最终候选 `1794318966433-94591791`，回退 `1794315428906-b7c015d6`。部署结果以同次重启任务和运行状态为准。用户首次在设置中完成官方授权后，再使用“测试连接”和对话查询验收实际账号权限。
 
 发布结果：受控任务 `1794319038852-39586` 一次启动成功，运行快照 `1794318966433-94591791`，前后端均 healthy。使用独立 Chrome 浏览器通过真实公网访问账号连接页：页面HTTP200、账号连接标题及按钮可见、已认证连接API HTTP200，状态为未连接。截图 `work/cloudflare-connection/settings-public.png`。等待用户在官方页面自行完成首次账号及权限授权；未代替用户批准OAuth。
+
+## 2026-12-14 20:15 +08:00 · 质量审查（MCP 实测）
+
+- 状态：in_progress
+- 本次更新：2026-12-14 本机 MCP 实测：computer_capabilities 显示 Negus Computer 已安装、辅助功能与屏幕录制权限均为 true；connection_status 显示 Cloudflare 未连接。cloudflare_status、computer_permissions 仅允许 Negus 会话运行身份，本机 MCP 被拒且提示写成“当前项目未授权此对象”。
+- 用户影响：电脑工具安装与系统权限已就绪，Cloudflare 账号仍未连接；非会话身份调用时的拒绝原因显示不准确。
+- 证据：work/quality-review-20261214/report.md；work/quality-review-20261214/results-read1.json

@@ -50,12 +50,13 @@ export const structuredContentFrom = (item) => {
 
 const mediaToolServer = item => String(item?.server || "").replace(/-/gu, "_");
 export const isMediaToolCall = item => item?.type === "mcpToolCall"
-  && ["negus_image", "negus_plugins"].includes(mediaToolServer(item));
+  && (["negus_image", "negus_plugins"].includes(mediaToolServer(item))
+    || (mediaToolServer(item) === "negus" && ["generate_image", "edit_image", "image_border"].includes(item.tool)));
 
 export const toolImageBlocks = (item, registerMedia) => {
   if (!isMediaToolCall(item) || item.status !== "completed" || item.result?.isError) return [];
   const result = structuredContentFrom(item);
-  if (mediaToolServer(item) === "negus_plugins") {
+  if (mediaToolServer(item) === "negus_plugins" || item.tool === "image_border") {
     const { file: id, url, name, mimeType, width, height } = result || {};
     if (typeof id !== "string" || !/^[a-f0-9]{32}$/u.test(id)
         || !["image/jpeg", "image/png"].includes(mimeType)

@@ -39,6 +39,8 @@ updated_by_id: 技术研发
 
 ### 消息列表 → 全部、员工、后台 → 员工头像与摘要署名
 
+**2026-12-13 · 本机精简版，Codex 对话截图。** 用户原话“为什么图标不一样？我不是说了要共用吗？？？？/”。同一员工的列表、单聊、后台任务和群聊消息共用头像组件，按实际发言人选图案与底色。此前只统一列表和对话标题的范围由本条补全。截图中的「资料总结」使用书本，Codex-local 按外部助手身份显示。精简版入口为 `ui-feishu/shared/components/Avatar.tsx`、`ConversationView.tsx`、`MessageTimeline.tsx` 和 `src/ChatSkin.tsx`。
+
 - **序号：** FEAT-027-IDENTITY，产品分析，2026-12-12 17:52。17:58 已确认直接开发，原话见下。
 - **功能入口：** 消息 → 全部、员工、后台，同一员工主聊与任务行。
 - **前端文件：** ui-feishu/src/FeishuApp.tsx、components/ConversationList.tsx、components/ConversationRows.tsx、components/Avatar.tsx、components/morandi.css（后四项相对 src）。
@@ -52,3 +54,13 @@ updated_by_id: 技术研发
 - **用户体验评价（2026-12-12）：** 同一员工在主聊和后台看起来不同，不同员工又难以区分，任务摘要只见“助手”。
 
 **2026-12-12 17:58 · 产品分析 · 本项确认。** 用户原话“这个小功能就不用给我预览了吧？直接快速完成开发就好了。快速弄好，然后重启上线我们已修改的东西。”替代本条待预览确认与并排预览步骤。直接实施上述署名方案，产品灰紫灯泡、研发灰蓝代码、质量灰绿盾牌、运营灰橙仪表盘。用正式控件验收后统一重启发布。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 首批静态核对组件。隔离网页实际点击“全部／员工／后台”，七个员工的头像、派工人与执行人摘要、附件和本人署名、既有摘要冷启、状态结束恢复及任务正文头像均实测。生产外观与完整手机设计未验；群聊和 Dot 未测。此前设计结论保留。
+- **涉及文件：** ui-feishu/shared/styles/tokens.css；ui-feishu/src/style.css；ui-feishu/shared/components/{SmallTag.tsx,morandi.css,Avatar.tsx}；ui-feishu/shared/features/project-directory/components/{ConversationList.tsx,ConversationRows.tsx}；ui-feishu/shared/features/status-panel/StatusPanel.tsx；网页 shared/components/Avatar.tsx、project-directory/components/ConversationRows.tsx、conversations/components/ConversationView.tsx 与 model/taskNotice.ts；MCP external-assistant/history-tools.mjs 读取与网页同源的作者字段，共用 conversations/routes/conversation-history-routes.mjs。
+- **共用与差异：** 网页复用列表、详情、头像与标签组件，署名与 MCP 共用消息作者字段。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
+- **底稿：** [employee-browser-resumed/result.json](../../../../work/quality-audit-20261214/employee-browser-resumed/result.json) · [隔离-列表员工身份-末步.log](../../../../work/quality-audit-20261214/隔离-列表员工身份-末步.log)

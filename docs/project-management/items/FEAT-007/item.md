@@ -47,3 +47,12 @@ related: [FEAT-008]
 ## 当前证据
 
 - `docs/negus-knowledge/features/feature-records/FEAT-007-agent-artifacts.md`
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** artifact_list 返回 markdown/html/pdf 成果及版本状态；artifact_open(format=original) 返回文件编号/名称/大小。未触发 artifact_record、publish 与 review（涉及写入/本人审批）。
+- **涉及文件：** windows/server/artifacts/{artifact-service,routes,web-output-service}.mjs；windows/server/agent-sharing/{agent-publication-service,routes}.mjs；windows/server/external-assistant/{tools,approval-tools,output-tools}.mjs；ui-feishu/shared/features/agent-sharing/*。
+- **共用与差异：** MCP 读同一 artifacts 存储；发布与审批复用 agent-sharing 服务。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

@@ -41,6 +41,7 @@ export const createMaintenanceGate = ({ projectRoot, tasks, isBusy, busyReasons 
     if (url.pathname === "/api/maintenance") {
       if (!localAuthorized(request)) { sendJson(response, { error: "Local maintenance authorization required." }, 403); return true; }
       const job = url.searchParams.get('release');
+      const handoff = url.searchParams.get('interrupt') === '1';
       const auto = !!tasks?.pauseRelease && (job || owner);
       const blockers = reasons(Boolean(auto));
       const busy = blockers.length > 0;
@@ -50,15 +51,15 @@ export const createMaintenanceGate = ({ projectRoot, tasks, isBusy, busyReasons 
         const reject = error => sendJson(response, { blockers: [error.message], busy: true }, 409);
         if (request.method === 'DELETE') {
           void release(job).then(reply, reject);
-        } else if (busy || isDraining || owner || tasks.releaseHold()) {
+        } else if ((!handoff && busy) || isDraining || owner || tasks.releaseHold()) {
           sendJson(response, { blockers, busy: true }, 409);
         } else {
           owner = job;
           expiresAt = now() + 60000;
           timer = setTimeout(() => { if (owner === job) void release(job).catch(() => {}); }, 60000);
           timer.unref?.();
-          void tasks.pauseRelease(job).then(async () => {
-            const remaining = reasons(true);
+          void tasks.pauseRelease(job, { handoff }).then(async () => {
+            const remaining = handoff ? [] : reasons(true);
             if (remaining.length || owner !== job || response.destroyed) throw Error(remaining.join(', ') || '维护许可已失效');
             reply();
           }).catch(async error => {
@@ -81,6 +82,7 @@ export const createMaintenanceGate = ({ projectRoot, tasks, isBusy, busyReasons 
       }
       sendJson(response, { protocol: 1, pid, root: projectRoot, releaseCoordination: true,
         taskPause: !!tasks?.pauseRelease, release: owner, held: tasks?.releaseHold?.(),
+        restartTaskPause: !!tasks?.pauseRelease,
         autoBlockers: tasks?.pauseRelease && request.method === 'GET' ? reasons(true) : undefined,
         busy, blockers, draining: expiresAt > now() });
       return true;

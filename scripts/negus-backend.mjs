@@ -33,14 +33,14 @@ export const startBackend = async (cfg, entryScript, loaderScript) => {
     // Normal recovery preserves the independently published frontend.
     // Version deployment and rollback publish their matching UI in the supervisor.
   }
-  const pid = await detached(entry, ["--port", String(cfg.port), "--observer-port", "9350",
-    "--project", "negus", "--project-root", root, "--web-root", cfg.webRoot,
+  const pid = await detached(entry, ["--port", String(cfg.port), "--observer-port", String(cfg.observerPort),
+    "--project", cfg.project, "--project-root", root, "--web-root", cfg.webRoot,
     "--token", cfg.token, "--device-name", cfg.deviceName], "negus-web-demo.log",
     { NEGUS_INSTALL_ROOT: root, NEGUS_UI_STATE_ROOT: path.join(runtime, "ui-feishu") },
     loader ? ["--import", loader] : []);
   const owner = await identity(pid, entry);
   const state = { pid, entryScript: entry, ...(loader ? { loaderScript: loader } : {}), port: cfg.port, startedAt: new Date().toISOString(), processStarted: owner?.started,
-    webRoot: cfg.webRoot, deviceName: cfg.deviceName };
+    observerPort: cfg.observerPort, project: cfg.project, webRoot: cfg.webRoot, deviceName: cfg.deviceName };
   await writeJson(stateFile, state);
   cfg.state = state;
   for (let i = 0; i < 30; i++) {
@@ -88,7 +88,7 @@ export async function resumeReleaseTasks(cfg, job) {
   }
   throw Error('原任务续办未获确认，核对维护作业 ' + job);
 }
-export const stopWhenIdle = async (cfg, { stop = stopOwnedBackend, releaseId, handoff = false, beforeStop = async () => {}, onStopping = async () => {}, deferBusy = false } = {}) => {
+export const stopWhenIdle = async (cfg, { stop = stopOwnedBackend, releaseId, handoff = false, beforeStop = async () => {}, onStopping = async () => {} } = {}) => {
   const current = await checkBackend(cfg);
   if (current.state === "absent") return;
   if (current.state !== "healthy") throw new Error("Cannot prove safe shutdown: " + current.state);
@@ -103,40 +103,42 @@ export const stopWhenIdle = async (cfg, { stop = stopOwnedBackend, releaseId, ha
     return;
   }
   if (initial.body.pid !== cfg.state?.pid) throw new Error("Service PID differs from recorded PID; refusing shutdown.");
-  if (releaseId && !initial.body.taskPause && initial.body.busy)
+  if (releaseId && !handoff && !initial.body.taskPause && initial.body.busy)
     throw Object.assign(Error('首次切换：旧版仅支持空闲维护，保留运行任务，待旧门禁空闲后重试'), {deferred:true});
-  const pause = releaseId && !handoff && initial.body.taskPause;
-  const suffix = pause ? '?release=' + encodeURIComponent(releaseId) : handoff ? '?interrupt=1' : '';
-  const deadline = Date.now() + 30 * 60 * 1000;
-  while (Date.now() < deadline) {
-    const prepared = await http(cfg, "/api/maintenance" + suffix, { method: "POST", key, timeout: pause ? 40000 : 5000 });
-    if (prepared.status === 409 && !handoff) {
-      if (deferBusy) throw Object.assign(Error("等待空闲："+(prepared.body?.blockers || ["active-work"]).join(", ")), {deferred:true});
-      await delay(2000); continue;
-    }
-    if (prepared.status !== 200 || !prepared.body?.draining || prepared.body.pid !== cfg.state.pid
-      || (pause && prepared.body.release !== releaseId)) {
+  let pause = releaseId && initial.body.taskPause;
+  const requestStop = () => {
+    const suffix = pause ? '?release=' + encodeURIComponent(releaseId) + (handoff ? '&interrupt=1' : '') : handoff ? '?interrupt=1' : '';
+    return http(cfg, "/api/maintenance" + suffix, { method: "POST", key, timeout: pause ? 40000 : 5000 });
+  };
+  let prepared = await requestStop();
+  if (prepared.status === 409 && handoff && pause && !initial.body.restartTaskPause) {
+    // First upgrade: the previous backend couples checkpointing to the idle gate.
+    pause = false;
+    prepared = await requestStop();
+  }
+  if (prepared.status === 409 && !handoff)
+    throw Object.assign(Error("本次维护暂缓：" + (prepared.body?.blockers || ["服务仍有活动"]).join("、")), { deferred: true });
+  if (prepared.status !== 200 || !prepared.body?.draining || prepared.body.pid !== cfg.state.pid
+    || (pause && prepared.body.release !== releaseId)) {
+    if (pause && prepared.status !== 409) await resumeReleaseTasks(cfg, releaseId);
+    throw new Error("重启交接失败，服务仍在运行：" + (prepared.body?.blockers || ['维护许可未取得']).join('、'));
+  }
+  try {
+    if (!handoff) {
+      await delay(1000);
+      await beforeStop();
+      const confirm = await http(cfg, "/api/maintenance", { key });
+      if (confirm.status !== 200 || (pause && confirm.body?.release !== releaseId) || confirm.body?.busy || !confirm.body?.draining || confirm.body.pid !== cfg.state.pid) throw new Error("Activity changed while draining; backend left running.");
+    } else await beforeStop();
+    await onStopping();
+    await stop(cfg);
+    return pause ? releaseId : null;
+  } finally {
+    if (alive(cfg.state?.pid)) {
       if (pause) await resumeReleaseTasks(cfg, releaseId);
-      throw new Error("Cannot acquire maintenance lease; backend left running.");
-    }
-    try {
-      if (!handoff) {
-        await delay(1000);
-        await beforeStop();
-        const confirm = await http(cfg, "/api/maintenance", { key });
-        if (confirm.status !== 200 || (pause && confirm.body?.release !== releaseId) || confirm.body?.busy || !confirm.body?.draining || confirm.body.pid !== cfg.state.pid) throw new Error("Activity changed while draining; backend left running.");
-      } else await beforeStop();
-      await onStopping();
-      await stop(cfg);
-      return pause ? releaseId : null;
-    } finally {
-      if (alive(cfg.state?.pid)) {
-        if (pause) await resumeReleaseTasks(cfg, releaseId);
-        else await http(cfg, "/api/maintenance", { method: "DELETE", key });
-      }
+      else await http(cfg, "/api/maintenance", { method: "DELETE", key });
     }
   }
-  throw new Error("Waited 30 minutes for work; restart cancelled.");
 };
 export const backendAction = async (action) => withLock("negus-service-operation", async () => {
   const cfg = await config();

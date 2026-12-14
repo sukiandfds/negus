@@ -78,14 +78,14 @@ const production = {
     const prepared = await prepareRelease(undefined,{fixedRoot,source}); // Never consume a manually prepared or stale candidate.
     await guard();
     const expected = await validateBuild(path.join(prepared.candidate.directory,'ui-feishu/dist'));
-    await mark({phase:'waiting-idle', candidate:prepared.candidate.id, expectedBuild:expected.buildId});
+    await mark({phase:'checking-handoff', candidate:prepared.candidate.id, expectedBuild:expected.buildId});
     const job = {...prepared,id:batch.id,workerPid:process.pid,expectedPid:cfg.state?.pid || null,handoff:false};
     try {
       const r = await runReleaseJob(job,{beforeStop:async () => {
         // The admission lease is closed here; /api/version would (correctly) return 503.
         // Ownership/PID and the exclusive service lock already pin the checked running release.
         if(sourceVersion(baseline,await sourceInventory())!==batch.version) throw Object.assign(Error('停止前工作区已变化；重新核对整包'),{deferred:true});
-      }, progress:mark, deferBusy:true});
+      }, progress:mark});
       return {buildId:r.buildId,releaseId:r.releaseId,outcome:r.state};
     } catch(e) {
       await writeJson(path.join(runtime,'negus-restart-job.json'),{...job,phase:'failed',message:e.message});

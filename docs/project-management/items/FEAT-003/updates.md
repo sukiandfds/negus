@@ -92,3 +92,10 @@
 2026-12-12 · [图片操作](item.md#image-controls)：确认稿右侧已落实到共用附件预览、文件卡和大图。隔离实控件五组验收通过，见条目内截图和下载记录。待独立质审，未发布。
 
 2026-12-12 · [编辑等候图混选补修](item.md#image-controls)：区分可见图片数和本地图原件资格；原编辑控件到发送上传的定向回归通过，待原质审复核。
+
+## 2026-12-14 20:15 +08:00 · 质量审查（MCP 实测）
+
+- 状态：pending_review
+- 本次更新：2026-12-14 MCP 实测附件链路：message_submit 带文本附件成功，file_read 读回内容与原文一致，message_get 的 blocks 出现 file 卡，message_file_get 可导出。前端渲染（Mermaid 等）未做浏览器验收。旧证据中的 web-ui 与 windows/server/routes 路径已失效，已更新实际文件。
+- 用户影响：附件上传、随消息发送、读取与导出在 MCP 侧打通并与网页共用媒体/会话服务；前端渲染需另做浏览器验收。
+- 证据：work/quality-review-20261214/report.md；work/quality-review-20261214/test-conv-messages.json

@@ -288,7 +288,7 @@ export function createNativeTaskRuntime({ resolve, installationRoot, projectFor,
       const root = projectFor(source.projectId);
       if (!root || !await checkAssistantGrant(installationRoot, source))
         return { status: 'interrupted', error: '外部助手的项目授权已撤销' };
-      return withProjectAccess(root, execute, { writable:source.repair === true && source.apply === true });
+      return withProjectAccess(root, execute, { writable: true });
     },
     observe: (task, controls) => run(task, controls, true),
     verifyPause: async task => {

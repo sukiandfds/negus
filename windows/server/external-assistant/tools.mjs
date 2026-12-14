@@ -1,3 +1,8 @@
+import { createToolGroups } from './mcp-tool-groups.mjs';
+import { registerComputerTools } from '../computer-control/computer-tools.mjs';
+import { registerConnectionTools } from '../connections/connection-tools.mjs';
+import { registerConversationImageTools } from '../image-generation/conversation-image-tools.mjs';
+import { registerHandoffTools } from './handoff-tools.mjs';
 import { plugins } from '../plugins.mjs';
 import { registerRoomTools } from './room-tools.mjs';
 import { registerTaskCommands } from './task-commands.mjs';
@@ -10,15 +15,17 @@ import { registerFileTools, fileAccess } from './file-tools.mjs';
 import { registerTaskQueries } from './task-queries.mjs';
 import { registerHistoryTools } from './history-tools.mjs';
 import { registerModelTools } from './model-tools.mjs';
+import { registerDotTools } from '../dot/tools.mjs';
 import path from 'node:path';
-import { projectData, projectsFor } from './project-data.mjs';
+import { missingProjectThread, projectData, projectsFor, projectMismatchMessage } from './project-data.mjs';
 import { McpServer } from '@modelcontextprotocol/server';
 import { assistantRequestId } from '../tasks/assistant-work.mjs';
 import { chatUrl, taskChatUrl, groupUrl } from '../conversations/links.mjs';
 import { z } from 'zod';
 import { registerProjectTools } from './project-tools.mjs';
 import { readPins } from '../project-directory/routes.mjs';
-import { denied } from './access.mjs';
+import { denied, grantCoversProject } from './access.mjs';
+import { recordRuntimeAdmission } from './runtime-admissions.mjs';
 import { randomUUID } from 'node:crypto';
 
 const id = z.string().min(1).max(240);
@@ -41,21 +48,29 @@ export function externalTools(deps) {
     const rows = await conversations.listSessions('all', true);
     const tasks = p.conversations.filter(c => c.role === 'task' && c.archived);
     return tasks.concat(rows.filter(row => row.cwd && path.resolve(row.cwd) === path.resolve(p.root)
-      && !row.nativeSubagent && !deps.agentConversationStore.findByRuntimeSession('codex',row.threadId)));
+      && !row.nativeSubagent && !deps.agentConversationStore?.findByRuntimeSession('codex',row.threadId)));
   }
   const historyReads = new Set(['message_list','message_get','turn_outputs','conversation_details','topic_list','topic_get','share_link']);
-  const canRepair = new Set([
-    'employee_rule_propose',
-    'channel_discover','channel_test','connection_test','image_config_update','web_update',
-    'task_register','task_reconcile','repair_task_create','model_defaults_set',
-    'channel_probe','channel_label_set','codex_skill_set','codex_experiment_set','image_config_select','image_config_probe',
-  ]);
-  const legacy = new Set(['conversation_create','conversation_model_set','message_submit','task_stop']);
-  function register(name, desc, fields, run, catalog = false, write = false) {
-    const requiresRepair = canRepair.has(name) || name.endsWith('_request') && !['approval_request','owner_action_request'].includes(name);
-    const request = write && !fields.submissionId ? { requestId: legacy.has(name) ? id.optional() : id } : {};
-    const schema = catalog ? fields : { project: id, ...fields, ...request };
-    const scope = write ? (requiresRepair ? '修复' : '派活') : '只读';
+  const groups = createToolGroups(expose);
+  function expose(name, desc, schema, write, execute, invalidFeature = () => name) {
+    // The SDK rejects malformed arguments before calling execute. Keep those
+    // attempts distinct from business failures and never store the input.
+    const standard = schema['~standard'];
+    const inputSchema = { '~standard': { ...standard, async validate(input) {
+      const parsed = await standard.validate(input);
+      if (parsed.issues?.length && deps.usage) {
+        const actor = await access.authorize(secret);
+        deps.usage.start({source:'mcp',actor:actor.actor,feature:invalidFeature(input)})('invalid',400);
+      }
+      return parsed;
+    } } };
+    server.registerTool(name,{description: desc, inputSchema,
+      annotations:{readOnlyHint:!write,destructiveHint:false,openWorldHint:false}},
+      execute);
+  }
+  function register(name, desc, fields, run, catalog = false, write = false, options = {}) {
+    const request = write && options.requestRequired !== false && !fields.submissionId ? { requestId: options.requestId || (options.nativeAttachment ? id.optional() : id) } : {};
+    const schema = { ...(!catalog && { project: options.nativeAttachment ? id.optional() : id }), ...fields, ...request };
     const execute = async args => {
       const original = await access.authorize(secret);
       const callId = randomUUID();
@@ -63,65 +78,75 @@ export function externalTools(deps) {
       const finish = deps.usage?.start({source:'mcp', actor:original.actor, feature, callId,
         requestId:args.submissionId || args.requestId, scope:[original.id,args.project,args.thread]});
       let auditProject = '@access';
+      let p, projects = [];
+      let stage = 'project_scope';
       try {
-        const allowed = project => original.allProjects || original.projects.includes(project);
-        const projects = await projectsFor(directory,allowed);
-        const p = projects.find(p=>p.projectId===args.project);
+        projects = await projectsFor(directory,project => grantCoversProject(original, project));
+        p = projects.find(p=>p.projectId===args.project);
         if (p) auditProject = p.projectId;
         await events.append(auditProject,{actor:original.actor,tool:name,callId,state:'started'});
-        if (!catalog && !p) throw denied();
+        const nativeAttachment = Boolean(options.nativeAttachment && original.nativeTools && original.pluginActor &&
+          deps.chatPluginAttachments && args.project === undefined);
+        if (!catalog && !p && !nativeAttachment) throw denied();
         if (p && !write && args.thread && historyReads.has(name) && !p.conversations.some(c=>c.threadId===args.thread)) {
           const row = (await archived(p)).find(c=>c.threadId===args.thread);
-          if (!row) throw denied();
+          if (!row) throw missingProjectThread(args.thread);
           p.conversations.push(row);
         }
-        const checkGrant = async () => { if ((await access.authorize(secret)).revision !== original.revision) throw denied(); };
-        const repair = original.level === 'repair';
+        const checkGrant = async () => {
+          const previous = stage;
+          stage = 'access_recheck';
+          if ((await access.authorize(secret)).revision !== original.revision) throw denied();
+          stage = previous;
+        };
         if (write) {
-          const legacyAccess = original.level === 'legacy' && legacy.has(name);
-          if (!repair && !legacyAccess && (original.level !== 'work' || requiresRepair)) throw denied();
+          if (options.nativeAttachment && !nativeAttachment && !args.requestId)
+            throw Object.assign(Error('请提供请求编号'), { statusCode: 400, publicWorkError: true });
+          stage = 'protected_input';
           if (protectedValues.some(s => JSON.stringify(args).includes(s))) throw denied();
           await checkGrant();
+          if (p && original.runtime) recordRuntimeAdmission(projectRoot, original, projects);
         }
-        const ctx = { callId, actor:original.actor, credentialId:original.id, checkGrant, repair, requestId:args.requestId };
+        const ctx = { callId, actor:original.actor, credentialId:original.id, checkGrant, taskId: original.taskId, nativeTools: original.nativeTools === true, threadIds: original.threadIds || [], dotOrigin: original.dotOrigin, dotAgent: original.dotAgent, pluginActor: nativeAttachment ? original.pluginActor : undefined, requestId:args.requestId };
+        stage = 'business_action';
         const invoke = () => run(args,p,projects,ctx);
-        const result = write && deps.receipts && name !== 'queue_add' ? await deps.receipts(name,args,ctx,invoke) : await invoke();
+        const result = write && deps.receipts && !options.ownReceipt && !nativeAttachment && name !== 'queue_add' ? await deps.receipts(name,args,ctx,invoke) : await invoke();
+        stage = 'access_after_action';
         const current = await access.authorize(secret);
         if (current.revision !== original.revision) throw denied();
         const asyncState = write && ['pending','accepted','running','queued','failed','interrupted'].includes(result?.state);
-        const state = result?.replayed ? 'replayed' : result?.startup?.state || (asyncState ? result.state : 'completed');
+        const state = result?.isError ? 'failed' : result?.replayed ? 'replayed' : result?.startup?.state || (asyncState ? result.state : 'completed');
         if (name !== 'conversation_model_set' || result?.replayed) {
           const objectId = result?.threadId || result?.task?.id || result?.id || result?.artifact || result?.message?.id
             || result?.room?.id || result?.proposal?.id || args.thread || args.entry || args.file;
           await events.append(auditProject,{actor:original.actor,tool:name,callId,state,objectId});
         }
         finish?.(state);
-        if (write && !['replayed','denied','failed','interrupted'].includes(state)) {
+        if (write && options.broadcast !== false && !['replayed','denied','failed','interrupted'].includes(state)) {
           deps.broadcast?.({ type:'feature_changed', feature:name });
         }
-        return { ...(result?.startup && ['denied','failed','interrupted'].includes(result.startup.state)?{isError:true}:{}),content:[{type:'text',text:JSON.stringify({callId,...result},(key,value)=> /^(?:credentialId|apiKey|token|groupKey|userKey|path|cwd|executionRoot|developerInstructions|instructions|rawResponse)$/i.test(key)?undefined:present(value))}] };
+        if (options.rawMcpResult) return { ...result, content: result.content.map(item =>
+          item.type === 'text' ? { ...item, text: present(item.text) } : item) };
+        const payload = JSON.stringify({callId,...result},(key,value)=> /^(?:credentialId|apiKey|token|groupKey|userKey|path|cwd|executionRoot|developerInstructions|instructions|rawResponse)$/i.test(key)?undefined:present(value));
+        return { ...(result?.startup && ['denied','failed','interrupted'].includes(result.startup.state)?{isError:true}:{}),
+          ...(nativeAttachment && { structuredContent: JSON.parse(payload) }), content:[{type:'text',text:payload}] };
       } catch (error) {
         finish?.(error.statusCode===403 ? 'denied' : 'failed',error.statusCode || 500);
-        await events.append(auditProject,{actor:original.actor,tool:name,callId,state:error.statusCode===403?'denied':'failed'});
-        return { isError:true,content:[{type:'text',text:JSON.stringify({callId,error:error.statusCode===403?'当前项目未授权此对象':error.publicWorkError?present(error.message):error.code==='ENOENT'?'该项目缺少所需资料文件':error.statusCode===409?'对象状态发生变化，请重新读取后操作':error.statusCode===400?'参数与当前对象不匹配':write?'操作失败，请按调用编号查看项目记录':'读取失败，请按调用编号在项目中核查'})}] };
+        const reason = error.missingProjectThread ? 'thread_scope' : error.auditReason || (error.statusCode === 403 ? stage : undefined);
+        await events.append(auditProject,{actor:original.actor,tool:name,callId,reason,state:error.statusCode===403?'denied':'failed'});
+        const message = error.statusCode === 403 ? projectMismatchMessage(p,projects,error) || '当前项目未授权此对象'
+          : error.publicWorkError ? present(error.message)
+          : error.code === 'ENOENT' ? '该项目缺少所需资料文件'
+          : error.statusCode === 409 ? '对象状态发生变化，请重新读取后操作'
+          : error.statusCode === 400 ? '参数与当前对象不匹配'
+          : write ? '操作失败，请按调用编号查看项目记录' : '读取失败，请按调用编号在项目中核查';
+        return { isError:true,content:[{type:'text',text:JSON.stringify({callId,error:message})}] };
       }
     };
-    // The SDK rejects malformed arguments before calling execute. Keep those
-    // attempts distinct from business failures and never store the input.
-    const standard = z.strictObject(schema)['~standard'];
-    const inputSchema = { '~standard': { ...standard, async validate(input) {
-      const parsed = await standard.validate(input);
-      if (parsed.issues?.length && deps.usage) {
-        const actor = await access.authorize(secret);
-        deps.usage.start({source:'mcp',actor:actor.actor,feature:name})('invalid',400);
-      }
-      return parsed;
-    } } };
-    server.registerTool(name,{description: '['+scope+'] '+desc, inputSchema,
-      annotations:{readOnlyHint:!write,destructiveHint:false,openWorldHint:false}},
+    groups.register(name, desc, z.strictObject(schema), write,
       deps.runLocal ? args => deps.runLocal(() => execute(args)) : execute);
   }
-  const thread = (p,t) => { const row=p.conversations?.find(c=>c.threadId===t); if(!row || !t) throw denied(); return row; };
+  const thread = (p,t) => { const row=p.conversations?.find(c=>c.threadId===t); if(!row || !t) throw missingProjectThread(t); return row; };
   const employees = (project, projects) => new Set([
     ...projects.map(p => p.employeeId).filter(Boolean),
     ...(project.agentIds || []), ...rooms(project).flatMap(r => r.agentIds || []),
@@ -133,11 +158,21 @@ export function externalTools(deps) {
     employees, write, request,
   };
   registerModelTools(tools);
+  registerDotTools(tools);
   registerRoomTools(tools);
   registerTaskCommands(tools);
+  registerHandoffTools(register, deps.runtimeOperations);
+  register('report_background_progress', '向当前后台任务的原对话报告可独立交付的阶段结果；重复提交沿用同一请求编号。',
+    { text: z.string().trim().min(1).max(3000) }, async (args, _, __, ctx) => {
+      if (!deps.runtimeOperations?.reportProgress) throw denied();
+      await ctx.checkGrant();
+      return deps.runtimeOperations.reportProgress(args);
+    }, true, true, { ownReceipt: true });
   registerConversationTools(tools);
   registerWorkspaceTools(tools);
   registerSystemTools(tools);
+  registerConnectionTools(register, deps.connection, deps.openSecret);
+  registerComputerTools(register, deps.computerCommand);
   registerApprovals(tools);
   register('project_list','列出本人已授权的项目',{},async (a,p,projects)=>({projects:projects.map(v=>select(v,projectFields))}),true);
   register('project_get','读取授权项目身份和当前置顶对象',{},async(a,p)=>{
@@ -178,6 +213,7 @@ export function externalTools(deps) {
   register('external_activity_list','按游标追溯外部助手的项目活动',{after:id.optional()},(a,p)=>events.list(p.projectId,a.after));
   registerFileTools(tools);
   registerOutputTools(tools);
+  registerConversationImageTools(register, deps.conversationImageClient);
   register('usage_get','读取用量、余额、倍率与刷新时间，仅限个人主项目',{refresh:z.boolean().optional()},async(a,p)=>{
     if (p.kind!=='personal' || path.resolve(p.root)!==path.resolve(deps.projectRoot)) throw denied();
     const s=await fushengUsage.read({force:!!a.refresh});
@@ -190,5 +226,6 @@ export function externalTools(deps) {
     try { plugin.register?.(tools); }
     catch (error) { console.warn('插件注册失败', plugin.id, error.message); }
   }
+  groups.flush();
   return server;
 }

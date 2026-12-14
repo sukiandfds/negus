@@ -1,6 +1,6 @@
 import { assistantRequestId } from '../tasks/assistant-work.mjs';
 import { groupService, forwardMessages, groupForwardText, shareMessage } from '../group-chat/sharing.mjs';
-import { assistantSource, projectsFor } from './project-data.mjs';
+import { assistantSource, missingProjectThread, projectsFor } from './project-data.mjs';
 import { canSend } from './messages.mjs';
 import { denied } from './access.mjs';
 
@@ -11,7 +11,10 @@ export function projectRoom(deps, projectId, id) {
 }
 
 export async function shareOrigin(deps, a, p, projects) {
-  if ([a.sourceRoom, a.thread, a.conversationId].filter(Boolean).length !== 1) throw denied();
+  if ([a.sourceRoom, a.thread, a.conversationId].filter(Boolean).length !== 1 || a.sourceRoom && !a.employee && !a.message)
+    throw Object.assign(Error('请选择一个分享来源：群聊加员工或消息编号，或提供员工对话的 thread 或 conversationId。'), {
+      statusCode: 400, publicWorkError: true,
+    });
   if (a.sourceRoom) {
     const room = projectRoom(deps, p.projectId, a.sourceRoom);
     const message = a.message && room.getMessage(a.message);
@@ -22,7 +25,7 @@ export async function shareOrigin(deps, a, p, projects) {
   const matches = c => a.thread ? c.threadId === a.thread : c.conversationId === a.conversationId;
   const owner = projects.find(project => project.conversations.some(matches));
   const row = owner?.conversations.find(matches);
-  if (!row || (row.targetProjectId || owner.projectId) !== p.projectId) throw denied();
+  if (!row || (row.targetProjectId || owner.projectId) !== p.projectId) throw missingProjectThread(a.thread);
   const binding = await deps.agentConversationStore.resolve({ conversationId: a.conversationId, threadId: a.thread });
   if (binding.runtimeSessionId !== row.threadId || (binding.targetProjectId || owner.projectId) !== p.projectId) throw denied();
   return { binding, owner: owner.projectId };
@@ -102,7 +105,6 @@ export async function transfer(deps, operation, p, projects, params, ctx) {
   const prepared = await prepare(deps, operation, p, projects, params);
   const { project, target, revision } = prepared;
   if (project.projectId === p.projectId) return deliver(deps, operation, params, prepared, ctx);
-  if (!ctx.repair) throw denied();
   params.targetProject = project.projectId;
   return deps.requestApproval(p, ctx, { operation, target, revision, params,
     summary: `从 ${p.name} 跨项目${operation === 'room_share' ? '分享员工原文' : '转发'} ${params.messages?.length || 1} 条消息 · ${params.sourceRoom || params.thread || params.conversationId}` });
@@ -112,7 +114,7 @@ export async function transfer(deps, operation, p, projects, params, ctx) {
 // freshly edited message or send under the identity of the approving user.
 export async function executeRoomTransfer(deps, plan) {
   const { operation, params, projectId, actor, credentialId, callId, revision } = plan;
-  const allows = id => deps.access.allows({ actor, credentialId, projectId: id, repair: true });
+  const allows = id => deps.access.allows({ actor, credentialId, projectId: id });
   const checkGrant = async () => {
     if (!await allows(projectId) || !await allows(params.targetProject)) throw denied();
   };

@@ -4,10 +4,11 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
-import { Client } from '@modelcontextprotocol/client';
-import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import sharp from 'sharp';
-import { chatPluginMcpArguments, listenChatPluginMcp } from '../../../windows/server/chat-plugin-mcp.mjs';
+import { createChatPluginAttachments } from '../../../windows/server/chat-plugin-attachments.mjs';
+import { externalRoutes } from '../../../windows/server/external-assistant/routes.mjs';
+import { listenRuntimeMcp } from '../../../windows/server/external-assistant/runtime-mcp.mjs';
 import { inputFromAttachments } from '../../../windows/server/conversations/attachment-input.mjs';
 import { dedupeAssistantMediaMessages, messageFromThreadItem } from '../../../windows/server/conversations/content-blocks.mjs';
 import { executionParams, withProjectAccess } from '../../../windows/server/execution/execution-policy.mjs';
@@ -20,18 +21,23 @@ test('普通对话在本机复用一份上传，通过 MCP 返回可预览、下
   const uploadRoot = path.join(root, 'runtime/uploads');
   const media = createMediaService({ uploadRoot });
   const attempts = [];
-  const close = await listenChatPluginMcp(root, media, {
-    start(operation) { return state => attempts.push({ ...operation, state }); },
+  const chatPluginAttachments = createChatPluginAttachments(media);
+  t.after(() => chatPluginAttachments.close());
+  const ext = externalRoutes({
+    projectRoot: root, media, chatPluginAttachments, directory: {list: async () => ({projects: []})}, conversations: {},
+    usage: { start(operation) { return state => attempts.push({ ...operation, state }); } },
   });
-  assert.ok(close);
-  t.after(close);
-  const settings = Object.fromEntries(chatPluginMcpArguments().filter((_value, i) => i % 2)
-    .map(value => /^mcp_servers\.negus_plugins\.(.+?)=(.*)$/u.exec(value).slice(1))
-    .map(([key, value]) => [key, JSON.parse(value)]));
+  const runtime = await listenRuntimeMcp(ext.runtimeServer);
+  t.after(() => runtime.close());
+  const settings = runtime.config('ordinary', () => ({
+    actor: 'Negus 助手', pluginActor: 'negus-assistant', nativeTools: true, level: 'read', projects: [],
+  }))['mcp_servers.negus'];
   const client = new Client({ name: 'chat-border-regression', version: '1.0.0' });
   t.after(() => client.close());
-  await client.connect(new StdioClientTransport(settings));
-  assert.deepEqual((await client.listTools()).tools.map(tool => tool.name), ['image_border']);
+  await client.connect(new StreamableHTTPClientTransport(new URL(settings.url), { requestInit: { headers: settings.http_headers } }));
+  const tools = (await client.listTools()).tools.map(tool => tool.name);
+  assert.equal(tools.filter(name => name === 'image_border').length, 1);
+  assert.ok(tools.includes('project_list'));
 
   const original = await sharp({ create: { width: 24, height: 36, channels: 3, background: '#0088ee' } }).png().toBuffer();
   const upload = await media.upload([original], { name: 'photo.png', mimeType: 'image/png' });
@@ -45,7 +51,7 @@ test('普通对话在本机复用一份上传，通过 MCP 返回可预览、下
   assert(!JSON.stringify(user).includes(file));
   assert.equal(user.blocks.filter(block => block.type === 'image').length, 1);
   await withProjectAccess(root, async () => {
-    assert.equal(executionParams('thread/resume', {}).config['mcp_servers.negus_plugins.enabled'], false);
+    assert.equal(executionParams('thread/resume', {config:{'mcp_servers.negus':settings}}).config['mcp_servers.negus'].enabled, false);
     const externalInput = await inputFromAttachments(request, attachments, { pluginActor: 'negus-assistant' });
     assert.equal(externalInput[0].text, request);
   });
@@ -53,9 +59,9 @@ test('普通对话在本机复用一份上传，通过 MCP 返回可预览、下
   assert.equal((await call(upload.id)).isError, true);
   const result = await call(file);
   assert(!result.isError, result.content[0]?.text);
-  assert.deepEqual(attempts, [{ actor: 'negus-assistant', feature: 'image_border', source: 'mcp', state: 'completed' }]);
+  assert.ok(attempts.some(({ actor, feature, state }) => actor === 'Negus 助手' && feature === 'image_border' && state === 'completed'));
   assert.equal((await readdir(uploadRoot)).length, 2);
-  const toolItem = { id: 'border-call', type: 'mcpToolCall', server: 'negus_plugins', tool: 'image_border', status: 'completed', result };
+  const toolItem = { id: 'border-call', type: 'mcpToolCall', server: 'negus', tool: 'image_border', status: 'completed', result };
   const message = messageFromThreadItem(toolItem, media.register);
   assert.equal(message.role, 'assistant');
   assert.equal(message.blocks.length, 1);

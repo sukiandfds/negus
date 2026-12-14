@@ -16,6 +16,11 @@ related: [FEAT-001, FEAT-002, PM-004]
 
 ## 用户原话
 
+<a id="menu-local"></a>
+### 2026-12-13 展开模型菜单（本次对话）
+
+[用户原话](../FEAT-011/item.md)替代展开菜单时附带查询供应商倍率的行为。两版 ModelSettingsControl 展开时仅取本地配置，/api/model-channels?pricing=0 跳过公开价格及渠道倍率查询。验收覆盖切换配置、打开编辑配置和钱包刷新。
+
 ### 2026-12-12 对话框刷新后使用新模型（本轮对话）
 
 用户原话：“现在 negus 对话框一直显示Model metadata for `gpt-6.3-astra` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.” “那你快修复。”
@@ -171,3 +176,26 @@ related: [FEAT-001, FEAT-002, PM-004]
 [首页浏览器实测](../../../../ui-feishu/validation/home-default-browser.test.mjs)从 A 编辑保存 B，首页“添加 → 新建对话”首发执行端收到 B，刷新后可见夹具回复；无指定 developer 的 routeForTask 同渠道选 B，未派真实任务。[原流程回归](../../../../windows/tests/active-model-workflow.test.mjs)纠正全局 C 和派工 C 旧断言，核对历史、在途及显式选择；[保存测试](../../../../windows/tests/model-defaults-store.test.mjs)覆盖非默认、并发和部分失败。合计 6/6，另通过 active-model-browser 两种场景。未改线上配置。
 
 **2026-12-12 技术研发 · 独审 6a4f0ffb 补修。** 全局写入失败后，渠道为 B、全局为 A。ChannelManager 的“设为默认”按渠道和模型判断变化，重试提交渠道已保存的 B，沿用全局强度及原隐藏项。[隔离 Chrome 重试用例](../../../../ui-feishu/validation/home-default-browser.test.mjs)注入一次全局文件写入失败，修前复现保存灰色，修后原菜单重选、保存、刷新重开为 B，无指定研发路由为 B，强度 medium、隐藏项不变。未发布。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 本机 model_list 28、channel_list 6、model_defaults_get 正常；conversation_model_set 实测生效（state=applied，next.effort=high），current/next.model 不带 :: 前缀而 lastSuccessfulSettings.model 带前缀。独立生产只读核对目录、默认值和渠道，显式选择 gpt-6.2-sol/xhigh。待从原控件核对在用配置保存后首发、全部刷新、同渠道收发和无指定默认路由。
+- **后续代码审核：** M4 模型字段格式、M9 模型能力目录已通过代码审核，生产原入口待复验。
+- **涉及文件：** windows/server/models/{model-provider-service,model-channels,model-defaults-store,model-provider-config,cc-switch-config-service,model-capabilities}.mjs；windows/server/external-assistant/{model-tools,system-tools}.mjs；ui-feishu/shared/features/models/*；网页 ChannelManager.tsx、modelCatalogRefresh.ts、modelDefaults.ts；MCP external-assistant/model-tools.mjs 与 system-tools.mjs；共用 models 下的默认配置、目录及 http/system-routes.mjs。
+- **共用与差异：** MCP model/channel 工具通过 invoke() 调 /api/model-channels 与 /api/session/model。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
+- **底稿：** [第二批-MCP只读.json](../../../../work/quality-audit-20261214/第二批-MCP只读.json) · [首批-MCP.json](../../../../work/quality-audit-20261214/首批-MCP.json)
+
+<a id="balance-config-disappear"></a>
+
+## 2026-12-14 · 已知问题：DeepSeek 余额耗尽后整组配置消失
+
+- **用户原话：** “记录已知问题。刚才 DeepSeek 余额用完，结果 DeepSeek 整个配置都消失了，导致我无法继续，气死我了，这是 sss 级的傻逼问题！！”
+- **原话日期：** 2026-12-14。
+- **现状（用户看到）：** 余额耗尽后 DeepSeek 整个配置从界面消失，用户被卡住，继续不了。
+- **当前处理：** 已按用户要求登记为已知问题，未修复；与 MODEL-20261214-02 的恢复修复分开记录。
+- **待确认预期：** 余额耗尽时保留 DeepSeek 配置并标明停用原因，让用户能继续使用其他配置；余额恢复后原配置恢复可用。具体交互待用户确认。
+- **助手检查代码评价：** 2026-12-14，按用户要求先登记，未查代码。
+- **用户体验评价：** 2026-12-14，用户反馈为 sss 级阻断问题。

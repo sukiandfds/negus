@@ -4,7 +4,39 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { readDesktopAutomations } from '../server/desktop-automations.mjs';
+import { readDesktopAutomations } from '../server/desktop/desktop-automations.mjs';
+
+const schema = 'CREATE TABLE automations(id TEXT,name TEXT,status TEXT,rrule TEXT,next_run_at INTEGER,last_run_at INTEGER,kind TEXT,target_thread_id TEXT,notification_policy TEXT); CREATE TABLE automation_runs(thread_id TEXT,automation_id TEXT,status TEXT,created_at INTEGER,updated_at INTEGER);';
+async function database(home, name, rows = '') {
+  await mkdir(path.join(home, 'sqlite'), { recursive: true });
+  const db = new DatabaseSync(path.join(home, 'sqlite', name));
+  try { db.exec(schema + rows); } finally { db.close(); }
+}
+
+test('desktop selects the current database even when empty, and honors explicit isolation', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'negus-desktop-home-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const desktop = path.join(root, '.codex');
+  const install = path.join(root, 'install');
+  const managed = path.join(install, 'runtime/model-providers/ccswitch_fixture/codex-home');
+  const custom = path.join(root, 'isolated');
+  await database(desktop, 'codex.db');
+  await database(desktop, 'codex-dev.db', "INSERT INTO automations(id,name,status) VALUES('old','Historical','ACTIVE');");
+  const options = { projectRoot: install, homeDir: root, env: { NEGUS_INSTALL_ROOT: install, CODEX_HOME: managed } };
+  const actual = await readDesktopAutomations(options);
+  assert.deepEqual(actual.items, []);
+  assert.deepEqual(actual.warnings, []);
+  assert.notDeepEqual((await readDesktopAutomations({ ...options, codexHome: custom })).warnings, []);
+  assert.notDeepEqual((await readDesktopAutomations({ ...options, env: { ...options.env, NEGUS_DESKTOP_CODEX_HOME: custom } })).warnings, []);
+  assert.notDeepEqual((await readDesktopAutomations({ ...options, env: { ...options.env, CODEX_HOME: custom } })).warnings, []);
+  assert.notDeepEqual((await readDesktopAutomations({ ...options, projectRoot: custom })).warnings, []);
+  await rm(path.join(desktop, 'sqlite', 'codex.db'));
+  assert.equal((await readDesktopAutomations(options)).items[0].id, 'old');
+  await writeFile(path.join(desktop, 'sqlite', 'codex.db'), 'invalid database');
+  const corrupt = await readDesktopAutomations(options);
+  assert.deepEqual(corrupt.items, []);
+  assert.ok(corrupt.warnings.length);
+});
 
 test('scheduler database is read-only, file-only tasks are included, secret prompts excluded', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'negus-automation-test-'));

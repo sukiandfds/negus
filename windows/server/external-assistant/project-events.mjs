@@ -33,8 +33,8 @@ export function projectEvents(projectRoot, usage) {
   }
   return {
     history, currentState,
-    append(project, { callId = randomUUID(), tool, state, objectId, approval, modelChange, actor = '00' }) {
-      const row = { id: randomUUID(), project, actor, callId, tool, state, at: new Date().toISOString(), ...(objectId ? {objectId} : {}),...(approval ? {approval} : {}), ...(modelChange ? {modelChange} : {}) };
+    append(project, { callId = randomUUID(), tool, state, reason, objectId, approval, modelChange, actor = '00' }) {
+      const row = { id: randomUUID(), project, actor, callId, tool, state, ...(reason && {reason}), at: new Date().toISOString(), ...(objectId ? {objectId} : {}),...(approval ? {approval} : {}), ...(modelChange ? {modelChange} : {}) };
       const op = pending.then(async () => {
         await mkdir(dir, { recursive: true, mode: 0o700 });
         await appendFile(file(project), JSON.stringify(row)+'\n', { mode: 0o600 });

@@ -1,22 +1,34 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import TOML from "@iarna/toml";
-import path from "node:path";
-import { imageMcpArguments } from "../server/image-generation/image-runtime.mjs";
-import { conversationPrompt } from "../server/conversation-prompt.mjs";
+import { conversationPrompt } from "../server/conversations/conversation-prompt.mjs";
 
-test("MCP overrides use absolute paths and contain no credentials", () => {
-  const args = imageMcpArguments();
-  const config = TOML.parse(args.filter((_, index) => index % 2).join("\n")).mcp_servers.negus_image;
-  assert.ok(path.isAbsolute(config.command));
-  assert.ok(path.isAbsolute(config.args[0]));
-  assert.ok(path.isAbsolute(config.cwd));
-  assert.deepEqual(config.enabled_tools, ["generate_image", "edit_image", "list_image_models"]);
-  assert.deepEqual(Object.keys(config.env).sort(), ["NEGUS_FAST_IMAGE_MODEL", "NEGUS_IMAGE_OUTPUT_DIR", "NEGUS_IMAGE_PROVIDER_MODE", "NEGUS_INSTALL_ROOT"]);
-  assert.equal(config.env.NEGUS_IMAGE_PROVIDER_MODE, process.env.NEGUS_IMAGE_PROVIDER_MODE || "flare");
-  assert.equal(config.env.NEGUS_FAST_IMAGE_MODEL, process.env.NEGUS_FAST_IMAGE_MODEL || "gpt-image-2.5-flare");
-});
 test("ordinary and employee instructions share the same image policy", async () => {
   assert.ok((conversationPrompt()).includes("image/SKILL.md"));
   assert.ok(conversationPrompt("employee").includes("image/SKILL.md"));
+});
+
+test("image client reads secrets and resolves output from installation root outside cwd", async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "negus-image-root-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.mkdir(path.join(root, "runtime"));
+  await fs.writeFile(path.join(root, "runtime/secrets.env"), "NEGUS_IMAGE_TEST_MARKER=loaded\n");
+  const moduleUrl = new URL("../server/image-generation/configured-image-client.mjs", import.meta.url);
+  execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import path from "node:path";
+    import { createConfiguredImageClient } from "${moduleUrl}";
+    assert.equal(process.env.NEGUS_IMAGE_TEST_MARKER, "loaded");
+    const entry = { id: "test", baseUrl: "https://example.test/v1", groupKey: "test" };
+    const store = { read: () => ({ configurations: [entry], defaultId: entry.id }) };
+    const client = createConfiguredImageClient({ store, createClient: options => ({ generate: () => options.outputDirectory }) });
+    const root = process.env.NEGUS_INSTALL_ROOT;
+    assert.notEqual(process.cwd(), root);
+    assert.equal(await client.generate({ prompt: "test" }), path.join(root, "runtime/generated-images"));
+    process.env.NEGUS_IMAGE_OUTPUT_DIR = "custom";
+    assert.equal(await client.generate({ prompt: "test" }), path.join(root, "custom"));
+  `], { cwd: os.tmpdir(), env: { NEGUS_INSTALL_ROOT: root } });
 });

@@ -692,3 +692,12 @@
 - 2026-11-27：[群聊发送失败](item.md#group-send-failure-01)补记提交、派工、错误传递、历史及共用气泡条件；仅源码核查和文档，未发布。
 
 - 2026-12-12：[HANDOFF-06](员工派工与回传.md#handoff-06) 记录前台沟通与后台开发的分工，补充短时开发、并行对话和原处回传验收。已核对索引与条目，本文档更新不改变运行行为。
+
+- 2026-12-14：[HANDOFF-06](员工派工与回传.md#handoff-06) 修复员工后台任务收尾误报失败，员工和普通对话两条隔离 MCP 回传测试通过，未发布。
+
+## 2026-12-14 20:15 +08:00 · 质量审查（MCP 实测）
+
+- 状态：in_progress
+- 本次更新：2026-12-14 质量审查按要求跳过群聊与多 Agent 协作实测，仅记录现状：代码仍在 windows/server/group-chat/（group-task-service.mjs 413 行、group-room-store.mjs 336 行等），以及 ui-feishu/shared/features/group-chat/；群聊选人模型在代码中写死 deepseek-flash/low。未更新线上验收结论。
+- 用户影响：本轮未验证群聊功能，既有状态保持 in_progress。
+- 证据：work/quality-review-20261214/report.md

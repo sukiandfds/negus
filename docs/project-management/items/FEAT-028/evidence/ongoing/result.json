@@ -1,0 +1,53 @@
+{
+  "model": "隔离 Responses 流适配器",
+  "results": [
+    {
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "itemId": "216a5200-0eed-4c73-962f-d06ea662c5f5",
+      "artifactId": "c1048e4e6602fbded077b6aed84fe433086e2ea32b4859f6eb7ec4309eaeb3d6",
+      "taskId": "baaf6657-000c-4947-ad73-1b6b7454cd9b",
+      "actions": [
+        "新建持续事项",
+        "选择文件",
+        "指定公开网页",
+        "交办事项",
+        "查看依据",
+        "下载项目成果",
+        "暂停",
+        "补充指示",
+        "恢复",
+        "停止",
+        "回到原对话"
+      ],
+      "verifiedInMcp": true,
+      "origin": "dot-home"
+    },
+    {
+      "viewport": {
+        "width": 375,
+        "height": 812
+      },
+      "itemId": "5c367f90-430a-4a40-98d3-8fcdd20bb089",
+      "artifactId": "48c65e22296f8dfe8482a34479d604766cb5b539da5794b7ad6aa3ec6a5ddb41",
+      "taskId": "7f218ab4-eb35-4ece-800a-8af050784154",
+      "actions": [
+        "新建持续事项",
+        "选择文件",
+        "指定公开网页",
+        "交办事项",
+        "查看依据",
+        "下载项目成果",
+        "暂停",
+        "补充指示",
+        "恢复",
+        "停止",
+        "回到原对话"
+      ],
+      "verifiedInMcp": true,
+      "origin": "dot-home"
+    }
+  ]
+}

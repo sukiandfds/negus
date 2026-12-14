@@ -38,3 +38,12 @@ last_user_visible_change: 文档分支内容已按架构、功能、项目管理
 - 目标分支：`codex/publish-current-panel`
 - 目标基线：`d382a469d9670743f82142b3b0408f2b9f0471b4`
 - 迁移记录：`docs/negus-knowledge/research/DOCUMENTATION_BRANCH_MIGRATION_RESEARCH_2026-08-03.md`
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 已完成调研；无 MCP 操作。
+- **涉及文件：** docs/negus-knowledge/research/DOCUMENTATION_BRANCH_MIGRATION_RESEARCH_2026-08-03.md。
+- **共用与差异：** —
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

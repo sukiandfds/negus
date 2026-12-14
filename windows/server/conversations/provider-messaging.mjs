@@ -8,7 +8,10 @@ export function createProviderMessaging({ index, models, providers, ready, save,
     const turnId = params.turn?.id || params.turnId;
     if (finalError) providers.executionRecords?.terminal(params.threadId, turnId, params.error, { failed: true });
     if (method === "turn/completed") providers.executionRecords?.terminal(params.threadId, turnId,
-      params.turn?.error, { failed: params.turn?.status === 'failed' || Boolean(params.turn?.error) && params.turn?.status !== 'interrupted' });
+      params.turn?.error, {
+        failed: params.turn?.status === 'failed' || Boolean(params.turn?.error) && params.turn?.status !== 'interrupted',
+        completed: params.turn?.status === 'completed' && !params.turn.error,
+      });
     await ready();
     const route = routes[params.threadId];
     if (!route?.attemptSettings) return;

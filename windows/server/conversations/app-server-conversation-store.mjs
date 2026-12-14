@@ -12,7 +12,7 @@ import { conversationPrompt, modelContext } from "./conversation-prompt.mjs";
 import { readJsonFile } from "../persistence/json-file.mjs";
 import { createNativeHistory } from "./native-history.mjs";
 import { monitorNativeRuns } from "./native-run-monitor.mjs";
-import { createNativeResume, isSameProjectRoot, threadNotLoaded } from "./native-resume.mjs";
+import { createNativeResume, isSameProjectRoot, threadNotLoaded, unloadIdleThread } from "./native-resume.mjs";
 import { inputFromAttachments } from "./attachment-input.mjs";
 
 
@@ -169,6 +169,7 @@ export const createAppServerConversationStore = ({
     // New threads already start with their requested policy;
     // empty threads cannot be resumed before their first persisted turn.
     if (freshRuntime) return freshRuntime;
+    if (runtimeOptions?.reloadToolsWhenIdle) await unloadIdleThread(client, threadId);
     return resumeConversationThread(client, withDeveloperInstructions({
       threadId,
       ...runtimeOptions?.resume,

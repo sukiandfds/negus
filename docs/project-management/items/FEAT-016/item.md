@@ -29,3 +29,12 @@ last_user_visible_change: 界面、PWA、群聊、图标和 GitHub 仓库已统�
 ## 预计效果
 
 网页、PWA、群聊、GitHub 仓库和本地项目目录使用统一的 `negus` 名称；固定网址和既有数据不因改名失效。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 2026-12-14 核对 package.json 名称为 negus；无 MCP 入口。
+- **涉及文件：** package.json；README.md。
+- **共用与差异：** —
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

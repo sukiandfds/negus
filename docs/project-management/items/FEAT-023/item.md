@@ -37,3 +37,12 @@ related: [FEAT-001, FEAT-002, FEAT-018]
 - `docs/negus-knowledge/features/feature-records/FEAT-023-desktop.md`
 - `ui-feishu/shared/features/desktop/`
 - `windows/server/desktop-automations.mjs`
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** workspace_get/layout_get/current_tasks 返回正常；未调用写工具。
+- **涉及文件：** windows/server/desktop/{workspace,layout,desktop-automations}.mjs；windows/server/external-assistant/desktop-tools.mjs；ui-feishu/shared/features/desktop/*。
+- **共用与差异：** MCP workspace_* 调同一 /api/desktop/workspace 路由。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

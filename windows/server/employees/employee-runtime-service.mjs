@@ -4,6 +4,7 @@ import { clean, statusError, CURRENT_MODEL_PROVIDER_ID } from "../models/model-p
 import { clearEarlyEvents } from "../execution/early-events.mjs";
 import { executionPolicy } from "../execution/execution-policy.mjs";
 import { startConversationThread, resumeConversationThread, interruptTurn } from "../execution/protocol.mjs";
+import { unloadIdleThread } from "../conversations/native-resume.mjs";
 import { topicWriter } from "../status-panel/topics.mjs";
 import { requestThreadGoal } from "../goals/thread-goal-objective.mjs";
 import { createAppServerClient } from "../execution/app-server-client.mjs";
@@ -108,12 +109,8 @@ export const createEmployeeRuntimeService = ({
     if (freshThreads.has(threadId)) return freshThreads.get(threadId);
     const config = taskService?.leaderConfig(employee.id);
     const hasTools = Object.keys(config || {}).length > 0;
-    if (hasTools && taskConfiguredClients.get(threadId) !== runtimeClient) {
-      // Reapply the current employee tools without requiring a separate
-      // status probe. A transient thread/read failure must never become a
-      // product-level "employee unavailable" gate.
-      await runtimeClient.request("thread/unsubscribe", { threadId }).catch(() => {});
-    }
+    const needsReload = hasTools && taskConfiguredClients.get(threadId) !== runtimeClient;
+    const ready = !needsReload || await unloadIdleThread(runtimeClient, threadId).catch(() => false);
     const result = await resumeConversationThread(runtimeClient, {
       threadId,
       ...(hasTools ? { config,
@@ -121,7 +118,7 @@ export const createEmployeeRuntimeService = ({
       } : {}),
       ...executionPolicy,
     });
-    taskConfiguredClients.set(threadId, runtimeClient);
+    if (ready) taskConfiguredClients.set(threadId, runtimeClient);
     return result;
   };
 

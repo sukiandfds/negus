@@ -5,7 +5,7 @@ import {useEffect,useState} from 'react';
 import {fetchJson,postJson} from '../../shared/api/http';
 import styles from '../settings/SettingsPage.module.css';
 const endpoint='/api/external-assistant';
-type State={actor:string;actors:string[];level:string;owner:boolean;revision:number;active:boolean;allProjects:boolean;projects:string[];directory:{projectId:string;name:string}[]};
+type State={actor:string;actors:string[];owner:boolean;revision:number;active:boolean;allProjects:boolean;projects:string[];directory:{projectId:string;name:string}[]};
 type Waiting={id:string;manual?:boolean;actor?:string;executable?:boolean;operation?:string;kind:string;fingerprint?:string;revision?:string;target?:string;version?:number;title:string;state:string};
 type ModelSelection={model:string;modelProviderId:string;reasoningEffort?:string};
 type Entry={actor:string;id:string;callId:string;tool:string;state:string;at:string;objectId?:string;work?:ExternalWorkRecord;
@@ -49,7 +49,7 @@ export function ExternalAssistant(){
      if(action==='review'){if(data.execution?.state==='failed')setError('已批准，执行失败。请核对项目活动和对象版本。');setWaiting(old=>old.filter(x=>x.id!==extra.id));return;}
      if(action==='revoke')setLink('');
      if(data.link)setLink(data.link);
-     setState(current=>current?{...current,actor:data.actor,actors:data.actors,level:data.level,allProjects:data.allProjects,projects:data.projects,active:data.active,revision:data.revision}:current);
+     setState(current=>current?{...current,actor:data.actor,actors:data.actors,allProjects:data.allProjects,projects:data.projects,active:data.active,revision:data.revision}:current);
    }catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
  }
  return <><header className={styles.contentHeader}><div><h1>外部助手活动</h1></div></header>
@@ -66,10 +66,6 @@ export function ExternalAssistant(){
  <button disabled={busy||!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/.test(newActor)||state.actors.includes(newActor)}
    onClick={()=>void selectActor(newActor)}>配置新助手</button>
  <p>{state.actor} · {state.active?'令牌有效':'尚无有效令牌'}</p>
- <label>操作权限<select value={state.level} disabled={busy} onChange={e=>void act('grant',{projects:state.projects,allProjects:state.allProjects,level:e.target.value})}>
-   <option value="read">只读</option><option value="work">派活</option><option value="repair">修复</option>
-   {state.level==='legacy'&&<option value="legacy">原有权限</option>}
- </select></label>
  <label><input type="checkbox" style={{width:'auto',minHeight:0}} disabled={busy} checked={!!state.allProjects} onChange={e=>void act('grant',{projects:state.projects,allProjects:e.target.checked})}/> 管理所有现有及以后新增的项目</label>
  {state.directory.map(p=><div key={p.projectId}><label><input type="checkbox" style={{width:'auto',minHeight:0}} disabled={busy||state.allProjects} checked={state.allProjects||state.projects.includes(p.projectId)} onChange={e=>void act('grant',{projects:e.target.checked?[...state.projects,p.projectId]:state.projects.filter(x=>x!==p.projectId)})}/> {p.name}</label></div>)}
  <button disabled={busy} onClick={()=>{if(!state.active)void act('issue');else if(window.confirm('撤销后，该助手将立即失去接入权限。继续？'))void act('revoke');}}>{state.active?'撤销接入令牌':'发放接入链接'}</button>

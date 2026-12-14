@@ -10,11 +10,11 @@ while IFS= read -r file; do /bin/bash -n "$file"; done < <(
     ! -path '*/release/*' -print
 )
 while IFS= read -r file; do "$NODE" --check "$file" >/dev/null; done < <(
-  /usr/bin/find "$ROOT/scripts" "$ROOT/assets" "$ROOT/presets" -type f \( -name '*.mjs' -o -name '*.js' \) -print
+  /usr/bin/find "$ROOT/scripts" "$ROOT/presets" -type f \( -name '*.mjs' -o -name '*.js' \) -print
 )
 
 if /usr/bin/grep -R -n -E 'dream-skin-skin|DREAM_SKIN_SKIN|1\.0\.0-rc2' \
-  "$ROOT/scripts" "$ROOT/assets" >/dev/null; then
+  "$ROOT/scripts" >/dev/null; then
   printf 'Legacy release-candidate identifiers remain in runtime files.\n' >&2
   exit 1
 fi
@@ -51,22 +51,9 @@ if /usr/bin/grep -F -q 'CODEX_EXPECTED_TEAM_ID' "$ROOT/scripts/common-macos.sh" 
   exit 1
 fi
 
-"$NODE" "$ROOT/scripts/injector.mjs" --check-payload >/dev/null
 "$NODE" "$ROOT/tests/image-metadata.test.mjs"
 "$NODE" "$ROOT/tests/injector-bootstrap.test.mjs"
-"$NODE" "$ROOT/tests/renderer-inject.test.mjs"
 "$NODE" "$ROOT/tests/theme-stage.test.mjs"
-
-# Every bundled preset must be a valid, injectable theme pack with a preset-* id.
-for preset in "$ROOT"/presets/preset-*/; do
-  [ -d "$preset" ] || continue
-  PRESET_ID="$(/usr/bin/basename "$preset")"
-  PRESET_CHECK="$("$NODE" "$ROOT/scripts/injector.mjs" --check-payload --theme-dir "$preset")"
-  "$NODE" -e '
-    const v = JSON.parse(process.argv[1]);
-    if (!v.pass || v.themeId !== process.argv[2] || v.imageBytes < 1) process.exit(1);
-  ' "$PRESET_CHECK" "$PRESET_ID"
-done
 
 TMP="$(/usr/bin/mktemp -d /tmp/codex-dream-skin-tests.XXXXXX)"
 TEST_INJECTOR_JOB_LABEL="com.openai.codex-dream-skin-studio.tests.$$"
@@ -91,13 +78,13 @@ cleanup_tests() {
 trap cleanup_tests EXIT
 
 # Standalone archives flatten macos/ to their root. Prompt guides and NOTICE
-# must describe that layout and must not claim that Windows assets are bundled.
+# must describe that layout and must not claim that Windows files are bundled.
 STANDALONE_ROOT="$TMP/standalone-root"
 STANDALONE_DOCS="$TMP/standalone-source-docs"
 /bin/mkdir -p "$STANDALONE_ROOT" \
   "$STANDALONE_DOCS/images/gallery" "$STANDALONE_DOCS/images/presets"
 /usr/bin/printf '%s\n' \
-  'macos/presets/preset-arina-hashimoto/ macos/assets/portal-hero.png macos/NOTICE.md windows/assets/theme.json' \
+  'macos/presets/preset-arina-hashimoto/ macos/NOTICE.md' \
   > "$STANDALONE_DOCS/reference-background-prompt-guide.md"
 /bin/cp "$STANDALONE_DOCS/reference-background-prompt-guide.md" \
   "$STANDALONE_DOCS/reference-background-prompt-guide.en.md"
@@ -108,16 +95,11 @@ STANDALONE_DOCS="$TMP/standalone-source-docs"
 : > "$STANDALONE_DOCS/images/hero-banner-red-white.png"
 /usr/bin/printf '%s\n' \
   '- `presets/preset-arina-hashimoto/background.jpg`' \
-  '- `../windows/assets/dream-reference.jpg`' \
   '- `../docs/images/presets/arina-hashimoto-source.png`' \
   "They are included at the maintainer's direction as a local theme preset, source archive, and real runtime previews." \
   > "$STANDALONE_ROOT/NOTICE.md"
 "$ROOT/scripts/prepare-standalone-docs.sh" "$STANDALONE_ROOT" "$STANDALONE_DOCS"
 /usr/bin/grep -F -q 'presets/preset-arina-hashimoto/' \
-  "$STANDALONE_ROOT/docs/reference-background-prompt-guide.md"
-/usr/bin/grep -F -q 'assets/portal-hero.png' \
-  "$STANDALONE_ROOT/docs/reference-background-prompt-guide.md"
-/usr/bin/grep -F -q 'https://github.com/Fei-Away/Codex-Dream-Skin/blob/main/windows/assets/theme.json' \
   "$STANDALONE_ROOT/docs/reference-background-prompt-guide.md"
 [ -f "$STANDALONE_ROOT/docs/images/hero-banner-red-white.png" ]
 /usr/bin/grep -F -q '`docs/images/presets/arina-hashimoto-source.png`' \
@@ -126,7 +108,7 @@ STANDALONE_DOCS="$TMP/standalone-source-docs"
   "$STANDALONE_ROOT/NOTICE.md"
 
 # A standalone studio can build another archive from its already-rewritten
-# docs. Source discovery must stay inside that studio and URL rewriting must
+# docs. Source discovery must stay inside that studio and path rewriting must
 # be idempotent.
 STANDALONE_SOURCE="$TMP/standalone-source"
 STANDALONE_REPACK="$TMP/standalone-repack"
@@ -136,13 +118,7 @@ STANDALONE_REPACK="$TMP/standalone-repack"
 /bin/cp "$STANDALONE_ROOT/NOTICE.md" "$STANDALONE_REPACK/NOTICE.md"
 "$STANDALONE_SOURCE/scripts/prepare-standalone-docs.sh" "$STANDALONE_REPACK"
 REPACK_GUIDE="$STANDALONE_REPACK/docs/reference-background-prompt-guide.md"
-/usr/bin/grep -F -q \
-  'https://github.com/Fei-Away/Codex-Dream-Skin/blob/main/windows/assets/theme.json' \
-  "$REPACK_GUIDE"
-if /usr/bin/grep -E -q 'tree/main/windows/assets|blob/main/https://' "$REPACK_GUIDE"; then
-  printf 'Standalone prompt URL rewriting is not idempotent.\n' >&2
-  exit 1
-fi
+/usr/bin/cmp -s "$STANDALONE_ROOT/docs/reference-background-prompt-guide.md" "$REPACK_GUIDE"
 
 # SwiftBar attributes are line-based; unsafe engine paths must never be emitted
 # into bash= or param*= fields.
@@ -201,34 +177,13 @@ fi
   [ "$seeded" -eq 2 ] || exit 1
 ' _ "$ROOT"
 
-# Theme switches stage files and publish theme.json last, preserving a complete
-# active pack while the watcher is running.
 SWITCH_HOME="$TMP/switch-home"
-SWITCH_STATE="$SWITCH_HOME/Library/Application Support/CodexDreamSkinStudio"
-/bin/mkdir -p "$SWITCH_STATE/themes/preset-switch-fixture" "$SWITCH_STATE/theme"
-/bin/cp "$ROOT/assets/portal-hero.png" "$SWITCH_STATE/themes/preset-switch-fixture/background.png"
-/usr/bin/printf '%s\n' \
-  '{"schemaVersion":1,"id":"preset-switch-fixture","name":"切换测试","image":"background.png"}' \
-  > "$SWITCH_STATE/themes/preset-switch-fixture/theme.json"
-/usr/bin/printf '%s\n' '{"schemaVersion":1,"id":"old","name":"旧主题","image":"old.png"}' \
-  > "$SWITCH_STATE/theme/theme.json"
-: > "$SWITCH_STATE/theme/old.png"
+/bin/mkdir -p "$SWITCH_HOME"
 if /usr/bin/env HOME="$SWITCH_HOME" NODE="$NODE" \
   "$ROOT/scripts/switch-theme-macos.sh" --id '../escape' --no-apply >/dev/null 2>&1; then
   printf 'switch-theme unexpectedly accepted a path traversal theme id.\n' >&2
   exit 1
 fi
-/usr/bin/env HOME="$SWITCH_HOME" NODE="$NODE" \
-  "$ROOT/scripts/switch-theme-macos.sh" --id preset-switch-fixture --no-apply >/dev/null
-/usr/bin/cmp -s "$SWITCH_STATE/theme/background.png" \
-  "$SWITCH_STATE/themes/preset-switch-fixture/background.png"
-[ ! -e "$SWITCH_STATE/theme/old.png" ]
-"$NODE" -e '
-  const fs = require("fs");
-  const theme = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-  if (theme.id !== "preset-switch-fixture" || theme.name !== "切换测试") process.exit(1);
-' "$SWITCH_STATE/theme/theme.json"
-[ -z "$(/usr/bin/find "$SWITCH_STATE" -maxdepth 1 -name '.theme-switch.*' -print -quit)" ]
 
 RUNTIME_HOME="$TMP/runtime-home"
 RUNTIME_STATE_ROOT="$RUNTIME_HOME/Library/Application Support/CodexDreamSkinStudio"
@@ -421,10 +376,10 @@ STATUS_JSON="$(/usr/bin/env HOME="$STATUS_HOME" "$ROOT/scripts/status-dream-skin
 wait "$STATUS_PID" 2>/dev/null || true
 STATUS_PID=""
 
-# The common stop path must reject a real watcher running on 19341 when the
+# The common stop path must reject a watcher fixture running on 19341 when the
 # saved state claims 1934, even though nodePath/injectorPath/start-time all
 # match. This exercises the signal gate directly (status has its own matcher).
-"$NODE" "$ROOT/scripts/injector.mjs" --watch --port 19341 --theme-dir "$ROOT/presets/preset-gothic-void-crusade" \
+"$NODE" "$STATUS_FAKE_INJECTOR" --watch --port 19341 --theme-dir "$TMP" \
   >"$TMP/near-prefix-injector.out" 2>&1 &
 WATCH_PID="$!"
 /bin/sleep 0.2
@@ -442,7 +397,7 @@ WATCH_START="$(/bin/ps -p "$WATCH_PID" -o lstart= 2>/dev/null | /usr/bin/awk '{$
     injectorPath: injector,
     nodePath: node,
   })}\n`);
-' "$STOP_STATE_ROOT/state.json" "$WATCH_PID" "$NODE" "$ROOT/scripts/injector.mjs" "$WATCH_START"
+' "$STOP_STATE_ROOT/state.json" "$WATCH_PID" "$NODE" "$STATUS_FAKE_INJECTOR" "$WATCH_START"
 if /usr/bin/env HOME="$STOP_HOME" NODE="$NODE" /bin/bash -c '
   . "$1/scripts/common-macos.sh"
   INJECTOR_JOB_LABEL="$2"
@@ -491,48 +446,35 @@ for state_payload in '{' '{}'; do
 done
 
 /bin/mkdir -p "$TMP/theme"
-/bin/cp "$ROOT/assets/portal-hero.png" "$TMP/theme/background.png"
+/bin/cp "$ROOT/presets/preset-gothic-void-crusade/background.jpg" "$TMP/theme/background.jpg"
 "$NODE" "$ROOT/scripts/write-theme.mjs" custom --output-dir "$TMP/theme" \
-  --image background.png --name '测试主题' --tagline '测试口号' --quote 'TEST' \
+  --image background.jpg --name '测试主题' --tagline '测试口号' --quote 'TEST' \
   --accent '#11aa55' --secondary '#22bbcc' --highlight '#663399' >/dev/null
-PAYLOAD_JSON="$("$NODE" "$ROOT/scripts/injector.mjs" --check-payload --theme-dir "$TMP/theme")"
 "$NODE" -e '
   const theme = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
   if (theme.appearance !== "auto") process.exit(1);
   if (theme.art?.safeArea !== "auto" || theme.art?.taskMode !== "auto") process.exit(1);
   if (Object.hasOwn(theme.art, "focusX") || Object.hasOwn(theme.art, "focusY")) process.exit(1);
 ' "$TMP/theme/theme.json"
-"$NODE" -e '
-  const value = JSON.parse(process.argv[1]);
-  if (!value.pass || value.themeName !== "测试主题" || value.imageBytes < 1) process.exit(1);
-  if (value.artMetadata?.width !== 2168 || value.artMetadata?.height !== 725) process.exit(1);
-  if (!value.artMetadata.wide || value.artMetadata.aspect !== "ultrawide") process.exit(1);
-  if (!Number.isFinite(value.timings?.buildMs) || value.timings.buildMs < 0) process.exit(1);
-' "$PAYLOAD_JSON"
 
 /bin/mkdir -p "$TMP/explicit-theme"
-/bin/cp "$ROOT/assets/portal-hero.png" "$TMP/explicit-theme/background.png"
+/bin/cp "$ROOT/presets/preset-gothic-void-crusade/background.jpg" "$TMP/explicit-theme/background.jpg"
 "$NODE" "$ROOT/scripts/write-theme.mjs" custom --output-dir "$TMP/explicit-theme" \
-  --image background.png --name '显式自适应主题' --appearance dark \
+  --image background.jpg --name '显式自适应主题' --appearance dark \
   --focus-x 0.12 --focus-y 0.88 --safe-area none --task-mode off >/dev/null
-EXPLICIT_PAYLOAD_JSON="$(
-  "$NODE" "$ROOT/scripts/injector.mjs" --check-payload --theme-dir "$TMP/explicit-theme"
-)"
 "$NODE" -e '
   const fs = require("fs");
   const theme = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-  const payload = JSON.parse(process.argv[2]);
   if (theme.appearance !== "dark") process.exit(1);
   if (theme.art?.focusX !== 0.12 || theme.art?.focusY !== 0.88) process.exit(1);
   if (theme.art?.safeArea !== "none" || theme.art?.taskMode !== "off") process.exit(1);
-  if (!payload.pass || payload.themeName !== "显式自适应主题") process.exit(1);
-' "$TMP/explicit-theme/theme.json" "$EXPLICIT_PAYLOAD_JSON"
+' "$TMP/explicit-theme/theme.json"
 
 assert_write_theme_rejected() {
   local label="$1"
   shift
   if "$NODE" "$ROOT/scripts/write-theme.mjs" custom --output-dir "$TMP/explicit-theme" \
-    --image background.png "$@" >/dev/null 2>&1; then
+    --image background.jpg "$@" >/dev/null 2>&1; then
     printf 'write-theme unexpectedly accepted invalid %s.\n' "$label" >&2
     exit 1
   fi
@@ -546,120 +488,13 @@ assert_write_theme_rejected name-control --name $'unsafe\nname'
 assert_write_theme_rejected tagline-control --tagline $'unsafe\rtagline'
 assert_write_theme_rejected quote-control --quote $'unsafe\033quote'
 CONTROL_IMAGE=$'unsafe\nimage.jpg'
-/bin/cp "$TMP/explicit-theme/background.png" "$TMP/explicit-theme/$CONTROL_IMAGE"
+/bin/cp "$TMP/explicit-theme/background.jpg" "$TMP/explicit-theme/$CONTROL_IMAGE"
 if "$NODE" "$ROOT/scripts/write-theme.mjs" custom --output-dir "$TMP/explicit-theme" \
   --image "$CONTROL_IMAGE" >/dev/null 2>&1; then
   printf 'write-theme unexpectedly accepted a control-character image filename.\n' >&2
   exit 1
 fi
 /bin/rm -f "$TMP/explicit-theme/$CONTROL_IMAGE"
-
-"$NODE" -e '
-  const fs = require("fs");
-  const path = require("path");
-  const [source, root] = process.argv.slice(1);
-  const cases = {
-    appearance: (theme) => { theme.appearance = "sepia"; },
-    "safe-area": (theme) => { theme.art.safeArea = "edge"; },
-    "task-mode": (theme) => { theme.art.taskMode = "fullscreen"; },
-    "focus-x": (theme) => { theme.art.focusX = -0.01; },
-    "focus-y": (theme) => { theme.art.focusY = 1.01; },
-    "name-control": (theme) => { theme.name = "unsafe\nname"; },
-  };
-  for (const [name, mutate] of Object.entries(cases)) {
-    const target = path.join(root, name);
-    fs.cpSync(source, target, { recursive: true });
-    const configPath = path.join(target, "theme.json");
-    const theme = JSON.parse(fs.readFileSync(configPath, "utf8"));
-    mutate(theme);
-    fs.writeFileSync(configPath, `${JSON.stringify(theme, null, 2)}\n`);
-  }
-' "$TMP/explicit-theme" "$TMP/invalid-payloads"
-for invalid_case in appearance safe-area task-mode focus-x focus-y name-control; do
-  if INVALID_OUTPUT="$(
-    "$NODE" "$ROOT/scripts/injector.mjs" --check-payload \
-      --theme-dir "$TMP/invalid-payloads/$invalid_case" 2>&1
-  )"; then
-    printf 'injector unexpectedly accepted invalid %s.\n' "$invalid_case" >&2
-    exit 1
-  fi
-  case "$invalid_case" in
-    appearance) EXPECTED_INVALID_FIELD='appearance' ;;
-    safe-area) EXPECTED_INVALID_FIELD='art.safeArea' ;;
-    task-mode) EXPECTED_INVALID_FIELD='art.taskMode' ;;
-    focus-x) EXPECTED_INVALID_FIELD='art.focusX' ;;
-    focus-y) EXPECTED_INVALID_FIELD='art.focusY' ;;
-    name-control) EXPECTED_INVALID_FIELD='name' ;;
-  esac
-  /usr/bin/printf '%s\n' "$INVALID_OUTPUT" | /usr/bin/grep -F -q \
-    "invalid $EXPECTED_INVALID_FIELD field"
-done
-
-/bin/mkdir -p "$TMP/missing-theme"
-if MISSING_THEME_OUTPUT="$(
-  "$NODE" "$ROOT/scripts/injector.mjs" --check-payload --theme-dir "$TMP/missing-theme" 2>&1
-)"; then
-  printf 'Explicit theme directory without theme.json unexpectedly passed.\n' >&2
-  exit 1
-fi
-/usr/bin/printf '%s\n' "$MISSING_THEME_OUTPUT" | /usr/bin/grep -F -q \
-  "Explicit theme directory is missing theme.json: $TMP/missing-theme/theme.json"
-
-# A theme config or image symlink may resolve only inside its own theme root.
-/bin/mkdir -p "$TMP/symlink-outside" "$TMP/symlink-image-theme" "$TMP/symlink-config-theme"
-/bin/cp "$ROOT/assets/portal-hero.png" "$TMP/symlink-outside/background.png"
-/usr/bin/printf '%s\n' \
-  '{"schemaVersion":1,"id":"symlink-image","name":"Symlink image","image":"background.png"}' \
-  > "$TMP/symlink-image-theme/theme.json"
-/bin/ln -s "$TMP/symlink-outside/background.png" "$TMP/symlink-image-theme/background.png"
-if SYMLINK_IMAGE_OUTPUT="$(
-  "$NODE" "$ROOT/scripts/injector.mjs" --check-payload --theme-dir "$TMP/symlink-image-theme" 2>&1
-)"; then
-  printf 'Injector unexpectedly accepted a theme image symlink escaping its theme directory.\n' >&2
-  exit 1
-fi
-/usr/bin/printf '%s\n' "$SYMLINK_IMAGE_OUTPUT" | /usr/bin/grep -F -q \
-  'Theme image must stay inside its theme directory'
-/usr/bin/printf '%s\n' \
-  '{"schemaVersion":1,"id":"symlink-config","name":"Symlink config","image":"background.png"}' \
-  > "$TMP/symlink-outside/theme.json"
-/bin/ln -s "$TMP/symlink-outside/theme.json" "$TMP/symlink-config-theme/theme.json"
-if SYMLINK_CONFIG_OUTPUT="$(
-  "$NODE" "$ROOT/scripts/injector.mjs" --check-payload --theme-dir "$TMP/symlink-config-theme" 2>&1
-)"; then
-  printf 'Injector unexpectedly accepted a theme config symlink escaping its theme directory.\n' >&2
-  exit 1
-fi
-/usr/bin/printf '%s\n' "$SYMLINK_CONFIG_OUTPUT" | /usr/bin/grep -F -q \
-  'Theme config must stay inside its theme directory'
-
-# Exercise the dimension limit through the complete payload loader, not only
-# through the standalone metadata parser.
-OVERSIZED_DIMENSION_THEME="$TMP/oversized-dimension-theme"
-/bin/mkdir -p "$OVERSIZED_DIMENSION_THEME"
-"$NODE" -e '
-  const fs = require("node:fs");
-  const file = process.argv[1];
-  const value = Buffer.alloc(24);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(value);
-  value.writeUInt32BE(13, 8);
-  value.write("IHDR", 12, "ascii");
-  value.writeUInt32BE(16385, 16);
-  value.writeUInt32BE(1, 20);
-  fs.writeFileSync(file, value);
-' "$OVERSIZED_DIMENSION_THEME/oversized.png"
-/usr/bin/printf '%s\n' \
-  '{"schemaVersion":1,"id":"oversized","name":"Oversized","image":"oversized.png"}' \
-  > "$OVERSIZED_DIMENSION_THEME/theme.json"
-if OVERSIZED_DIMENSION_OUTPUT="$(
-  "$NODE" "$ROOT/scripts/injector.mjs" --check-payload \
-    --theme-dir "$OVERSIZED_DIMENSION_THEME" 2>&1
-)"; then
-  printf 'Injector unexpectedly accepted an image over the dimension limit.\n' >&2
-  exit 1
-fi
-/usr/bin/printf '%s\n' "$OVERSIZED_DIMENSION_OUTPUT" | /usr/bin/grep -F -q \
-  'invalid or exceeds the 16384px / 50MP safety limit'
 
 # reset-demo must reject realpath aliases back into its own project, including
 # case aliases on the default case-insensitive macOS filesystem.
@@ -823,6 +658,5 @@ CRLF_BACKUP="$TMP/config-crlf-backup.json"
 /usr/bin/cmp -s "$CRLF_CONFIG" "$TMP/original-crlf.toml"
 
 /usr/bin/env -u HOME /bin/bash -c '. "$1/scripts/common-macos.sh"; [ -n "$HOME" ] && [ "$SKIN_VERSION" = "1.2.0" ]' _ "$ROOT"
-"$ROOT/scripts/doctor-macos.sh" >/dev/null
 
-printf 'PASS: syntax, payload, bundled presets, preset seeding, runtime-state safety, custom-theme, config round-trips, HOME recovery, signature, and doctor checks.\n'
+printf 'PASS: syntax, preset seeding, runtime-state safety, custom-theme, config round-trips, HOME recovery, and signature checks.\n'

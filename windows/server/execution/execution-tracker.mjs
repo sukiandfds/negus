@@ -11,7 +11,7 @@ const phaseLabels = { idle: "Codex 已就绪", working: "Codex 正在处理任�
 
 export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTerminal = () => {}, registerMedia = () => null }) => {
   const {
-    statuses, completedMessages, history, historyChanged, messageTimes, eventEpoch, schedulePersist, close,
+    statuses, completedMessages, history, historyChanged, messageTimes, eventEpoch, schedulePersist, persistNow, close,
   } = createExecutionState(stateFile);
   const activeGoals = new Set();
   const itemTurns = new Map();
@@ -76,6 +76,8 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
     const incomingTurnId = next.turnId || "";
     const turnChanged = Boolean(previous?.turnId && incomingTurnId && previous.turnId !== incomingTurnId);
     const beginsTurn = next.phase === "submitted" || (active && !previous?.active) || turnChanged;
+    const sameStoppedTurn = next.phase !== "submitted" && incomingTurnId
+      && previous?.turnId === incomingTurnId && previous.interruptionReason === "userStop";
     if (beginsTurn && previous?.turnId && previous.turnId !== incomingTurnId) {
       rememberTurn(retiredTurns, threadId, previous.turnId);
     }
@@ -93,7 +95,7 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
       phase: next.phase,
       label: next.label,
       detail: next.detail || "",
-      interruptionReason: beginsTurn ? undefined : previous?.interruptionReason,
+      interruptionReason: !beginsTurn || sameStoppedTurn ? previous?.interruptionReason : undefined,
       notices: next.notices ?? (beginsTurn ? [] : previous?.notices || []),
       retryNotices: next.retryNotices ?? (beginsTurn ? [] : previous?.retryNotices || []),
       commentary: beginsTurn ? "" : previous?.commentary || "",
@@ -122,6 +124,14 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
     phase: "submitted",
     label: "指令已发送，正在连接 Codex",
   });
+
+  const recordUserStop = async (threadId, turnId) => {
+    const current = statuses.get(threadId);
+    if (!turnId || current?.turnId !== turnId) return;
+    statuses.delete(threadId);
+    statuses.set(threadId, { ...current, interruptionReason: "userStop" });
+    if (stateFile) await persistNow();
+  };
 
   const markFailed = (threadId, error) => {
     const current = statuses.get(threadId);
@@ -444,6 +454,7 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
     hasPendingWork: (background = []) => activeGoals.size > 0 || [...statuses.values()].some(status => status.active
       && !background.some(run => run.threadId === status.threadId && run.turnId === status.turnId)),
     markSubmitted,
+    recordUserStop,
     markFailed,
     publishStatus: (threadId, next) => publish(threadId, next),
     handleProtocolMessage,

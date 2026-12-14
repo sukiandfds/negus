@@ -4,20 +4,22 @@ import { z } from 'zod';
 import { readStoredTopics } from '../status-panel/topics.mjs';
 import { listProfileCandidates, addProfileCandidate } from '../settings/profile-service.mjs';
 import { denied } from './access.mjs';
+import { missingProjectEmployee } from './project-data.mjs';
 import { invoke } from './invoke.mjs';
+import { scopeDesktopAutomations } from '../desktop/desktop-automations.mjs';
 
 export function registerWorkspaceTools({deps, register, thread, id, select, workError, rooms, ownedTasks}) {
   const {employeeRuntime, employeeGrowth, projectRoot, topicRecords} = deps;
   const text = z.string().trim().min(1).max(4000);
-  const employee = (p,a) => {
-    if (!p.employeeId || a.employee !== p.employeeId) throw denied();
+  const employee = (p,a,missing = denied) => {
+    if (!p.employeeId || a.employee !== p.employeeId) throw missing(a.employee);
     return p.employeeId;
   };
   register('employee_list','列出授权范围内的员工和主对话',{},(a,p,projects)=>({
     employees:projects.filter(v=>v.employeeId).map(v=>select(v,['employeeId','name','projectId','mainThreadId','capabilities','status'])),
   }),true);
   register('employee_status','查看员工绑定与进度',{employee:id},async(a,p)=>{
-    const {status,threadId,employee:entry,modificationConfirmed} = await employeeRuntime.getStatus(employee(p,a));
+    const {status,threadId,employee:entry,modificationConfirmed} = await employeeRuntime.getStatus(employee(p,a,missingProjectEmployee));
     return {threadId,modificationConfirmed,employee:select(entry,['id','name','responsibility','runtimeKind','projectKey']),
       status:select(status,['active','turnId','label','phase','detail','updatedAt'])};
   });
@@ -39,7 +41,7 @@ export function registerWorkspaceTools({deps, register, thread, id, select, work
     return employeeRuntime.getModelSelection(employeeId);
   },false,true);
   register('employee_growth_get','查看员工成长记录和规则提案',{employee:id},(a,p)=>{
-    const growth=employeeGrowth.get(employee(p,a));
+    const growth=employeeGrowth.get(employee(p,a,missingProjectEmployee));
     return select(growth,['employeeId','proposals','rules','skills','facts']);
   });
   register('employee_rule_propose','提交员工规则候选，等待本人处理',{employee:id,text},async(a,p,_,ctx)=>{
@@ -59,11 +61,9 @@ export function registerWorkspaceTools({deps, register, thread, id, select, work
   registerDesktopTools({deps, register, id, select, workError});
   async function schedulesFor(p,threadId) {
     const threads = new Set(p.conversations.map(t=>t.threadId).filter(Boolean));
-    const {items,checkedAt,coverage,warnings} = await deps.schedules();
-    const schedules = items.filter(s=>threads.has(s.threadId) && (!threadId || s.threadId===threadId))
-      .map(s=>({...select(s,['id','name','status','schedule','nextRunAt','lastRunAt','threadId','notificationPolicy','source','warning']),
-        runs:s.runs.map(run=>select(run,threads.has(run.threadId)
-          ? ['threadId','status','createdAt','updatedAt'] : ['status','createdAt','updatedAt']))}));
+    const {items,checkedAt,coverage,warnings} = scopeDesktopAutomations(await deps.schedules(), threads, threadId);
+    const schedules = items.map(s=>({...select(s,['id','name','status','schedule','nextRunAt','lastRunAt','threadId','notificationPolicy','source','warning']),
+      runs:s.runs.map(run=>select(run,['threadId','status','createdAt','updatedAt']))}));
     return {schedules,checkedAt,coverage,warnings};
   }
   register('schedule_list','按项目已绑定的会话查询定期任务与最近执行记录',{thread:id.optional()},(a,p)=>{

@@ -53,3 +53,10 @@
 - 2026-11-11：全新克隆无法启动后端的原因已核实——所有助手共用的基础提示词 `windows/server/AGENTS.md` 被 `.gitignore` 的通配 `AGENTS.md` 忽略，只存在于部署机；`prepare --fallback-revision` 的 git archive 快照同样缺少它。本次取消对该文件的忽略（部署机下次提交即可纳入版本管理），并让缺失时记录 `negus-base-prompt missing` 警告后继续启动，不猜测内容。隔离实例验证：基线全新克隆启动即 ENOENT 退出，修改后启动、`/api/project`、页面和 `/api/version` 均正常。另发现未处理的启动依赖：没有任何已配置渠道支持 `deepseek-flash` 时后端在启动阶段直接退出（`remote-room-demo.mjs` 顶层 `backgroundTaskRoute`），此时设置页也无法打开去修配置；因涉及 PM-004“不得回退其他模型”的决定，本次未改，待用户决定启动失败还是带明确报错降级启动。未提交、未发布、未重启。
 
 - 2026-12-12，技术研发：补充[自动发布协调的有效定义、实现与原处交付证据](item.md#auto-release-coordination)。仅隔离开发验证，待独立审核。
+
+## 2026-12-14 20:15 +08:00 · 质量审查（MCP 实测）
+
+- 状态：in_progress
+- 本次更新：2026-12-14 MCP 实测 version_get=feishu-mxn7j3je（builtAt 2026-12-14T11:46:40.724Z）、system_status health=ready；supervisor status 显示活动 release 1797248794436-e9c65a67。web_update 未触发。
+- 用户影响：当前运行版本与网页版本读取一致；发布/重启操作本轮未执行。
+- 证据：work/quality-review-20261214/report.md

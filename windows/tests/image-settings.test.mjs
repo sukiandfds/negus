@@ -4,9 +4,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
-import { createImageSettingsStore } from "../server/image-generation/image-settings.mjs";
+import { createImageSettingsStore, defaultBaseUrl, defaultLegacyModel } from "../server/image-generation/image-settings.mjs";
 import { createConfiguredImageClient } from "../server/image-generation/configured-image-client.mjs";
-import { createImageSettingsRoutes } from "../server/routes/image-settings-routes.mjs";
+import { createImageSettingsRoutes } from "../server/image-generation/routes.mjs";
 const setup = async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "negus-image-settings-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
@@ -115,4 +115,24 @@ test("generate and edit query models only after an explicit unavailable-model re
   await assert.rejects(client.generate({ prompt: "four" }), /model not found.*alternative/);
   assert.equal(queries, 1);
   assert.equal(attempts, 4);
+});
+
+test("provider defaults preserve configured and unconfigured Flare models", async t => {
+  assert.equal(defaultBaseUrl, "https://api.happyevering.xyz/v1");
+  assert.equal(defaultLegacyModel, "gpt-image-2");
+  for (const key of ["NEGUS_IMAGE_PROVIDER_MODE", "NEGUS_FAST_IMAGE_MODEL", "NEGUS_IMAGE_MODEL", "LYNN_IMAGE_MODEL"]) {
+    const previous = process.env[key];
+    delete process.env[key];
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  const { store } = await setup(t);
+  const client = createConfiguredImageClient({ store, createClient: () => ({ generate: request => request.model }) });
+  assert.equal(await client.generate({ prompt: "test" }), "gpt-image-2.6-flare");
+  await store.mutate({ revision: "", ...credentials, model: "" });
+  assert.equal(await client.generate({ prompt: "test" }), "gpt-image-2.5-flare");
+  process.env.NEGUS_FAST_IMAGE_MODEL = "override";
+  assert.equal(await client.generate({ prompt: "test" }), "override");
 });

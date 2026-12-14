@@ -10,17 +10,23 @@ for (const [network,prefix] of [
   ['198.51.100.0',24],['203.0.113.0',24],['224.0.0.0',3],
 ]) privateNetworks.addSubnet(network,prefix);
 
-// Pin the public address to this connection. Redirects are returned as status
-// only, never followed with host credentials or caller-supplied headers.
-export async function publicSource({publicRef}) {
+export function publicSourceUrl(publicRef) {
   const url=new URL(publicRef);
   if (url.protocol!=='https:' || url.port || url.username || url.password || url.search || isIP(url.hostname)
     || !url.hostname.includes('.') || url.hostname.endsWith('.local')) throw denied();
+  return url;
+}
+
+// Pin the public address to this connection. Redirects are returned as status
+// only, never followed with host credentials or caller-supplied headers.
+export async function publicSource({publicRef, signal}) {
+  const url=publicSourceUrl(publicRef);
   const {address}=await lookup(url.hostname,{family:4});
   if (privateNetworks.check(address)) throw denied();
+  const timeout = AbortSignal.timeout(15000);
   const response=await new Promise((resolve,reject)=>{
     get(url,{agent:false,family:4,lookup:(_host,_options,done)=>done(null,address,4),
-      signal:AbortSignal.timeout(15000)},resolve).on('error',reject);
+      signal:signal ? AbortSignal.any([signal,timeout]) : timeout},resolve).on('error',reject);
   });
   const type=response.headers['content-type'] || '';
   if (!/^(text\/|application\/(json|xml))/i.test(type)) {

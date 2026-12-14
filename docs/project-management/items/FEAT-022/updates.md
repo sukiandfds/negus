@@ -66,3 +66,12 @@
 - [本单差异（已反向校验）](../../../../work/active-model-20261212/changes.patch)；[Chrome 用例](../../../../ui-feishu/validation/active-model-browser.test.mjs)（另以 CASE=write-error 注入数据库写失败）；[跨保存收发与路由用例](../../../../windows/tests/active-model-workflow.test.mjs)。前端类型检查通过。原生模型端、供应商响应和故障均为夹具；未调用付费模型。未改样式、实际配置，未提交、发布或重启；不含目录刷新及单账号调研。
 
 **2026-12-12 · 风控补验员工单聊首发（MODEL-20261126-01）**：上次员工用例已有成功历史和显式设置，未覆盖空历史首发。生产 /api/models 现按各共享配置自身已保存的默认模型生成 isDefault；不改历史与显式选择优先级。隔离浏览器查看模型列表后不选模型，在员工输入框回车；模型原序 A(false)、B(true)，原生 turn/start 使用同一配置 / B，原会话读到回复。仅复验此项。[用例](../../../../ui-feishu/validation/employee-first-default-browser.test.mjs) · [运行输出](../../../../work/active-model-20261212/employee-first-result.txt)。供应商端为夹具，真实配置未动，未发布。
+
+- 2026-12-13 菜单读取本地配置。两版隔离 Chrome 展开并切换配置，供应商倍率查询 0 次，进入编辑配置后公开价格与渠道倍率各读取 1 次。两版类型检查通过，源码已修改，待发布。
+
+## 2026-12-14 20:15 +08:00 · 质量审查（MCP 实测）
+
+- 状态：handoff_pending
+- 本次更新：2026-12-14 MCP 实测 model_list（28 个模型）、channel_list（6 个可用渠道）、model_defaults_get（astr gpt-6.2-sol medium）、conversation_model_get/set（切换 effort=high 生效）成功；发现 set 返回的 current/next.model 与 lastSuccessfulSettings.model 前缀格式不一致。
+- 用户影响：渠道/模型读取和会话模型切换可用；返回字段格式需统一。
+- 证据：work/quality-review-20261214/report.md；work/quality-review-20261214/results-read1.json

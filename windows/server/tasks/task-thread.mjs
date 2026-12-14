@@ -27,13 +27,16 @@ export const taskThreadOptions = (policy, developerInstructions, config, model) 
   ({ ...policy, developerInstructions, config, ...(model ? { model } : {}) });
 
 // Existing task threads resume with the employee and tool set selected by the original task.
-export function taskConversationOptions({ thread, task, binding, registry, tools, instructions, museMessages }) {
+export function taskConversationOptions({ thread, task, binding, registry, tools, instructions, museMessages, backgroundConversationMcp }) {
   const agentId = task?.agentId || binding?.agentId;
   const employee = agentId && registry.require(agentId);
-  const config = task?.background ? backgroundToolConfig : tools.config(`conversation:${thread.id}`);
+  const config = task?.background
+    ? { ...backgroundToolConfig, ...backgroundConversationMcp?.(thread, task, employee) }
+    : tools.config(`conversation:${thread.id}`);
   const developerInstructions = employee ? instructions(employee, task) : conversationPrompt('', workerInstructions);
   const effort = (task?.background && (task.reasoningEffort || task.runtime?.reasoningEffort)) || employee?.reasoningEffort;
   return {
+    reloadToolsWhenIdle: Boolean(config['mcp_servers.negus']),
     resume: { ...executionPolicy, developerInstructions, config },
     turn: {
       ...turnExecutionPolicy, developerInstructions, ...(effort && { effort }),

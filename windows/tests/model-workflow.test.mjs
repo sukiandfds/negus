@@ -251,7 +251,13 @@ test('ordinary existing conversation through MCP then the normal send route keep
   assert.equal((await get()).lastSuccessfulSettings.model,'fixture-a');
   assert.ok((await f.call('message_list',args)).messages.some(m=>m.text==='普通对话保留此历史'));
   await f.clients.get('ccswitch_b').finish(f.controls.starts.at(-1).threadId);
-  assert.equal((await get()).lastSuccessfulSettings.model,'ccswitch_b::fixture-b');
+  const selected = await get();
+  for (const settings of [selected.current, selected.next, selected.lastSuccessfulSettings]) {
+    assert.equal(settings.model, 'fixture-b');
+    assert.equal(settings.modelProviderId, 'ccswitch_b');
+  }
+  assert.equal(selected.lastSuccessfulSettings.providerName, 'b');
+  assert.equal(selected.lastSuccessfulSettings.reasoningEffort, 'high');
 });
 
 test('browser send routes: public history stays readable and only the first accepted turn receives details', async t => {

@@ -6,14 +6,14 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { zstdCompressSync } from "node:zlib";
-import { buildAppServerEnvironment, streamRetryArguments } from "../server/app-server-client.mjs";
+import { buildAppServerEnvironment, streamRetryArguments } from "../server/execution/app-server-client.mjs";
 import {
   CURRENT_MODEL_PROVIDER_ID,
   GROK_MODEL_ID,
   GROK_MODEL_PROVIDER_ID,
   createModelProviderCredentialStore,
   createModelProviderService,
-} from "../server/model-provider-service.mjs";
+} from "../server/models/model-provider-service.mjs";
 
 const withTemporaryRoot = async (run) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "negus-model-provider-"));
@@ -319,7 +319,7 @@ test("DPAPI helper protects and reads a synthetic token on Windows", { skip: pro
 
 test('fresh installations and arbitrary shared config IDs reuse supplier Grok capabilities after reload', async () => {
   await withTemporaryRoot(async root => {
-    const { createProviderProbe } = await import('../server/provider-probe.mjs');
+    const { createProviderProbe } = await import('../server/models/provider-probe.mjs');
     const { randomUUID } = await import('node:crypto');
     const ids = [randomUUID(), randomUUID()];
     const baseUrl = 'https://fushengyunsuan.cn/v1';
@@ -350,7 +350,7 @@ test('fresh installations and arbitrary shared config IDs reuse supplier Grok ca
 
 test('catalog permission failures explain the cause in refresh and configuration discovery', async () => {
   await withTemporaryRoot(async root => {
-    const { createProviderProbe } = await import('../server/provider-probe.mjs');
+    const { createProviderProbe } = await import('../server/models/provider-probe.mjs');
     const fetchImpl = async () => ({ ok: false, status: 403 });
     const service = createModelProviderService({ projectRoot: root, currentApiConfiguration: async () => null,
       sharedConfig: { runtimeProviders: async () => [] }, credentialStore: { read: async () => 'synthetic' }, fetchModels: fetchImpl });
@@ -379,8 +379,11 @@ test('reasoning options from the active configuration do not leak into other con
 });
 
 
-test('model presets distinguish official effort levels without inventing capabilities for image or unknown models', async () => {
-  const { withVerifiedReasoning } = await import('../server/model-capabilities.mjs');
+test('model presets distinguish official effort levels without inventing capabilities for image or unknown models', async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-presets-'));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  t.mock.method(os, 'homedir', () => home);
+  const { withVerifiedReasoning } = await import('../server/models/model-capabilities.mjs');
   const options = model => withVerifiedReasoning({ model }).supportedReasoningEfforts.map(e => e.reasoningEffort);
   assert.deepEqual(options('gpt-6.1-terra'), ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
   assert.deepEqual(options('gpt-6-luna'), ['low', 'medium', 'high', 'xhigh', 'max']);

@@ -124,7 +124,7 @@ export const createArtifactService = async ({ stateFile, allowedRoot, projectId,
     return resolveAllowedFile(relativePath);
   };
 
-  const publish = async ({ room, artifactId, expectedVersion, workProjectId, taskId, messageId, createdByAgent, createdByName, mediaId, relativePath }) => {
+  const publish = async ({ room, artifactId, publicationId, expectedVersion, workProjectId, taskId, messageId, createdByAgent, createdByName, mediaId, relativePath }) => {
     if (room && messageId && !room.getMessage(messageId)) {
       throw Object.assign(new Error("关联的群消息不存在"), { statusCode: 404 });
     }
@@ -141,7 +141,19 @@ export const createArtifactService = async ({ stateFile, allowedRoot, projectId,
     if (expectedVersion != null && expectedVersion !== existing?.currentVersion) {
       throw Object.assign(new Error("成果已更新，请读取新版后再修订"), { statusCode: 409 });
     }
-    const id = existing?.id || randomUUID();
+    // Internal callers may reserve a stable publication ID before producing a new artifact.
+    if (publicationId) {
+      if (artifactId || !/^[a-f0-9]{64}$/.test(publicationId)) throw Object.assign(Error("交付编号不匹配"), { statusCode: 400 });
+      const published = artifacts.get(publicationId);
+      if (published) {
+        const prior = publicArtifact(published);
+        if (prior.taskId !== taskId || prior.workProjectId !== workProjectId || prior.sha256 !== sha256)
+          throw Object.assign(Error("同一交付编号已用于其他成果"), { statusCode: 409 });
+        await persist();
+        return prior;
+      }
+    }
+    const id = existing?.id || publicationId || randomUUID();
     const versionNumber = existing ? existing.currentVersion + 1 : 1;
     const displayName = entry.name;
     const displayType = entry.mimeType;

@@ -3,13 +3,13 @@ id: FEAT-026
 type: feature
 title: 全系统操作记录、运营分析与助手推荐
 category: development
-status: draft
-updated_at: 2026-11-30
+status: implementation_in_progress
+updated_at: 2026-12-13
 ---
 
 # 全系统操作记录、运营分析与助手推荐
 
-用户已明确四个用途。以下为产品建议拆分，未开发、未验收。01 是共用基础，02–04 可分别验收，05 消费 01 和 04 的证据。先以发送消息验证 01、02，再扩大覆盖；顺序待确认。
+01 的共用操作记录已在本机精简版接入。02–04 可分别验收，05 消费 01 和 04 的证据。
 
 沿用 [RESEARCH-005 用户原话及 11 月 12 日澄清](../RESEARCH-005/item.md)：内部技术详情在后台，原文单独提取。11 月 30 日用户明确：“其实主要是运营助手需要，我不需要使用。这是一个系统层面的需求。不是用户层面的。”该澄清适用于排查入口；助手对用户提供操作建议是另一项体验。
 
@@ -19,14 +19,14 @@ updated_at: 2026-11-30
 
 - **序号：** FEAT-026-01
 - **功能入口：** 各功能有意义的操作及其结果
-- **前端文件：** 待核对真实控件；运营分析不新增用户查询页。
+- **前端文件：** 精简版 `ui-feishu/shared/shared/api/recordUse.ts`、`FeishuApp.tsx` 和复制、下载、工作台、项目等功能控件。运营分析使用后台记录。
 - **用户原话：** “但是应该是可以共用代码&日志的”
-- **原话日期：** 2026-11-30
+- **原话日期：** 2026-11-30。2026-12-13 本次 Codex 对话补充：“5.每次的调用功能都应该有明确记录。无论是助手用了什么功能，用户使用了什么功能，都要有记录。便于后续分析用户使用情况，提供更好的体验。目前用户在前端各种页面切换什么的可以先不做记录。只有真正有用到功能时才有明确的记录。相当于餐厅，不在乎顾客看菜单看了多久，而是看最后点了什么菜。”
 - **产品预期体验：** 一次操作只记一次发起，能关联多次尝试和最后结果。
 - **产品逻辑流程：** 沿用业务编号，区分人、助手、系统；技术明细单独关联。原文独立受控，不复制到统计记录，不采集密钥、按键或逐字输出。
-- **涉及文件：** 沿用 RESEARCH-005 链路清单，实施前核对当前源码。
-- **最后代码更新日期：** 无，本次仅建表。
-- **助手检查代码评价：** 2026-11-30，未进行代码验收。
+- **涉及文件：** 精简版 `windows/server/http/feature-usage.mjs`、`request-handler.mjs`、`external-assistant/tools.mjs`、`project-events.mjs`。账本为 `runtime/usage/features.sqlite` 的 attempts 表，按 operation_id 去重、call_id 追踪尝试。区分用户与助手、失败、拒绝、重放、等待、本人确认和异步结束。
+- **最后代码更新日期：** 2026-12-13
+- **助手检查代码评价：** 2026-12-13。隔离端真实对话中 MCP 和网页各发一次、各重放一次，记录两次完成和两次重放。自动读页面数据及工具发现无新增。独立采样 2,000 次尝试归并为 1,000 次操作，丢失 0 条。记录写入平均每次约 56 微秒，关闭后文件 675,840 字节。日增量随真实使用频次变化。
 - **用户体验评价：** 2026-11-30，目标已提出，方案未体验。
 
 **验收动作：** 一次发送触发自动重试，统计一次发送、两次尝试；同时对比接入前后延迟、日增体积和丢失记录数。
@@ -94,3 +94,14 @@ updated_at: 2026-11-30
 - **用户体验评价：** 2026-11-30，目标已提出，方案未体验。
 
 **验收动作：** 同一任务比较推荐前后的步骤和完成情况；已掌握或明确拒绝时不重复提示。触发门槛、呈现位置待确认。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 本机 project_activity/activity_list 可读，diagnostics_list 漏掉本人 @access 拒绝记录。生产 project_activity 对当前员工项目报“对象状态发生变化”（c6d719f5-c4e2-4899-814f-1a0ad46787cd）；读取项目状态及活动的其它子项分别登记。员工项目按共用规则不进项目审阅索引，真实原因被 MCP 的通用 409 覆盖；未按其它项目空态推断。
+- **后续代码审核：** M18 员工项目日历拒绝原因、D1 本人拒绝记录及翻页已通过代码审核，生产原入口待复验。
+- **涉及文件：** windows/server/http/feature-usage.mjs；windows/server/external-assistant/{project-events,tools,system-tools}.mjs；windows/server/project-status/{routes,project-activity-index}.mjs；runtime/usage/（操作记录 SQLite 账本，运行时数据）；网页 ProjectStatusControl.tsx；MCP external-assistant/project-tools.mjs 和 tools.mjs；共用 project-status/routes.mjs 的 readProjectDay 与 project-activity-index.mjs 的 resolve。
+- **共用与差异：** MCP 与网页共用同一活动索引与事件源。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
+- **底稿：** [第二批-MCP只读.json](../../../../work/quality-audit-20261214/第二批-MCP只读.json) · [网页-MCP-共用链路.tsv](../../../../work/quality-audit-20261214/网页-MCP-共用链路.tsv)

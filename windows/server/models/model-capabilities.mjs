@@ -1,3 +1,5 @@
+import { catalogReasoningEfforts } from './model-catalog.mjs';
+
 // GPT: Codex 0.165.0-alpha.1.2 model/list (2026-10-29), shared across providers.
 // https://docs.x.ai/developers/model-capabilities/text/reasoning
 // https://api-docs.deepseek.com/guides/thinking_mode (Responses API)
@@ -19,6 +21,6 @@ const presets = {
 };
 export const withVerifiedReasoning = (entry) => {
   if (entry.supportedReasoningEfforts?.length) return entry;
-  return { ...entry, supportedReasoningEfforts: (presets[entry.model] || [])
+  return { ...entry, supportedReasoningEfforts: catalogReasoningEfforts(entry.model) ?? (presets[entry.model] || [])
     .map(reasoningEffort => ({ reasoningEffort, description: '' })) };
 };

@@ -4,6 +4,7 @@ import {topicCalendar} from './topic-projection.mjs';
 import {digest,taskRows} from './resources.mjs';
 import { readJson, sendJson } from '../http/request-utils.mjs';
 import { panelHistory } from './activity.mjs';
+import { scopeDesktopAutomations } from '../desktop/desktop-automations.mjs';
 import { approveProfileCandidate, listProfileCandidates, rejectProfileCandidate } from '../settings/profile-service.mjs';
 export function statusPanelRoute({projectRoot,conversations,employeeRuntime, agentTasks, readAutomations, authorizeAgentThread}) {
   const recent = new Map(), versions=new Map();
@@ -71,8 +72,8 @@ export function statusPanelRoute({projectRoot,conversations,employeeRuntime, age
       reply(outputs);return true;
     }
     if(scope==='schedules'){
-      const {items,warnings}=await readAutomations();
-      reply({items:items.filter(x=>x.threadId===threadId),warnings});return true;
+      const {items,warnings}=scopeDesktopAutomations(await readAutomations(), new Set([threadId]));
+      reply({items,warnings});return true;
     }
     if(scope==='tasks'){
       reply(taskRows(agentTasks?.tasks?.()).filter(t=>t.threadId===threadId));return true;
