@@ -7,9 +7,12 @@ const mapping = z.strictObject({
   groups: z.array(z.strictObject({
     name: identifier,
     description: z.string(),
+    web: identifier,
     actions: z.array(z.strictObject({
       name: identifier,
       tool: identifier,
+      tip: identifier.optional(),
+      common: z.record(identifier, z.union([identifier, z.array(identifier)])).optional(),
       fields: z.record(identifier, identifier).optional(),
     })),
   })),
@@ -76,12 +79,19 @@ export function createToolGroups(expose) {
     Object.assign(action, { description, schema, write, execute });
   }
 
-  function flush() {
+  function flush(describe) {
     for (const group of groups) {
       const actions = group.actions.filter(action => action.execute);
       if (!actions.length) continue;
       const byName = new Map(actions.map(action => [action.name, action]));
-      const schema = z.discriminatedUnion('action', actions.map(actionSchema));
+      const schemas = actions.map(actionSchema);
+      const schema = z.discriminatedUnion('action', schemas);
+      if (describe) {
+        for (const [index, action] of actions.entries()) {
+          if (action.common) schemas[index].parse({ action: action.name, ...action.common });
+        }
+        describe(group, actions);
+      }
       const description = group.description + ' 可用 action：' + [...byName.keys()].join('、');
       expose(group.name, description, schema, actions.some(action => action.write),
         ({ action, ...args }) => {

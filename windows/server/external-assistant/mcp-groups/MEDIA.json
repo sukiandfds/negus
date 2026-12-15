@@ -2,6 +2,7 @@
   "groups": [
     {
       "name": "media_file",
+      "web": "对话→附件",
       "description": "读取和上传文件，导出消息附件",
       "actions": [
         {
@@ -20,6 +21,7 @@
     },
     {
       "name": "media_artifact",
+      "web": "项目→成果",
       "description": "列出、打开和登记项目成果，创建网页报告",
       "actions": [
         {
@@ -42,6 +44,7 @@
     },
     {
       "name": "project_image",
+      "web": "项目→图片",
       "description": "申请编辑或生成项目图片",
       "actions": [
         {
@@ -56,6 +59,7 @@
     },
     {
       "name": "chat_image",
+      "web": "对话→生图",
       "description": "在对话中直接编辑或生成图片",
       "actions": [
         {
@@ -70,6 +74,7 @@
     },
     {
       "name": "photo_job",
+      "web": "仿拍",
       "description": "创建仿拍任务，查询进度和获取结果",
       "actions": [
         {

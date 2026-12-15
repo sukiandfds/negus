@@ -1,14 +1,36 @@
+import { groupUrl, taskChatUrl } from '../conversations/links.mjs';
 import { readJson, sendJson } from '../http/request-utils.mjs';
 
 export function tasksWithDelivery(service, room) {
   if (!service) return [];
+  return withTaskDetails(service.tasks(), service.deliveries(), room);
+}
+
+// Employee dispatches keep the public source thread across turns. Only that
+// thread can read a colleague's legacy handoff; a work project takes priority.
+function visibleFrom(source, task) {
+  if (source.id && task.parentTaskId === source.id) return true;
+  const sameThread = source.runtime.threadId && task.source?.threadId === source.runtime.threadId;
+  if (source.source?.kind === 'conversation') return sameThread;
+  if (source.agentId && task.agentId === source.agentId) return true;
+  return sameThread && !task.workProjectId && !task.source.projectId && !task.source.roomId
+    && source.agentId && task.source.agentId === source.agentId
+    && source.conversationId && task.source.conversationId === source.conversationId;
+}
+
+export function sourceTaskRows(kernel, input, source, room) {
+  const rows = input.taskIds ? [...new Set(input.taskIds)].map(id => kernel.get(id)).filter(Boolean) : kernel.list();
+  return withTaskDetails(room ? rows : rows.filter(task => visibleFrom(source, task)), kernel.deliveries(), room);
+}
+
+function withTaskDetails(tasks, receipts, room) {
   const deliveries = new Map();
-  for (const delivery of service.deliveries()) {
+  for (const delivery of receipts) {
     if (!deliveries.has(delivery.taskId)) deliveries.set(delivery.taskId, delivery);
   }
   const info = room?.info();
-  return service.tasks().map(task => ({
-    ...task, delivery: deliveries.get(task.id),
+  return tasks.map(task => ({
+    ...task, url: room ? groupUrl(info.id) : taskChatUrl(task), delivery: deliveries.get(task.id),
     ...(room && { roomId: info.id, roomName: info.name, agentName: room.getAgent(task.agentId)?.name || task.agentId }),
   }));
 }

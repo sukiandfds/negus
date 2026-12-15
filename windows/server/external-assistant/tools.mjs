@@ -64,6 +64,7 @@ export function externalTools(deps) {
       }
       return parsed;
     } } };
+    deps.describeTool?.(name, desc, plugins.find(plugin => plugin.actions.includes(name))?.name);
     server.registerTool(name,{description: desc, inputSchema,
       annotations:{readOnlyHint:!write,destructiveHint:false,openWorldHint:false}},
       execute);
@@ -226,6 +227,6 @@ export function externalTools(deps) {
     try { plugin.register?.(tools); }
     catch (error) { console.warn('插件注册失败', plugin.id, error.message); }
   }
-  groups.flush();
+  groups.flush(deps.describeGroup);
   return server;
 }

@@ -1,3 +1,4 @@
+import { sourceTaskRows } from './task-routes.mjs';
 import { prepareAssistantTask, assistantTaskOperations, deliverAssistantResult } from './assistant-work.mjs';
 import { actorName } from '../external-assistant/access.mjs';
 import { createEmployeeTaskAccess } from './employee-task-access.mjs';
@@ -97,6 +98,8 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     if (kernel.releaseHold() && input.action !== 'list') throw Object.assign(Error('发布期间暂停派发'), { statusCode: 503 });
     const employeeScope = scope.startsWith('employee:');
     const ordinary = scope.startsWith('ordinary:');
+    // Reading a fresh conversation has no persistent parent until its first dispatch.
+    const bindSource = fields => input.action === 'list' ? fields : kernel.enqueue(fields);
     let source;
     if (ordinary) {
       const threadId = scope.slice('ordinary:'.length);
@@ -107,7 +110,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       const info = await conversations.getSessionResumeInfo(threadId, { readOnly: true });
       const actor = sourceActor(providerId, info?.model || '', threadId);
       source = kernel.tasksForThread(threadId).find(task => task.kind === 'external' && task.runtime.turnId === status.turnId)
-        || await kernel.enqueue({ kind: 'external', requestKey: `source:${threadId}:${status.turnId}`,
+        || await bindSource({ kind: 'external', requestKey: `source:${threadId}:${status.turnId}`,
           conversationId: threadId, lane: threadId, runtime: { threadId, turnId: status.turnId },
           source: { kind: 'conversation', threadId, providerId, cwd: info?.cwd || '', actor },
           title: '来源对话', instructions: '', suppressContinuation: true });
@@ -119,14 +122,14 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       const status = execution.getStatus(threadId);
       if (!status.active || !status.turnId) throw Object.assign(Error('来源对话当前没有正在处理的请求'), { statusCode: 409 });
       source = kernel.tasksForThread(threadId).find(task => task.runtime.turnId === status.turnId)
-        || await kernel.enqueue({ kind: 'external', requestKey: `source:${threadId}:${status.turnId}`,
+        || await bindSource({ kind: 'external', requestKey: `source:${threadId}:${status.turnId}`,
         agentId: employee.id, conversationId: binding?.conversationId || employee.conversationId || threadId, lane: threadId,
         runtime: { threadId, turnId: status.turnId }, title: binding?.title || '员工对话', instructions: '', suppressContinuation: true });
     } else {
       source = kernel.get(scope);
       if (source && terminalStates.has(source.state)) {
         const status = execution.getStatus(source.runtime.threadId);
-        if (status.active && status.turnId && status.turnId !== source.runtime.turnId) source = await kernel.enqueue({
+        if (status.active && status.turnId && status.turnId !== source.runtime.turnId) source = await bindSource({
           kind: 'external', requestKey: `source:${source.runtime.threadId}:${status.turnId}`, agentId: source.agentId,
           conversationId: source.conversationId, lane: source.runtime.threadId,
           runtime: { threadId: source.runtime.threadId, turnId: status.turnId }, title: source.title, instructions: '', suppressContinuation: true,
@@ -136,8 +139,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     if (!source || terminalStates.has(source.state) || source.cancelRequested) throw Object.assign(Error('来源任务已经结束'), { statusCode: 409 });
     if (input.action === 'list') return { delegates: source.agentId && !source.background
       ? registry.list().filter(employee => employee.id !== source.agentId).map(({ id, name, responsibility }) => ({ id, name, responsibility })) : [],
-      tasks: kernel.list().filter(task => task.parentTaskId === source.id || (source.source?.kind === 'conversation'
-      ? task.source?.threadId === source.runtime.threadId : task.agentId === source.agentId)) };
+      tasks: sourceTaskRows(kernel, input, source) };
     if (source.background) throw Object.assign(Error('后台执行者不能再次派工'), { statusCode: 409 });
     if (input.action === 'followup') {
       return followup(source, input);

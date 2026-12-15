@@ -36,5 +36,8 @@ export function registerHandoffTools(register, operations) {
     fields: ({ requestId: z.string().trim().min(1).max(80),
       kind: z.enum(['risk', 'decision', 'blocker']), text: z.string().trim().min(1).max(240) }),
   }, args => call('groupNotice', args));
-  define('list_tasks', { description: '查询当前来源对话的派工和结果。外部助手按项目使用 task_list。', fields: ({}), annotations: { readOnlyHint: true } }, args => call('list', args));
+  define('list_tasks', {
+    description: '员工对话查可见的同事任务进度，直接传 taskIds（原编号数组），一次读取 tasks 的 state、result、error 和原任务 url。delivery 单列回传状态。外部助手使用项目任务查询。',
+    fields: { taskIds: z.array(z.string().trim().min(1).max(240)).min(1).max(100).optional() }, annotations: { readOnlyHint: true },
+  }, args => call('list', args));
 }

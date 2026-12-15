@@ -2,6 +2,7 @@
   "groups": [
     {
       "name": "project_read",
+      "web": "项目→详情",
       "description": "查询指定项目的基本信息、项目记忆、条目及详情、进度、状态、活动和页面草稿。",
       "actions": [
         {"name":"project_activity","tool":"project_activity"},

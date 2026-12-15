@@ -18,6 +18,7 @@ last_updated: "2026-12-14"
 | 功能 | 阅读入口 |
 | --- | --- |
 | Dot → 个人助理、持续交办、主动跟进、提醒与进度 | [FEAT-028 · Dot](items/FEAT-028/item.md#dot) |
+| 员工开工 → 能力索引、查询同事任务进度与原链接 | [CAP-INDEX-01](items/FEAT-025/员工能力索引.md) |
 | 消息 → 员工与后台任务头像、摘要署名 | [FEAT-027 · 员工识别](items/FEAT-027/item.md#employee-identity) |
 | 手机消息列表、头像侧栏、对话页 → 对标飞书统一视觉样式 | [FEAT-027 · 列表与详情配色已本地实施，其余设计待调整](items/FEAT-027/item.md) |
 | 消息列表 → 员工日期、排序、摘要与跨端刷新 | [FEAT-001 · 列表同步](items/FEAT-001/从链接进入到最新内容.md#list-sync) |

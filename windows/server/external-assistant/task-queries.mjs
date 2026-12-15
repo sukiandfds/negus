@@ -1,4 +1,3 @@
-import { taskChatUrl, groupUrl } from '../conversations/links.mjs';
 import { tasksWithDelivery } from '../tasks/task-routes.mjs';
 import { taskThreadIds } from '../status-panel/resources.mjs';
 import { z } from 'zod';
@@ -24,13 +23,9 @@ export function registerTaskQueries({ deps, register, select, id, threadFields, 
         if (source.actor) row.actor = select(source.actor, ['id','name']);
         if (source.messageId) row.messageId = source.messageId;
         if (source.callId) row.callId = source.callId;
-        if (roomId) {
-          row.roomId = roomId;
-          row.url = groupUrl(roomId);
-        } else {
-          row.url = taskChatUrl(task);
-          if (task.id === detailId) row.brief = task.instructions;
-        }
+        row.url = task.url;
+        if (roomId) row.roomId = roomId;
+        else if (task.id === detailId) row.brief = task.instructions;
         if (receipt) row.delivery = select(receipt, ['id','state','attempts','error']);
         if (task.taskRouting) row.route = select(task.taskRouting, ['selectedModel','selectedProviderId','selectedProviderName','reason']);
         if (failure) {
@@ -64,7 +59,7 @@ export function registerTaskQueries({ deps, register, select, id, threadFields, 
     }
     return { tasks, next: null };
   });
-  register('task_get', '按编号读取任务、投递状态、当前工作过程与子任务', { task: id }, async (a, p) => {
+  register('task_get', '已知所属项目和任务编号时，按 project、task 一次读取状态、结果、错误、原链接、投递与进度', { task: id }, async (a, p) => {
     const rows = [...taskRows(p, a.task)];
     const task = rows.find(t => t.id === a.task);
     if (!task) throw denied();

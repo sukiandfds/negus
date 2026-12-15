@@ -2,6 +2,7 @@
   "groups": [
     {
       "name": "conv_session",
+      "web": "消息→对话详情",
       "description": "管理对话、上下文、模型、目标、话题和用户画像。",
       "actions": [
         { "name": "context_compact", "tool": "context_compact" },
@@ -32,6 +33,7 @@
     },
     {
       "name": "conv_delivery",
+      "web": "消息→对话输入框",
       "description": "收发消息、管理队列、查询执行进度和中断轮次。",
       "actions": [
         { "name": "activity_list", "tool": "activity_list" },
@@ -56,6 +58,7 @@
     },
     {
       "name": "conv_forward",
+      "web": "消息→转发",
       "description": "查询转发目标并转发对话或消息。",
       "actions": [
         { "name": "conversation_forward", "tool": "conversation_forward" },
@@ -65,6 +68,7 @@
     },
     {
       "name": "conv_question",
+      "web": "消息→提问卡片",
       "description": "查询和回答普通业务问题。",
       "actions": [
         { "name": "question_answer", "tool": "question_answer" },

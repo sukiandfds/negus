@@ -1,3 +1,4 @@
+import { sourceTaskRows } from '../tasks/task-routes.mjs';
 import { createGroupCoordination } from './coordination.mjs';
 import { startFollowupRecovery } from './group-followup-recovery.mjs';
 import { handoffConversationId, registerTaskThread, taskThreadOptions } from "../tasks/task-thread.mjs";
@@ -67,7 +68,7 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
     const source = kernel.get(sourceId);
     if (!source || terminalStates.has(source.state) || source.cancelRequested) throw Object.assign(Error('来源任务已经结束'), { statusCode: 409 });
     if (source.background) throw Object.assign(Error('后台执行者不能再次派工'), { statusCode: 403 });
-    if (input.action === 'list') return { tasks: kernel.list() };
+    if (input.action === 'list') return { tasks: sourceTaskRows(kernel, input, source, room) };
     if (input.action === 'groupNotice') {
       const owner = rootTaskOf(source);
       const text = typeof input.text === 'string' ? input.text.trim() : '';

@@ -9,6 +9,7 @@ import { projectEvents } from './project-events.mjs';
 import { ownerSessions } from './owner.mjs';
 import { approvalInbox } from './approvals.mjs';
 import { projectData } from './project-data.mjs';
+import { installCapabilityIndex } from '../conversations/capability-index.mjs';
 import { externalTools } from './tools.mjs';
 
 import { maxMcpBytes } from '../media/attachment-limits.mjs';
@@ -20,6 +21,7 @@ export function externalRoutes(deps) {
   const approvals=approvalInbox(events,shared), receipts=writeReceipts(projectRoot);
   shared.approvals=approvals;
   const tools = options => externalTools({...shared, receipts, requestApproval: approvals.request, ...options});
+  if (deps.employeeRuntime) installCapabilityIndex(tools);
   const state=async(actor)=>({owner:true,...await access.status(actor),directory:(await directory.list()).projects.map(({projectId,name})=>({projectId,name}))});
   return {
     requestApproval:approvals.request,
