@@ -1,3 +1,4 @@
+import { beginLatencySend } from "../realtime/latencyReceipts";
 import { currentConversationId } from "../../../shared/api/conversationScope";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaFile } from "../../../shared/model/media";
@@ -53,6 +54,7 @@ export function useFollowUpQueue(threadId: string, store: ConversationStore) {
         state: 'pending', error: '', createdAt: row.createdAt, updatedAt: row.createdAt, position: items.length }]);
       return row.submissionId;
     }, `queue-${createSubmissionId()}`);
+    beginLatencySend(targetThreadId,submissionId);
     try {
       const id = resolveThread ? await resolveThread(targetThreadId) : targetThreadId;
       if (!id) return false;

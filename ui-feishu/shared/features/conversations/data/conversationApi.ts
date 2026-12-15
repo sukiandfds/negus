@@ -6,11 +6,13 @@ import type { FollowUpQueueItem } from "../model/followUpQueue";
 import { currentConversationId, resolveConversationId, conversationQuery, withConversation } from "../../../shared/api/conversationScope";
 import { HttpError, fetchJson, postJson } from "../../../shared/api/http";
 
-const PAGE_SIZE = 30;
+import { PAGE_SIZE } from "./conversationSnapshot";
 const fetchConversationJson = <T,>(pathname: string, signal?: AbortSignal): Promise<T> =>
   fetchJson<T>(pathname, AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(60000)]));
 
 export type ConversationRead = {
+  deliveryMessages?: { id: string; submissionId: string; createdAt: string; text: string; attachments: import("../../../shared/model/media").MediaFile[];
+    modelSettings?: import("../model/types").SubmissionModelSettings; state: "pending" | "failed"; error?: string }[];
   session?: SessionDetail | null; context?: ContextStatus; status: ExecutionStatus;
   goal?: ThreadGoal | null; queue: FollowUpQueueItem[]; input?: UserInputRequest | null;
   sourceRevision: string | null; historyFormatVersion?: number; details?: string;
@@ -19,8 +21,8 @@ export type ConversationRead = {
 };
 
 export const conversationApi = {
-  snapshot: async (threadId: string, sourceRevision: string, signal?: AbortSignal, conversationId = currentConversationId(threadId), onPartial?: (result: ConversationRead) => void): Promise<ConversationRead> => {
-    let pathname = `/api/session?threadId=${encodeURIComponent(threadId)}&limit=${PAGE_SIZE}&view=1${sourceRevision ? `&sourceRevision=${encodeURIComponent(sourceRevision)}` : ''}${conversationQuery(conversationId)}`;
+  snapshot: async (threadId: string, sourceRevision: string, signal?: AbortSignal, conversationId = currentConversationId(threadId), limit = PAGE_SIZE): Promise<ConversationRead> => {
+    let pathname = `/api/session?threadId=${encodeURIComponent(threadId)}&limit=${limit}&view=1${sourceRevision ? `&sourceRevision=${encodeURIComponent(sourceRevision)}` : ''}${conversationQuery(conversationId)}`;
     const result = await fetchConversationJson<ConversationRead>(pathname, signal).catch(async error => {
       if (conversationId || !(error instanceof HttpError) || error.status !== 409) throw error;
       const binding = await resolveConversationId(threadId);
@@ -29,12 +31,11 @@ export const conversationApi = {
       return fetchConversationJson<ConversationRead>(pathname, signal);
     });
     if (!result.details) return result;
-    onPartial?.(result);
     return fetchConversationJson<ConversationRead>(`${pathname}&details=${encodeURIComponent(result.details)}`, signal);
   },
   project: (signal?: AbortSignal) => fetchConversationJson<ProjectInfo>("/api/project", signal),
   sessions: (archived = false, signal?: AbortSignal) => fetchConversationJson<SessionSummary[]>(`/api/sessions?source=all${archived ? "&archived=1" : ""}`, signal),
-  create: (model = "", projectRoot = "", modelProviderId = "", signal?: AbortSignal) => postJson<SessionSummary>("/api/session", { model, modelProviderId, projectRoot, createdBy: 'user' }, signal),
+  create: (model = "", projectRoot = "", modelProviderId = "", signal?: AbortSignal, reasoningEffort?: string, projectId?: string) => postJson<SessionSummary>("/api/session", { model, modelProviderId, projectRoot, projectId, reasoningEffort, createdBy: 'user' }, signal),
   rename: (threadId: string, name: string, signal?: AbortSignal) => postJson<SessionSummary>("/api/session/name", withConversation({ threadId, name }), signal),
   fork: (threadId: string, lastTurnId: string, signal?: AbortSignal) => postJson<{
     session: SessionSummary;

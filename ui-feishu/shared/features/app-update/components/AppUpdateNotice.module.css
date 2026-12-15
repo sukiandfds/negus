@@ -1,20 +1,16 @@
 .notice {
+  composes: ui-glass ui-submit from global;
   position: fixed;
   z-index: 18;
   right: 14px;
-  animation: notice-in var(--duration-overlay, 250ms) var(--ease-spring, cubic-bezier(0.32, 0.72, 0, 1));
+  animation: notice-in var(--duration-overlay) var(--ease-spring);
   display: flex;
   width: min(390px, calc(100vw - 28px));
   align-items: center;
   gap: 12px;
   padding: 10px 10px 10px 13px;
-  border: 1px solid var(--color-border-strong, #3a3a3a);
-  border-radius: var(--radius-medium, 8px);
-  background: var(--material-bg, rgba(26, 29, 35, .72));
-  -webkit-backdrop-filter: var(--material-blur, blur(20px) saturate(1.5));
-  backdrop-filter: var(--material-blur, blur(20px) saturate(1.5));
-  box-shadow: var(--material-highlight, inset 0 1px 0 rgba(255, 255, 255, .07)), 0 14px 36px rgb(0 0 0 / 32%);
-  color: var(--color-text, #ededed);
+  box-shadow: var(--material-highlight), 0 14px 36px rgb(0 0 0 / 32%);
+  color: var(--color-text);
 }
 
 .conversation { top: calc(78px + env(safe-area-inset-top) + 12px); }
@@ -27,24 +23,10 @@
   gap: 2px;
 }
 
-.copy strong { font-size: 13px; font-weight: 650; }
-.copy span { color: var(--color-text-secondary, #b9b9b9); font-size: 11px; line-height: 1.45; }
+.copy strong { font-size: var(--text-small); font-weight: var(--weight-semibold); }
+.copy span { color: var(--color-text-secondary); font-size: var(--text-caption); line-height: 1.45; }
 
-.notice button {
-  min-height: 32px;
-  flex: 0 0 auto;
-  border: 0;
-  border-radius: var(--radius-small, 5px);
-  padding: 0 11px;
-  background: var(--color-text, #ededed);
-  color: var(--color-bg, #171717);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.notice button { transition: transform var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.32, 0.72, 0, 1)), opacity var(--duration-fast, 120ms) var(--ease-out, cubic-bezier(0.25, 1, 0.5, 1)); }
-.notice button:active:not(:disabled) { transform: scale(var(--press-scale, 0.97)); }
+.notice button { min-height: 32px; flex: none; padding: 0 11px; }
 .notice button:disabled { cursor: default; opacity: .62; }
 
 @keyframes notice-in {

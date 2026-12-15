@@ -41,7 +41,7 @@ export function SettingsPage({ models, currentModel, projects, rooms, ...system 
     { id: 'connections', label: '账号连接', icon: Link, panel: <ConnectionsSettings /> },
     { id: 'image', label: '图片生成', icon: Image, panel: <ImageSettings onDirty={setDirty} /> },
     { id: 'model', label: '模型设置', icon: Settings2, panel: <ChannelManager models={models} currentModel={currentModel} onClose={onClose} /> },
-    { id: 'workspace', label: '工作台', icon: LayoutDashboard, panel: <WorkspacePanel onClose={onClose} /> },
+    { id: 'workspace', label: '工作台', icon: LayoutDashboard, panel: <WorkspacePanel onClose={onClose} rooms={rooms} /> },
     { id: 'progress', label: '项目进度', feature: 'project_progress', icon: BarChart3, panel: <div className={styles.featurePanel}><ProjectProgressApp key={projectId} projectId={projectId} /></div> },
     { id: 'management', label: '项目管理', feature: 'project_entries', icon: ClipboardList, panel: <div className={styles.featurePanel}>
       <ProjectManagementApp key={projectId} projectId={projectId} room={rooms.find(room => room.projectId === projectId && !room.archived)} />
@@ -71,7 +71,16 @@ export function SettingsPage({ models, currentModel, projects, rooms, ...system 
     </aside>
     <main className={styles.content}><div className={styles.contentInner}>
       {selected.feature && projects.length > 1 && <select aria-label="选择项目" className={styles.control} value={projectId}
-        onChange={event => { setSelection(event.target.value); recordUse(selected.feature); }}>
+        onChange={event => {
+          const nextProject = event.target.value;
+          const url = new URL(window.location.href);
+          url.searchParams.set('settingsProject', nextProject);
+          url.searchParams.delete('item');
+          url.hash = '';
+          window.history.replaceState(window.history.state, '', url);
+          setSelection(nextProject);
+          recordUse(selected.feature);
+        }}>
         {projects.map(project => <option key={project.id} value={project.projectId || project.id}>{project.name}</option>)}
       </select>}
       {selected.panel}

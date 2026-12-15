@@ -33,6 +33,7 @@ export interface DirectoryProject {
 }
 
 export interface DirectoryConversation {
+  role?: string;
   createdBy?: 'user' | 'assistant';
   creatorName?: string;
   cachedPreview?: BodyPreview;

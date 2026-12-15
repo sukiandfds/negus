@@ -1,3 +1,4 @@
+import { readCachedRecord, groupPreviews, openConversationCache, PREVIEW_SIZE } from "../../conversations/data/conversationSnapshot";
 import { mergeHistory, mergeMessageList } from "../../conversations/state/historyMerge.ts";
 import { createPendingAgentMessage, removePendingAgentMessages } from "./groupMessageState";
 import { readValidStorage, writeStorage } from "../../../shared/state/storage";
@@ -57,13 +58,32 @@ export const reconcileGroupSnapshot = (
 };
 
 export const readGroupSnapshot = (roomId = ""): GroupSnapshot | null => {
-  const snapshot = readValidStorage(storageKeyFor(roomId), validSnapshot);
+  const snapshot = groupPreviews.get(roomId) || readValidStorage(storageKeyFor(roomId), validSnapshot);
   return snapshot ? restoreActiveGroupWorks(snapshot) : null;
 };
 
-export const writeGroupSnapshot = (snapshot: GroupSnapshot) => {
-  const previous = readGroupSnapshot(snapshot.room.id);
-  const messages = mergeHistory(removePendingAgentMessages(previous?.messages || []), snapshot.messages, snapshot.history?.hasOlder);
-  if (!writeStorage(storageKeyFor(snapshot.room.id), { ...snapshot, messages }))
-    console.error('[negus:group-cache] Cache write failed; previous snapshot retained');
-};
+export const restoreGroupHistory = (roomId: string) => readCachedRecord<GroupSnapshot>(["group-history", roomId]);
+
+export async function writeGroupSnapshot(snapshot: GroupSnapshot, full = true) {
+  const id = snapshot.room.id;
+  if (snapshot.history?.date || snapshot.history?.hasNewer) return;
+  const tail = snapshot.messages.slice(-PREVIEW_SIZE);
+  const head = { ...snapshot, messages: tail, history: snapshot.history && { ...snapshot.history,
+    oldestSequence: tail[0]?.sequence || 0, hasOlder: snapshot.history.hasOlder || tail.length < snapshot.messages.length } };
+  groupPreviews.set(id, full ? snapshot : head);
+  if (typeof indexedDB === "undefined") return writeStorage(storageKeyFor(id), snapshot);
+  try {
+    const db = await openConversationCache();
+    const store = db.transaction("metadata", "readwrite").objectStore("metadata");
+    store.put(head, ["group", id]);
+    if (full) {
+      const key = ["group-history", id];
+      const previous = store.get(key);
+      previous.onsuccess = () => {
+        const saved = previous.result as GroupSnapshot | undefined;
+        const next = saved && snapshot.history?.hasOlder ? reconcileGroupSnapshot(snapshot, saved) : snapshot;
+        store.put(next, key);
+      };
+    }
+  } catch (error) { console.error("[negus:group-cache]", error); }
+}

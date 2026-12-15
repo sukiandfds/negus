@@ -26,7 +26,7 @@ html {
   input:not([type="hidden"]),
   textarea,
   select {
-    font-size: 16px !important;
+    font-size: var(--text-title) !important;
   }
 }
 
@@ -61,25 +61,20 @@ body {
   color: var(--color-text);
   font-family: var(--font-sans);
   font-size: var(--text-body);
-  font-weight: 450;
+  font-weight: var(--weight-normal);
   letter-spacing: 0;
 }
 
-button,
-textarea {
-  font: inherit;
-  letter-spacing: 0;
+@layer base {
+  button, input, select, textarea { font: inherit; letter-spacing: 0; }
+  button { cursor: pointer; color: inherit; }
+  button:disabled { cursor: default; }
 }
 
 button:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
-}
-
-button {
-  cursor: default;
-  color: inherit;
 }
 
 @media (prefers-reduced-motion: reduce) {

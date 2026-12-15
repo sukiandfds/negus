@@ -8,7 +8,7 @@ import type { ChatRoom } from '../hooks/useGroupChats';
 export function CreateGroupDialog({ directory, onClose, onCreated }: { directory: DirectoryState; onClose: () => void; onCreated: (room: ChatRoom) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState('');
-  const projects = directory.projects.filter(project => project.kind !== 'employee');
+  const projects = directory.projects;
   const [projectId, setProjectId] = useState(projects[0]?.projectId || projects[0]?.id || '');
   const [agents, setAgents] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);

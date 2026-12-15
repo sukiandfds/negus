@@ -3,12 +3,12 @@ import type { useConversationSession } from "./useConversationSession";
 import type { useConversationCatalog } from "./useConversationCatalog";
 import type { useCodexExecution } from "../../execution/hooks/useCodexExecution";
 import type { useContextManagement } from "../../context-management/hooks/useContextManagement";
-import type { SessionMessage } from "../model/types";
+import type { SessionMessage, SubmissionModelSettings } from "../model/types";
 import { createSubmissionId } from "../state/optimisticMessage";
 import { isPendingThread } from "../model/pendingThread";
 import { modelApi } from "../../models/data/modelApi";
 import { useModels } from "../../models/hooks/useModels";
-import { providerIdForModel, resolveVisibleEffort, resolveVisibleModel, useModelDefaults } from "../../models/model/modelDefaults";
+import { providerIdForModel, resolveVisibleModel, useModelDefaults } from "../../models/model/modelDefaults";
 
 export function useConversationModel(
   selection: ReturnType<typeof useConversationSession>,
@@ -39,17 +39,24 @@ export function useConversationModel(
   const successfulSettings = contextManagement.status.threadId === selection.selectedId
     ? contextManagement.status.lastSuccessfulSettings : undefined;
   const task = selection.session?.conversationKind === "task" ? selection.session : undefined;
-  const savedModel = task ? recordedModel || task.model || successfulSettings?.model || "" : successfulSettings?.model || "";
-  const savedProvider = task?.modelProviderId || successfulSettings?.modelProviderId;
   const employeeDirect = selection.session?.conversationKind === "direct" || Boolean(new URLSearchParams(window.location.search).get("agent"));
-  // A cold employee view has no success record yet. Only a completed read can establish an empty history.
-  const loadingEmployeeModel = (employeeDirect || (!selection.session && selection.loadingSession))
-    && Boolean(selection.selectedId) && !isPendingThread(selection.selectedId)
-    && !savedModel && !contextManagement.ready && successfulSettings === undefined;
-  const modelName = task && savedProvider ? savedModel.split("::").at(-1) || "" : savedModel;
-  const boundModel = modelName && savedProvider && savedProvider !== "current" && !modelName.includes("::")
-    ? savedProvider + "::" + modelName : modelName;
-  const persistedModel = task ? boundModel : loadingEmployeeModel ? "" : resolveVisibleModel(modelManager.models, modelDefaults, boundModel, "");
+  const pending = isPendingThread(selection.selectedId);
+  const loadingHistory = !pending && !task && successfulSettings === undefined && Boolean(selection.selectedId);
+  const savedModel = task ? task.model || recordedModel : successfulSettings?.model;
+  const provider = task ? task.modelProviderId : successfulSettings?.modelProviderId;
+  const persistedModel = savedModel && provider && provider !== "current" && !savedModel.includes("::")
+    ? provider + "::" + savedModel : savedModel || "";
+  const initialModel = persistedModel || (pending && selection.session?.model)
+    || (!loadingHistory && !task && resolveVisibleModel(modelManager.models, modelDefaults, "", ""));
+  const key = selection.composerKey;
+  const [opened, setOpened] = useState<{ key: string; model: string; reasoningEffort: string }>();
+  // Freeze the initial choice for this composer, including the pending-to-created transition.
+  const initial = opened?.key === key ? opened : undefined;
+  if (!initial && initialModel && selection.session && (pending || task || successfulSettings || contextManagement.ready)) {
+    const saved = task || successfulSettings;
+    const reasoningEffort = saved ? saved.reasoningEffort || "" : modelDefaults.effort;
+    setOpened({ key, model: initialModel, reasoningEffort });
+  } else if (opened && !initial) setOpened(undefined);
   const draftSettingsRef = useRef(new Map<string, { model: string; reasoningEffort: string }>());
   const [, setDraftVersion] = useState(0);
   useEffect(() => {
@@ -57,9 +64,8 @@ export function useConversationModel(
     return () => { if (!isPendingThread(id)) draftSettingsRef.current.delete(id); };
   }, [selection.selectedId]);
   const modelDraft = draftSettingsRef.current.get(selection.selectedId);
-  const visibleModel = modelDraft?.model || persistedModel;
-  const visibleEffort = modelDraft?.reasoningEffort
-    ?? resolveVisibleEffort(modelManager.models, modelDefaults, visibleModel, task?.reasoningEffort || successfulSettings?.reasoningEffort || "");
+  const visibleModel = modelDraft?.model || initial?.model || "";
+  const visibleEffort = modelDraft?.reasoningEffort ?? initial?.reasoningEffort ?? "";
   if (status.active && status.threadId === selection.selectedId) {
     const previous = runningModelRef.current.get(selection.selectedId);
     if (!previous || !previous.model || previous.turnId !== status.turnId) runningModelRef.current.set(selection.selectedId, { turnId: status.turnId, model: recordedModel || visibleModel });
@@ -92,13 +98,13 @@ export function useConversationModel(
 
   const providerOf = (model: string) => providerIdForModel(modelManager.models, model);
   const currentProvider = () => (selection.session?.modelProviderId || providerIdForModel(modelManager.models, persistedModel));
-  const crossProvider = Boolean((!task || modelDraft) && !selection.session?.unboundCopy && visibleModel && persistedModel && providerOf(visibleModel) !== currentProvider());
+  const crossProvider = Boolean(!pending && !task && !selection.session?.unboundCopy && visibleModel && currentProvider() && providerOf(visibleModel) !== currentProvider());
   const prepareSend = async (queue = false): Promise<string | false> => {
     const threadId = selection.selectedIdRef.current;
     if (!threadId || threadId !== selection.selectedId || switchResponse.current) return false;
     setSendPreparationError(null);
     const fail = (message: string) => { setSendPreparationError({ threadId, message }); return false as const; };
-    if (loadingEmployeeModel && !modelDraft) return fail("正在读取上次使用的模型，请稍后发送或先选择模型");
+    if (!visibleModel && !pending && !task) return fail("正在读取上次使用的模型，请稍后发送或先选择模型");
     if (isPendingThread(threadId) || !crossProvider) return threadId;
     if (status.active) return fail("当前任务运行中，请完成后再发送到其他配置");
     if (queue) return fail("切换配置需要先退出等候队列模式，再点击发送");
@@ -153,9 +159,10 @@ export function useConversationModel(
       contextManagement.applyModelSettings(result.session.threadId, {
         model: result.model, reasoningEffort: result.reasoningEffort, committed: true,
       });
+      draftSettingsRef.current.set(result.session.threadId, { model: request.model, reasoningEffort: request.reasoningEffort });
       selection.selectSession(result.session.threadId);
       void selection.loadSession(result.session.threadId).catch(() => {});
-      void catalog.refreshSessions(false, result.session.threadId, false);
+      void catalog.refreshSessions();
       return finishSwitch(result.session.threadId);
     } catch (reason) {
       setProviderSwitchError(reason instanceof Error ? reason.message : "创建新对话失败");
@@ -166,9 +173,15 @@ export function useConversationModel(
     }
   };
 
+  const openedSettings: SubmissionModelSettings | undefined = initial && !task && !pending
+    ? { model: initial.model, reasoningEffort: initial.reasoningEffort,
+        ...(employeeDirect && !recordedModel && successfulSettings === null && { initialOnly: true }) }
+    : undefined;
+
   return {
     draftSettingsRef, modelChoiceRef, providerOf, currentProvider, crossProvider, continueChoice,
-    commitSettings, stageUnrecordedModel, prepareSend, visibleModel, visibleEffort,
+    markSubmitted: contextManagement.markSubmitted, stageUnrecordedModel, prepareSend, visibleModel, visibleEffort,
+    openedSettings,
     controls: {
       providerSwitch, providerSwitchBusy, providerSwitchError,
       confirmProviderSwitch, continueProviderSwitch, cancelProviderSwitch,

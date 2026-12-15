@@ -12,7 +12,6 @@ import { SettingsPage } from '../shared/features/settings/SettingsPage';
 import { ShareConversationDialog } from '../shared/features/conversation-sharing/components/ShareConversationDialog';
 import { useUsageMonitor } from '../shared/features/usage-monitor/hooks/useUsageMonitor';
 import { useDeviceInfo } from '../shared/features/device/hooks/useDeviceInfo';
-import { ChatSkin } from '../shared/features/conversations/components/ChatSkin';
 import { AppRail } from './AppRail';
 import { ConversationList } from '../shared/features/project-directory/components/ConversationList';
 import { ChatWorkspace } from '../shared/features/conversations/components/ChatWorkspace';
@@ -27,8 +26,7 @@ import type { ChatTab, Conversation, ConversationFilter, Section } from '../shar
 import { readValidStorage } from '../shared/shared/state/storage';
 import { useWorkspacePreference } from '../shared/features/desktop/useWorkspacePreference';
 import { AppUpdateNotice } from '../shared/features/app-update/components/AppUpdateNotice';
-import { DotPage } from '../shared/features/dot/DotPage';
-import { useDot } from '../shared/features/dot/useDot';
+import { latencyChatActive } from '../shared/features/conversations/realtime/latencyReceipts';
 
 const defaultOrigins = ['user', 'assistant', 'employee'];
 const originsStorageKey = 'negus:conversation-origins';
@@ -57,18 +55,16 @@ export function FeishuApp() {
   );
   const c = useProjectConversations();
   const directory = useProjectDirectory(c.store);
-  const page = usePageSnapshot(c, directory);
+  const groups = useGroupChats();
+  const page = usePageSnapshot(c, directory, groups.rooms);
   const viewC = page.conversations;
   const viewDirectory = page.directory;
   const usage = useUsageMonitor();
   const device = useDeviceInfo(c.connected);
   const [section, setSection] = useState<Section>(
-    initialView === 'dot' ? 'dot' : initialView === 'employees' ? 'employees' : initialView === 'tasks' ? 'tasks' : pluginSection(initialView) ?? 'messages'
+    initialView === 'employees' ? 'employees' : initialView === 'tasks' ? 'tasks' : pluginSection(initialView) ?? 'messages'
   );
-  const dot = useDot(section === 'dot');
-  const dotUpdate = dot.updates.updates.map(update => update.id + ':' + update.revision).join('/');
-  const [dismissedDotUpdate, dismissDotUpdate] = useState('');
-  const groups = useGroupChats();
+  useEffect(() => { latencyChatActive(section === 'messages'); },[section]);
   const pins = usePinnedConversations();
   const [creatingGroup, setCreatingGroup] = useState(false);
   const [roomId, setRoomId] = useState(initialRoute.roomId);
@@ -90,7 +86,7 @@ export function FeishuApp() {
   );
   const [opening, setOpening] = useState('');
   const [openError, setOpenError] = useState('');
-  const [details, setDetails] = useState(false);
+  const [details, setDetails] = useState(() => new URLSearchParams(location.search).get("details") === "growth");
   const [settings, setSettings] = useState(initialView === 'settings');
   const [sharing, setSharing] = useState(false);
   const closeSharing = useCallback(() => setSharing(false), []);
@@ -101,7 +97,7 @@ export function FeishuApp() {
   const employee = viewDirectory.projects.find(
     p =>
       p.employeeId === agentId ||
-      (p.employeeId && (p.mainThreadId === viewC.selectedId || p.conversations?.some(item => item.threadId === viewC.selectedId)))
+      (p.employeeId && (p.mainThreadId === viewC.selectedId || p.conversations?.some(item => item.role !== 'standard' && item.threadId === viewC.selectedId)))
   );
   const autoOpenedAgent = useRef('');
   const selectedName = employee?.name || 'Negus 助手';
@@ -124,7 +120,7 @@ export function FeishuApp() {
       setLegacyGroup(next.view === 'group');
       setSettings(next.view === 'settings');
       const plugin = pluginSection(next.view);
-      if (next.view === 'dot') setSection('dot');
+      if (next.view === 'dot') setSection('messages');
       else if (next.view === 'employees') setSection('employees');
       else if (next.view === 'tasks') setSection('tasks');
       else if (plugin) setSection(plugin);
@@ -167,10 +163,8 @@ export function FeishuApp() {
   }, [agentId, viewDirectory.projects, section]);
   const changeSection = useCallback((next: Section) => {
     const url = new URL(location.href);
-    if (next === 'dot' && url.searchParams.get('view') !== 'dot') {
-      url.searchParams.set('view', 'dot');
-      history.pushState({}, '', url.pathname + url.search);
-    } else if (next !== 'dot' && url.searchParams.get('view') === 'dot') {
+    if (next === 'dot') next = 'messages';
+    if ( url.searchParams.get('view') === 'dot') {
       if (next === 'employees' || next === 'tasks') url.searchParams.set('view', next);
       else url.searchParams.set('view', url.searchParams.get('roomId') ? 'group' : 'conversation');
       replaceRoute(url);
@@ -245,13 +239,14 @@ export function FeishuApp() {
   };
   const personalProject = directory.projects.find(project => project.kind === 'personal');
   const create = () => {
-    const root = (!employee && c.session?.cwd) || personalProject?.root || c.project?.root || '';
+    const owner = employee || directory.projects.find(p => p.conversations?.some(row => row.threadId === c.selectedId));
+    const root = owner?.root || (!employee && c.session?.cwd) || personalProject?.root || c.project?.root || '';
     navigateChat({});
     setAgentId('');
     autoOpenedAgent.current = '';
     setLegacyGroup(false);
     setDetails(false);
-    c.openNewSession(root, '', '', { deferred: true });
+    c.openNewSession(root, '', '', { deferred: true, projectId: owner?.projectId });
     setRoomId('');
     setMobileChat(true);
     setSection('messages');
@@ -259,13 +254,6 @@ export function FeishuApp() {
   };
   const back = () => setMobileChat(false);
   const share = () => setSharing(true);
-  const openDotOrigin = (href: string) => {
-    const params = new URL(href, location.origin).searchParams;
-    const threadId = params.get('thread');
-    const targetRoom = params.get('roomId');
-    void open({ id: threadId || targetRoom || '', name: '', subtitle: '', threadId,
-      roomId: targetRoom || undefined, agentId: params.get('agent') || undefined, conversationId: params.get('conversation') });
-  };
   return (
     <div
       data-update-blocked={
@@ -284,12 +272,10 @@ export function FeishuApp() {
       }
       className={`feishu-app ${mobileChat ? 'show-chat' : ''} ${railOpen ? 'rail-open' : ''} ${section === 'dot' ? 'dot-open' : ''} ${section.startsWith('plugin:') ? 'plugin-open' : ''}`}
     >
-      <ChatSkin />
       <AppUpdateNotice surface="conversation" />
       <AppRail
         section={section}
         connected={c.connected}
-        dotUnread={dot.updates.unreadCount}
         open={railOpen && !mobileChat}
         onClose={() => setRailOpen(false)}
         onSearch={() => {
@@ -327,7 +313,6 @@ export function FeishuApp() {
         onRefresh={() => {
           recordUse('conversation_refresh');
           void viewC.refresh();
-          void directory.refresh(undefined, true);
           void groups.refresh();
         }}
         onCreate={create}
@@ -377,15 +362,6 @@ export function FeishuApp() {
         />
       )}
       {section.startsWith('plugin:') && <PluginPage key={section} section={section} onBack={() => setSection('messages')} />}
-      {section === 'dot' && <DotPage dot={dot} opening={Boolean(opening)} openError={openError}
-        onOrigin={openDotOrigin}
-        onAssistant={target => void open({ id: target.agentId, name: '', subtitle: '', ...target })} />}
-      {section !== 'dot' && mobileChat && dotUpdate && dotUpdate !== dismissedDotUpdate && (
-        <div className="dot-quick-alert">
-          <button type="button" onClick={() => { setOpenError(''); changeSection('dot'); }}>Dot · {dot.updates.unreadCount} 条关注更新</button>
-          <button type="button" aria-label="关闭 Dot 提醒" onClick={() => dismissDotUpdate(dotUpdate)}>×</button>
-        </div>
-      )}
       {creatingGroup && (
         <CreateGroupDialog
           directory={directory}

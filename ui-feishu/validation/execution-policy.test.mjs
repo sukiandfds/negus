@@ -25,12 +25,12 @@ test('one execution policy removes legacy read-only and approval settings withou
   assert.equal(executionParams('turn/interrupt', params), params);
 });
 
-test('new and previously unconfirmed employees no longer require a permission confirmation', async () => {
+test('employee registry drops retired permission confirmation state', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-employee-policy-'));
   const stateFile = path.join(root, 'employees.json');
   await fs.writeFile(stateFile, JSON.stringify({ employees: [{ id: 'old', modificationConfirmed: false }] }));
   const registry = await createEmployeeProjectRegistry({ stateFile, workspaceRoot: root, definitions: [{ id: 'old' }, { id: 'new' }] });
-  try { assert.ok(registry.list().every(employee => employee.modificationConfirmed)); }
+  try { assert.ok(registry.list().every(employee => !('modificationConfirmed' in employee))); }
   finally { await registry.close(); await fs.rm(root, { recursive: true, force: true }); }
 });
 

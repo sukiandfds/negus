@@ -28,15 +28,12 @@ export function useConversationLocationSync(
     const currentId = selection.selectedIdRef.current;
     if (!requestedId) {
       if (currentId) selection.clearSelection();
-      await catalog.refreshSessions(false, undefined, false);
-      return;
-    }
-    if (requestedId !== currentId) {
+    } else if (requestedId !== currentId) {
       await selection.adoptSelection(requestedId);
     } else {
       await selection.loadSession(requestedId);
     }
-    await catalog.refreshSessions(false, requestedId, false);
+    await catalog.refreshSessions();
   }, [
     catalog.archivedView,
     catalog.refreshSessions,

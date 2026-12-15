@@ -1,5 +1,4 @@
 .dialog {
-  box-sizing: border-box;
   position: fixed;
   inset: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
     max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
@@ -11,7 +10,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--color-border-strong);
-  border-radius: 8px;
+  border-radius: var(--radius-medium);
   background: var(--color-surface);
   color: var(--color-text);
   box-shadow: 0 12px 30px rgb(0 0 0 / .35);

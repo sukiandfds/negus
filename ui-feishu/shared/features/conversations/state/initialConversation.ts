@@ -29,7 +29,7 @@ export const readInitialConversationState = (): InitialConversationState => {
     ? cachedEntries.find((entry) => entry.session.threadId === selectedId)?.session || null
     : null;
   // Import the former context cache only when an old page snapshot has no associated fields.
-  const legacyContexts = readLocalCache('negus-context-status-v1', (value): value is Record<string, ContextStatus> => value !== null
+  const legacyContexts = snapshot?.projects ? null : readLocalCache('negus-context-status-v1', (value): value is Record<string, ContextStatus> => value !== null
     && typeof value === 'object' && Object.values(value).every((entry: unknown) => {
       const status = entry as Partial<ContextStatus> | null;
       return Boolean(status && typeof status.threadId === 'string' && typeof status.model === 'string' && typeof status.reasoningEffort === 'string');

@@ -20,12 +20,12 @@ export function ModelSelect({
       className={styles.select}
       aria-label="切换模型"
       title={error || "当前模型"}
-      value={models.some((entry) => entry.model === currentModel) ? currentModel : ""}
+      value={currentModel}
       disabled={disabled || loading || changing || !models.length}
       onChange={(event) => void onChange(event.target.value)}
     >
       {!currentModel ? <option value="">选择模型</option> : null}
-      {currentModel && !models.some((entry) => entry.model === currentModel) ? <option value="">选择模型</option> : null}
+      {currentModel && !models.some((entry) => entry.model === currentModel) ? <option disabled value={currentModel}>{formatModelDisplayName(currentModel)}</option> : null}
       {models.map((entry) => (
         <option key={entry.id} value={entry.model}>{formatModelDisplayName(entry.model, entry.displayName)}</option>
       ))}

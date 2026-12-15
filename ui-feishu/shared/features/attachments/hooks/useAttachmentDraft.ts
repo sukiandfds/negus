@@ -1,4 +1,5 @@
 import { maxFiles, maxUploadBytes } from "../../../../../windows/server/media/attachment-limits.mjs";
+import { selectDraftAttachments, selectDraftImage } from "../../../../../windows/server/media/draft-attachments.mjs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { rememberSentImage } from "../data/sentImagePreviews";
 import { uploadAttachment } from "../data/attachmentApi";
@@ -62,7 +63,7 @@ export function useAttachmentDraft() {
     const encoded = isImageFile(original) ? prepareImage(original, controller.signal) : null;
     const transfer = encoded ? submitted.then(async () => {
       controller.signal.throwIfAborted();
-      const file = includeOriginal.current ? original : await encoded;
+      const file = await selectDraftImage(original, encoded, includeOriginal.current);
       controller.signal.throwIfAborted();
       const media = await upload(file);
       if (file !== original && media.id.startsWith("cos.")) return { ...media, url: media.url + "?webpOnly=1" };
@@ -119,8 +120,10 @@ export function useAttachmentDraft() {
     if (removed?.previewUrl) URL.revokeObjectURL(removed.previewUrl);
     transfers.current.get(id)?.controller.abort();
     transfers.current.delete(id);
-    const next = current.filter((attachment) => attachment.id !== id);
-    if (!next.some(canIncludeOriginal)) includeOriginal.current = false;
+    const { attachments:next, includeOriginal:keepOriginal } = selectDraftAttachments(current,{
+      remove:id,includeOriginal:includeOriginal.current,canUseOriginal:canIncludeOriginal,
+    });
+    includeOriginal.current = keepOriginal;
     attachmentsRef.current = next;
     setAttachments(next);
     setError("");

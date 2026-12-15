@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { GroupWorkspace } from '../src/components/GroupWorkspace';
-import '../shared/styles/tokens.css';
-import '../shared/styles/global.css';
 import '../src/style.css';
 
 function Fixture() {

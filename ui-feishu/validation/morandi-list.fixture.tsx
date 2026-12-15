@@ -1,8 +1,6 @@
 import {createRoot} from 'react-dom/client';
 import {ConversationRows} from '../src/components/ConversationRows';
 import type {Conversation,ConversationState} from '../src/types';
-import '../shared/styles/tokens.css';
-import '../shared/styles/global.css';
 import '../src/style.css';
 
 const items:Conversation[]=[

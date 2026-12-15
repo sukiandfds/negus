@@ -9,16 +9,14 @@ import { idleStatus } from '../../execution/hooks/useCodexExecution';
 import { emptyStatus } from '../../context-management/hooks/useContextManagement';
 import { conversationApi, type ConversationRead } from '../data/conversationApi';
 import { mergeMessageList, mergePendingOptimisticMessages, mergeSessionRefresh, sameSubmission } from './conversationMerge';
-import { queuedTranscriptMessage } from './optimisticMessage';
-import { readModelCatalog } from '../../models/data/modelCatalogCache';
-import { readModelDefaults, resolveVisibleEffort } from '../../models/model/modelDefaults';
+import { createOptimisticMessage, queuedTranscriptMessage } from './optimisticMessage';
 
 export type ThreadSnapshot = Pick<ConversationPresentation, 'executionStatus' | 'contextStatus' | 'goal' | 'queueItems' | 'userInputRequest'> & {
   session: SessionDetail | null;
 };
 type Patch = Partial<ThreadSnapshot>;
 const persistedPending = (messages: SessionMessage[]) => JSON.stringify(messages.filter(message => isOptimisticId(message.id)
-  && (message.deliveryState === 'failed' || message.deliveryState === 'occupied')));
+  && (message.deliveryState === 'failed' || message.deliveryState === 'occupied' || message.deliveryState === 'pending')));
 const signature = (value: unknown, omitStream = false) => JSON.stringify(value,
   function (this: { phase?: string; type?: string; id?: string }, key, field) {
     return ['updatedAt', 'lastProbeAt', 'lastEventAt', 'eventEpoch', 'eventSeq', 'durationMs'].includes(key)
@@ -36,6 +34,11 @@ export class ConversationStore {
   committed = new Map<string, ThreadSnapshot>();
   live = new Map<string, Patch>();
   private completedMessages = new Map<string, SessionMessage[]>();
+  private presentedSessions = new WeakMap<SessionDetail, {
+    completed?: SessionMessage[];
+    pending?: SessionMessage[];
+    session: SessionDetail;
+  }>();
   clearCompletedMessages = (id: string) => { this.completedMessages.delete(id); };
   completeMessage = (id: string, message: SessionMessage) => {
     this.completedMessages.set(id, mergeMessageList(this.completedMessages.get(id) || [], message));
@@ -81,6 +84,7 @@ export class ConversationStore {
   errors = new Map<string, string>();
   dismissedGoals = new Map<string, string>();
   freshBodies = new Set<string>();
+  previewOnly = new Set<string>();
   private fieldRevisions = new Map<string, Partial<Record<keyof ThreadSnapshot, number>>>();
   private eventSequences = new Map<string, { epoch: string; seq: number; retired: Set<string> }>();
   acceptEvent = (event: { type: string; threadId?: string; eventEpoch?: string; eventSeq?: number }) => {
@@ -105,7 +109,7 @@ export class ConversationStore {
   notify = () => { ++this.version; this.listeners.forEach(listener => listener()); };
 
   constructor(initial: InitialConversationState) {
-    for (const id of initial.partialSessionIds) this.freshBodies.add(id);
+    for (const id of initial.partialSessionIds) this.previewOnly.add(id);
     for (const detail of initial.cachedSessions) {
       const pending = detail.messages.filter(message => isOptimisticId(message.id));
       if (pending.length) this.localPending.set(detail.threadId, pending);
@@ -125,10 +129,20 @@ export class ConversationStore {
     if (choice) value.contextStatus = { ...value.contextStatus, ...choice };
     if (!value.session && id) value.session = { threadId: id, source: 'codex', title: '', updatedAt: '', messageCount: null,
       latestUser: '', latestAssistant: '', messages: [] };
-    if (value.session && this.completedMessages.has(id)) value.session = { ...value.session,
-      messages: mergeMessageList(this.completedMessages.get(id)!, value.session.messages) };
+    const completed = this.completedMessages.get(id);
     const pending = this.localPending.get(id);
-    if (value.session && pending?.length) value.session = mergePendingOptimisticMessages(value.session, pending);
+    const base = value.session;
+    if (base && (completed?.length || pending?.length)) {
+      // Presentation reads share the result until the committed body or either
+      // overlay changes. Message identity and ordering still use the same merge.
+      const cached = this.presentedSessions.get(base);
+      if (cached && cached.completed === completed && cached.pending === pending) value.session = cached.session;
+      else {
+        const body = completed?.length ? { ...base, messages: mergeMessageList(completed, base.messages) } : base;
+        value.session = pending?.length ? mergePendingOptimisticMessages(body, pending) : body;
+        this.presentedSessions.set(base, { completed, pending, session: value.session });
+      }
+    }
     value.queueItems = this.visibleQueue(id, value.queueItems).map(item => {
       const sentAt = this.sendingQueue.get(JSON.stringify([id, item.id]));
       const dispatch = sentAt ? this.live.get(id)?.queueItems?.find(queued => queued.id === item.id) : undefined;
@@ -216,10 +230,38 @@ export class ConversationStore {
     for (const resolve of this.waiters.get(id) || []) resolve(!error);
     this.waiters.delete(id);
   };
-  read = (id: string, sourceRevision: string, signal: AbortSignal, conversationId?: string) => {
+  restoreHistory = (id: string, history: SessionDetail) => {
+    const current = this.committed.get(id);
+    if (!current?.session) return;
+    const session = refreshSession(history, current.session);
+    if (session.messages.length <= current.session.messages.length) return;
+    this.committed.set(id, { ...current, session });
+    if (history.sourceRevision && current.session.sourceRevision === history.sourceRevision) this.previewOnly.delete(id);
+    this.notify();
+  };
+  read = (id: string, sourceRevision: string, signal: AbortSignal, conversationId?: string, limit?: number) => {
     const pending = this.reads.get(id);
     if (pending && !pending.signal.aborted) return pending.promise;
     const revision = this.revisions.get(id) || 0;
+    const restoreDeliveries = ({ deliveryMessages = [], session }: ConversationRead) => {
+      let changed = false;
+      for (const delivery of deliveryMessages) {
+        if (this.acceptedSubmissions.has(JSON.stringify([id, delivery.submissionId]))
+          || session?.messages.some(message => !isOptimisticId(message.id) && message.submissionId === delivery.submissionId)) continue;
+        const current = this.localPending.get(id) || [];
+        const matching = current.find(message => message.submissionId === delivery.submissionId);
+        if (matching && (matching.deliveryState !== "pending" || delivery.state === "pending")) continue;
+        const message: SessionMessage = {
+          ...createOptimisticMessage(delivery.text, delivery.attachments, delivery.submissionId, delivery.createdAt),
+          id: delivery.id, serverTimestamp:true, deliveryState: delivery.state, deliveryError: delivery.error,
+          sendModelSettings: delivery.modelSettings,
+        };
+        this.localPending.set(id, mergeMessageList(current, message));
+        ++this.persistVersion;
+        changed = true;
+      }
+      return changed;
+    };
     const snapshot = (result: ConversationRead): ThreadSnapshot => {
       const previous = this.get(id);
       const current = this.committed.get(id)?.session;
@@ -231,20 +273,17 @@ export class ConversationStore {
       const context = result.context || previous.contextStatus;
       const selectedSettings = this.committed.get(id)?.contextStatus.selectedSettings;
       const saved = selectedSettings || context.lastSuccessfulSettings;
-      const models = readModelCatalog(), defaults = readModelDefaults();
       const model = saved ? saved.model : context.model;
       const contextStatus = saved ? { ...context, model, selectedSettings,
-        reasoningEffort: selectedSettings ? resolveVisibleEffort(models, defaults, model, saved.reasoningEffort) : saved.reasoningEffort } : context;
+        reasoningEffort: saved.reasoningEffort } : context;
       return { session: session && { ...session, ...(incoming && result.historyFormatVersion ? { historyFormatVersion: result.historyFormatVersion } : {}), sourceRevision: bodyReady ? result.sourceRevision || session.sourceRevision : session.sourceRevision },
         contextStatus: { ...contextStatus, ...(result.context && bodyReady ? { usageSourceRevision: result.sourceRevision || session?.sourceRevision || '' } : {}) },
         executionStatus: result.status, goal: 'goal' in result ? result.goal! : previous.goal,
         queueItems: result.queue, userInputRequest: 'input' in result ? result.input! : previous.userInputRequest };
     };
-    const promise = conversationApi.snapshot(id, sourceRevision, signal, conversationId, result => {
-      if (signal.aborted) return;
-      if (this.commit(id, snapshot(result), revision)) this.notify();
-    }).then(result => {
+    const promise = conversationApi.snapshot(id, sourceRevision, signal, conversationId, limit).then(result => {
       if (result.detailErrors) console.error('[negus:conversation-details]', { threadId: id, errors: result.detailErrors });
+      if (!signal.aborted) restoreDeliveries(result);
       const value = snapshot(result);
       if (result.refreshBody) this.invalidate(id);
       return value;
@@ -346,7 +385,7 @@ export class ConversationStore {
     if (this.committed.get(id)?.session?.messages.some(matches) || this.localPending.get(id)?.some(matches)) return;
     if (!this.committed.has(id)) this.committed.set(id, this.empty(id));
     this.localPending.set(id, mergeMessageList(this.localPending.get(id) || [], message));
-    if (isOptimisticId(message.id) && (message.deliveryState === 'failed' || message.deliveryState === 'occupied')) ++this.persistVersion;
+    if (isOptimisticId(message.id) && (message.deliveryState === 'failed' || message.deliveryState === 'occupied' || message.deliveryState === 'pending')) ++this.persistVersion;
     this.notify();
   };
   changeMessages = (id: string, update: (messages: SessionMessage[]) => SessionMessage[]) => {

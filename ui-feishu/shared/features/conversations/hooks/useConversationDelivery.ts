@@ -1,3 +1,4 @@
+import { beginLatencySend } from "../realtime/latencyReceipts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaFile } from "../../../shared/model/media";
 import { switchingTo, switchedTo, settleSwitch } from "../model/providerSwitch";
@@ -20,7 +21,7 @@ import type { useConversationModel } from "./useConversationModel";
 import type { useConversationDrafts } from "./useConversationDrafts";
 import type { useCodexExecution } from "../../execution/hooks/useCodexExecution";
 import type { FollowUpQueueItem } from "../model/followUpQueue";
-import type { SessionMessage } from "../model/types";
+import type { SessionMessage, SubmissionModelSettings } from "../model/types";
 
 type SendOptions = {
   retry?: SessionMessage;
@@ -44,14 +45,12 @@ export function useConversationDelivery(
   waitForThread: ReturnType<typeof useConversationDrafts>["waitForThread"],
   conversationScope: string
 ) {
-  const { draftSettingsRef, continueChoice, providerOf, currentProvider, commitSettings, crossProvider, visibleModel, visibleEffort } =
-    model;
+  const { draftSettingsRef, continueChoice, providerOf, currentProvider, markSubmitted, openedSettings } = model;
   const [retryingMessageId, setRetryingMessageId] = useState("");
   const [localSendVersion, setLocalSendVersion] = useState(0);
   const reconcilingSubmissionsRef = useRef(new Set<string>());
   const reconciledSubmissionsRef = useRef(new Set<string>());
   const submittingThreads = useRef(new Set<string>());
-
   const markLocalSend = useCallback(() => setLocalSendVersion(value => value + 1), []);
 
   const handleDeliveryEvent = useCallback(
@@ -99,13 +98,13 @@ export function useConversationDelivery(
   );
 
   const reconcileMessage = useCallback(
-    async (threadId: string, messageId: string, submissionId: string, scope: string) => {
-      if (reconcilingSubmissionsRef.current.has(submissionId) || reconciledSubmissionsRef.current.has(submissionId)) return;
+    async (threadId: string, messageId: string, submissionId: string, scope: string, known?: Awaited<ReturnType<typeof executionApi.submissionStatus>>) => {
+      if (reconcilingSubmissionsRef.current.has(submissionId) || (reconciledSubmissionsRef.current.has(submissionId) && !known)) return;
       reconcilingSubmissionsRef.current.add(submissionId);
       try {
         for (let attempt = 0; attempt < 30; attempt += 1) {
-          const result = await executionApi.submissionStatus(threadId, submissionId, undefined, scope).catch(() => null);
-          if (reconciledSubmissionsRef.current.has(submissionId)) return;
+          const result = (attempt === 0 && known) || await executionApi.submissionStatus(threadId, submissionId, undefined, scope).catch(() => null);
+          if (!known && reconciledSubmissionsRef.current.has(submissionId)) return;
           if (result?.status === "accepted" || result?.status === "failed") {
             selection.store.changeMessages(threadId, messages =>
               messages.map(message =>
@@ -114,6 +113,7 @@ export function useConversationDelivery(
                       ...message,
                       ...settleSwitch(message, result.status === "failed"),
                       ...deliveryPatch(result.status === "failed" ? "failed" : undefined, result.error, result.turnId),
+                      ...(result.modelSettings && { sendModelSettings: result.modelSettings }),
                     }
                   : message
               )
@@ -148,26 +148,28 @@ export function useConversationDelivery(
     const requestedThreadId = preparedThread || selection.selectedId;
     if ((!messageText && !attachments.length) || !requestedThreadId || submittingThreads.current.has(requestedThreadId)) return false;
     submittingThreads.current.add(requestedThreadId);
-    const retryModel = retry?.modelSwitch || "";
     const replacingMessageId = retry?.id;
     const retryStartedTurn = retry?.deliveryState === "failed" && (retry.turnId || retry.protocolTurnId);
     const existingSubmissionId = retryStartedTurn ? "" : retry?.submissionId;
-    const settings = { model: retryModel || visibleModel, reasoningEffort: visibleEffort };
     const current = selection.store.get(requestedThreadId);
-    const keepTaskSettings = current.session?.conversationKind === "task" && !retryModel && !draftSettingsRef.current.has(requestedThreadId);
+    const draft = draftSettingsRef.current.get(requestedThreadId);
     const replaced = replacingMessageId ? current.session?.messages.find(item => item.id === replacingMessageId) : undefined;
     const retryUnaccepted = Boolean(existingSubmissionId && (replaced?.deliveryState === "failed" || replaced?.deliveryState === "pending"));
-    const continued =
-      continueChoice.current === requestedThreadId || Boolean(retryModel && current.session?.conversationKind !== "direct");
+    const continued = continueChoice.current === requestedThreadId;
     continueChoice.current = "";
-    const provider =
-      (continued || current.session?.conversationKind === "direct") && (current.session?.modelProviderId || currentProvider());
+    const choice = draft || (requestedThreadId === selection.selectedId ? openedSettings : undefined);
+    let modelSettings: SubmissionModelSettings | undefined = retry ? retry.sendModelSettings : current.executionStatus.active ? undefined : choice;
+    if (!retry && continued && modelSettings) modelSettings = { ...modelSettings, continueCurrent: true };
+    const retryModel = retry?.modelSwitch || "";
+    const provider = (modelSettings?.continueCurrent || current.session?.conversationKind === "direct")
+      && (current.session?.modelProviderId || currentProvider());
     const switchingProvider = Boolean(
-      provider && settings.model && !current.executionStatus.active && provider !== providerOf(settings.model)
+      provider && modelSettings?.model && !current.executionStatus.active && provider !== providerOf(modelSettings.model)
     );
     const scope = conversationScope;
     let threadId = requestedThreadId;
     const submissionId = existingSubmissionId || createSubmissionId();
+    beginLatencySend(requestedThreadId,submissionId);
     if (replacingMessageId) {
       moveSentImages(replaced?.submissionId, submissionId);
       selection.removeOptimisticMessage(threadId, replacingMessageId);
@@ -180,8 +182,9 @@ export function useConversationDelivery(
         const row: SessionMessage = {
           ...message,
           deliveryState: finishUpload ? "sending" : "preparing",
+          ...(modelSettings && { sendModelSettings: modelSettings }),
           ...(switchingProvider || (retryUnaccepted && retryModel)
-            ? switchingTo(settings.model)
+            ? switchingTo(modelSettings?.model || retryModel)
             : retryModel
               ? switchedTo(retryModel)
               : {}),
@@ -207,12 +210,16 @@ export function useConversationDelivery(
       });
     };
     try {
-      if (isPendingThread(requestedThreadId)) draftSettingsRef.current.set(requestedThreadId, settings);
       const created = await waitForThread(requestedThreadId);
       if (!created) throw new Error("新对话创建失败，请重试");
       if (created !== threadId) {
         submittingThreads.current.add(created);
         moveMessage(created);
+      }
+      if (!retry && draft && isPendingThread(requestedThreadId) && draftSettingsRef.current.get(created) === draft) {
+        // Creation already persisted this draft for the first turn.
+        modelSettings = undefined;
+        selection.updateOptimisticMessage(threadId, optimisticMessage.id, { sendModelSettings: undefined });
       }
       if (finishUpload) {
         attachments = await finishUpload(submissionId);
@@ -220,38 +227,7 @@ export function useConversationDelivery(
         selection.updateOptimisticMessage(threadId, optimisticMessage.id, { blocks: optimisticMessage.blocks });
         finishUpload = undefined;
       }
-      if (!keepTaskSettings && retry?.deliveryState !== "pending" && (!preparedThread || preparedThread === selection.selectedId) && !selection.store.get(threadId).executionStatus.active) {
-        try {
-          const result = await commitSettings(
-            threadId,
-            settings.model,
-            settings.reasoningEffort,
-            scope,
-            continued && (switchingProvider || retryModel) ? submissionId : ""
-          );
-          const { provider } = result;
-          const unbound = current.session?.unboundCopy;
-          if (provider && (unbound || result.switched)) {
-            selection.updateCurrentSession(threadId, session => ({
-              ...session,
-              ...(unbound ? { unboundCopy: false } : {}),
-              modelProviderId: provider,
-            }));
-          }
-          if (result.threadId !== threadId) {
-            const previous = threadId;
-            moveMessage(result.threadId);
-            if (selection.selectedIdRef.current === previous) selection.selectSession(threadId);
-          }
-        } catch (error) {
-          if (
-            !(error instanceof Error) ||
-            !/^当前任务运行中，请在完成后(?:调整推理强度|切换模型)$/.test(error.message) ||
-            crossProvider
-          )
-            throw error;
-        }
-      }
+      if (modelSettings) markSubmitted(threadId, modelSettings);
       selection.updateOptimisticMessage(threadId, optimisticMessage.id, { deliveryState: "sending" });
       const attempt = await execution.sendMessage(
         messageText,
@@ -259,7 +235,8 @@ export function useConversationDelivery(
         submissionId,
         threadId,
         scope,
-        retryUnaccepted
+        retryUnaccepted,
+        modelSettings
       );
       if (!attempt || attempt.outcome === "failed") {
         const reason = attempt?.error || "发送失败";
@@ -271,10 +248,17 @@ export function useConversationDelivery(
         void reconcileMessage(threadId, optimisticMessage.id, submissionId, scope);
         return true;
       }
+      const confirmedByEvent = reconciledSubmissionsRef.current.has(submissionId);
       moveMessage(attempt.result.threadId);
+      reconciledSubmissionsRef.current.add(submissionId);
+      if (attempt.result.modelProviderId) {
+        selection.updateCurrentSession(threadId, session => ({
+          ...session, unboundCopy: false, modelProviderId: attempt.result.modelProviderId,
+        }));
+      }
       updateDelivery(undefined, attempt.result.turnId);
       catalog.updateSessionSummary({ threadId, updatedAt: new Date().toISOString() });
-      void selection.loadSession(threadId, { retry: false, conversationId: scope });
+      if (!confirmedByEvent) void selection.loadSession(threadId, { retry: false, conversationId: scope });
       return true;
     } catch (error) {
       if (finishUpload) {
@@ -294,7 +278,7 @@ export function useConversationDelivery(
     const threadId = selection.selectedId;
     if (!threadId || isPendingThread(threadId)) return;
     for (const message of selection.session?.messages || []) {
-      if (isOptimisticId(message.id) && message.submissionId && (!message.deliveryState || message.deliveryState === "pending")) {
+      if (isOptimisticId(message.id) && message.submissionId && message.deliveryState === "pending") {
         void reconcileMessage(threadId, message.id, message.submissionId, conversationScope);
       }
     }
@@ -304,6 +288,16 @@ export function useConversationDelivery(
     if (!message.submissionId || retryingMessageId) return false;
     setRetryingMessageId(message.id);
     try {
+      if (message.deliveryState === "pending") {
+        const threadId = selection.selectedIdRef.current;
+        const result = await executionApi.submissionStatus(threadId, message.submissionId, undefined, conversationScope).catch(() => null);
+        if (!result || selection.selectedIdRef.current !== threadId) return false;
+        if (result.status === "accepted" || result.status === "pending" || (result.turnId && result.status === "unknown")) {
+          void reconcileMessage(threadId, message.id, message.submissionId, conversationScope, result);
+          return result.status === "accepted";
+        }
+        if (result.status === "failed") message = { ...message, deliveryState: "failed", turnId: result.turnId || message.turnId, sendModelSettings: result.modelSettings || message.sendModelSettings };
+      }
       return await sendDirectMessage(message.text, attachmentsFromMessage(message), { retry: message });
     } finally {
       setRetryingMessageId("");

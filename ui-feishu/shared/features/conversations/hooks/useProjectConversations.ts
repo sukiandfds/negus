@@ -131,7 +131,7 @@ export function useProjectConversations() {
         if (message) selection.updateOptimisticMessage(threadId, message.id, { deliveryState: "failed", deliveryError: failure });
         return false;
       }
-      void catalog.refreshSessions(false, threadId, false);
+      void catalog.refreshSessions();
       return true;
     } catch (error) {
       if (selection.selectedIdRef.current === threadId) selection.setSessionError(presentConversationError(error));
@@ -220,13 +220,10 @@ export function useProjectConversations() {
     }
   }, [execution.refreshStatus, execution.status.active, selection.selectedIdRef, selection.session?.archived]);
 
-  const onSessionsChanged = useCallback(
-    (threadId?: string | string[]) => {
-      window.dispatchEvent(new Event("negus:directory-changed"));
-      return catalog.refreshSessions(false, typeof threadId === "string" ? threadId : undefined, false);
-    },
-    [catalog.refreshSessions]
-  );
+  const onSessionsChanged = useCallback(() => {
+    window.dispatchEvent(new Event("negus:directory-changed"));
+    return catalog.refreshSessions();
+  }, [catalog.refreshSessions]);
 
   const handleEvent = useCallback(
     (event: ProjectEvent) => {
@@ -249,7 +246,7 @@ export function useProjectConversations() {
       goal.handleEvent(event);
       if (event.type === "context_status") contextManagement.handleEvent(event);
       handleDeliveryEvent(event, acceptedQueueItem);
-      if (statusChanged && event.phase === "completed") contextManagement.completeSettings(event.threadId);
+      if (statusChanged && terminalPhases.has(event.phase)) contextManagement.completeSettings(event.threadId);
       if (event.type === "user_input_requested") {
         if (event.threadId === selection.selectedIdRef.current) setUserInputError("");
         selection.store.invalidate(event.threadId, false);
@@ -390,6 +387,6 @@ export function useProjectConversations() {
     },
     clearGoal: () => goal.clear(),
     archivedByThread: catalog.archivedByThread,
-    refresh: () => onSessionsChanged(),
+    refresh: onSessionsChanged,
   };
 }

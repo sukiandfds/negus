@@ -1,8 +1,7 @@
+import { restoreDirectory } from '../shared/features/project-directory/data/projectDirectoryApi';
 import { createRoot } from 'react-dom/client';
 import { FeishuApp } from './FeishuApp';
 import { restoreConversationCache } from '../shared/features/conversations/data/conversationSnapshot';
-import '../shared/styles/tokens.css';
-import '../shared/styles/global.css';
 import './style.css';
 
 let viewportFrame = 0;
@@ -17,4 +16,7 @@ resize();
 window.addEventListener('resize', resize);
 window.visualViewport?.addEventListener('resize', resize);
 window.visualViewport?.addEventListener('scroll', resize);
-void restoreConversationCache(true).then(() => createRoot(document.getElementById('root')!).render(<FeishuApp />));
+void restoreConversationCache().then(snapshot => {
+  restoreDirectory(snapshot?.projects, snapshot?.pins);
+  createRoot(document.getElementById('root')!).render(<FeishuApp />);
+});

@@ -1,3 +1,6 @@
+import type { DirectoryProject } from "../../project-directory/model/types";
+import type { Pins } from "../../project-directory/data/conversationPins";
+import type { GroupRoom, GroupSnapshot } from "../../group-chat/model/types";
 import { cleanStoredUserAttachments } from "../../../../../windows/server/conversations/user-attachment-envelope.mjs";
 import { isOptimisticId } from "../../../../../windows/server/conversations/message-identity.mjs";
 import type { ConversationPresentation, SessionDetail, SessionSummary } from "../model/types";
@@ -13,6 +16,9 @@ export interface CachedConversation {
 
 export interface ConversationSnapshot {
   version: 1;
+  projects?: DirectoryProject[];
+  pins?: Pins;
+  rooms?: GroupRoom[];
   savedAt: string;
   isPartial?: boolean;
   selectedId: string;
@@ -46,7 +52,7 @@ const validSnapshot = (value: ConversationSnapshot | null): ConversationSnapshot
   const sanitized = new Set<string>();
   const cleanSession = (session: SessionDetail) => {
     const messages = session.messages.map(cleanStoredUserAttachments).filter(message => !message.id.startsWith("stream-")
-      && (!isOptimisticId(message.id) || message.deliveryState === "failed" || message.deliveryState === "occupied"));
+      && (!isOptimisticId(message.id) || message.deliveryState === "failed" || message.deliveryState === "occupied" || message.deliveryState === "pending"));
     if (messages.length === session.messages.length && !messages.some(message => isOptimisticId(message.id))) return messages.some((m, i) => m !== session.messages[i]) ? { ...session, messages } : session;
     sanitized.add(session.threadId);
     return { ...session, messages, sourceSignature: undefined };
@@ -69,33 +75,16 @@ const validSnapshot = (value: ConversationSnapshot | null): ConversationSnapshot
   };
 };
 
-const selectNewestSnapshot = (...snapshots: Array<ConversationSnapshot | null>) => snapshots.reduce<ConversationSnapshot | null>(
-  (best, current) => {
-    if (!current) return best;
-    if (!best) return current;
-    const currentAt = Date.parse(current.savedAt) || 0;
-    const bestAt = Date.parse(best.savedAt) || 0;
-    if (currentAt !== bestAt) return currentAt > bestAt ? current : best;
-    return (current.session?.messages.length || 0) >= (best.session?.messages.length || 0) ? current : best;
-  },
-  null,
-);
-
-const readLocalSnapshot = (key: string) => {
-  return validSnapshot(readStorage<ConversationSnapshot>(key));
-};
-
-const readLegacySnapshot = (): ConversationSnapshot | null => selectNewestSnapshot(
-  readLocalSnapshot(storageKey),
-  readLocalSnapshot(legacyStorageKey),
-);
+const readLegacySnapshot = () => [storageKey, legacyStorageKey]
+  .map(key => validSnapshot(readStorage<ConversationSnapshot>(key)))
+  .sort((a, b) => (Date.parse(b?.savedAt || "") || 0) - (Date.parse(a?.savedAt || "") || 0))[0] || null;
 
 // FEAT-001: metadata and each conversation commit together; rewrite only changed records.
 let restored: ConversationSnapshot | null = null;
 let database: Promise<IDBDatabase> | undefined;
 let writes = Promise.resolve(true);
 export const flushConversationSnapshot = () => writes;
-const persisted = new Map<string, string>();
+
 export const openConversationCache = () => database ||= new Promise<IDBDatabase>((resolve, reject) => {
   const request = indexedDB.open('negus-conversations', 1);
   request.onupgradeneeded = () => {
@@ -109,88 +98,137 @@ export const openConversationCache = () => database ||= new Promise<IDBDatabase>
   request.onerror = () => { database = undefined; reject(request.error); };
   request.onblocked = () => { database = undefined; reject(new Error('Conversation cache upgrade blocked')); };
 });
-export const readConversationSnapshot = () => restored || readLegacySnapshot();
-export const restoreConversationCache = async (currentOnly = false) => {
-  if (typeof indexedDB === 'undefined') return;
+export const readConversationSnapshot = () => restored;
+export const PREVIEW_SIZE = 5;
+export const PAGE_SIZE = 20;
+type RecordEntry = { threadId: string; entry: CachedConversation; view?: ConversationPresentation };
+export const groupPreviews = new Map<string, GroupSnapshot>();
+const savedRecords = new Map<string, RecordEntry>();
+
+// A small row per conversation loads with the directory. Full histories stay on disk.
+export async function readCachedRecord<T>(key: IDBValidKey, table = "metadata") {
+  if (typeof indexedDB === "undefined") return;
   try {
     const db = await openConversationCache();
-    const saved = await new Promise<ConversationSnapshot | null>((resolve, reject) => {
-      const tx = db.transaction(['threads', 'metadata'], 'readonly');
-      const metadata = tx.objectStore('metadata').get('snapshot');
-      let selectedId = '';
-      let threads: IDBRequest;
-      metadata.onsuccess = () => {
-        selectedId = new URLSearchParams(window.location.search).get('thread') || metadata.result?.selectedId || '';
-        threads = currentOnly ? tx.objectStore('threads').get(selectedId) : tx.objectStore('threads').getAll();
+    return await new Promise<T | undefined>((resolve, reject) => {
+      const request = db.transaction(table).objectStore(table).get(key);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  } catch (error) { console.error("[negus:cache]", error); }
+}
+
+export async function readHistoryCache(threadId: string) {
+  const record = await readCachedRecord<RecordEntry>(threadId, "threads");
+  const detail = record?.entry.session;
+  if (detail?.threadId === threadId && (detail.historyFormatVersion ?? 0) >= 5) return detail;
+}
+
+export const restoreConversationCache = async () => {
+  if (typeof indexedDB === 'undefined') return restored = readLegacySnapshot();
+  try {
+    const db = await openConversationCache();
+    restored = await new Promise<ConversationSnapshot | null>((resolve, reject) => {
+      const tx = db.transaction(['threads', 'metadata']);
+      const metadata = tx.objectStore('metadata');
+      const header = metadata.get('snapshot');
+      const groups = metadata.getAll(IDBKeyRange.bound(['group'], ['group', []]));
+      const heads = metadata.getAll(IDBKeyRange.bound(['first'], ['first', []]));
+      let legacy: IDBRequest | undefined;
+      header.onsuccess = () => {
+        if (header.result && !header.result.splitHistory) {
+          const id = new URLSearchParams(location.search).get('thread') || header.result.selectedId;
+          if (id) legacy = tx.objectStore('threads').get(id);
+        }
       };
       tx.oncomplete = () => {
-        const value = metadata.result as ConversationSnapshot | undefined;
+        for (const group of groups.result) groupPreviews.set(group.room.id, group);
+        const value = header.result;
         if (!value) return resolve(null);
-        const records = (currentOnly ? [threads.result].filter(Boolean) : threads.result) as { threadId: string; entry: CachedConversation; view?: ConversationPresentation }[];
-        if (!currentOnly) for (const record of records) persisted.set(record.threadId, JSON.stringify(record));
-        const selected = records.find(record => record.threadId === selectedId);
+        const records: RecordEntry[] = heads.result;
+        if (legacy?.result) records.push(legacy.result);
+        const selectedId = new URLSearchParams(location.search).get('thread') || value.selectedId;
+        const selected = records.find(row => row.threadId === selectedId);
         resolve(validSnapshot({ ...value, selectedId, session: selected?.entry.session || null,
-          isPartial: selected?.entry.isPartial, recentSessions: records.filter(record => record !== selected).map(record => record.entry),
-          presentation: Object.fromEntries(records.filter(record => record.view).map(record => [record.threadId, record.view!])) }));
+          isPartial: selected?.entry.isPartial, recentSessions: records.map(row => row.entry),
+          presentation: Object.fromEntries(records.filter(row => row.view).map(row => [row.threadId, row.view!])) }));
       };
       tx.onerror = tx.onabort = () => reject(tx.error);
     });
-    const newest = selectNewestSnapshot(saved, restored, readLegacySnapshot());
-    if (saved && newest && newest !== saved) {
-      const entries = new Map([...(saved.recentSessions || []), ...(saved.session ? [{ savedAt: saved.savedAt, session: saved.session, isPartial: saved.isPartial }] : []),
-        ...(newest.recentSessions || []), ...(newest.session ? [{ savedAt: newest.savedAt, session: newest.session, isPartial: newest.isPartial }] : [])].map(entry => [entry.session.threadId, entry]));
-      const selected = entries.get(newest.selectedId);
-      restored = { ...newest, session: selected?.session || null, isPartial: selected?.isPartial,
-        recentSessions: [...entries.values()].filter(entry => entry.session.threadId !== newest.selectedId),
-        presentation: { ...saved.presentation, ...newest.presentation } };
-    } else restored = newest;
-  } catch (error) { console.error('[negus:conversation-cache] Cache restore failed; legacy cache retained', error); }
+  } catch (error) { console.error('[negus:conversation-cache]', error); }
+  return restored ||= readLegacySnapshot();
 };
 
-export const writeConversationSnapshot = ({ selectedId, sessions, session, cachedSessions, presentation }: {
-  selectedId: string;
-  sessions: SessionSummary[];
-  session: SessionDetail | null;
+type SnapshotInput = Pick<ConversationSnapshot, 'selectedId' | 'sessions' | 'projects' | 'pins' | 'rooms'> & {
+  session?: SessionDetail | null;
   cachedSessions?: ReadonlyMap<string, SessionDetail>;
   presentation?: Record<string, ConversationPresentation>;
-}) => {
-  const previous = readConversationSnapshot();
+  partial?: ReadonlySet<string>;
+};
+
+export function writeConversationSnapshot({ session, cachedSessions = new Map(), presentation = {}, partial, ...directory }: SnapshotInput) {
   const savedAt = new Date().toISOString();
-  const entries = new Map((previous?.recentSessions || []).map(entry => [entry.session.threadId, entry]));
-  if (previous?.session) entries.set(previous.session.threadId, { savedAt: previous.savedAt, session: previous.session, isPartial: previous.isPartial });
-  for (const detail of cachedSessions?.values() || []) entries.set(detail.threadId, { savedAt, session: detail });
-  if (session) entries.set(session.threadId, { savedAt, session });
-  const selected = entries.get(selectedId);
-  const snapshot = validSnapshot({ version: 1, savedAt, selectedId, sessions,
-    session: selected?.session || null, isPartial: selected?.isPartial,
-    recentSessions: [...entries.values()].filter(entry => entry.session.threadId !== selectedId),
-    presentation: { ...previous?.presentation, ...presentation } })!;
-  if (typeof indexedDB === 'undefined') {
-    const saved = writeStorage(storageKey, snapshot);
-    if (!saved) console.error('[negus:conversation-cache] Snapshot storage failed; previous snapshot retained');
-    return saved;
+  const header = { ...directory, version: 1 as const, savedAt, splitHistory: true };
+  const changes: RecordEntry[] = [];
+  const entries = session && !cachedSessions.has(session.threadId)
+    ? new Map(cachedSessions).set(session.threadId, session) : cachedSessions;
+  for (const [threadId, session] of entries) {
+    if (threadId.startsWith('pending:')) continue;
+    const previous = savedRecords.get(threadId);
+    const view = presentation[threadId];
+    const isPartial = partial?.has(threadId) ?? false;
+    if (previous?.entry.session === session && previous.entry.isPartial === isPartial
+      && previous.view?.executionStatus === view?.executionStatus && previous.view?.contextStatus === view?.contextStatus
+      && previous.view?.goal === view?.goal && previous.view?.queueItems === view?.queueItems
+      && previous.view?.userInputRequest === view?.userInputRequest) continue;
+    const record = { threadId, entry: { savedAt, session, isPartial }, view };
+    savedRecords.set(threadId, record);
+    changes.push(record);
   }
-  restored = snapshot;
-  writes = writes.catch(() => false).then(async () => {
-    try {
-      const db = await openConversationCache();
-      const all = [...(snapshot.session ? [{ savedAt, session: snapshot.session, isPartial: snapshot.isPartial }] : []), ...(snapshot.recentSessions || [])];
-      const changes = all.map(entry => ({ threadId: entry.session.threadId,
-        entry: { ...entry, savedAt: '' }, view: snapshot.presentation?.[entry.session.threadId] }))
-        .map(record => ({ record, serialized: JSON.stringify(record) }))
-        .filter(({ record, serialized }) => persisted.get(record.threadId) !== serialized);
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(['threads', 'metadata'], 'readwrite');
-        tx.oncomplete = () => resolve();
-        tx.onerror = tx.onabort = () => reject(tx.error);
-        try {
-          for (const { record } of changes) tx.objectStore('threads').put(record);
-          tx.objectStore('metadata').put({ version: 1, savedAt, selectedId, sessions }, 'snapshot');
-        } catch (error) { tx.abort(); reject(error); }
-      });
-      for (const { record, serialized } of changes) persisted.set(record.threadId, serialized);
-      return true;
-    } catch (error) { console.error('[negus:conversation-cache] Cache write failed; previous persisted content retained', error); return false; }
+  if (typeof indexedDB === 'undefined') {
+    restored = validSnapshot({ ...header, session: entries.get(header.selectedId) || null, presentation,
+      recentSessions: [...savedRecords.values()].map(record => record.entry) });
+    return writeStorage(storageKey, restored);
+  }
+  writes = writes.then(async () => {
+    const db = await openConversationCache();
+    const rows = changes.map(({ entry, threadId, view }) => {
+      const clean = validSnapshot({ version: 1, savedAt, selectedId: threadId, sessions: [],
+        session: entry.session, isPartial: entry.isPartial, presentation: view ? { [threadId]: view } : {} });
+      if (!clean?.session) return;
+      const session = clean.session;
+      const short = session.messages.length > PREVIEW_SIZE;
+      const first = short ? { ...session, messages: session.messages.slice(-PREVIEW_SIZE), hasMore: true } : session;
+      const head = { threadId, entry: { session: first, savedAt, isPartial: short || clean.isPartial },
+        view: clean.presentation?.[threadId] };
+      return { head, full: entry.isPartial ? undefined : { threadId, entry: { ...entry, session }, view: head.view } };
+    });
+    const commit = (includeHistory: boolean) => new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(['threads', 'metadata'], 'readwrite');
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      const metadata = tx.objectStore('metadata');
+      for (const row of rows) {
+        if (!row) continue;
+        metadata.put(row.head, ['first', row.head.threadId]);
+        if (includeHistory && row.full) tx.objectStore('threads').put(row.full);
+      }
+      metadata.put(header, 'snapshot');
+    });
+    try { await commit(true); }
+    catch (error) {
+      if (!(error instanceof DOMException && error.name === 'QuotaExceededError')) throw error;
+      // Evict one old history at a time, retaining its five-message preview.
+      const oldest = [...directory.sessions].reverse().find(row =>
+        row.threadId !== header.selectedId && !directory.pins?.times[row.threadId] && !row.archived);
+      if (oldest) db.transaction("threads", "readwrite").objectStore("threads").delete(oldest.threadId);
+      await commit(false);
+    }
+    return true;
+  }).catch(error => {
+    savedRecords.clear();
+    console.error('[negus:conversation-cache]', error);
+    return false;
   });
   return writes;
-};
+}

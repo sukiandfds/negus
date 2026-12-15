@@ -9,10 +9,10 @@
   gap: 5px;
   padding: 0;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--radius-tag);
   background: transparent;
   color: var(--color-text-secondary);
-  font-size: 11px;
+  font-size: var(--text-caption);
   white-space: nowrap;
 }
 
@@ -22,53 +22,38 @@
 .popover > :last-child { margin-block-end: 14px; }
 
 .popoverHeader { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.popoverHeader h2 { margin: 0; font-size: 14px; font-weight: 650; }
-.popoverHeader p { margin: 3px 0 0; color: var(--color-text-muted); font-size: 11px; }
+.popoverHeader h2 { margin: 0; font-size: var(--text-body); font-weight: var(--weight-semibold); }
+.popoverHeader p { margin: 3px 0 0; color: var(--color-text-muted); font-size: var(--text-caption); }
 
-.refreshButton {
-  display: grid;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 30px;
-  place-items: center;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-text-secondary);
-}
-
-.refreshButton:disabled { opacity: .45; }
+.refreshButton { composes: ui-icon from global; }
 .refreshButton svg { width: 15px; height: 15px; }
-.spinning { animation: usage-spin .8s linear infinite; }
+.spinning { animation: var(--spin-animation) .8s linear infinite; }
 
 .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; margin-block: 14px 0; }
 .metrics div { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--color-border); }
-.metrics dt { color: var(--color-text-muted); font-size: 11px; }
-.metrics dd { margin: 0; overflow: hidden; color: var(--color-text); font-size: 12px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.metrics dt { color: var(--color-text-muted); font-size: var(--text-caption); }
+.metrics dd { margin: 0; overflow: hidden; color: var(--color-text); font-size: var(--text-label); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 
 .groups { margin-top: 14px; }
-.groups h3 { margin: 0 0 5px; color: var(--color-text-secondary); font-size: 11px; font-weight: 600; }
-.groups > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; font-size: 12px; }
-.groups strong { font-variant-numeric: tabular-nums; font-weight: 600; }
+.groups h3 { margin: 0 0 5px; color: var(--color-text-secondary); font-size: var(--text-caption); font-weight: var(--weight-semibold); }
+.groups > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; font-size: var(--text-label); }
+.groups strong { font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); }
 .featuredGroup { color: var(--color-text); }
-.empty { margin-block: 16px 4px; color: var(--color-text-muted); font-size: 12px; }
-.error { margin-block: 12px 0; color: var(--color-danger, #e36b6b); font-size: 11px; }
+.empty { margin-block: 16px 4px; color: var(--color-text-muted); font-size: var(--text-label); }
+.error { margin-block: 12px 0; color: var(--color-danger); font-size: var(--text-caption); }
 
 @media (hover: hover) {
   .summaryButton:hover { color: var(--color-text); }
-  .refreshButton:hover:not(:disabled) { background: var(--color-surface-hover); color: var(--color-text); }
 }
 
 @media (max-width: 420px) {
   .metrics { grid-template-columns: 1fr; }
 }
 
-@keyframes usage-spin { to { transform: rotate(360deg); } }
-
-.credentials { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--color-border); font-size: 12px; }
+.credentials { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--color-border); font-size: var(--text-label); }
 .credentials summary { cursor: pointer; color: var(--color-text-secondary); }
 .credentials form { display: grid; gap: 10px; margin-top: 12px; }
 .credentials label { display: grid; gap: 5px; }
-.credentials input { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--color-border-strong); border-radius: 6px; background: var(--color-bg); color: var(--color-text); font-size: 16px; }
-.credentials button { justify-self: start; padding: 7px 12px; border: 1px solid var(--color-border-strong); border-radius: 6px; background: var(--color-surface-hover); color: var(--color-text); }
+.credentials input { width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-small); background: var(--color-bg); color: var(--color-text); font-size: var(--text-title); }
+.credentials button { justify-self: start; padding: 7px 12px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-small); background: var(--color-surface-hover); color: var(--color-text); }
 .credentials p { color: var(--color-text-secondary); overflow-wrap: anywhere; }

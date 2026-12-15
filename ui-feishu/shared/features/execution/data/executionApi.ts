@@ -1,3 +1,5 @@
+import type { SubmissionModelSettings } from "../../conversations/model/types";
+import { latencySendMetadata } from "../../conversations/realtime/latencyReceipts";
 import { fetchJson, postJson } from "../../../shared/api/http";
 import { conversationQuery, withConversation, currentConversationId } from "../../../shared/api/conversationScope";
 
@@ -6,6 +8,7 @@ export interface SendMessageResult {
   turnId: string;
   status: string;
   migratedFromThreadId?: string;
+  modelProviderId?: string;
 }
 
 export interface SubmissionStatusResult {
@@ -14,6 +17,8 @@ export interface SubmissionStatusResult {
   status: "accepted" | "pending" | "failed" | "unknown";
   turnId?: string;
   messageId?: string;
+  modelSettings?: SubmissionModelSettings;
+  modelProviderId?: string;
   error?: string;
 }
 
@@ -31,9 +36,9 @@ interface InterruptResult {
 }
 
 export const executionApi = {
-  sendMessage: (threadId: string, text: string, attachmentIds: string[] = [], submissionId = "", signal?: AbortSignal, conversationId = currentConversationId(), retryUnaccepted = false) => postJson<SendMessageResult>(
+  sendMessage: (threadId: string, text: string, attachmentIds: string[] = [], submissionId = "", signal?: AbortSignal, conversationId = currentConversationId(), retryUnaccepted = false, modelSettings?: SubmissionModelSettings) => postJson<SendMessageResult>(
     "/api/session/message",
-    withConversation({ threadId, text, attachmentIds, submissionId, ...(retryUnaccepted && { retryUnaccepted }) }, conversationId),
+    withConversation({ threadId, text, attachmentIds, submissionId, latency:latencySendMetadata(threadId,submissionId), ...(retryUnaccepted && { retryUnaccepted }), ...(modelSettings && { modelSettings }) }, conversationId),
     signal,
   ),
   submissionStatus: (threadId: string, submissionId: string, signal?: AbortSignal, conversationId = currentConversationId()) => fetchJson<SubmissionStatusResult>(

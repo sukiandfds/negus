@@ -16,13 +16,11 @@ export interface EmployeeIdentity {
   runtimeKind?: string;
   mainThreadId?: string | null;
   conversationId?: string | null;
-  modificationConfirmed?: boolean;
 }
 
 export interface EmployeeCapabilityResponse {
   employee?: EmployeeIdentity | null;
   status?: EmployeeRuntimeStatus | null;
-  modificationConfirmed?: boolean;
   threadId?: string | null;
   conversationId?: string | null;
 }

@@ -1,3 +1,4 @@
+import { useLatencyBody } from "../realtime/latencyReceipts";
 import { OccupationNotice } from "./OccupationNotice";
 import { terminalPhases } from "../../../../../windows/server/execution/protocol.mjs";
 import { executionHandoff } from "../state/executionHandoff";
@@ -96,6 +97,8 @@ export function Message({
   const own = message.role === "user" && !message.displaySourceAgentId;
   const sender = message.displaySourceAgentId || message.authorId || assistantId || "assistant";
   const reserveTimestamp = !executionPlaceholder && (message.role === "assistant" || Boolean(message.displaySourceAgentId));
+  const bodyRef = useLatencyBody(threadId, message, !executionPlaceholder && !streaming &&
+    message.role === "assistant" && Boolean(shown.text?.trim() || shown.blocks?.some(block => block.type === "markdown" && block.text.trim())));
   if (assistantText === "" && !streaming && !executionStatus && !executionPlaceholder && !richBlocks) return null;
   return (
     <><article className={`${styles.message} ${own ? styles.user : styles.assistant}`}>
@@ -112,7 +115,7 @@ export function Message({
           <span>由已安排任务发送</span>
         </div>
       ) : null}
-      {!executionPlaceholder ? <div className={`${styles.body} ${own ? styles.userBubble : styles.assistantBody}`}>
+      {!executionPlaceholder ? <div ref={bodyRef} className={`${styles.body} ${own ? styles.userBubble : styles.assistantBody}`}>
         {!queued && message.modelSwitchState !== "switching" && message.deliveryState === "pending" ? <Clock3 className={styles.waiting} role="status" aria-label="正在确认指令是否已送达" /> : null}
         {message.modelSwitchState !== "switching" && message.deliveryState === "sending" ? <LoaderCircle className={styles.sending} role="status" aria-label="发送中" /> : null}
         {streaming ? <><ContentRenderer message={shown} threadId={threadId} /><i className={styles.cursor} /></> : heartbeatUser ? <CollapsedMarkdown text={heartbeatUser.instructions} /> : <ContentRenderer message={shown} threadId={threadId} />}
@@ -241,6 +244,16 @@ export function ConversationView({
   const previousScrollSizeRef = useRef("");
   const openedThreadRef = useRef("");
   const [returnButtonThread, setReturnButtonThread] = useState("");
+  const [unreadThread, setUnreadThread] = useState("");
+  const lastMessage = session?.messages.at(-1)?.id;
+  const previousMessage = useRef(lastMessage);
+  useLayoutEffect(() => {
+    if (followBottomRef.current || !active || !returnButtonThread) setUnreadThread("");
+    else if (lastMessage && previousMessage.current !== lastMessage && returnButtonThread === session?.threadId) {
+      setUnreadThread(returnButtonThread);
+    }
+    previousMessage.current = lastMessage;
+  }, [active, lastMessage, returnButtonThread, session?.threadId]);
   const loadingOlderThreadsRef = useRef(new Set<string>());
   const olderLoadTimersRef = useRef(new Map<string, number>());
   const messages = session?.messages || [];
@@ -386,7 +399,7 @@ export function ConversationView({
         else if (size === previousScrollSizeRef.current && root.scrollTop < previousScrollTopRef.current) followBottomRef.current = false;
         previousScrollTopRef.current = root.scrollTop;
         previousScrollSizeRef.current = size;
-        setReturnButtonThread(root.scrollHeight - root.scrollTop - root.clientHeight > 120 ? session?.threadId || "" : "");
+        setReturnButtonThread(!followBottomRef.current ? session?.threadId || "" : "");
       }}>
         <section className={styles.conversation} aria-label="真实项目对话" aria-live="off">
         {!loading && !error && !session && listAvailable ? <div className={styles.state}>当前项目暂无可显示对话</div> : null}
@@ -439,7 +452,7 @@ export function ConversationView({
         </section>
       </div>
       {loadingOlder ? <div className={styles.older} role="status" aria-label="正在加载更早消息"><LoaderCircle aria-hidden="true" /></div> : null}
-      <JumpToLatest visible={Boolean(session?.threadId && returnButtonThread === session.threadId)} className={styles.jumpToLatest} onClick={() => {
+      <JumpToLatest label={unreadThread === session?.threadId ? "有新消息" : "回到底部"} visible={Boolean(session?.threadId && returnButtonThread === session.threadId)} className={styles.jumpToLatest} onClick={() => {
         const root = scrollRef.current;
         followBottomRef.current = true;
         if (root) root.scrollTop = root.scrollHeight;
