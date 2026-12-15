@@ -23,11 +23,6 @@ export const createEmployeeRoutes = ({ employeeRuntime }) => async (request, res
     }), 202);
     return true;
   }
-  if (url.pathname === "/api/employee/confirm" && request.method === "POST") {
-    const body = await readJson(request);
-    sendJson(response, await employeeRuntime.confirmModification(employeeIdFrom(url, body)), 202);
-    return true;
-  }
   if (url.pathname === "/api/employee/status" && request.method === "GET") {
     sendJson(response, await employeeRuntime.getStatus(employeeIdFrom(url)));
     return true;

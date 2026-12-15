@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { blocksFromContent, generatedFilesFromText, messageFromItem, messageFromThreadItem } from "../server/content-blocks.mjs";
-import { inputFromAttachments } from "../server/app-server-conversation-store.mjs";
-import { visibleConversationMessages } from "../server/conversation-summary-service.mjs";
+import { blocksFromContent, generatedFilesFromText, messageFromItem, messageFromThreadItem } from "../server/conversations/content-blocks.mjs";
+import { inputFromAttachments } from "../server/conversations/attachment-input.mjs";
+import { visibleConversationMessages } from "../server/conversations/conversation-summary-service.mjs";
 
 const registerMedia = () => null;
 

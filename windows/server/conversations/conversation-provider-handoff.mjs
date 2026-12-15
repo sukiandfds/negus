@@ -41,9 +41,10 @@ export async function readDirectHistory(read, segments, active, source, options 
 // On a brand-new thread, a turn/started event proves native acceptance even
 // when the RPC response is lost. Only observe while its first input is issued.
 export async function startDirectTurn(client, params, { topics, publicThreadId = params.threadId,
-  firstHandoff, nativeThreadId = params.threadId, assertExecution } = {}) {
+  firstHandoff, nativeThreadId = params.threadId, assertExecution, onDispatch } = {}) {
   if (!topics) {
     assertExecution?.();
+    onDispatch?.();
     return startTurn(client, params);
   }
   if (firstHandoff) {
@@ -70,6 +71,7 @@ export async function startDirectTurn(client, params, { topics, publicThreadId =
   });
   try {
     assertExecution?.();
+    onDispatch?.();
     try { result = await startTurn(client, params); }
     catch (error) {
       if (!accepted) throw error;

@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createAppServerConversationStore } from "../server/app-server-conversation-store.mjs";
+import { createAppServerConversationStore } from "../server/conversations/app-server-conversation-store.mjs";
 
 test("existing and switched threads receive current GitHub instructions through thread/resume before sending", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "negus-resume-instructions-"));
@@ -1215,7 +1215,7 @@ test('steered user messages recover actual recorded times without borrowing the 
 });
 
 test('repeated steers recover timestamps from owner events without adding messages', async () => {
-  const { createJsonlConversationStore } = await import('../server/jsonl-conversation-store.mjs');
+  const { createJsonlConversationStore } = await import('../server/conversations/jsonl-conversation-store.mjs');
   const root = await mkdtemp(path.join(os.tmpdir(), 'negus-steer-time-'));
   const thread = { id: 'thread-time', cwd: root, turns: [{ id: 'turn', items: [
     { type: 'userMessage', id: 'native-1', clientId: 'send-1', content: [{ type: 'text', text: 'same' }] },
@@ -1260,8 +1260,8 @@ test("reading settings without a rollout does not apply channel-switch checks", 
 });
 
 test("unloaded settings reuse project history metadata without resuming a thread", async () => {
-  const { createJsonlConversationStore } = await import('../server/jsonl-conversation-store.mjs');
-  const { createProviderConversationStore } = await import('../server/provider-conversation-store.mjs');
+  const { createJsonlConversationStore } = await import('../server/conversations/jsonl-conversation-store.mjs');
+  const { createProviderConversationStore } = await import('../server/conversations/provider-conversation-store.mjs');
   const root = await mkdtemp(path.join(os.tmpdir(), 'negus-unloaded-settings-'));
   const { mkdir } = await import('node:fs/promises');
   const sessions = path.join(root, 'sessions'); await mkdir(sessions);

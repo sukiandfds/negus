@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { actorName, denied, externalAccess } from '../external-assistant/access.mjs';
+import { actorName } from '../external-assistant/access.mjs';
 import { withProjectAccess } from '../execution/execution-policy.mjs';
 import { bindTaskThread } from './task-thread.mjs';
 import { routeForTask } from './model-policy.mjs';
@@ -12,8 +12,6 @@ export function checkDispatchSource({ taskId }) {
   });
 }
 const actorId = source => source.actor.id.slice('external:'.length);
-export const checkAssistantGrant = (root, source) =>
-  externalAccess(root).allows({ ...source, actor: actorId(source) });
 
 export async function prepareAssistantTask(task, parent, { registry, bindings, projectIdentity, conversations }) {
   if (task.kind !== 'assistant') return;
@@ -30,19 +28,17 @@ export async function prepareAssistantTask(task, parent, { registry, bindings, p
   const session = await withProjectAccess(cwd, () => conversations.createSession(task.model, cwd, task.modelProviderId, {
     managed: true, persistEmptyThread: true, title: task.title, reasoningEffort: task.reasoningEffort,
     createdBy: 'assistant', creatorName: task.source.actor.name,
-  }), { writable: true });
+  }));
   task.runtime.threadId = session.threadId;
   if (employee) await bindTaskThread(bindings, task, { targetProjectId: task.source.projectId, executionRoot: cwd });
 }
 
-export function assistantTaskOperations({ kernel, modelProviders, registry, projectRoot }) {
+export function assistantTaskOperations({ kernel, modelProviders, registry }) {
   return {
     async createAssistantTask({ source, agentId, requestId, parentTaskId, title, instructions, ...settings }) {
       const employee = agentId && registry.require(agentId);
       if (source.kind !== 'assistant' || !source.actor?.id.startsWith('external:') || !source.credentialId || !source.projectId)
-        throw Error('外部委托缺少授权记录');
-      if (!await checkAssistantGrant(projectRoot, source))
-        throw Object.assign(denied(), { auditReason: 'task_enqueue_access_denied' });
+        throw Error('外部委托缺少来源记录');
       const selection = await routeForTask(modelProviders, employee, settings, kernel.summaries());
       const requestKey = assistantRequestId(source.projectId, source.credentialId, requestId);
       const task = await kernel.enqueue({

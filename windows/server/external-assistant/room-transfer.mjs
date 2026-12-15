@@ -81,7 +81,6 @@ async function deliver(deps, operation, params, prepared, ctx) {
       submissionId: requestId }, ctx,deps);
   }
   const checkRecipient = async () => {
-    await ctx.checkGrant();
     if (JSON.stringify(roomAddress(room.info())) !== JSON.stringify(prepared.address)) throw denied();
   };
   if (from.binding) return deps.agentPublicationService.publish({
@@ -114,17 +113,11 @@ export async function transfer(deps, operation, p, projects, params, ctx) {
 // freshly edited message or send under the identity of the approving user.
 export async function executeRoomTransfer(deps, plan) {
   const { operation, params, projectId, actor, credentialId, callId, revision } = plan;
-  const allows = id => deps.access.allows({ actor, credentialId, projectId: id });
-  const checkGrant = async () => {
-    if (!await allows(projectId) || !await allows(params.targetProject)) throw denied();
-  };
-  await checkGrant();
   const projects = await projectsFor(deps.directory,id=>id===projectId || id===params.targetProject);
   const p = projects.find(project => project.projectId === projectId);
   if (!p) throw denied();
   const prepared = await prepare(deps, operation, p, projects, params);
   if (prepared.revision !== revision || prepared.target !== plan.target) throw denied();
-  if (prepared.from.owner && !await allows(prepared.from.owner)) throw denied();
-  const result = await deliver(deps, operation, params, prepared, { actor, credentialId, callId, checkGrant });
+  const result = await deliver(deps, operation, params, prepared, { actor, credentialId, callId });
   return { project: params.targetProject, message: result.message?.id, submissionId: result.submissionId };
 }

@@ -1,7 +1,8 @@
+import { openConversationCache, readCachedRecord } from "../data/conversationSnapshot";
 import { fileLabel } from "../../../../../windows/server/conversations/content-preview.mjs";
 import { RenderedImage } from "./RenderedImage";
 export { RenderedImage } from "./RenderedImage";
-import { createContext, useContext, Children, isValidElement, forwardRef, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, Children, isValidElement, forwardRef, memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Download, FileText } from "lucide-react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -13,7 +14,7 @@ import { MermaidBlock } from "../../../components/MermaidBlock";
 
 import { conversationQuery, currentConversationId } from "../../../shared/api/conversationScope";
 
-const FileLinkContext = createContext<{ threadId: string; messageId: string } | null>(null);
+const FileLinkContext = createContext<{ threadId: string; messageId: string; conversation: string } | null>(null);
 
 const markdownComponents: Components = {
   a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>,
@@ -34,7 +35,7 @@ export const MarkdownContent = forwardRef<HTMLDivElement, { text: string; classN
   const scope = useContext(FileLinkContext);
   const threadId = scope?.threadId || "";
   const messageId = scope?.messageId || "";
-  const conversation = conversationQuery(currentConversationId(threadId));
+  const conversation = scope?.conversation || "";
   const content = useMemo(() => {
     const urlTransform = (url: string, key: string) => {
       if (url.startsWith("/?thread=")) return defaultUrlTransform(url);
@@ -112,6 +113,28 @@ function ImageGallery({ blocks, submissionId, offset }: { blocks: ImageBlock[]; 
   );
 }
 
+function Video({ source }: { source: string }) {
+  const [poster, setPoster] = useState<string>();
+  useLayoutEffect(() => {
+    let active = true;
+    void readCachedRecord<string>(["poster", source]).then(value => { if (active) setPoster(value); });
+    return () => { active = false; };
+  }, [source]);
+  return <video className={styles.video} controls preload="none" poster={poster} src={withAccessToken(source)}
+    onLoadedData={({ currentTarget: video }) => {
+      if (poster || !video.videoWidth || !source.startsWith("/api/media/")) return;
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 320 / Math.max(video.videoWidth, video.videoHeight));
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const image = canvas.toDataURL("image/webp", 0.65);
+      setPoster(image);
+      void openConversationCache().then(db => db.transaction("metadata", "readwrite")
+        .objectStore("metadata").put(image, ["poster", source])).catch(() => {});
+    }} />;
+}
+
 function Block({ block }: { block: Exclude<ContentBlock, ImageBlock> }) {
   if (block.type === "markdown") {
     return <MarkdownContent text={block.text} codeBlocks />;
@@ -119,8 +142,8 @@ function Block({ block }: { block: Exclude<ContentBlock, ImageBlock> }) {
   if (block.type === "options") {
     return <div className={styles.options}>{block.options.map((option) => <div key={option}>{option}</div>)}</div>;
   }
-  if (block.type === "audio") return <audio className={styles.audio} controls preload="metadata" src={withAccessToken(block.source)} />;
-  if (block.type === "video") return <video className={styles.video} controls preload="metadata" src={withAccessToken(block.source)} />;
+  if (block.type === "audio") return <audio className={styles.audio} controls preload="none" src={withAccessToken(block.source)} />;
+  if (block.type === "video") return <Video key={block.source} source={block.source} />;
 
   const name = fileLabel(block) || "附件";
   const readStatus = block.file?.readStatus === "ready"
@@ -145,23 +168,28 @@ function Block({ block }: { block: Exclude<ContentBlock, ImageBlock> }) {
 }
 
 export function ContentRenderer({ message, threadId = "" }: { message: SessionMessage; threadId?: string }) {
-  const linkContext = useMemo(() => ({ threadId, messageId: message.id }), [threadId, message.id]);
-  const blocks = message.blocks?.length
-    ? message.blocks
-    : [{ id: `${message.id}-text`, type: "markdown" as const, text: message.text }];
+  // Status and attribution updates must not re-render unchanged message bodies.
+  return <MessageBody threadId={threadId} conversation={conversationQuery(currentConversationId(threadId))}
+    id={message.id} role={message.role} blocks={message.blocks} text={message.text} submissionId={message.submissionId} />;
+}
+
+const MessageBody = memo(function MessageBody({ threadId, conversation, id, role, blocks: originalBlocks, text, submissionId }:
+  Pick<SessionMessage, "id" | "role" | "blocks" | "text" | "submissionId"> & { threadId: string; conversation: string }) {
+  const linkContext = useMemo(() => ({ threadId, messageId: id, conversation }), [threadId, id, conversation]);
+  const blocks = originalBlocks?.length ? originalBlocks : [{ id: `${id}-text`, type: "markdown" as const, text }];
   const content = [];
   // One budget for the user's complete text, even when native input splits it
   // into multiple text blocks. Media stays outside the collapsible text.
-  const userText = message.role === "user" ? blocks.filter((block) => block.type === "markdown").map((block) => block.text).join("\n") : "";
+  const userText = role === "user" ? blocks.filter((block) => block.type === "markdown").map((block) => block.text).join("\n") : "";
   const quotedReply = userText.match(/^(> 引用 [^\n]*\n(?:> [^\n]*(?:\n|$))*)\n([\s\S]*)$/u);
   let renderedUserText = false;
   let imageOffset = 0;
   for (let index = 0; index < blocks.length;) {
     const block = blocks[index];
-    if (message.role === "user" && block.type === "markdown") {
+    if (role === "user" && block.type === "markdown") {
       if (!renderedUserText) {
-        if (quotedReply) content.push(<CollapsedMarkdown key={`${message.id}-quote`} text={quotedReply[1]} characterLimit={300} />);
-        content.push(<CollapsedMarkdown key={`${message.id}-text`} text={quotedReply?.[2] ?? userText} characterLimit={500} />);
+        if (quotedReply) content.push(<CollapsedMarkdown key={`${id}-quote`} text={quotedReply[1]} characterLimit={300} />);
+        content.push(<CollapsedMarkdown key={`${id}-text`} text={quotedReply?.[2] ?? userText} characterLimit={500} />);
       }
       renderedUserText = true;
       index += 1;
@@ -178,8 +206,8 @@ export function ContentRenderer({ message, threadId = "" }: { message: SessionMe
       images.push(blocks[index] as ImageBlock);
       index += 1;
     }
-    content.push(<ImageGallery key={`gallery-${images[0].id}`} blocks={images} submissionId={message.role === "user" ? message.submissionId : undefined} offset={imageOffset} />);
+    content.push(<ImageGallery key={`gallery-${images[0].id}`} blocks={images} submissionId={role === "user" ? submissionId : undefined} offset={imageOffset} />);
     imageOffset += images.length;
   }
   return <FileLinkContext.Provider value={linkContext}><div className={styles.content}>{content}</div></FileLinkContext.Provider>;
-}
+});

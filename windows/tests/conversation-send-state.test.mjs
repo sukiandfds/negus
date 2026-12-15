@@ -1,5 +1,5 @@
 import { terminalPhases } from "../server/execution/protocol.mjs";
-import { isOptimisticId, optimisticMessageId } from "../server/message-identity.mjs";
+import { isOptimisticId, optimisticMessageId } from "../server/conversations/message-identity.mjs";
 import { deliveryPatch, messageContentBlocks, queuedTranscriptMessage, beginOptimisticSend } from "../../ui-feishu/shared/features/conversations/state/optimisticMessage.ts";
 import { switchingTo, switchedTo, settleSwitch } from "../../ui-feishu/shared/features/conversations/model/providerSwitch.ts";
 import test from 'node:test';
@@ -21,11 +21,20 @@ async function harness(file, dependencies) {
     useCallback: fn => fn, useEffect() {},
   };
   const key = `__conversationState${Math.random().toString(36).slice(2)}`;
-  globalThis[key] = { ...hooks, terminalPhases, deliveryPatch, messageContentBlocks, isOptimisticId, optimisticMessageId, queuedTranscriptMessage, beginOptimisticSend, switchingTo, switchedTo, settleSwitch, goalCompletionKey: goal => JSON.stringify([goal.createdAt, goal.updatedAt, goal.objective]), ...dependencies };
-  const source = ts.transpileModule(await fs.readFile(new URL(`../../ui-feishu/shared/${file}`, import.meta.url), 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText.replace(/import \{([^}]+)\} from "[^"]+";/g, (_, names) => `const {${names}} = globalThis.${key};`);
-  const module = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+  globalThis[key] = { ...hooks, terminalPhases, deliveryPatch, messageContentBlocks, isOptimisticId, optimisticMessageId, queuedTranscriptMessage, beginOptimisticSend, switchingTo, switchedTo, settleSwitch, goalCompletionKey: goal => JSON.stringify([goal.createdAt, goal.updatedAt, goal.objective]), beginLatencySend() {}, ...dependencies };
+  const load = async relative => {
+    const source = ts.transpileModule(await fs.readFile(new URL(`../../ui-feishu/shared/${relative}`, import.meta.url), 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    }).outputText.replace(/import \{([^}]+)\} from "[^"]+";/g, (_, names) => `const {${names}} = globalThis.${key};`);
+    return import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+  };
+  if (file.endsWith('/useProjectConversations.ts')) {
+    Object.assign(globalThis[key], { moveSentImages() {}, beginLatencySend() {}, latencyAccepted() {} });
+    for (const subhook of ['useConversationModel', 'useConversationDrafts', 'useConversationDelivery', 'useConversationLocationSync']) {
+      Object.assign(globalThis[key], await load(`features/conversations/hooks/${subhook}.ts`));
+    }
+  }
+  const module = await load(file);
   delete globalThis[key];
   globalThis.window = { setTimeout, clearTimeout };
   const store = new ConversationStore({ cachedSessions: [], partialSessionIds: [] });
@@ -152,7 +161,7 @@ test('last successful settings survive runtime events and local model choice win
   assert.equal(render('useContextManagement', 'a').status.model, 'group::chosen');
 });
 
-test('first send creates one draft with final settings and survives navigating away during model application', async () => {
+test('first send creates one draft with final settings and survives navigating away after submission', async () => {
   let selectedId = 'a';
   const selectedIdRef = { current: selectedId };
   const sessions = new Map([['a', { threadId: 'a', model: 'default', messages: [] }]]);
@@ -174,12 +183,12 @@ test('first send creates one draft with final settings and survives navigating a
       loadSession: async () => true, selectSession: select,
     }),
     useConversationCatalog: () => ({ sessions: [], refreshSessions: noop,
-      createSession: async (_root, model, _pending, provider) => {
-        calls.push(['create', model, provider]); sessions.set('real', { threadId: 'real', model, messages: [] }); return 'real';
+      createSession: async (_root, model, _pending, provider, _preserveComposer, effort) => {
+        calls.push(['create', model, provider, effort]); sessions.set('real', { threadId: 'real', model, messages: [] }); return 'real';
       },
     }),
     useCodexExecution: () => ({ status: { active: false }, handleEvent: noop, sendMessage: async (...args) => {
-      calls.push(['send', ...args]); return { outcome: 'failed', result: null };
+      calls.push(['send', ...args]); await gate.promise; return { outcome: 'failed', result: null };
     } }),
     useFollowUpQueue: () => ({handleEvent: event => event.type === 'user_message_accepted' && event.submissionId === 'queued-dispatch'
       ? {text:'queued image',attachments:[{id:'image',name:'a.png',mimeType:'image/png',url:'/a'}],sentAt:'2026-10-29T03:42:43Z'} : undefined}), useThreadGoal: () => ({handleEvent: noop}),
@@ -214,10 +223,11 @@ test('first send creates one draft with final settings and survives navigating a
   render('useProjectConversations');
   gate.resolve();
   assert.equal(await sending, false, "explicit send failure must restore the composer draft");
-  assert.deepEqual(calls[0], ['create', 'chosen', 'provider-chosen']);
+  assert.deepEqual(calls[0], ['create', 'chosen', 'provider-chosen', 'high']);
+  assert.equal(calls.some(call => call[0] === 'model'), false);
   assert.equal(calls.filter(call => call[0] === 'create').length, 1);
   const sent = calls.find(call => call[0] === 'send');
-  assert.deepEqual(sent.slice(1), ['hello', ['attachment'], 'receipt', 'real', 'scope-a']);
+  assert.deepEqual(sent.slice(1), ['hello', ['attachment'], 'receipt', 'real', 'scope-a', false, undefined]);
   assert.equal(selectedId, 'b');
   assert.equal(sessions.get('real').messages[0].deliveryState, 'failed');
 });
@@ -336,7 +346,7 @@ for (const phase of ['completed', 'failed']) test(`late send response cannot rep
 
 test('accepted new turn drops old failure notices without erasing steering progress', async () => {
   const render = await harness('features/execution/hooks/useCodexExecution.ts', {
-    createSubmissionId: () => 'new-send', executionApi: { sendMessage: async () => ({threadId:'retry-error',turnId:'new-turn',status:'accepted'}) },
+    createSubmissionId: () => 'new-send', executionApi: { sendMessage: async () => ({threadId:'retry-error',turnId:'new-turn',status:'inProgress'}) },
   });
   let h = render('useCodexExecution','retry-error');
   h.handleEvent({type:'execution_status',threadId:'retry-error',turnId:'old-turn',phase:'failed',active:false,notices:['403 quota'],detail:'403 quota',label:'failed',activities:[]});
@@ -453,8 +463,9 @@ test('optimistic archive cancels only its pending context notification before th
   const store = render.store;
   const initial = { sessions: [{ threadId: 'a', title: 'archive' }, { threadId: 'b', title: 'keep' }] };
   let confirmations = 0, notifications = 0;
-  const selection = { cancelContextNotification: store.cancelContextNotification,
-    selectedIdRef: { current: 'b' }, setArchived: () => confirmations++, clearSelection() {} };
+  const setArchived = store.setArchived;
+  store.setArchived = (...args) => { confirmations++; return setArchived(...args); };
+  const selection = { store, selectedIdRef: { current: 'b' }, clearSelection() {} };
   const hook = render('useConversationCatalog', initial, selection, '');
   store.subscribe(() => notifications++);
   for (const id of ['a', 'b']) store.update(id, { contextStatus: { ...store.empty(id).contextStatus, usedTokens: 1 } }, false, true);

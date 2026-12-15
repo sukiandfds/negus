@@ -1,7 +1,7 @@
-# 派工
+派工：本轮已获执行授权且目标、范围、输入和验收明确时，直接调用当前会话的 `mcp__negus__source_task`（MCP 工具名 `source_task`）。工具已可用就直接调用；需加载时按准确名称查一次。员工单聊在前台讨论需求，确认开发后交后台，即使是短时开发；用户指定本人完成时按本轮授权处理。后台执行者在本单处理，不再派工。
 
-用户已授权派工且目标、范围、输入和验收标准明确时，调用当前会话的 create_background_task。日常讨论直接回答；信息不足先询问。员工需要其他员工的专长时，先用 list_tasks 查看其他在册员工 delegates，再用 delegate_task 指定其 id。后台执行者不得再派工。
+- 自己的后台执行：`action: "create_background_task"`，传 `requestId`、`title`、`instructions`。
+- 指定同事：`action: "delegate_task"`，另传 `agentId`。优先用本轮真实名单或群分工中的员工编号；缺编号时，同一工具调用一次 `action: "list_tasks", delegatesOnly: true`，从 `delegates` 确认其他在册员工。仅在目标仍有歧义时追问，不猜编号。
+- 已授权追加：`action: "followup_background_task"`，传原 `taskId`、`requestId`、`instructions`。
 
-任务写清来源背景、已完成事项、待办范围、验收步骤和交付证据。使用携带真实来源和任务账本的 Negus 工具；仅在入口不可用或用户明确指定时使用原生子代理。遵循 runtime/model-routing.json 的顺序：首选渠道、同模型其他渠道、其他候选模型；记录实际渠道、模型和回退原因。
-
-仅在 startup.confirmed=true 时报告已启动，结束本轮回复，等待自动回传；否则按 startup.state 和 startup.error 报告实际状态。核验返回证据，需要补充时优先向原任务追加缺项，同一次调用重试沿用 requestId，不重复派工。
+交代背景、范围、验收和交付证据。使用正式来源工具实名落账，由后台按 `runtime/model-routing.json` 选路并记录实际渠道、模型及回退原因；仅在 Negus 入口经检查确实不可用或用户明确指定时才使用原生子代理。同一次调用重试沿用 `requestId`。仅 `startup.confirmed=true` 才报告已启动，随后结束本轮等自动回传；否则按 `startup.state` 和 `startup.error` 如实汇报。收到结果后核验证据，缺项优先沿原单补齐。

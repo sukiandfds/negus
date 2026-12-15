@@ -1,3 +1,4 @@
+import { toolCall } from './fixtures/mcp-call.mjs';
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import test from "node:test";
@@ -260,8 +261,7 @@ test("MCP project_activity exposes employee exclusion but hides unmarked conflic
   await client.connect(right);
   t.after(() => client.close());
   const query = async ({ projectId }, expectedError) => {
-    const result = await client.callTool({ name: "project_activity",
-      arguments: { project: projectId, date: "2026-08-14", offset: 480 } });
+    const result = await client.callTool(toolCall("project_activity", { project: projectId, date: "2026-08-14", offset: 480 }));
     assert.equal(Boolean(result.isError), expectedError, result.content[0].text);
     return JSON.parse(result.content[0].text);
   };

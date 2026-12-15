@@ -17,15 +17,18 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   const text = z.string().trim().min(1).max(32000);
   const title = z.string().trim().min(1).max(120);
   const fields = [...threadFields, 'archived', 'main','nativeSubagent'];
-  const pagination = {archive:z.boolean().optional(),cursor:id.optional(),limit:z.int().min(1).max(200).optional()};
+  const pagination = {archive:z.boolean().optional(),archived:z.boolean().optional(),cursor:id.optional(),limit:z.int().min(1).max(200).optional()};
   async function list(a,p) {
-    let rows = a.archive ? await archived(p) : p.conversations.filter(c => !c.archived);
+    if (a.archive !== undefined && a.archived !== undefined && a.archive !== a.archived)
+      throw workError('归档筛选请只指定一个值');
+    const inArchive = a.archived ?? a.archive ?? false;
+    let rows = inArchive ? await archived(p) : p.conversations.filter(c => !c.archived);
     const term = (a.query || a.filter)?.toLowerCase();
-    const search = a.query && await searchConversations(deps,a.query,!!a.archive,AbortSignal.timeout(30000));
+    const search = a.query && await searchConversations(deps,a.query,inArchive,AbortSignal.timeout(30000));
     if (term) rows = rows.filter(c=>c.title?.toLowerCase().includes(term) || search?.matches.has(c.threadId));
     const { times } = await readPins(deps.projectRoot);
     rows = sortPinned(rows.map(row => {
-      const agentId = row.agentId || p.employeeId;
+      const agentId = row.agentId || (row.role === 'standard' && !row.main ? undefined : p.employeeId);
       const main = row.main ?? (row.threadId === p.mainThreadId);
       const time = main && agentId ? mainMessageTime(row) : row.lastActivityAt || row.updatedAt;
       return { ...row, time, agentId, main };
@@ -51,7 +54,6 @@ export function registerConversationTools({ deps, register, thread, select, id, 
       const body = { ...binding(p,row), ...mapped };
       if (name==='goal_set' && mapped.objective) body.createOnly = true;
       for (const file of mapped.attachmentIds || []) await deps.readFile(p,file);
-      await ctx.checkGrant();
       const result = name==='conversation_review' ? null : await invoke(conversationRoutes,
         '/api/session/'+(restore?'unarchive':action),{body,externalActor:ctx.actor});
       if (name==='conversation_review' || result?.confirmReplacement) {
@@ -73,7 +75,6 @@ export function registerConversationTools({ deps, register, thread, select, id, 
       const row = a.thread && thread(p,a.thread);
       if (row && !canSend(row,p.projectId)) throw denied();
       const source = row ? binding(p,row) : {roomId:a.room};
-      await ctx.checkGrant();
       const {session} = await invoke(conversationRoutes,'/api/session/copy',{
         externalActor:ctx.actor,body:{...source,title:a.title},
       });
@@ -98,22 +99,24 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   const panel = (p,t,section) => invoke(conversationRoutes,'/api/session/status-panel',
     {query:{...binding(p,thread(p,t)),section}});
   register('conversation_details','按会话查询活动历史、已发布话题、后台任务、日程记录或基本信息',
-    {thread:id,section:z.enum(['activity','topics','tasks','schedules','info']),limit:z.int().min(1).max(100).default(30),
+    {thread:id,section:z.enum(['activity','topics','tasks','schedules','schedule','info']),limit:z.int().min(1).max(100).default(30),
       offset:z.int().nonnegative().default(0)},async(a,p)=>{
     const row = thread(p,a.thread);
     if (a.section === 'info') return {conversation:select(row,fields),status:status(p,a.thread)};
-    const data = await panel(p,a.thread,a.section);
+    const section = a.section === 'schedule' ? 'schedules' : a.section;
+    const data = await panel(p,a.thread,section);
     let rows = data.activities || data.items || data;
     if (a.section === 'tasks') {
       const allowed = new Set(ownedTasks(p,true).map(task=>task.id));
       rows = rows.filter(task=>allowed.has(task.id));
     }
-    if (a.section === 'schedules') rows = rows.map(schedule=>({
+    if (section === 'schedules') rows = rows.map(schedule=>({
       ...select(schedule,['id','name','schedule','status','nextRunAt']),
       runs:(schedule.runs || []).map(run=>select(run,['createdAt','status'])),
     }));
     const end = a.offset + a.limit;
-    return {[a.section]:rows.slice(a.offset,end),next:end < rows.length ? end : null};
+    return {[section]:rows.slice(a.offset,end),next:end < rows.length ? end : null,
+      ...(section === 'schedules' && { warnings:data.warnings || [] })};
   });
   register('topic_list','读取对话详情中的话题和周期总结',{thread:id},async(a,p)=>({
     topics:await panel(p,a.thread,'topics'),
@@ -136,7 +139,6 @@ export function registerConversationTools({ deps, register, thread, select, id, 
       const current = await question(p,a.thread);
       if (!current || current.requestId !== a.question || !museMessages.ownsTurn(a.thread,current.turnId,ctx.actor)) throw denied();
       const answers = Object.fromEntries(Object.entries(a.choices).map(([id,value]) => [id,{answers:[value]}]));
-      await ctx.checkGrant();
       return invoke(conversationRoutes,'/api/session/user-input',{body:{...binding(p,thread(p,a.thread)),
         requestId:a.question,turnId:current.turnId,answers}});
     },false,true);
@@ -172,6 +174,7 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   });
   const message = {text:z.string().trim().max(32000).default(''),attachment:attachmentInput.optional(),
     files:z.array(id).max(maxFiles).optional()};
+  const submissionModels = z.strictObject({model:id,reasoningEffort:z.string().refine(isReasoningEffort),continueCurrent:z.boolean().optional(),initialOnly:z.boolean().optional()}).optional();
   const limits = '支持单个 base64 附件 attachment 或 file_upload 返回的 files 编号，合计最多 6 件，每件 20 MiB。';
   async function send(a,p,_,ctx) {
     if (a.employee && p.employeeId !== a.employee) throw denied();
@@ -192,13 +195,13 @@ export function registerConversationTools({ deps, register, thread, select, id, 
     }
     return museMessages.submit({...a,thread:target,text:a.text || '',submissionId:a.submissionId || ctx.requestId},ctx,deps,uploads);
   }
-  if (museMessages && followUpQueue) register('message_submit','向授权对话发送，accepted 表示已受理，使用 submission_get 核对执行，retryUnaccepted 可重试未被接收的原提交。'+limits,
-    {thread:id,submissionId:id,retryUnaccepted:z.boolean().optional(),...message},send,false,true);
+  if (museMessages && followUpQueue) register('message_submit','向对话发送，accepted 表示已受理，使用 submission_get 核对执行，retryUnaccepted 可重试未被接收的原提交。'+limits,
+    {thread:id,submissionId:id,retryUnaccepted:z.boolean().optional(),modelSettings:submissionModels,...message},send,false,true);
   register('queue_add','追加消息，held 为真时等待显式发送。可指定排队模型与思考强度。'+limits,
     {thread:id,held:z.boolean().default(false),...message,
       modelSettings:z.strictObject({model:id,reasoningEffort:z.string().refine(isReasoningEffort)}).optional()},(a,...args)=>send({...a,queued:true},...args),false,true);
   register('employee_message','向已打开的员工主对话发送留言。'+limits,
-    {employee:id,...message},send,false,true);
+    {employee:id,modelSettings:submissionModels,...message},send,false,true);
   function queueAction(name,desc,schema,action) {
     register(name,desc,{thread:id,item:id,...schema},async(a,p,_,ctx)=>{
       thread(p,a.thread);

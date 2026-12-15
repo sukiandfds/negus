@@ -44,22 +44,27 @@ export function useConversationCatalog(
   const archiveSwitchTimerRef = useRef(0);
   const creatingRef = useRef(new Set<string>());
   const archiveBusyIdsRef = useRef(new Set<string>());
-  const listRequestRef = useRef(0);
   const listAbortControllerRef = useRef<AbortController | null>(null);
+  const backgroundListRead = useRef<{ archived: boolean; rerun: boolean; promise: Promise<void> } | null>(null);
+  const listEdits = useRef(new Map<string, Pick<SessionSummary, "threadId"> & Partial<SessionSummary>>());
   const transientSessionsRef = useRef(new Map<string, SessionSummary>());
 
-  const refreshSessions = useCallback(async (initialLoad = false, changedThreadId?: string, reloadSelected = true) => {
-    const requestId = ++listRequestRef.current;
+  const readSessions = useCallback(async (initialLoad = false) => {
     const requestedArchivedView = archivedViewRef.current;
     listAbortControllerRef.current?.abort();
     const controller = new AbortController();
     listAbortControllerRef.current = controller;
+    listEdits.current.clear();
     if (initialLoad) setLoadingList(true);
     setListError("");
     try {
       const serverSessions = (await conversationApi.sessions(requestedArchivedView, controller.signal))
-        .filter((item) => !archiveBusyIdsRef.current.has(item.threadId));
-      if (requestId !== listRequestRef.current || requestedArchivedView !== archivedViewRef.current) return;
+        .filter(item => !archiveBusyIdsRef.current.has(item.threadId))
+        .map(item => {
+          const edit = listEdits.current.get(item.threadId);
+          return edit && (!edit.updatedAt || edit.updatedAt > item.updatedAt) ? { ...item, ...edit } : item;
+        });
+      if (controller.signal.aborted) return;
 
       setArchivedByThread(previous => {
         const changed = serverSessions.filter(item => previous[item.threadId] !== Boolean(item.archived));
@@ -89,19 +94,37 @@ export function useConversationCatalog(
       if (!nextId) {
         if (!agentScoped) selection.clearSelection();
       } else if (nextId !== currentId) await selection.adoptSelection(nextId);
-      else if (reloadSelected && (!changedThreadId || changedThreadId === nextId)) await selection.loadSession(nextId);
     } catch (reason) {
       if (controller.signal.aborted) return;
-      if (requestId !== listRequestRef.current || requestedArchivedView !== archivedViewRef.current) return;
       setListError(reason instanceof Error ? reason.message : String(reason));
 
     } finally {
       if (listAbortControllerRef.current === controller) listAbortControllerRef.current = null;
-      if (!controller.signal.aborted && requestId === listRequestRef.current && requestedArchivedView === archivedViewRef.current) {
-        setLoadingList(false);
-      }
+      if (!controller.signal.aborted) setLoadingList(false);
     }
-  }, [selection.adoptSelection, selection.clearSelection, selection.loadSession, selection.selectedIdRef]);
+  }, [selection.adoptSelection, selection.clearSelection, selection.selectedIdRef]);
+
+  const refreshSessions = useCallback((initialLoad = false) => {
+    if (initialLoad) return readSessions(true);
+    const archived = archivedViewRef.current;
+    const current = backgroundListRead.current;
+    if (current?.archived === archived && !listAbortControllerRef.current?.signal.aborted) {
+      current.rerun = true;
+      return current.promise;
+    }
+    const entry = { archived, rerun: false, promise: Promise.resolve() };
+    const drain = async () => {
+      do {
+        entry.rerun = false;
+        await readSessions();
+      } while (entry.rerun && backgroundListRead.current === entry && archivedViewRef.current === archived);
+    };
+    entry.promise = drain().finally(() => {
+      if (backgroundListRead.current === entry) backgroundListRead.current = null;
+    });
+    backgroundListRead.current = entry;
+    return entry.promise;
+  }, [readSessions]);
 
   const updateArchiveQuery = useCallback((archived: boolean) => {
     const params = new URLSearchParams(window.location.search);
@@ -109,14 +132,14 @@ export function useConversationCatalog(
     else params.delete("archived");
     params.delete("thread");
     const query = params.toString();
-    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
   }, []);
 
   const setArchiveViewMode = useCallback(async (archived: boolean) => {
     if (archived === archivedViewRef.current) return;
     window.clearTimeout(archiveSwitchTimerRef.current);
+    backgroundListRead.current = null;
     listAbortControllerRef.current?.abort();
-    ++listRequestRef.current;
     viewCacheRef.current.set(archivedViewRef.current, sessionsRef.current);
     archivedViewRef.current = archived;
     setArchivedView(archived);
@@ -128,7 +151,7 @@ export function useConversationCatalog(
     selection.clearSelection();
     updateArchiveQuery(archived);
     archiveSwitchTimerRef.current = window.setTimeout(() => {
-      void refreshSessions(!cached, undefined, false);
+      void refreshSessions(!cached);
     }, 180);
   }, [refreshSessions, selection.clearSelection, updateArchiveQuery]);
 
@@ -136,7 +159,7 @@ export function useConversationCatalog(
     const controller = new AbortController();
     void Promise.allSettled([
       conversationApi.project(controller.signal).then(setProject),
-      refreshSessions(!initial.sessions.length, undefined, false),
+      refreshSessions(!initial.sessions.length),
     ]).then(results => {
       if (controller.signal.aborted) return;
       for (const result of results) {
@@ -150,7 +173,7 @@ export function useConversationCatalog(
     return () => controller.abort();
   }, [initial, refreshSessions]);
 
-  const createSession = useCallback(async (projectRoot = "", requestedModel = "", pendingId = "", requestedProviderId = "", preserveComposer = false) => {
+  const createSession = useCallback(async (projectRoot = "", requestedModel = "", pendingId = "", requestedProviderId = "", preserveComposer = false, reasoningEffort?: string, projectId?: string) => {
     const createKey = pendingId || "new";
     if (creatingRef.current.has(createKey)) {
       if (pendingId && selection.selectedIdRef.current === pendingId) selection.setSessionError("新对话创建失败，请重试");
@@ -175,7 +198,7 @@ export function useConversationCatalog(
       const model = requestedModel || defaultModel || preferredModel || currentModel;
       const catalogEntry = models.find((entry) => entry.model === model);
       const providerId = requestedProviderId || (catalogEntry ? providerIdOf(catalogEntry) : defaults.providerId);
-      const created = await conversationApi.create(model, projectRoot, providerId);
+      const created = await conversationApi.create(model, projectRoot, providerId, undefined, reasoningEffort, projectId);
       const detail: SessionDetail = { ...created, messages: [] };
       selection.cacheCreatedSession(detail, pendingId);
       transientSessionsRef.current.set(created.threadId, created);
@@ -259,11 +282,7 @@ export function useConversationCatalog(
 
   const setSessionArchived = useCallback(async (threadId: string, archived: boolean) => {
     if (!beginArchiveOperation(threadId)) return false;
-    const cancelListRead = () => {
-      listAbortControllerRef.current?.abort();
-      ++listRequestRef.current;
-    };
-    cancelListRead();
+    listAbortControllerRef.current?.abort();
     let removed: RemovedSession | null = null;
     setListError("");
     try {
@@ -281,7 +300,7 @@ export function useConversationCatalog(
       }
       const reply = await result;
       if (reply) throw reply.reason;
-      cancelListRead();
+      listAbortControllerRef.current?.abort();
       selection.store.setArchived(threadId, archived);
       setArchivedByThread(previous => ({ ...previous, [threadId]: archived }));
       if (archived) {
@@ -306,13 +325,14 @@ export function useConversationCatalog(
 
   useEffect(() => () => {
     window.clearTimeout(archiveSwitchTimerRef.current);
+    backgroundListRead.current = null;
     listAbortControllerRef.current?.abort();
   }, []);
 
   const updateSessionSummary = useCallback((summary: Pick<SessionSummary, "threadId"> & Partial<SessionSummary>) => {
-    listAbortControllerRef.current?.abort();
-    ++listRequestRef.current;
-    setLoadingList(false);
+    if (listAbortControllerRef.current) listEdits.current.set(summary.threadId, {
+      ...listEdits.current.get(summary.threadId), ...summary,
+    });
     const update = (items: SessionSummary[]) => items.map(item => item.threadId === summary.threadId ? { ...item, ...summary } : item);
     sessionsRef.current = update(sessionsRef.current);
     setSessions(sessionsRef.current);

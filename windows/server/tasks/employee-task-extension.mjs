@@ -22,7 +22,7 @@ import { createTaskAttribution } from './task-attribution.mjs';
 
 // Adapts the same kernel to employee conversations and existing task conversations.
 export async function extendEmployeeTasks(original, { stateRoot, projectRoot, projectIdentity, museMessages, registry, modelProviders, appServerClient,
-  releaseDirectory, bindings, execution, queue, conversations, registerSession, runtimeMcp, providerForThread = async () => null, broadcast = () => {} }) {
+  releaseDirectory, bindings, execution, queue, latency, conversations, registerSession, runtimeMcp, providerForThread = async () => null, broadcast = () => {} }) {
   let kernel;
   let closing = false;
   const taskProviders = new Map();
@@ -31,11 +31,11 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     return provider.tasksForThread?.(threadId) ?? provider.tasks().filter(task => task.runtime?.threadId === threadId);
   });
   const log = event => console.log(JSON.stringify({ scope: 'negus-tasks', channel: 'employee', at: new Date().toISOString(), ...event }));
-  const clientFor = employee => modelProviders ? modelProviders.getClient(modelProviders.resolveRoute({ modelProviderId: employee.modelProviderId || 'current', model: employee.model || '' })) : appServerClient;
+  const clientFor = ({ modelProviderId }) => modelProviders ? modelProviders.getClient({ modelProviderId: modelProviderId || 'current' }) : appServerClient;
   // Employee conversations keep their public ID when a provider switch creates a new native thread.
   const employeeSourceClient = async (employee, threadId) => {
     const nativeId = employee.runtimeThreadIds?.at(-1) || threadId;
-    const client = await clientFor({ ...employee, model: '' });
+    const client = await clientFor(employee);
     if (nativeId === threadId) return client;
     return {
       request: (method, params, options) => client.request(method, { ...params, threadId: nativeId }, options),
@@ -85,15 +85,14 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       const provider = await providerForThread(threadId);
       const info = provider && await conversations?.getSessionResumeInfo?.(threadId, { readOnly: true }).catch(() => null);
       const project = projectAt(info?.cwd);
-      return { actor: sourceActor(provider, info?.model, threadId).name, ...(project && { dotOrigin: threadId }), nativeTools: true, pluginActor: 'negus-assistant', threadIds: [threadId], projects: project ? [project] : [] };
+      return { actor: sourceActor(provider, info?.model, threadId).name, ...(project && { dotOrigin: threadId }), nativeTools: true, pluginActor: 'negus-assistant', threadIds: [threadId] };
     }
     const task = kernel?.get(scope);
     const binding = scope.startsWith('conversation:') && bindings.findByRuntimeSession('codex', scope.slice('conversation:'.length));
     const employeeId = scope.startsWith('employee:') ? scope.slice('employee:'.length) : binding?.agentId || task?.agentId;
     if (!employeeId || task?.background) return;
     const employee = registry.require(employeeId);
-    const project = task?.workProjectId || task?.source?.projectId || binding?.targetProjectId || employeeProject(employeeId);
-    return { actor: employee.name, ...(!binding && !task && employee.mainThreadId && { dotOrigin: employee.mainThreadId, dotAgent: employee.id }), pluginActor: employee.id, threadIds: [binding?.conversationId, binding?.runtimeSessionId || task?.runtime?.threadId || employee.mainThreadId].filter(Boolean), nativeTools: task?.source?.kind !== 'assistant', projects: project ? [project] : [] };
+    return { actor: employee.name, ...(!binding && !task && employee.mainThreadId && { dotOrigin: employee.mainThreadId, dotAgent: employee.id }), pluginActor: employee.id, threadIds: [binding?.conversationId, binding?.runtimeSessionId || task?.runtime?.threadId || employee.mainThreadId].filter(Boolean), nativeTools: task?.source?.kind !== 'assistant' };
   }, invoke: async (scope, input) => {
     if (kernel.releaseHold() && input.action !== 'list') throw Object.assign(Error('发布期间暂停派发'), { statusCode: 503 });
     const employeeScope = scope.startsWith('employee:');
@@ -137,9 +136,12 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       }
     }
     if (!source || terminalStates.has(source.state) || source.cancelRequested) throw Object.assign(Error('来源任务已经结束'), { statusCode: 409 });
-    if (input.action === 'list') return { delegates: source.agentId && !source.background
-      ? registry.list().filter(employee => employee.id !== source.agentId).map(({ id, name, responsibility }) => ({ id, name, responsibility })) : [],
-      tasks: sourceTaskRows(kernel, input, source) };
+    if (input.action === 'list') {
+      const delegates = !source.background && (source.agentId || source.source?.kind === 'conversation')
+        ? registry.list().filter(employee => employee.id !== source.agentId).map(({ id, name, responsibility }) => ({ id, name, responsibility })) : [];
+      if (input.delegatesOnly) return { delegates };
+      return { delegates, tasks: sourceTaskRows(kernel, input, source) };
+    }
     if (source.background) throw Object.assign(Error('后台执行者不能再次派工'), { statusCode: 409 });
     if (input.action === 'followup') {
       return followup(source, input);
@@ -168,7 +170,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     return receipt;
   } });
   const projectFor = id => projectIdentity.get(id)?.root;
-  const runtime = createNativeTaskRuntime({ log, modelProviders, installationRoot: projectRoot, projectFor,
+  const runtime = createNativeTaskRuntime({ log, modelProviders, latency, installationRoot: projectRoot, projectFor,
     resolve: async (task, controls, { recovering }) => {
     const agentless = !task.agentId;
     const targetRoot = task.source?.kind === 'assistant' && projectFor(task.source.projectId);
@@ -189,7 +191,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     if (!observed && !recovering) modelProviders?.assertChannelAvailable?.(modelProviderId);
     const modelExecution = { modelProviderId, model: employee.model, ...modelProviders?.channelAvailability?.(modelProviderId) };
     const client = employeeMain ? await employeeSourceClient(employee, task.runtime.threadId)
-      : await clientFor({ ...employee, modelProviderId, ...(observed ? { model: '' } : {}) });
+      : await clientFor({ modelProviderId });
     let threadId = task.runtime.threadId;
     if (observed) {
       if (!recovering) {
@@ -329,6 +331,10 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       broadcast(event);
     },
     recoverDelivery: delivery.recoverDelivery,
+    onDeliveryState: (task, stage) => {
+      if (task.kind === 'dot' || task.kind === 'external' || task.kind === 'followup' && !task.assistantFollowup) return;
+      latency?.turn(task.runtime.threadId,task.runtime.turnId,stage);
+    },
     validate: input => {
       if (input.source?.kind === 'assistant') {
         if (input.agentId) registry.require(input.agentId);
@@ -399,7 +405,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       let userItems = directItems.filter(item => item.type === 'userMessage');
       if (!userItems.length && event.method === 'turn/completed') {
         const providerId = await providerForThread(threadId) || known?.runtime.modelProviderId;
-        const client = await clientFor({ modelProviderId: providerId, model: '' });
+        const client = await clientFor({ modelProviderId: providerId });
         const history = await client.request('thread/read', { threadId, includeTurns: true });
         userItems = history.thread?.turns?.find(turn => turn.id === turnId)?.items?.filter(item => item.type === 'userMessage') || [];
       }

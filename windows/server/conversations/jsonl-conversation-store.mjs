@@ -34,7 +34,7 @@ export function paginateRolloutSession(session, { before, beforeMessageId, curso
   return { ...session, messages: session.messages.slice(start, end), hasMore: start > 0, nextBefore: start || null };
 }
 
-export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots = [], projectRoot, projectRoots = [projectRoot], registerMedia, onChange }) => {
+export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots = [], projectRoot, projectRoots = [projectRoot], registerMedia, onChange, onHistoryError }) => {
   const historyRoots = [...new Set([sessionRoot, ...fallbackSessionRoots])];
   const archivedRoots = historyRoots.map(root => path.join(path.dirname(root), 'archived_sessions'));
   const headerCache = new Map();
@@ -278,7 +278,7 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
     })));
   });
 
-  const findSession = async (threadId, source = "all", { before, beforeMessageId, cursor, limit, metadataOnly = false, includeEventTimes = false, historyFile } = {}) => withCurrentIndex(async () => {
+  const readLocalSession = async (threadId, source = "all", { before, beforeMessageId, cursor, limit, metadataOnly = false, includeEventTimes = false, historyFile } = {}) => withCurrentIndex(async () => {
     for (const cached of headerCache.values()) if (cached.threadId === threadId && cached.error) {
       await addFile(cached.file);
       if (headerCache.get(cached.file)?.error) throw headerCache.get(cached.file).error;
@@ -300,7 +300,7 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
         && [...historyRoots, ...archivedRoots].some(root => path.resolve(item.file).startsWith(path.resolve(root) + path.sep)));
       if (!known) return null;
       const header = await readHeader(known.file, true);
-      if (!header) throw new Error("历史文件缺少有效的会话元数据");
+      if (!header) throw Object.assign(new Error("历史文件缺少有效的会话元数据"),{code:"invalid_history"});
       if (!sameProject(header.cwd)) throw Object.assign(new Error("无权读取该项目的对话"), { statusCode: 403 });
       headers = [header];
     }
@@ -322,6 +322,15 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
     if (includeEventTimes) session = { ...session, userMessageEvents: ordered.flatMap(({ header }) => [...sessionCache.get(header.file).userMessageEvents.values()]) };
     return paginateRolloutSession(session, { before, beforeMessageId, cursor, limit });
   });
+
+  const findSession = async (threadId, source, options) => {
+    try { return await readLocalSession(threadId, source, options); }
+    catch (error) {
+      if (!onHistoryError || [403,404,409].includes(error?.statusCode)) throw error;
+      onHistoryError(threadId,error);
+      throw Object.assign(new Error("历史读取失败，请刷新对话后重试"), {statusCode:503});
+    }
+  };
 
   const close = () => {
     clearTimeout(reconcileTimer);

@@ -1,4 +1,3 @@
-import { createOngoingDot } from './dot/ongoing.mjs';
 import { serviceEndpoint } from "../../scripts/negus-service-common.mjs";
 import { createEmployeeWorkspace } from "./employees/workspace.mjs";
 import { executionPolicy, turnExecutionPolicy } from "./execution/execution-policy.mjs";
@@ -31,6 +30,9 @@ import { createConversationForwardService } from "./conversation-forward/convers
 import { createFollowUpQueueService } from "./follow-up-queue/follow-up-queue-service.mjs";
 import { createContextManagementService } from "./context-management/context-management-service.mjs";
 import { createRequestHandler } from "./http/request-handler.mjs";
+import { createLatencyService } from "./ops-latency/service.mjs";
+import { correlateLatency } from "./ops-latency/correlation.mjs";
+import { latencyRuntimeEvents } from "./ops-latency/runtime-events.mjs";
 import { featureUsage } from "./http/feature-usage.mjs";
 import { listenRuntimeMcp } from './external-assistant/runtime-mcp.mjs';
 import { listenLocalMcp } from './external-assistant/local.mjs';
@@ -86,7 +88,10 @@ const imageGenerationRuns = createImageGenerationRunStore({
   stateFile: path.join(projectRoot, "runtime", "image-generation-runs.json"),
   media,
 });
-const realtime = createRealtimeHub();
+const latency = correlateLatency(createLatencyService({ root:projectRoot,
+  onIncidentChange: () => realtime.broadcast({ type:'feature_changed', feature:'assistant_latency_list' }),
+}));
+const realtime = createRealtimeHub({ latency });
 const submissions = createSubmissionStore({
   stateFile: path.join(projectRoot, "runtime", "session-submissions.json"),
 });
@@ -98,7 +103,14 @@ function onTurnTerminal(event) {
   usage.finishTurn(event);
   return followUpQueue?.handleTurnTerminal(event);
 }
+const identifyLatencyThread = thread => {
+  const binding = employeeConversationStore.findByRuntimeSession('codex', thread);
+  const employee = binding?.agentId || employeeRegistry.list().find(e => e.mainThreadId === thread)?.id
+    || agentTasks?.tasksForThread?.(thread)?.[0]?.agentId;
+  return { employee, conversation:binding?.conversationId };
+};
 const execution = createExecutionTracker({
+  observeLatency: latencyRuntimeEvents(latency, identifyLatencyThread),
   broadcast: realtime.broadcast,
   stateFile: path.join(projectRoot, "runtime", "execution-runs.json"),
   onTurnTerminal,
@@ -106,13 +118,18 @@ const execution = createExecutionTracker({
 });
 let contextManagement;
 let employeeRuntime;
+function onHistoryError(thread, error) {
+  const trace = latency.begin({ thread, submission:randomBytes(12).toString('hex'),
+    ...identifyLatencyThread(thread), origin:'diagnostic' });
+  latency.stage(trace,'history_error',{ status:error instanceof SyntaxError ? 'invalid_history' : error.code || 'read_failed' });
+}
 const jsonlConversations = createJsonlConversationStore({
   sessionRoot,
   fallbackSessionRoots: [path.join(os.homedir(), '.codex', 'sessions')],
   projectRoot,
   projectRoots,
   registerMedia: media.register,
-  onChange: realtime.broadcast,
+  onChange: realtime.broadcast, onHistoryError,
 });
 const appServerClient = createAppServerClient({ label: "current" });
 const modelProviders = createModelProviderService({
@@ -131,7 +148,7 @@ const {
 const onTopicChanged = (threadId, version) => realtime.broadcast({ type: 'topic_updated', threadId, version });
 const topicRecords = topicWriter(projectRoot, onTopicChanged);
 const conversationStoreOptions = {
-  topicRecords,
+  topicRecords, latency,
   onTopicChanged,
   publicThreadIdForNative: id => employeeRuntime?.ownsThread?.(id) ? null : appServerConversations.publicThreadIdForNative(id),
   ordinaryRole: employeeDefinitions.find(employee => employee.id === "negus-assistant")?.instructions,
@@ -202,7 +219,7 @@ const { homeFor } = modelProviders;
 const localFiles = id => {
   if (!histories.has(id)) histories.set(id, createJsonlConversationStore({
     sessionRoot: path.join(homeFor(id), 'sessions'), projectRoot, projectRoots,
-    registerMedia: media.register, onChange: realtime.broadcast,
+    registerMedia: media.register, onChange: realtime.broadcast, onHistoryError,
   }));
   return histories.get(id);
 };
@@ -243,8 +260,8 @@ const museMessages = externalMessages(projectRoot, {
   usage, submissions, modelProviders, directory: () => employeeProjectDirectory,
 });
 followUpQueue = createFollowUpQueueService({
-  museMessages,
-  submissionStore: submissions,
+  museMessages, latency, identifyLatencyThread,
+  submissionStore: submissions, modelProviders,
   stateFile: path.join(projectRoot, "runtime", "follow-up-queues.json"),
   isCompacting: threadId => contextManagement?.getStatus(threadId).phase === "compacting",
   execution,
@@ -277,7 +294,7 @@ agentTasks = await createBackgroundTaskService({
   conversations, modelProviders, bindings: employeeConversationStore, queue: followUpQueue, execution, runtimeMcp, projectIdentity, broadcast: realtime.broadcast,
 });
 agentTasks = await extendEmployeeTasks(agentTasks, {
-      runtimeMcp,
+      runtimeMcp, latency,
       projectRoot, projectIdentity, museMessages,
       releaseDirectory: path.join(projectRoot, "runtime", "release-requests"),
       stateRoot: path.join(process.env.NEGUS_UI_STATE_ROOT || path.join(projectRoot, 'runtime', 'ui-feishu'), 'employee-tasks'),
@@ -288,7 +305,7 @@ agentTasks = await extendEmployeeTasks(agentTasks, {
       execution, queue: followUpQueue, broadcast: realtime.broadcast,
     });
 employeeRuntime = createEmployeeRuntimeService({
-  topicRecords,
+  topicRecords, latency,
   readHistory: appServerConversations.findSessionForProvider,
   readSavedHistory: (id, ...args) => localFiles(id).findSession(...args),
   readRuntimeContext: appServerConversations.getRuntimeContextForProvider,
@@ -362,6 +379,11 @@ const projectActivityIndex = createProjectActivityIndex({
   projectDirectory: projectIdentity,
   conversations,
   roomDirectory: groupRoomDirectory,
+  readEmployeeSessions: async identity => (await employeeProjectDirectory.list()).projects
+    .find(row=>row.projectId===identity.projectId)?.conversations.filter(row=>row.main || row.role==='task') || [],
+  readEmployeeSession: (identity,row) => row.main
+    ? employeeRuntime.readSession(identity.employeeId,{readOnly:true})
+    : conversations.findSession(row.threadId,"all",{readOnly:true}),
   excludeThread: (threadId) => employeeRuntime.ownsThread(threadId)
     || Boolean(employeeConversationStore.findByRuntimeSession("codex", threadId)),
 });
@@ -382,7 +404,7 @@ await registerGroupRooms({ stateRoot: path.resolve(process.env.NEGUS_UI_STATE_RO
   projects: () => projectIdentity.list(), employees: () => employeeRegistry.listRuntimeProfiles(), broadcast: realtime.broadcast,
   onMessageCreated: groupHistory.onMessageCreated,
   defaultModelSettings: employeeDefaultSettings,
-  createServiceOptions: (identity, room) => ({ runtimeMcp, installationRoot: projectRoot, projectRoot: identity.root || projectRoot,
+  createServiceOptions: (identity, room) => ({ runtimeMcp, latency, installationRoot: projectRoot, projectRoot: identity.root || projectRoot,
     projectFor: id => projectIdentity.get(id)?.root,
     // Group work is performed on the selected project, so every employee sees
     // the same repository and can review one another's changes.  The private
@@ -396,15 +418,7 @@ await registerGroupRooms({ stateRoot: path.resolve(process.env.NEGUS_UI_STATE_RO
     registerSession: appServerConversations.registerSession, providerForThread: threadId => appServerConversations.getRecordedProviderForThread(threadId),
   }),
 });
-const ongoingDot = await createOngoingDot({ projectRoot, directory: employeeProjectDirectory, tasks: agentTasks, execution,
-  registry: employeeRegistry, modelProviders, artifacts, media, museMessages, roomDirectory: groupRoomDirectory,
-  readOrigin: origin => employeeRuntime.ownsThread(origin.threadId) && origin.agentId
-    ? employeeRuntime.readSession(origin.agentId, { readOnly: true, limit: 8 })
-    : conversations.findSession(origin.threadId, 'all', { readOnly: true, limit: 8 }),
-  multiAgentDirectory, workspaceToken: token, events: modelProviders.modelEvents?.events, broadcast: realtime.broadcast,
-});
-museMessages.setSupplementalReports(ongoingDot.reports);
-const requestHandler = createRequestHandler({usage, ongoingDot, museMessages, topicRecords, chatPluginAttachments,
+const requestHandler = createRequestHandler({usage, latency, latencyRegistry:employeeRegistry, museMessages, topicRecords, chatPluginAttachments,
   conversationForward, agentTasks,
   token, project, projectRoot, device, observerPort, conversations, execution, media, realtime, submissions,
   followUpQueue, contextManagement, groupRoom, roomDirectory: groupRoomDirectory, multiAgentDirectory, artifacts, webOutputs, fushengUsage, readWebVersion, serveStatic,
@@ -423,7 +437,6 @@ const close = async () => {
   closing = true;
   server.close();
   closeLocalMcp?.();
-  await ongoingDot.close();
   await runtimeMcp.close();
   chatPluginAttachments.close();
   projectStatus.close();
@@ -444,6 +457,7 @@ const close = async () => {
   ]);
   if (results.some((result) => result.status === "rejected")) console.warn("[shutdown] Some stores failed to flush; inspect persistence.");
   server.closeIdleConnections?.();
+  await latency.close();
   requestHandler.close();
 };
 process.once("SIGINT", close);

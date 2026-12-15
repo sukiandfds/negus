@@ -6,7 +6,7 @@ import type { MediaFile } from "../../../shared/model/media";
 import { getOrCreateMember } from "../data/groupMemberStorage";
 import { mergeGroupPage } from "../data/groupReads";
 import { groupApi } from "../data/groupApi";
-import { readGroupSnapshot, reconcileGroupSnapshot, writeGroupSnapshot } from "../data/groupSnapshot";
+import { restoreGroupHistory, readGroupSnapshot, reconcileGroupSnapshot, writeGroupSnapshot } from "../data/groupSnapshot";
 import { mentionedAgentIds } from "../../../../../windows/server/group-chat/mentions.mjs";
 import type { GroupMessage, GroupSnapshot, StoredMember } from "../model/types";
 import { useGroupEvents } from "../realtime/useGroupEvents";
@@ -144,11 +144,16 @@ export function useGroupRoom(initialRoomId = "current-project") {
   useEffect(() => {
     const controller = new AbortController();
     const generation = roomGenerationRef.current;
+    void restoreGroupHistory(roomId).then(saved => {
+      if (!saved || controller.signal.aborted || generation !== roomGenerationRef.current) return;
+      setSnapshot(current => current ? reconcileGroupSnapshot(current, saved) : saved);
+      setLoading(false);
+    });
     void refresh(controller.signal).finally(() => {
       if (!controller.signal.aborted && generation === roomGenerationRef.current) setInitialSyncReady(true);
     });
     return () => controller.abort();
-  }, [refresh]);
+  }, [refresh, roomId]);
 
   useEffect(() => () => {
     roomGenerationRef.current += 1;
@@ -156,15 +161,15 @@ export function useGroupRoom(initialRoomId = "current-project") {
   }, []);
 
   useEffect(() => {
-    if (!snapshot) return;
-    const timer = window.setTimeout(() => writeGroupSnapshot(snapshot), 250);
+    if (!snapshot || !initialSyncReady) return;
+    const timer = window.setTimeout(() => void writeGroupSnapshot(snapshot), 250);
     return () => window.clearTimeout(timer);
-  }, [snapshot]);
+  }, [snapshot, initialSyncReady]);
 
   const selectRoom = useCallback((nextRoomId: string) => {
     const next = String(nextRoomId || "").trim();
     if (!next || next === activeRoomIdRef.current) return;
-    if (snapshot) writeGroupSnapshot(snapshot);
+    if (snapshot && initialSyncReady) void writeGroupSnapshot(snapshot);
     const cached = readGroupSnapshot(next);
     roomGenerationRef.current += 1;
     activeRoomIdRef.current = next;
@@ -187,7 +192,7 @@ export function useGroupRoom(initialRoomId = "current-project") {
     setFocusRequest(null);
     setHistoryNotice("");
     setHistoryNavigation((current) => ({ version: current.version + 1, align: "bottom" }));
-  }, [snapshot]);
+  }, [snapshot, initialSyncReady]);
 
   useEffect(() => {
     if (!member) return;

@@ -4,8 +4,8 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createAgentPublicationRoutes } from "../server/routes/agent-publication-routes.mjs";
-import { createStaticFileServer } from "../server/static-files.mjs";
+import { createAgentPublicationRoutes } from "../server/agent-sharing/routes.mjs";
+import { createStaticFileServer } from "../server/http/static-files.mjs";
 
 const withServer = async (handler, run) => {
   const server = http.createServer(handler);
@@ -38,6 +38,7 @@ test("routes Agent conversation opening, target selection, and pure publication 
     },
     employeeRuntime: {
       open: async (agentId) => ({
+        employee: { mainCreator: {} },
         conversation: {
           id: "conversation-1",
           runtimeKind: "codex",

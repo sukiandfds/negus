@@ -1,3 +1,4 @@
+import { actionSchema, toolCall } from './fixtures/mcp-call.mjs';
 import { createServer } from 'node:http';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -90,8 +91,11 @@ required=true`);
     assert.equal(resumed.thread.turns.at(-1).status, 'completed');
     assert.match(JSON.stringify(resumed.thread.turns.at(-1).items), /probe persisted/);
     const result = await native.request('mcpServerStatus/list',{threadId:thread.id,serverName:'negus'});
-    assert.ok(result.data[0].tools.report_background_progress);
-    const call=(tool,args={})=>native.request('mcpServer/tool/call',{threadId:thread.id,server:'negus',tool,arguments:args});
+    assert.ok(actionSchema(Object.values(result.data[0].tools), 'report_background_progress'));
+    const call=(action,args={})=>{
+      const { name: tool, arguments: input } = toolCall(action, args);
+      return native.request('mcpServer/tool/call', {threadId:thread.id,server:'negus',tool,arguments:input});
+    };
     assert.equal(JSON.parse((await call('project_list')).content[0].text).projects[0].projectId,'probe');
     assert.equal((await call('cloudflare_status')).isError, true);
     const report=await call('report_background_progress',{requestId:'native-probe',text:'真实 app-server'});

@@ -4,11 +4,28 @@
 export const turnOutcomes = new Set(["completed", "failed", "interrupted"]);
 export const terminalPhases = new Set([...turnOutcomes, "systemError"]);
 export const waitingPhaseFor = method => method?.endsWith("/requestApproval") ? "waitingOnApproval"
-  : ["item/tool/requestUserInput", "mcpServer/elicitation/request"].includes(method) ? "waitingOnUserInput" : "";
+  : method === "item/tool/requestUserInput" ? "waitingOnUserInput" : "";
 export const startTurn = (client, params, ...options) => client.request("turn/start", params, ...options);
-export const steerTurn = (client, params, expectedTurnId) => {
+export const steerTurn = async (client, params, expectedTurnId, { latency, publicThreadId = params.threadId } = {}) => {
   if (!expectedTurnId) throw Object.assign(new Error("缺少要插入的轮次编号"), { statusCode: 409 });
-  return client.request("turn/steer", { ...params, expectedTurnId });
+  const submission = params.clientUserMessageId;
+  const release = () => latency?.resolveSteer?.(publicThreadId,expectedTurnId,submission,false);
+  if (submission) {
+    latency?.noteSteer?.(publicThreadId,expectedTurnId,submission);
+    latency?.markOperation(publicThreadId,submission,"dispatch");
+  }
+  try {
+    return await client.request("turn/steer", { ...params, expectedTurnId }, { onNativeRejected:release });
+  } catch (error) {
+    const rejected = error.nativeRejectedMethod === "turn/steer"
+      || (error.statusCode >= 400 && error.statusCode < 500 && error.statusCode !== 408);
+    if (rejected) release();
+    else if (submission) {
+      latency?.markOperation(publicThreadId,submission,"steer_unconfirmed");
+      error.uncertainSteer = { turnId:expectedTurnId };
+    }
+    throw error;
+  }
 };
 export const interruptTurn = (client, threadId, turnId) => client.request("turn/interrupt", { threadId, turnId });
 

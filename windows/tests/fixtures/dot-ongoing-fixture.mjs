@@ -1,3 +1,4 @@
+import { toolCall } from './mcp-call.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -91,10 +92,8 @@ export async function ongoingFixture({ staticDir, controlled = true, provider, r
   const events = createRealtimeHub();
   const museMessages = externalMessages(root, {});
   const access = externalAccess(root);
-  const grant = await access.grant(0, ['work'], new Set(['work','private']), false, 'tester', 'work');
-  const issued = await access.issue(grant.revision, 'tester');
-  const readonly = await access.grant(issued.revision, ['work'], new Set(['work']), false, 'viewer', 'read');
-  const readCredential = await access.issue(readonly.revision, 'viewer');
+  const issued = await access.issue(0, 'tester');
+  const readCredential = await access.issue(issued.revision, 'viewer');
   let handler, dot, tasks;
   const runtime = await listenRuntimeMcp((...args) => handler.runtimeMcp(...args));
   const make = async () => {
@@ -141,7 +140,7 @@ export async function ongoingFixture({ staticDir, controlled = true, provider, r
     await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers } }));
     connected.push(client);
     return async (name, args, fails = false) => {
-      const result = await client.callTool({ name, arguments: args });
+      const result = await client.callTool(toolCall(name, args));
       assert.equal(Boolean(result.isError), fails, result.content[0].text);
       return JSON.parse(result.content[0].text);
     };

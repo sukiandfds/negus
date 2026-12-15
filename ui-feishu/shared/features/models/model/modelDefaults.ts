@@ -120,15 +120,3 @@ export const resolveVisibleModel = (
   const finalGroup = target.length ? target : pool;
   return (finalGroup.find((entry) => entry.isDefault) || finalGroup[0]).model;
 };
-
-export const resolveVisibleEffort = (
-  models: CodexModel[],
-  defaults: ModelDefaults,
-  model: string,
-  recordedEffort: string,
-) => {
-  const entry = models.find((item) => item.model === model);
-  const options = entry?.supportedReasoningEfforts.map((item) => item.reasoningEffort) || [];
-  if (recordedEffort && (!options.length || options.includes(recordedEffort))) return recordedEffort;
-  return chooseEffort(entry, defaults.effort);
-};

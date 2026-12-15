@@ -4,12 +4,17 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createRequestHandler } from "../server/request-handler.mjs";
+import { createRequestHandler } from "../server/http/request-handler.mjs";
 
 const createFixture = (projectRoot = "C:\\demo") => {
   const serveStatic = async (_url, response) => {
     response.writeHead(200, { "Content-Type": "text/plain" });
     response.end("static");
+  };
+  const room = {
+    info: () => ({ id: "room" }),
+    snapshot: () => ({ room: { id: "room" }, messages: [], agents: [], members: [] }),
+    getMessagePage: () => ({ messages: [], total: 0 }),
   };
   return createRequestHandler({
     token: "test-token",
@@ -25,11 +30,9 @@ const createFixture = (projectRoot = "C:\\demo") => {
     media: {},
     realtime: {},
     contextManagement: {},
-      groupRoom: {
-        snapshot: () => ({ room: { id: "room" }, messages: [], agents: [], members: [] }),
-        getMessagePage: () => ({ messages: [], total: 0 }),
-      },
-    multiAgent: {},
+    groupRoom: room,
+    roomDirectory: { require: id => { assert.equal(id, "room"); return room; } },
+    multiAgentDirectory: new Map(),
     artifacts: { list: () => [{ id: "artifact" }] },
     webOutputs: {},
     fushengUsage: { read: async ({ force, cacheKey } = {}) => ({ provider: "fusheng", force: Boolean(force), cacheKey }) },

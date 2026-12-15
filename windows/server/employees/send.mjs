@@ -12,7 +12,7 @@ import { idleStatus, isWaiting } from "./events.mjs";
 import { pendingForSend } from "./models.mjs";
 
 const isOccupiedError = (error) => error?.statusCode === 409 || /already active|already running|in progress|busy|occupied/iu.test(String(error?.message || error));
-const isEndedTurnError = (error) => error?.statusCode === 409
+const isEndedTurnError = (error) => (error?.statusCode === 409 || error?.nativeRejectedMethod === "turn/steer")
   && /turn.*(?:ended|inactive|not active|no longer active|finished|completed)|(?:ended|inactive|not active|no longer active|finished|completed).*turn/iu.test(String(error?.message || error));
 
 function handled(error) {
@@ -21,8 +21,8 @@ function handled(error) {
 }
 
 export function employeeSender({
-  registry, modelProviders, projectRoot, topicRecords, growthService, events, models,
-  modelChanges, sendLocks, ensureOpen, unarchiveSession, readAuthoritativeStatus, threads,
+  registry, latency, modelProviders, projectRoot, topicRecords, growthService, events, models,
+  modelChanges, sendLocks, ensureOpen, restoreArchivedThread, readAuthoritativeStatus, threads,
 }) {
   const { statusFor, publishStatus, handleProtocolMessage } = events;
   const { reconcileEmployeeIdle, resumeThread, clientForThread, freshThreads } = threads;
@@ -62,9 +62,14 @@ export function employeeSender({
     if (expectedTurnId) {
       try {
         assertExecution();
-        return await steerTurn(client, params, expectedTurnId);
+        return await steerTurn(client, params, expectedTurnId, { latency });
       } catch (error) {
         if (events.closed) throw error;
+        if (error.uncertainSteer) {
+          const live = statusFor(employee.id);
+          if (live.phase === "submitted" && live.turnId === submission.snapshot.turnId) publishStatus(employee.id, submission.snapshot);
+          throw handled(error);
+        }
         const native = await readAuthoritativeStatus(threadId, registry.require(employee.id));
         if (events.closed) throw error;
         if (!native.known || native.active || !isEndedTurnError(error)) {
@@ -89,6 +94,7 @@ export function employeeSender({
       additionalContext: modelContext(employee.model),
     }, {
       topics: topicRecords, nativeThreadId: nativeThreadId(employee), assertExecution,
+      onDispatch: () => latency?.markOperation(threadId,attempted.submissionId,"dispatch"),
       firstHandoff: Boolean(employee.historySegments?.length && employee.modelSwitchPending),
     });
   }
@@ -112,6 +118,8 @@ export function employeeSender({
     }
     assertOpen();
     submission.boundTurnId = turnId;
+    latency?.bindOperation(threadId, requestId, turnId);
+    latency?.markOperation(threadId, requestId, "runtime_ack");
     records?.active({ ...attempted, turnId });
     const receipt = {
       requestId, employeeId: employee.id, conversationId, threadId,
@@ -149,17 +157,23 @@ export function employeeSender({
     assertOpen();
     if (pending) employee = await models.applyPending(employeeId, pending);
     assertOpen();
-    const { binding, threadId } = await ensureOpen(employeeId);
+    const { binding, threadId, resumedHere } = await ensureOpen(employeeId);
     attempted.threadId = threadId;
     assertOpen();
     submission.threadId = threadId;
     submission.conversationId = binding.conversationId;
-    if (registry.require(employeeId).conversationArchived) await unarchiveSession(employeeId);
+    latency?.begin({ thread:threadId, employee:employeeId, conversation:binding.conversationId,
+      submission:attempted.submissionId, at:submission.latencyReceivedAt, ensure:true });
+    latency?.markOperation(threadId,attempted.submissionId,"preparing",submission.latencyReceivedAt);
+    const archived = registry.require(employeeId).conversationArchived;
+    if (archived) await restoreArchivedThread(employeeId, {
+      threadId, runtimeClient: await clientForThread(threadId, registry.require(employeeId)),
+    });
     assertOpen();
     const initial = statusFor(employeeId);
     markSubmitted(submission, initial.active ? initial.turnId : "");
     try {
-      await resumeThread(threadId, registry.require(employeeId));
+      if (!resumedHere || archived) await resumeThread(threadId, registry.require(employeeId));
       assertOpen();
       const client = await clientForThread(threadId, registry.require(employeeId));
       assertOpen();
@@ -184,6 +198,7 @@ export function employeeSender({
   }
 
   return async function sendMessage({ employeeId, text, attachments = [], requestId = "" }) {
+    const beforePrepare = latency?.now();
     await modelChanges.get(employeeId);
     await reconcileEmployeeIdle(employeeId);
     await models.assertSendAvailable(employeeId);
@@ -202,7 +217,7 @@ export function employeeSender({
       || modelProviders?.channelAvailability?.(attempted.modelProviderId));
     if (sendLocks.has(employee.id)) throw statusError("员工消息正在提交", 409);
     const submission = {
-      employeeId: employee.id, snapshot, attempted, threadId: "", requestMethod: "",
+      employeeId: employee.id, snapshot, attempted, threadId: "", requestMethod: "", latencyReceivedAt:beforePrepare,
       earlyEvents: [], earlyCompletionWithoutTurnId: null, replaying: false,
     };
     sendLocks.set(employee.id, submission);
@@ -210,7 +225,8 @@ export function employeeSender({
     try {
       return await submission.promise;
     } catch (error) {
-      if (records && attempted.threadId && error.code !== 'EMPLOYEE_RUNTIME_CLOSED') {
+      if (submission.threadId && !error.uncertainSteer) latency?.markOperation(submission.threadId,attempted.submissionId,"submit_failed");
+      if (records && attempted.threadId && !error.uncertainSteer && error.code !== 'EMPLOYEE_RUNTIME_CLOSED') {
         const failure = records.fail(attempted, error);
         if (failure.code !== 'execution_failed' || !error.statusCode) error.message = failure.reason;
       }

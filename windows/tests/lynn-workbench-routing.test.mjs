@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createRequestHandler } from '../server/request-handler.mjs';
+import { createRequestHandler } from '../server/http/request-handler.mjs';
 import { createFastImageClient } from '../server/image-generation/fast-image-client.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';

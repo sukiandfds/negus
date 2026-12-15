@@ -4,15 +4,15 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createEmployeeProjectDirectory } from "../server/employee-project-directory.mjs";
-import { createEmployeeGrowthReviewer } from "../server/employee-growth-reviewer.mjs";
-import { createEmployeeGrowthService } from "../server/employee-growth-service.mjs";
-import { createEmployeeGrowthStore } from "../server/employee-growth-store.mjs";
-import { createEmployeeProjectRegistry } from "../server/employee-project-registry.mjs";
-import { createEmployeeRuntimeService } from "../server/employee-runtime-service.mjs";
+import { createEmployeeProjectDirectory } from "../server/project-directory/employee-project-directory.mjs";
+import { createEmployeeGrowthReviewer } from "../server/employee-growth/employee-growth-reviewer.mjs";
+import { createEmployeeGrowthService } from "../server/employee-growth/employee-growth-service.mjs";
+import { createEmployeeGrowthStore } from "../server/employee-growth/employee-growth-store.mjs";
+import { createEmployeeProjectRegistry } from "../server/project-directory/employee-project-registry.mjs";
+import { createEmployeeRuntimeService } from "../server/employees/employee-runtime-service.mjs";
 import { createMultiAgentService } from "../server/multi-agent-service.mjs";
-import { createBackgroundTaskService } from "../server/background-tasks/service.mjs";
-import { createEmployeeGrowthRoutes } from "../server/routes/employee-growth-routes.mjs";
+import { createBackgroundTaskService } from "../server/tasks/background-service.mjs";
+import { createEmployeeGrowthRoutes } from "../server/employee-growth/routes.mjs";
 
 const fixture = async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "negus-growth-"));

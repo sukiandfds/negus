@@ -1,14 +1,11 @@
+import { isModelOutput } from "../models/model-execution-records.mjs";
 import { latestRolloutFile, openRollout } from "./rollout-file.mjs";
 import { messageFromItem, messagePreview } from "./content-blocks.mjs";
 
-const isAssistantReplyRecord = (item) => {
-  const payload = item?.payload || {};
-  const type = item?.type;
-  const payloadType = payload.type;
-  const role = payload.role;
-  const phase = payload.phase;
-  return (type === "event_msg" && payloadType === "agent_message" && phase === "final_answer")
-    || (type === "response_item" && payloadType === "message" && role === "assistant" && (!phase || phase === "final_answer"));
+const isAssistantReplyRecord = item => {
+  if (item.type === 'response_item') return isModelOutput(item.payload);
+  if (item.type !== 'event_msg') return false;
+  return item.payload?.type === 'item_completed' ? isModelOutput(item.payload.item) : isModelOutput(item.payload);
 };
 
 const isConversationMessageRecord = item => item.negusCopy || (item.type === "event_msg"
@@ -34,7 +31,7 @@ const successfulSettingsFromRecords = (records) => {
       const turn = id ? turnFor(id) : active;
       if (turn) {
         turn.lifecycle = true;
-        turn.terminal = event !== 'turn_aborted' && !payload.error && (!payload.status || payload.status === 'completed');
+        turn.terminal = true;
       }
     } else if (item.type === 'turn_context') {
       active = id ? turnFor(id) : active?.lifecycle && active.terminal === undefined ? active : turnFor(Symbol());
@@ -49,7 +46,7 @@ const successfulSettingsFromRecords = (records) => {
     }
   }
   for (const turn of turns.values()) {
-    if (turn.settings?.model && turn.reply !== undefined && (!turn.lifecycle || turn.terminal === true)
+    if (turn.settings?.model && turn.reply !== undefined
       && (!latest || turn.reply > latest.reply)) latest = turn;
   }
   return latest?.settings || '';

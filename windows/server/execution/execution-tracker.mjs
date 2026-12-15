@@ -9,7 +9,7 @@ import { isMediaToolCall } from "../media/content-media.mjs";
 const phaseLabels = { idle: "Codex 已就绪", working: "Codex 正在处理任务", systemError: "Codex 连接异常",
   waitingOnApproval: "需要在电脑端确认", waitingOnUserInput: "Codex 正在等待补充信息" };
 
-export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTerminal = () => {}, registerMedia = () => null }) => {
+export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTerminal = () => {}, registerMedia = () => null, observeLatency }) => {
   const {
     statuses, completedMessages, history, historyChanged, messageTimes, eventEpoch, schedulePersist, persistNow, close,
   } = createExecutionState(stateFile);
@@ -216,6 +216,8 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
       const current = statuses.get(threadId);
       if (!turnId && current?.active && current.turnId && current.phase !== "submitted") return;
       if (turnId && knownFinishedTurn(threadId, turnId)) return;
+      observeLatency?.(method, activeGoals.has(threadId) && current?.phase !== "submitted"
+        ? { ...params, latencyAutomatic:true } : params, threadId, turnId, message.latencyAt);
       protocolEventTimes.set(threadId, new Date().toISOString());
       reasoningBuffers.delete(threadId);
       publish(threadId, { phase: "working", label: "Codex 正在处理任务", turnId: params.turn?.id || "" });
@@ -229,6 +231,7 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
       if (isRetiredTurn(threadId, turnId) || (turnId && completedTurns.get(threadId)?.has(turnId))) return;
       protocolEventTimes.set(threadId, new Date().toISOString());
       reasoningBuffers.delete(threadId);
+      observeLatency?.(method, params, threadId, turnId || current?.turnId, message.latencyAt);
       const { status: phase, error } = turnCompletion(params.turn);
       const failed = phase === "failed";
       const finalItems = Array.isArray(params.turn?.items)
@@ -251,6 +254,8 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
     }
     const eventTurnId = turnIdFor(threadId, params, params.itemId || params.item?.id || "");
     if (isRetiredTurn(threadId, eventTurnId) && method !== "item/completed") return;
+    if (!completedTurns.get(threadId)?.has(eventTurnId)) observeLatency?.(
+      method, message.id == null ? params : { ...params, latencyRequestId:message.id }, threadId, eventTurnId, message.latencyAt);
     if (method === "error" || method === "warning") {
       if (eventTurnId && completedTurns.get(threadId)?.has(eventTurnId) && params.willRetry) return;
       const current = getStatus(threadId);

@@ -9,13 +9,10 @@ import { readIntelligenceEfficiency } from '../../../ui-feishu/shared/features/i
 import { helperPath } from '../computer-control/runtime.mjs';
 import { readJsonFile } from '../persistence/json-file.mjs';
 import { saveModelDefaults } from '../models/model-channels.mjs';
+import { isReasoningEffort } from '../models/reasoning-efforts.mjs';
 import { invoke } from './invoke.mjs';
-import { denied } from './access.mjs';
 
 const exec = promisify(execFile);
-const primary = (p,root) => {
-  if (p.kind!=='personal' || path.resolve(p.root)!==path.resolve(root)) throw denied();
-};
 
 async function diagnostics(events, project, after, actor) {
   const abnormal = e => ['denied','failed','interrupted'].includes(e.state);
@@ -60,10 +57,9 @@ async function diagnostics(events, project, after, actor) {
 
 export function registerSystemTools({ deps, register, id, select, workError }) {
   const { projectRoot, events, device, modelProviders, modelDefaults, channelRoutes, imageRoutes, conversationRoutes } = deps;
-  const admin = (name,description,schema,run,write=false) => register(name,description,schema,(a,p,_,ctx)=>{
-    primary(p,projectRoot);
-    return run(a,p,ctx);
-  },false,write);
+  const admin = (name,description,schema,run,write=false) => register(name,description,schema,run,false,write);
+  register('usage_credentials_status','查看用量账号是否已配置和用户编号；保存账号由本人办理',{},
+    () => deps.fushengUsage.credentialStatus());
   register('public_source_read','读取公开 HTTPS 文本，使用无查询参数的公开页面地址',{publicRef:z.url().max(2048)},publicSource);
   register('system_status','查看服务和页面运行状态',{},async()=>({
     device:select(device,['name','startedAt']),health:'ready',version:await deps.readWebVersion(),
@@ -94,7 +90,7 @@ export function registerSystemTools({ deps, register, id, select, workError }) {
   admin('channel_catalog_refresh','刷新指定或全部已连接渠道的模型目录',{modelProviderId:id.optional()},async a=>{
     const {results}=await invoke(channelRoutes,channel+'/catalog',{body:{action:'refresh',providerId:a.modelProviderId}});
     return {results:results.map(row=>({
-      ...select(row,['id','name','owner','count','protected']),failed:!!row.error,
+      ...select(row,['id','name','owner','count','protected','error']),failed:!!row.error,
     }))};
   },true);
   for (const action of ['discover','test']) {
@@ -107,8 +103,8 @@ export function registerSystemTools({ deps, register, id, select, workError }) {
       },true);
   }
   admin('channel_model_set','按 channel_list 中的版本修改渠道默认模型',
-    {modelProviderId:sharedId,version:id,model:id},a=>invoke(channelRoutes,channel,{
-      body:{action:'saveDefaultModel',id:a.modelProviderId.slice(9),model:a.model,expectedVersion:a.version},
+    {modelProviderId:sharedId,version:id,model:id,effort:z.string().refine(isReasoningEffort).optional()},a=>invoke(channelRoutes,channel,{
+      body:{action:'saveDefaultModel',id:a.modelProviderId.slice(9),model:a.model,reasoningEffort:a.effort,expectedVersion:a.version},
     }),true);
   admin('channel_label_set','按 channel_list 中的版本仅修改非在用共享渠道的名称',{
     modelProviderId:id,version:id,label:z.string().trim().min(1).max(160),
@@ -139,10 +135,15 @@ export function registerSystemTools({ deps, register, id, select, workError }) {
   admin('image_config_list','读取图片模型配置与默认项',{},async()=>imageList(await invoke(imageRoutes,imageSettings)));
   admin('image_config_select','选择已有图片供应商',{id,revision:id},async a=>imageList(
     await invoke(imageRoutes,imageSettings,{body:{action:'default',id:a.id,revision:a.revision}})),true);
-  admin('image_config_update','修改已有图片配置的名称和模型',{id,revision:id,name:id.optional(),model:id.optional()},async a=>{
-    if (!a.name && !a.model) throw workError('请填写名称或模型');
+  admin('image_config_update','增改图片配置或复制公开设置；凭证由本人配置',{
+    id:id.optional(),sourceId:id.optional(),revision:id,name:id.optional(),model:id.optional(),baseUrl:z.url().max(2048).optional(),
+  },async a=>{
+    if (a.id && a.sourceId) throw workError('修改和复制请只指定一种目标');
+    if (a.id && a.baseUrl) throw workError('更新已有配置的连接地址请由本人办理');
+    if (!a.name && !a.model && !a.sourceId) throw workError('请填写名称或模型');
     return imageList(await invoke(imageRoutes,imageSettings,{body:{
-      action:'save',id:a.id,revision:a.revision,name:a.name,model:a.model,
+      action:'save',id:a.id,sourceId:a.sourceId,revision:a.revision,name:a.name,model:a.model,baseUrl:a.baseUrl,
+      ...(!a.id && {groupKeyMode:'clear',userKeyMode:'clear',userId:''}),
     }}));
   },true);
   admin('image_config_probe','用已配置的连接查询图片模型或测试出图',{id,mode:z.enum(['discover','test'])},
@@ -150,6 +151,7 @@ export function registerSystemTools({ deps, register, id, select, workError }) {
   const { connection } = deps;
   admin('connection_status','读取 Cloudflare 连接状态',{},()=>connection.status());
   admin('connection_test','测试已连接的 Cloudflare 账号',{},async()=>{
+    if (!(await connection.status()).connected) throw workError('请在 Negus 设置中先连接 Cloudflare 账号');
     const {tools}=await connection.tools();
     return {ok:true,toolCount:tools.length};
   },true);
@@ -178,7 +180,7 @@ export function registerSystemTools({ deps, register, id, select, workError }) {
     }
     return {configured:!!state.hostname,running};
   });
-  register('repository_get','查看授权项目工作区的分支和最近提交',{limit:z.int().min(1).max(50).default(10)},async(a,p)=>{
+  register('repository_get','查看项目工作区的分支和最近提交',{limit:z.int().min(1).max(50).default(10)},async(a,p)=>{
     if (!p.root || p.employeeId || !existsSync(path.join(p.root,'.git'))) return {repository:false};
     const git=async args=>(await exec('git',['--no-pager','-C',p.root,...args],{timeout:5000})).stdout.trim();
     const branch=await git(['branch','--show-current']);

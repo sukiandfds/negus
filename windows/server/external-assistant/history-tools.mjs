@@ -11,6 +11,9 @@ import { denied } from './access.mjs';
 import { submissionIdOf } from '../conversations/message-identity.mjs';
 import { executionNotices } from '../../../ui-feishu/shared/features/execution/model/notices.js';
 import { modelSwitchNotice } from '../../../ui-feishu/shared/features/conversations/model/providerSwitchText.js';
+import { presentConversationMessage } from '../media/heartbeat-text.mjs';
+import { resolveConversationFile } from '../conversations/conversation-file.mjs';
+import { readLinkedFileChunk } from './file-tools.mjs';
 const messageFields = ['id','turnId','role','authorId','authorName','text','createdAt'];
 
 async function readHistory(deps,p,threadId,options = {}) {
@@ -71,7 +74,6 @@ async function forward(deps,a,p,projects,ctx,approvedRevision) {
       target:a.targetThread || a.targetRoom,
       summary:`跨项目转发${a.messages ? a.messages.length+' 条消息' : '完整对话'} · ${source.title || a.thread} → ${target.name} / ${address()[1] || address()[0]}`});
   }
-  await ctx.checkGrant();
   if (approvedRevision && revision() !== approvedRevision) throw denied();
   const assistant = assistantSource(target,ctx);
   const requestId = assistantRequestId(project,ctx.credentialId,operation,ctx.requestId);
@@ -99,19 +101,13 @@ async function forward(deps,a,p,projects,ctx,approvedRevision) {
 
 export async function executeForward(deps,plan) {
   const {projectId,params,actor,credentialId,callId,revision} = plan;
-  const checkGrant = async () => {
-    for (const id of [projectId,params.targetProject]) {
-      if (!await deps.access.allows({actor,credentialId,projectId:id})) throw denied();
-    }
-  };
-  await checkGrant();
   const projects = await projectsFor(deps.directory,id=>id===projectId || id===params.targetProject);
   const project = projects.find(p=>p.projectId===projectId);
   if (!project) throw denied();
-  return forward(deps,params,project,projects,{actor,credentialId,callId,requestId:callId,checkGrant},revision);
+  return forward(deps,params,project,projects,{actor,credentialId,callId,requestId:callId},revision);
 }
 
-export function registerHistoryTools({ deps, register, select, id, thread }) {
+export function registerHistoryTools({ deps, register, select, id, thread, protectedValues, workError }) {
   const read = (p,t,options) => {
     thread(p,t);
     return readHistory(deps,p,t,options);
@@ -147,12 +143,48 @@ export function registerHistoryTools({ deps, register, select, id, thread }) {
   registerMessageExports({deps,register,id,getMessage,workError});
   register('message_get','按消息 ID 读取正文、公开内容块与可读附件',{thread:id,message:id},async(a,p)=>
     ({message:detail(await getMessage(p,a))}));
+  const messageAddress = {thread:id,message:id};
+  register('message_markdown_get','读取消息用于网页正文渲染的 Markdown，保留表格和代码围栏',
+    messageAddress,async(a,p)=>{
+      const row = await getMessage(p,a);
+      const { message } = presentConversationMessage({ ...row,text:row.text || '' });
+      return { messageId:row.id, format:'markdown', text:message.text,
+        blocks:(message.blocks || []).filter(block=>block.type==='markdown').map(block=>select(block,['id','type','text'])) };
+    });
+  register('message_playback_get','查看原消息的音频或视频来源；本地文件用 message_file_get 原件及 file_read 读取',
+    messageAddress,async(a,p)=>{
+      const row = await getMessage(p,a);
+      const media = new Map();
+      for (const file of row.attachments || []) {
+        const kind = /^(audio|video)\//u.exec(file.mimeType)?.[1];
+        if (kind) media.set(file.id,{kind,...select(file,['id','name','mimeType','size']),available:!!deps.media.resolveMany([file.id]).length});
+      }
+      for (const block of row.blocks || []) {
+        if (block.type !== 'audio' && block.type !== 'video') continue;
+        const file = block.file;
+        if (file?.id) media.set(file.id,{kind:block.type,...select(file,['id','name','mimeType','size']),available:!!deps.media.resolveMany([file.id]).length});
+        else if (/^https:\/\//iu.test(block.source || '')) {
+          const url = new URL(block.source);
+          if (!url.username && !url.password && !url.search && !url.hash) media.set(block.id,{kind:block.type,id:block.id,source:url.href});
+        }
+      }
+      return {messageId:row.id,media:[...media.values()]};
+    });
+  register('message_link_file_read','分段读取原消息实际引用且位于当前项目的文件', {
+    ...messageAddress,href:z.string().min(1).max(8192),
+    offset:z.int().nonnegative().default(0),size:z.int().min(1).max(65536).default(32768),
+  },async(a,p)=>{
+    if (!p.root) throw denied();
+    const session = await read(p,a.thread);
+    const file = await resolveConversationFile(session,a.message,a.href);
+    return readLinkedFileChunk(file,p.root,a,protectedValues,workError);
+  });
   register('turn_outputs','读取指定轮次的助手回复和可读产出',{thread:id,turn:id},async(a,p)=>{
     const session = await read(p,a.thread);
     const outputs = (session?.messages || []).filter(m=>(m.protocolTurnId || m.turnId)===a.turn && m.role==='assistant').map(detail);
     return {turnId:a.turn,outputs};
   });
-  register('message_list','分页读取授权会话消息，可按原提交编号查仍在运行或已失败的消息',
+  register('message_list','分页读取会话消息，可按原提交编号查仍在运行或已失败的消息',
     {thread:id,limit:z.number().int().min(1).max(100).default(30),cursor:z.string().max(2048).optional(),before:z.number().int().nonnegative().optional(),submissionId:id.optional()},async(a,p,_,ctx)=>{
     if (a.submissionId && ctx) a = {...a,submissionId:deps.museMessages.resolveSubmission(ctx.actor,p.projectId,a.thread,a.submissionId)};
     thread(p,a.thread);

@@ -63,15 +63,22 @@ export const createEmployeeGrowthService = ({ registry, store, reviewer, broadca
     return promise;
   };
 
-  const get = (employeeId) => store.get(employeeId);
+  const get = employeeId => {
+    const value = store.get(employeeId);
+    return {
+      ...value,
+      rules: value.proposals.filter(item => item.kind === "rule" && item.status === "approved"),
+      skills: value.proposals.filter(item => item.kind === "skill" && item.status === "approved"),
+    };
+  };
   const getContext = (employeeId) => {
     let value;
-    try { value = store.get(employeeId); }
+    try { value = get(employeeId); }
     catch (error) { if (error.statusCode === 404) return ""; throw error; }
     const section = (title, items) => items.length ? `${title}：\n${items.map((item) => `- ${item.text}`).join("\n")}` : "";
     return [section("员工已保存事实", value.facts.filter(item => item.status === "saved")),
-      section("员工全局有效规则", value.proposals.filter(item => item.kind === "rule" && item.status === "approved")),
-      section("员工已批准 Skill", value.proposals.filter(item => item.kind === "skill" && item.status === "approved"))].filter(Boolean).join("\n\n");
+      section("员工全局有效规则", value.rules),
+      section("员工已批准 Skill", value.skills)].filter(Boolean).join("\n\n");
   };
 
   const suggestFromMessage = async (employeeId, text, requestId) => {

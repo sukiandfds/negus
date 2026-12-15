@@ -16,7 +16,7 @@ export function ReasoningEffortSelect({
   currentModel, currentEffort, disabled, loading, changing, error, onChange,
 }: ReasoningEffortSelectProps) {
   const options = currentModel?.supportedReasoningEfforts || [];
-  const selected = options.some((entry) => entry.reasoningEffort === currentEffort) ? currentEffort : "";
+  const selected = currentEffort;
 
   return (
     <select
@@ -28,6 +28,9 @@ export function ReasoningEffortSelect({
       onChange={(event) => void onChange(event.target.value)}
     >
       {!selected ? <option value="">{options.length ? "推理强度" : "强度未确认"}</option> : null}
+      {selected && !options.some(entry => entry.reasoningEffort === selected) && (
+        <option disabled value={selected}>{formatReasoningEffort(selected)}</option>
+      )}
       {options.map((entry) => {
         const description = reasoningEffortDescription(entry.reasoningEffort);
         return (

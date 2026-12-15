@@ -116,3 +116,21 @@
 - 本次更新：在原工具注册层增加分组和严格派发，不改业务回调、网页入口、身份核验、项目范围、本人确认、回执和审计。25 个分组工具承载 162 个原有动作，25 个工具保持独立；代码中的 `tools/list` 目标为 50 个，排除 Dot、群聊和插件后的核心活跃工具为 167 → 30。
 - 调用变化：由旧工具名改为 `tool=<分组名>` 加必填 `action=<原工具名>`，原参数条件保留；`owner_action_request` 的本人操作参数改为 `ownerAction`。分组定义见 `windows/server/external-assistant/mcp-groups/`，派发见 `windows/server/external-assistant/mcp-tool-groups.mjs`。
 - 用户影响：下一次发布并重启后，助手从按领域分组的入口调用同一业务函数；当前运行服务未重启，仍列出 187 个旧工具。已完成的代码与导航静态检查见 `docs/product-map/coverage.md`，真实 `tools/list` 和业务双入口验收待重启后补记。
+
+### 2026-12-15 · 按逐项验收结果改码
+
+执行范围：本轮按“把全部原因都解决掉！”“傻逼代码都删了！”“你只负责改不负责验证！”“最快速度改好！”在 develop 修改源码。见[原验收表的 111 项改码交接](2026-12-15-改码逐项交接.tsv)。原验收结果保留；本轮未执行真实业务、验收、测试或发布。
+
+- 全局模型和图片配置、连接状态、原生设置、钱包、公网状态、桌面布局及删除申请去掉个人主项目门槛。通用 MCP 的接入身份、项目授权、项目内对象归属、对象版本及本人确认继续生效；员工对话、群、任务、文件仍按各自归属约束。
+- 网页和 MCP 共用的进度解析识别既有索引“编号”“详细来源”和“既有记录状态”；详情按真实条目编号读取。员工成长服务从同一记录投影事实、有效规则、已批准技能与提案。员工项目的日历只读取本项目绑定的主对话和同归属任务，不按共享目录扫入其他项目记录。
+- 新增草稿选择、Markdown、音视频来源、消息引用文件、项目面板范围、客户端用量记录、指定审批定位、成长提案定位；另加用量账号脱敏状态和已批准的照片任务目录。本人从原活动页或员工详情提交审批决定。文件、布局、用量记录共用原入口对应的业务层。
+- 隔离资料用 `windows/tests/fixtures/acceptance-workspace.mjs` 的独立临时目录，包含会话与归档、员工与成长、群消息、进度与页面草稿、附件、成果版本、任务与回传历史。关闭存储后按整目录清理。样本不当作线上结果；仍需真实运行轮次、本人、桌面、供应商、其他专项样本或费用授权的项目逐项记在交接表。
+
+本轮文件：
+
+- MCP：`windows/server/external-assistant/{approval-tools,conversation-tools,desktop-tools,file-tools,history-tools,mcp-tool-groups,output-tools,project-tools,routes,system-tools,tools,workspace-tools}.mjs`、`mcp-groups/{MEDIA,PROJ,SYS,TASK}.json`。
+- 共用业务：`windows/server/connections/connection-tools.mjs`、`windows/server/employee-growth/employee-growth-service.mjs`、`windows/server/http/feature-usage.mjs`、`windows/server/main.mjs`、`windows/server/media/{draft-attachments.d.mts,draft-attachments.mjs,media-service.mjs,routes.mjs}`、`windows/server/models/{model-channels,cc-switch-config-service,shared-config-database}.mjs`、`windows/server/project-progress/store.mjs`、`windows/server/project-status/project-activity-index.mjs`。
+- 网页入口：`ui-feishu/src/FeishuApp.tsx`、`ui-feishu/shared/features/attachments/hooks/useAttachmentDraft.ts`、`ui-feishu/shared/features/employee-growth/components/EmployeeGrowthPanel.tsx`、`ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx`。
+- 隔离夹具：`windows/tests/fixtures/acceptance-workspace.mjs`。导入 `createAcceptanceWorkspace()` 获取实例路径、对象编号和共用业务依赖；使用完调用 `close()`。夹具不启动服务、原生模型或真实外部连接。
+
+2026-12-15 · 删除全部授权与权限区分代码（MCP-20261215-05）：按用户“删掉所有关于negus中‘权限’相关的代码”“所有任何关于授权 权限区分的代码都删了”执行。删除项目授权设置、项目范围筛选、运行范围准入、任务与群聊授权复核、Dot 授权项目筛选、修改权限面板与确认接口、旧权限字段及对应测试；已接入助手直接看到并操作全部项目。接入令牌只保留助手身份识别与撤销连接，本人审批和操作记录不变。本次只改源码，未发布或重启。

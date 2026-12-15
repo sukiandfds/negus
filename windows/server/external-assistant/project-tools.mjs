@@ -11,6 +11,16 @@ export function registerProjectTools({ deps, register, select, id, rooms }) {
   const detail = row => ({ ...entry(row), ...select(row, ['userQuote','initialAnalysis','concreteContent','expectedEffect','relatedItems','updates','evidence']) });
   const projectInfo = row => select(row, ['title','phase','goal','status','statusLabel','health','lead','updatedAt']);
   const management = p => readProjectManagement(projectFiles(p));
+  const panelHref = (p, settings, item) => '/?' + new URLSearchParams({
+    view:'settings', settings, settingsProject:p.projectId, ...(item ? {item} : {}),
+  });
+  register('project_panel_open','切换项目管理或进度的读取范围，返回同一面板链接', {
+    panel:z.enum(['management','progress']),
+  }, async (a,p)=>{
+    const data = a.panel === 'management' ? await management(p) : await readProjectProgress(projectFiles(p));
+    return { projectId:p.projectId, name:p.name, panel:a.panel, entries:data.entries.length,
+      href:panelHref(p,a.panel) };
+  });
   const calendar = { date: z.iso.date(), offset: z.int().min(-840).max(840).optional() };
   async function activity(a, p) {
     const {day, events} = await readProjectDay(deps.projectActivityIndex, deps.events, {
@@ -20,12 +30,12 @@ export function registerProjectTools({ deps, register, select, id, rooms }) {
       activities: day.activities.map(e => select(e, ['id','kind','occurredAt','title','authorId','authorName','role','text','threadId','roomId','messageId','turnId','commitHash','source','callId','objectId'])),
       warnings: day.warnings.map(w => select(w, ['source','threadId'])) };
   }
-  register('project_activity', '按日期与时区偏移分钟数查询授权项目活动', calendar, activity);
+  register('project_activity', '按日期与时区偏移分钟数查询项目活动', calendar, activity);
   register('project_status', '查询今日进度、最近会话、待决项。可按日期及偏移分钟数附活动。', {
     ...calendar, date: calendar.date.optional(),
   }, async (a, p) => {
     const data = await management(p);
-    const status = p.kind !== 'employee' && deps.projectStatus?.get({ projectId: p.projectId, timeZoneOffsetMinutes: a.offset ?? -new Date().getTimezoneOffset() });
+    const status = deps.projectStatus?.get({ projectId: p.projectId, timeZoneOffsetMinutes: a.offset ?? -new Date().getTimezoneOffset() });
     return { project: projectInfo(data.project), stats: data.stats, inProgress: data.inProgress.map(entry),
       status: select(status, ['dayKey','todayProgress','progressDay','progressUpdatedAt','updateError','conversations']),
       ...(a.date && await activity(a, p)) };
@@ -55,7 +65,7 @@ export function registerProjectTools({ deps, register, select, id, rooms }) {
     if (a.entry) {
       const row = data.entries.find(e => e.id === a.entry);
       if (!row) throw denied();
-      return { entry: detail(adapt(row)) };
+      return { entry: detail(adapt(row)), href:panelHref(p,'progress',row.id) };
     }
     return { updatedAt: data.updatedAt, entries: data.entries.map(row => entry(adapt(row))),
       plan: data.plan.map(e => e.id), inProgress: data.inProgress.map(e => e.id), updates: data.logs };

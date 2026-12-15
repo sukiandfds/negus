@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildDiscussionPrompt, createMultiAgentService, mentionedAgentIds, newMentionedAgentIds } from "../server/multi-agent-service.mjs";
-import { resolveAgentRouting } from "../server/multi-agent/agent-routing.mjs";
+import { resolveAgentRouting } from "../server/group-chat/mentions.mjs";
 
 const agents = [
   { id: "manager", name: "Manager Agent", aliases: ["Manager"], responsibility: "coordination" },

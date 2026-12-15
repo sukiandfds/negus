@@ -1,13 +1,13 @@
 import test from 'node:test';
 import http from 'node:http';
-import { createTaskKernel } from '../../ui-feishu/kernel/task-kernel.mjs';
+import { createTaskKernel } from '../server/tasks/task-kernel.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {extendEmployeeTasks} from '../../ui-feishu/server/employee-task-extension.mjs';
-import {createFollowUpQueueService} from '../server/follow-up-queue-service.mjs';
+import {extendEmployeeTasks} from '../server/tasks/employee-task-extension.mjs';
+import {createFollowUpQueueService} from '../server/follow-up-queue/follow-up-queue-service.mjs';
 import {createMaintenanceGate} from '../server/http/maintenance-gate.mjs';
 import {randomUUID} from 'node:crypto';
 
@@ -101,7 +101,7 @@ test('two registered tasks release their lanes, one release, two original histor
       histories.get(threadId).push({items:[{type:'userMessage',content:[{text}]}]})}},media:{resolveMany:()=>[]},publishThreadEvent:()=>{}});
   const client={request:async(method,{threadId})=>{assert.equal(method,'thread/read');return {thread:{turns:histories.get(threadId)}}}};
   async function open() {
-    return extendEmployeeTasks({hasPendingWork:()=>false,close:async()=>{}},{stateRoot,releaseDirectory:path.join(runtime,'release-requests'),
+    return extendEmployeeTasks({hasPendingWork:()=>false,close:async()=>{}},{projectRoot:root,projectIdentity:{ list: () => [] },stateRoot,releaseDirectory:path.join(runtime,'release-requests'),
       registry:{list:()=>[],require:id=>({id,name:id})},execution,queue,appServerClient:client,bindings:{bindRuntime:async()=>{},findByRuntimeSession:()=>null}});
   }
   extension=await open();t.after(async()=>{await extension.close();await queue.close()});

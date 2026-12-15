@@ -7,6 +7,22 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { requestWithNeutralIdentity, sharedModelCatalogArguments } from '../models/model-catalog.mjs';
 
+export async function resumeWithContinuity(params, send, neutralThreads, isThreadLoaded, report) {
+  const id = params.threadId;
+  let attempts = 0, loadedBefore = false;
+  const result = await requestWithNeutralIdentity("thread/resume", params, async (method, actual) => {
+    if (method === "thread/resume") {
+      attempts += 1;
+      if (attempts === 1 && actual.threadId === id && !actual.path && !actual.history && !actual.baseInstructions) {
+        loadedBefore = await isThreadLoaded(id);
+      }
+    }
+    return send(method, actual);
+  }, neutralThreads);
+  report(loadedBefore && attempts === 1 && await isThreadLoaded(id));
+  return result;
+}
+
 // Scan each incoming chunk once; assemble an incomplete JSONL record only at its newline.
 export const createProtocolLineReader = () => {
   let parts = [];
@@ -47,9 +63,7 @@ export const createAppServerClient = ({
 
   const promptContext = conversationContext(process.env.NEGUS_INSTALL_ROOT || workingDirectory);
   const emit = (message) => {
-    if (message.method === "thread/compacted" || (message.method === "item/completed" && message.params?.item?.type === "contextCompaction")) {
-      if (message.params?.threadId) promptContext.reset(message.params.threadId);
-    }
+    promptContext.observe(message);
     for (const listener of listeners) {
       try { listener(message); } catch {}
     }
@@ -108,6 +122,7 @@ export const createAppServerClient = ({
       windowsHide: true,
     });
     child = spawned;
+    promptContext.reset();
     const readLines = createProtocolLineReader();
     spawned.stdout.setEncoding("utf8");
     spawned.stderr.setEncoding("utf8");
@@ -126,8 +141,10 @@ export const createAppServerClient = ({
               emit(message);
               continue;
             }
-            emit(message);
+            if (message.method !== "mcpServer/elicitation/request") emit(message);
             writeMessage({ id: message.id, result: automaticResponse(message) });
+            if (message.method === "mcpServer/elicitation/request")
+              emit({ ...message, params:{ ...message.params, latencyAutomaticResponse:true } });
             continue;
           }
           if (message.method) {
@@ -138,7 +155,12 @@ export const createAppServerClient = ({
           if (!request) continue;
           clearTimeout(request.timer);
           pending.delete(message.id);
-          if (message.error) request.reject(Object.assign(new Error(message.error.message || JSON.stringify(message.error)), { data: message.error.data }));
+          if (message.error) {
+            request.onNativeRejected?.();
+            request.reject(Object.assign(new Error(message.error.message || JSON.stringify(message.error)), {
+              data:message.error.data, nativeRejectedMethod:request.method,
+            }));
+          }
           else request.resolve(message.result);
         } catch (error) {
           console.warn(`[app-server-client] ignored malformed message: ${error.message}`);
@@ -158,13 +180,14 @@ export const createAppServerClient = ({
       // exit nobody asked for is reported, because every turn it was running
       // is lost and nothing else will ever announce that.
       if (child !== spawned) return;
+      promptContext.reset();
       child = undefined;
       initializePromise = undefined;
       emitHealth({ phase: "exited", error });
     });
   };
 
-  const requestRaw = (method, params = {}, timeoutMs = requestTimeoutMs, runningChild) => {
+  const requestRaw = (method, params = {}, timeoutMs = requestTimeoutMs, runningChild, onNativeRejected) => {
     if (runningChild) {
       if (child !== runningChild || child.killed || child.exitCode !== null || restartPromise) {
         throw new Error("Codex app-server instance changed");
@@ -177,7 +200,7 @@ export const createAppServerClient = ({
         reject(new Error(`Codex app-server request timed out: ${method}`));
       }, timeoutMs);
       timer.unref?.();
-      pending.set(id, { resolve, reject, timer });
+      pending.set(id, { resolve, reject, timer, method, onNativeRejected });
       try { writeMessage({ method, id, params }); }
       catch (error) {
         clearTimeout(timer);
@@ -205,8 +228,12 @@ export const createAppServerClient = ({
   const request = async (method, params = {}, options = {}) => {
     if (restartPromise) await restartPromise;
     await initializeTransport(initialize);
-    return promptContext.send(method, params, (method, params) => requestWithNeutralIdentity(method, params,
-      (method, params) => requestRaw(method, executionParams(method, params), options.timeoutMs), neutralThreads));
+    return promptContext.send(method, params, (method, params, reportContinuity) => {
+      const send = (method, params) => requestRaw(method, executionParams(method, params), options.timeoutMs, undefined, options.onNativeRejected);
+      return reportContinuity
+        ? resumeWithContinuity(params, send, neutralThreads, isThreadLoaded, reportContinuity)
+        : requestWithNeutralIdentity(method, params, send, neutralThreads);
+    });
   };
 
   // Query only the process already attached to this client. A read must not
@@ -228,12 +255,14 @@ export const createAppServerClient = ({
     } while (cursor);
     return ids;
   };
+  const isThreadLoaded = id => listLoadedThreadIds().then(ids => ids.includes(id), () => false);
 
   const restart = (reason = "health check failed", threadId = "") => {
     if (restartPromise) return restartPromise;
     restartPromise = (async () => {
       emitHealth({ phase: "recovering", reason, threadId });
       const previous = child;
+      promptContext.reset();
       child = undefined;
       initializePromise = undefined;
       neutralThreads.clear();

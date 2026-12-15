@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import test from "node:test";
-import { materializeGoalObjective, expandGoalObjective, goalFilePrefix } from "../server/thread-goal-objective.mjs";
+import { materializeGoalObjective, expandGoalObjective, goalFilePrefix } from "../server/goals/thread-goal-objective.mjs";
 test("Codex long-objective reference round-trips without exposing arbitrary files", async t => {
  const root=await fs.mkdtemp(path.join(os.tmpdir(),"negus-goal-objective-"));
  t.after(()=>fs.rm(root,{recursive:true,force:true}));
@@ -20,7 +20,7 @@ test("Codex long-objective reference round-trips without exposing arbitrary file
 });
 
 test('unloaded goals read the current provider database without starting work', async () => {
-  const { readThreadGoal } = await import('../server/thread-goal-objective.mjs');
+  const { readThreadGoal } = await import('../server/goals/thread-goal-objective.mjs');
   const { DatabaseSync } = await import('node:sqlite');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-goal-read-'));
   const calls = [];

@@ -5,6 +5,7 @@
       "web": "对话→附件",
       "description": "读取和上传文件，导出消息附件",
       "actions": [
+        { "name": "attachment_draft_edit", "tool": "attachment_draft_edit" },
         {
           "name": "file_read",
           "tool": "file_read"
@@ -16,7 +17,10 @@
         {
           "name": "message_file_get",
           "tool": "message_file_get"
-        }
+        },
+        { "name": "message_markdown_get", "tool": "message_markdown_get" },
+        { "name": "message_playback_get", "tool": "message_playback_get" },
+        { "name": "message_link_file_read", "tool": "message_link_file_read" }
       ]
     },
     {
@@ -84,7 +88,8 @@
         {
           "name": "photo_job_get",
           "tool": "photo_job_get"
-        }
+        },
+        { "name": "photo_job_list", "tool": "photo_job_list" }
       ]
     }
   ]

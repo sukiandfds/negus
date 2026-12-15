@@ -1,9 +1,9 @@
-[data-morandi="blue"] { --morandi: #536d86; }
-[data-morandi="sage"] { --morandi: #506f66; }
-[data-morandi="violet"] { --morandi: #706389; }
-[data-morandi="ochre"] { --morandi: #806447; }
-[data-morandi="rose"] { --morandi: #865e69; }
-[data-morandi="slate"] { --morandi: #616570; }
-.avatar[data-employee] { background:var(--avatar-color); color:#fff; }
-.contact-main[data-morandi] > .avatar, .contact-top [data-morandi],
-.sp-tag[data-morandi], .sp-entry > i[data-morandi] { background:var(--morandi); color:#fff; }
+[data-morandi="blue"] { --morandi: var(--tone-blue); }
+[data-morandi="sage"] { --morandi: var(--tone-sage); }
+[data-morandi="violet"] { --morandi: var(--tone-violet); }
+[data-morandi="ochre"] { --morandi: var(--tone-ochre); }
+[data-morandi="rose"] { --morandi: var(--tone-rose); }
+[data-morandi="slate"] { --morandi: var(--tone-slate); }
+.avatar[data-employee], .contact-main[data-morandi] > .avatar { background-color:var(--morandi); color:#f4f6ff; }
+.contact-top [data-morandi], .sp-tag[data-morandi] { background:color-mix(in srgb, var(--morandi) 26%, transparent); color:color-mix(in srgb, var(--morandi) 36%, white); }
+.sp-entry > i[data-morandi] { background:var(--morandi); color:#fff; }

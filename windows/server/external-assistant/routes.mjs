@@ -4,7 +4,7 @@ import path from 'node:path';
 import { dispatchMcpHttp } from './mcp-http.mjs';
 import { readJson, sendJson } from '../http/request-utils.mjs';
 import { readJsonFile } from '../persistence/json-file.mjs';
-import { externalAccess, denied, localGrant } from './access.mjs';
+import { externalAccess, denied, localIdentity } from './access.mjs';
 import { projectEvents } from './project-events.mjs';
 import { ownerSessions } from './owner.mjs';
 import { approvalInbox } from './approvals.mjs';
@@ -26,8 +26,8 @@ export function externalRoutes(deps) {
   return {
     requestApproval:approvals.request,
     listApprovals:approvals.list,
-    runtimeServer: (authorize, runtimeOperations, secret, runLocal) => tools({ events, secret, runLocal, runtimeOperations, access: { ...access, authorize } }),
-    localServer: runLocal => tools({ events, runLocal, access: { ...access, authorize: () => localGrant(projectRoot) } }),
+    runtimeServer: (authorize, runtimeOperations, secret, runLocal) => tools({ events, secret, runLocal, runtimeOperations, access: { ...access, identify: authorize } }),
+    localServer: runLocal => tools({ events, runLocal, access: { ...access, identify: () => localIdentity(projectRoot) } }),
     async admin(req,res,url) {
       if(url.pathname!=='/api/external-assistant') return false;
       const owner=owners.check(req.headers.cookie);
@@ -58,13 +58,10 @@ export function externalRoutes(deps) {
         sendJson(res,await state());return true;
       }
       if(!owner) throw denied();
-      if (['grant','issue','revoke'].includes(b.action)) {
+      if (['issue','revoke'].includes(b.action)) {
         await events.append('@access',{actor:'owner',tool:b.action,state:'started',objectId:b.actor || '00'});
       }
-      if(b.action==='grant'){
-        const ids=new Set((await directory.list()).projects.map(p=>p.projectId));
-        sendJson(res,await access.grant(b.revision,b.projects,ids,b.allProjects,b.actor));
-      } else if(b.action==='issue'){
+      if(b.action==='issue'){
         const {secret,...s}=await access.issue(b.revision,b.actor);
         sendJson(res,{...s,link:(official && /^[a-z0-9.-]+$/i.test(official)?'https://'+official:origin)+'/mcp/muse?access='+secret});
       } else if(b.action==='revoke') sendJson(res,await access.revoke(b.revision,b.actor));
@@ -85,20 +82,27 @@ export function externalRoutes(deps) {
       // Machine endpoint never accepts a browser login, sets a cookie or forwards a URL.
       if(req.headers.origin) throw denied();
       const secret=url.searchParams.get('access')||String(req.headers.authorization||'').match(/^Bearer (\S+)$/i)?.[1];
-      const credential=await access.authorize(secret);
+      const credential=await access.identify(secret);
       if(req.method!=='POST'){res.writeHead(405,{Allow:'POST'});res.end();return;}
       const body=await readJson(req,maxMcpBytes);
       let logged=false;
       const trace={...events,append:(...args)=>{logged=true;return events.append(...args);}};
-      const result=await dispatchMcpHttp(tools({secret,events:trace}),req.headers,body);
+      const request = new AbortController();
+      const disconnect = () => { if (!res.writableEnded) request.abort(); };
+      res.once('close',disconnect);
+      let result;
+      try {
+        if (res.destroyed) request.abort();
+        result=await dispatchMcpHttp(tools({secret,events:trace,requestSignal:request.signal}),req.headers,body);
+      } finally { res.off('close',disconnect); }
       if(!logged){
         // Protocol rejections and unknown tool names must also be visible; never
         // log caller-defined names, arguments or arbitrary RPC ids.
         const method=['initialize','notifications/initialized','ping','tools/list'].includes(body?.method)?body.method:'unregistered_or_invalid_request';
-        const authorizedProject=credential.projects.includes(body?.params?.arguments?.project)?body.params.arguments.project:'@access';
-        await events.append(authorizedProject,{actor:credential.actor,tool:method,state:method==='unregistered_or_invalid_request'||!result.ok?'denied':'completed'});
+        const auditProject=body?.params?.arguments?.project || '@access';
+        await events.append(auditProject,{actor:credential.actor,tool:method,state:method==='unregistered_or_invalid_request'||!result.ok?'denied':'completed'});
       }
-      const current=await access.authorize(secret);
+      const current=await access.identify(secret);
       if(current.revision!==credential.revision)throw denied();
       res.writeHead(result.status,{'Content-Type':result.type||'application/json'});
       res.end(result.body);

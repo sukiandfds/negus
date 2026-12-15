@@ -96,7 +96,7 @@ for (const [input, patch, reason, expected, getGoal = async () => ({ goal: null 
         if (name === "goal_set") goalSet = handler;
       },
     });
-    await assert.rejects(goalSet({ thread: "t", ...input }, {}, undefined,
+    await assert.rejects(goalSet({ thread: "t", ...input }, { conversations: [{ threadId: "t" }] }, undefined,
       { checkGrant: async () => {}, actor: "test", callId: "test-call" }),
       { publicWorkError: true, statusCode: web.status, message: expected });
   });

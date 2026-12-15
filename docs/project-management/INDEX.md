@@ -72,6 +72,7 @@ last_updated: "2026-12-14"
 | 桌面工作空间 | [FEAT-023](items/FEAT-023/item.md) |
 | 固定公网入口、分享链接与访问控制 | [FEAT-006](items/FEAT-006/item.md)、[FEAT-020](items/FEAT-020/item.md) |
 | 操作记录、运营排障、功能使用分析、个人习惯与助手推荐 | [FEAT-026](items/FEAT-026/item.md) |
+| 员工回复慢、工具间隔、页面回执和运营提醒 | [OPS-LATENCY-01](items/RESEARCH-005/item.md#ops-latency-01) |
 | 系统使用日志与内部错误记录 | [RESEARCH-005](items/RESEARCH-005/item.md) |
 | Cloudflare 与电脑工具 | [BUG-025](items/BUG-025/item.md) |
 | Goal目标模式 | [FEAT-018](items/FEAT-018/item.md) |
@@ -88,6 +89,10 @@ last_updated: "2026-12-14"
 - 专题包括[列表与正文](items/FEAT-001/从链接进入到最新内容.md#qa-1214)、[模型切换](items/FEAT-001/对话模型切换.md#qa-1214)、[队列与任务发送](items/FEAT-001/发送与历史的失败提示.md#qa-1214)、[员工派工与回传](items/FEAT-002/员工派工与回传.md#qa-1214)。两批均跳过 [Dot](items/FEAT-028/item.md#qa-1214)、[群聊](items/FEAT-002/item.md#qa-1214)及相关分支，静态登记保留。
 - 开发收尾中，M11 图片客户端公共解析、M12 外部消息状态解析、M13a 员工任务授权拆分、M13b 对话位置同步拆分、M14b CI 与测试引用清理、M14c 文档清理及其 `macos/presets/README.md` 补修均已通过代码审核。M13 的 `ConversationView.tsx` 拆分仍属计划项，滚动保护继续有效。已删除依赖缺失脚本的旧 Windows Dream Skin 测试与对应 CI 入口。
 - 已过代码审核的同根授权、员工排序、阶段与结果回传、具名模型参数、任务发送、项目日历和诊断记录均待原入口复验。优先核对旧 00 原链接、普通对话同根项目、具名任务原单、资料总结原记录、原反馈分支和真实跨设备读回。
+
+## 2026-12-16 MCP 能力导航验收
+
+**最后验证更新日期：2026-12-16。** 139 项真实 MCP 验收结果：[acceptance-results.tsv](../../work/acceptance-20261215/acceptance-results.tsv)。本轮达到 94 项、未达到 39 项、无法验收 6 项。已通过项下次直接复用本次验证结果，不再重复调用；未达到项按编号复验。群聊和 Dot 相关项按用户要求本次跳过；本人批准、驳回和确认类操作仍保留在本人界面。
 
 ## 当前计划
 

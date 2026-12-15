@@ -1,9 +1,12 @@
-import { maxUploadBytes } from '../media/attachment-limits.mjs';
+import { maxFiles, maxUploadBytes } from '../media/attachment-limits.mjs';
+import { selectDraftAttachments, selectDraftImage } from '../media/draft-attachments.mjs';
 import { presentConversationMessage } from '../media/heartbeat-text.mjs';
 import { z } from 'zod';
 import { denied } from './access.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import path from 'node:path';
+import { constants } from 'node:fs';
 
 export const attachmentInput = z.strictObject({
   name:z.string().min(1).max(120).regex(/^[^/\\\x00-\x1f]+$/u),
@@ -13,7 +16,7 @@ export const attachmentInput = z.strictObject({
 function projectUpload(bytes, name, mimeType, media, protectedValues) {
   if (protectedValues.some(s=>bytes.includes(Buffer.from(s)))) throw denied();
   const sha256=createHash('sha256').update(bytes).digest('hex');
-  return { name,mimeType,sha256,size:bytes.length,upload:()=>media.upload([bytes],{name,mimeType,digest:sha256}) };
+  return { name,mimeType,sha256,size:bytes.length,upload:signal=>media.upload([bytes],{name,mimeType,digest:sha256,signal}) };
 }
 
 export function prepareUpload({name,mimeType,base64},media,protectedValues,workError) {
@@ -23,10 +26,28 @@ export function prepareUpload({name,mimeType,base64},media,protectedValues,workE
   return projectUpload(bytes,name,mimeType,media,protectedValues);
 }
 
+export async function readLinkedFileChunk(file, root, {offset,size}, protectedValues, workError) {
+  const relative = path.relative(await fs.realpath(root),file);
+  if (!relative || relative === '..' || relative.startsWith('..'+path.sep) || path.isAbsolute(relative)) throw denied();
+  const handle = await fs.open(file,constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size > maxUploadBytes) throw workError('文件超过 20 MiB 或已失效');
+    const bytes = Buffer.alloc(stat.size);
+    const {bytesRead} = await handle.read(bytes,0,bytes.length,0);
+    if (bytesRead!==bytes.length || (await handle.stat()).ctimeMs!==stat.ctimeMs) throw workError('文件已更改，请重新打开');
+    if (protectedValues.some(value=>bytes.includes(Buffer.from(value)))) throw denied();
+    const content = bytes.subarray(offset,offset+size);
+    return {name:path.basename(file),encoding:'base64',content:content.toString('base64'),size:stat.size,
+      next:offset+content.length<stat.size?offset+content.length:null};
+  } finally { await handle.close(); }
+}
+
 export function fileAccess(deps, records, protectedValues=[]) {
   const {media, museMessages} = deps;
-  const storeUpload = async (p,upload) => {
-    const entry=await upload.upload();
+  const storeUpload = async (p,upload,signal) => {
+    signal?.throwIfAborted();
+    const entry=await upload.upload(signal);
     museMessages.saveUpload(p.projectId,entry.id,upload.sha256,upload.size);
     return {file:entry.id,name:entry.name,size:upload.size,mimeType:entry.mimeType};
   };
@@ -51,9 +72,22 @@ export function fileAccess(deps, records, protectedValues=[]) {
 }
 
 export function registerFileTools({ deps, register, id, media, protectedValues, workError }) {
-  register('file_upload','上传不超过 20 MiB 的项目文件',{attachment:attachmentInput},async (a,p)=>{
-    const upload=prepareUpload(a.attachment,media,protectedValues,workError);
-    return deps.storeUpload(p,upload);
+  register('attachment_draft_edit','移除调用方草稿中的单件或撤掉未提交的草稿；保留已上传文件编号。进行中的上传由发起传输的客户端取消。',{
+    files:z.array(id).max(maxFiles),remove:id.optional(),discard:z.boolean().optional(),
+  },(a,p)=>{
+    if (a.discard && a.remove) throw workError('请选择移除单件或撤掉整份草稿');
+    const items = [...new Set(a.files)].map(id=>({id,...deps.locate(p,id)}));
+    if (a.remove && !items.some(item=>item.id===a.remove)) throw workError('请指定草稿中已有的附件');
+    const {attachments} = selectDraftAttachments(a.discard ? [] : items,{remove:a.remove});
+    return {files:attachments.map(item=>item.id)};
+  });
+  register('file_upload','上传不超过 20 MiB 的项目文件；图片可提交预览版本或随本次上传选择原件',{
+    attachment:attachmentInput,includeOriginal:z.boolean().optional(),original:attachmentInput.optional(),
+  },async (a,p,_,ctx)=>{
+    if (a.includeOriginal && (!a.original?.mimeType.startsWith('image/') || !a.attachment.mimeType.startsWith('image/')))
+      throw workError('附带原图时请提供本次选择的原始图片；已上传的附件按原编号复用');
+    const upload=prepareUpload(selectDraftImage(a.original,a.attachment,a.includeOriginal),media,protectedValues,workError);
+    return deps.storeUpload(p,upload,ctx.signal);
   },false,true);
   register('file_read','分段读取本项目成果版本或 message_submit 回执中的 file',{file:id,offset:z.number().int().nonnegative().default(0),size:z.number().int().min(1).max(65536).default(32768)},async(a,p)=>{
     const {entry,version}=deps.locate(p,a.file);
@@ -113,7 +147,6 @@ export function registerMessageExports({deps,register,id,getMessage,workError}) 
     if (!save && stat.size > maxUploadBytes) throw workError('原文件超过 20 MiB 附件上限');
     const output = save ? await deps.media.displayImage(entry) : { ...entry, bytes:await fs.readFile(entry.path) };
     if ((await fs.stat(entry.path)).ctimeMs !== stat.ctimeMs) throw denied();
-    await ctx.checkGrant();
     return deps.saveFile(p,output.bytes,output.name,output.mimeType);
   },false,true);
 }

@@ -5,6 +5,8 @@
       "web": "设置→系统状态",
       "description": "查看系统状态、版本、诊断、事件、外部活动、仓库、计划、分享链接、线程驻留和工作区任务",
       "actions": [
+        { "name": "assistant_latency_list", "tool": "assistant_latency_list" },
+        { "name": "feature_use", "tool": "feature_use" },
         {
           "name": "diagnostics_list",
           "tool": "diagnostics_list"
@@ -91,6 +93,7 @@
           "name": "usage_get",
           "tool": "usage_get"
         },
+        { "name": "usage_credentials_status", "tool": "usage_credentials_status" },
         {
           "name": "web_update",
           "tool": "web_update"
@@ -141,6 +144,7 @@
           "name": "approval_list",
           "tool": "approval_list"
         },
+        { "name": "approval_open", "tool": "approval_open" },
         {
           "name": "approval_request",
           "tool": "approval_request"
@@ -176,10 +180,6 @@
         {
           "name": "disable_rule_request",
           "tool": "disable_rule_request"
-        },
-        {
-          "name": "employee_confirm_request",
-          "tool": "employee_confirm_request"
         },
         {
           "name": "employee_rule_remove_request",

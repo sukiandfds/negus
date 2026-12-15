@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createModelDefaultsStore } from '../server/model-defaults-store.mjs';
+import { createModelDefaultsStore } from '../server/models/model-defaults-store.mjs';
 
 test('missing and empty defaults remain persisted data; explicit values stay unchanged', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-model-defaults-'));

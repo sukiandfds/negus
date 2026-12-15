@@ -94,11 +94,11 @@ export function createToolGroups(expose) {
       }
       const description = group.description + ' 可用 action：' + [...byName.keys()].join('、');
       expose(group.name, description, schema, actions.some(action => action.write),
-        ({ action, ...args }) => {
+        ({ action, ...args }, context) => {
           const { fields, execute } = byName.get(action);
-          if (!fields) return execute(args);
+          if (!fields) return execute(args,context);
           return execute(Object.fromEntries(Object.entries(args).map(([key, value]) =>
-            [Object.hasOwn(fields, key) ? fields[key] : key, value])));
+            [Object.hasOwn(fields, key) ? fields[key] : key, value])),context);
         },
         input => byName.get(input?.action)?.tool ?? group.name);
     }

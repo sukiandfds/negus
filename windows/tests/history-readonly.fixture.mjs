@@ -1,18 +1,20 @@
+import { createFollowUpQueueService } from '../server/follow-up-queue/follow-up-queue-service.mjs';
+import { visibleMessage } from './fixtures/rollout-message.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { zstdCompressSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
-import { createJsonlConversationStore } from '../server/jsonl-conversation-store.mjs';
-import { createProviderConversationStore } from '../server/provider-conversation-store.mjs';
-import { createConversationService } from '../server/conversation-service.mjs';
-import { createSystemRoutes } from '../server/routes/system-routes.mjs';
-import { createConversationRoutes } from '../server/routes/conversation-routes.mjs';
-import { createContextManagementService } from '../server/context-management-service.mjs';
-import { createAppServerConversationStore } from '../server/app-server-conversation-store.mjs';
-import { createModelProviderService } from '../server/model-provider-service.mjs';
-import { createExecutionTracker } from '../server/execution-tracker.mjs';
+import { createJsonlConversationStore } from '../server/conversations/jsonl-conversation-store.mjs';
+import { createProviderConversationStore } from '../server/conversations/provider-conversation-store.mjs';
+import { createConversationService } from '../server/conversations/conversation-service.mjs';
+import { createSystemRoutes } from '../server/http/system-routes.mjs';
+import { createConversationRoutes } from '../server/conversations/routes/conversation-routes.mjs';
+import { createContextManagementService } from '../server/context-management/context-management-service.mjs';
+import { createAppServerConversationStore } from '../server/conversations/app-server-conversation-store.mjs';
+import { createModelProviderService } from '../server/models/model-provider-service.mjs';
+import { createExecutionTracker } from '../server/execution/execution-tracker.mjs';
 
 export const createHistoryFixture = async ({ legacySuccess = false, failedFinal = false } = {}) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-history-isolated-'));
@@ -32,10 +34,10 @@ export const createHistoryFixture = async ({ legacySuccess = false, failedFinal 
     expected.push(...[user, assistant].map(r => ({ id: `codex:${turn}:${r.payload.id}`, text: r.payload.content[0].text,
       role: r.payload.role, createdAt: r.timestamp, itemId: r.payload.id })));
     return [{ type: 'event_msg', payload: { type: 'task_started', turn_id: turn } },
-      { type: 'turn_context', payload: { model: 'model-a', effort: 'high' } }, user, assistant, { timestamp: time, type: 'event_msg', payload: { type: 'agent_message', phase: 'final_answer', message: `assistant history ${n}` } },
+      { type: 'turn_context', payload: { model: 'model-a', effort: 'high' } }, visibleMessage(user), visibleMessage(assistant),
       { type: 'event_msg', payload: { type: 'task_complete', turn_id: turn } }];
   }).flat();
-  const encode = rows => rows.map(JSON.stringify).join('\n') + '\n';
+  const encode = rows => rows.map(row => row.payload.type === 'message' && row.type === 'response_item' ? visibleMessage(row) : row).map(JSON.stringify).join('\n') + '\n';
   const original = path.join(legacy, `rollout-${id}.jsonl`);
   const first = records(0, 30), tail = records(30, 48);
   await fs.writeFile(original, encode([meta(), ...first]));
@@ -129,8 +131,10 @@ export const createHistoryFixture = async ({ legacySuccess = false, failedFinal 
     getExecutionStatus: execution.getStatus, compactContext: async () => {}, getRuntimeContext: async threadId => {
       if (controls.contextDelay) await delay(controls.contextDelay); return conversations.getRuntimeContext(threadId);
     } });
-  const route = createConversationRoutes({ conversations, execution, contextManagement: context, followUpQueue: { list: () => [] },
-    media: { resolveMany: ids => (ids || []).map(id => ({ id, name: 'fixture.png', mimeType: 'image/png', path: '/fixture.png', url: '/api/media/photo' })), get: () => ({ id: 'photo', name: 'fixture.png', mimeType: 'image/png', path: '/fixture.png', url: '/api/media/photo' }) },
+  const photo = { id: 'photo', name: 'fixture.png', mimeType: 'image/png', path: '/fixture.png', url: '/api/media/photo' };
+  const media = { resolveMany: ids => (ids || []).map(id => ({ ...photo, id })), get: () => photo };
+  const followUpQueue = createFollowUpQueueService({ stateFile: path.join(root, 'queue.json'), conversations, execution, media, publishThreadEvent() {} });
+  const route = createConversationRoutes({ conversations, execution, contextManagement: context, followUpQueue, media,
     agentTasks: { decorateConversationSession: (_id, session) => session && ({ ...session, messages: session.messages.map(m => ({ ...m, authorName: m.role === 'assistant' ? '原助手' : '用户' })) }) } });
   const server = http.createServer(async (req, res) => {
     try { const url = new URL(req.url, 'http://fixture'); if (!await (url.pathname.startsWith('/api/model-defaults') || url.pathname.startsWith('/api/model-channels') ? settingsRoute() : url.pathname === '/api/models' ? modelsRoute() : route)(req, res, url)) { res.writeHead(404); res.end('{}'); } }
@@ -143,5 +147,5 @@ export const createHistoryFixture = async ({ legacySuccess = false, failedFinal 
     return { status: response.status, value: await response.json() };
   };
   return { root, id, file, original, history, modelCalls, calls, controls, expected, primary, conversations, execution, request, base,
-    close: async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); conversations.close(); catalogStore?.close(); catalogProviders?.close(); await execution.close(); await context.close(); await fs.rm(root, { recursive: true, force: true }); } };
+    close: async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await followUpQueue.close(); conversations.close(); catalogStore?.close(); catalogProviders?.close(); await execution.close(); await context.close(); await fs.rm(root, { recursive: true, force: true }); } };
 };

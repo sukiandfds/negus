@@ -158,7 +158,7 @@ export interface HeartbeatEvent {
 }
 
 export type ProjectEvent =
-  | { type: "assistant_message_completed"; threadId: string; message: SessionMessage; eventEpoch?: string; eventSeq?: number }
+  | { type: "assistant_message_completed"; threadId: string; message: SessionMessage; latency?: { attempt:string; browserAttempt?:string }; eventEpoch?: string; eventSeq?: number }
   | { type: "user_message_accepted"; threadId: string; turnId: string; submissionId: string; modelSwitch?: string }
   | { type: "employee_model_switched"; threadId: string; submissionId: string; model: string; modelProviderId: string }
   | ExecutionStatus

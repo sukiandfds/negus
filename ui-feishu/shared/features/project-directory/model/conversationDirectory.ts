@@ -3,6 +3,7 @@ import { newerExecution, terminalExecution } from '../../conversations/state/con
 import { idleStatus } from '../../execution/hooks/useCodexExecution';
 import { conversationStatus } from './presentation';
 import { formatBodyPreview, latestMessagePreview } from '../../conversations/model/taskNotice';
+import type { SessionMessage } from '../../conversations/model/types';
 import type { DirectoryConversation, DirectoryProject, ProjectRuntimeStatus } from './types';
 import type { ConversationStore, ThreadSnapshot } from '../../conversations/state/conversationStore';
 import type { Conversation, ConversationState, DirectoryState } from './workspaceTypes';
@@ -53,13 +54,19 @@ export const mergeDirectoryProjects = (previous: DirectoryState['projects'], nex
   });
 };
 
+const previews = new WeakMap<SessionMessage[], ReturnType<typeof latestMessagePreview>>();
+function previewFor(messages: SessionMessage[]) {
+  if (!previews.has(messages)) previews.set(messages, latestMessagePreview(messages));
+  return previews.get(messages);
+}
+
 // Every view points to the same conversation identity and existing navigation route.
 export function buildConversationDirectory(directory: DirectoryState, sessions: ConversationState['sessions'], archived: boolean, cachedSessions?: ConversationState['cachedSessions'], archivedByThread: Record<string, boolean> = {}) {
   const employeesById = new Map(directory.projects.flatMap(project => project.employeeId ? [[project.employeeId, project.name] as const] : []));
   const withPreview = (summary: typeof sessions[number]) => {
     const cached = cachedSessions?.get(summary.threadId);
     if (!cached) return summary;
-    const preview = latestMessagePreview(cached.messages);
+    const preview = previewFor(cached.messages);
     const newer = summary.cachedPreview && Date.parse(summary.latestMessageAt || "") > (Date.parse(preview?.latestMessageAt || "") || 0);
     return { ...summary, cwd: summary.cwd ?? cached.cwd, createdBy: summary.createdBy ?? cached.createdBy,
       creatorName: summary.creatorName ?? cached.creatorName,
@@ -82,7 +89,7 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
     const status = directory.statusByThread[entry.threadId || ''] || entry.status;
     return {
       id: entry.id, name: entry.main && project.employeeId ? project.name : entry.title || session?.title || entry.id,
-      subtitle: project.name, agentId: project.employeeId, threadId: entry.threadId,
+      subtitle: project.name, agentId: entry.role === 'standard' && !entry.main ? undefined : project.employeeId, threadId: entry.threadId,
       conversationId: entry.conversationId, main: entry.main, pending: entry.pendingOpen,
       origin: isTask || entry.nativeSubagent ? 'assistant' : entry.createdBy || session?.createdBy || (session && !project.employeeId ? 'codex' : undefined),
       creatorName: entry.creatorName || session?.creatorName,
@@ -146,7 +153,7 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
     if (Boolean(archivedByThread[session.threadId] ?? session.archived) !== archived) continue;
     if (session.conversationKind === 'group' || listedThreads.has(session.threadId)) continue;
     listedThreads.add(session.threadId);
-    all.push({ id: session.threadId, name: session.title || '未命名对话', subtitle: '项目对话',
+    all.push({ id: session.threadId, name: session.title || '未命名对话', subtitle: '项目对话', projectId: session.directoryProjectId,
       threadId: session.threadId, time: activityTime(session.threadId, session.latestMessageAt || session.updatedAt), session,
       creatorName: session.creatorName,
       origin: session.nativeSubagent ? 'assistant' : session.createdBy || 'codex', nativeSubagent: session.nativeSubagent,

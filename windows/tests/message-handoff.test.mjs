@@ -4,9 +4,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import ts from '../../ui-feishu/node_modules/typescript/lib/typescript.js';
-import { createExecutionTracker } from '../server/execution-tracker.mjs';
-import { messagesFromTurns } from '../server/codex-thread-history.mjs';
-import { createFollowUpQueueService } from '../server/follow-up-queue-service.mjs';
+import { createExecutionTracker } from '../server/execution/execution-tracker.mjs';
+import { messagesFromTurns } from '../server/conversations/codex-thread-history.mjs';
+import { createFollowUpQueueService } from '../server/follow-up-queue/follow-up-queue-service.mjs';
 import { ConversationStore } from './frontend-conversation-store.mjs';
 
 test('queue acceptance survives late mapping and stale batches without hiding a second identical send', () => {

@@ -31,7 +31,7 @@ export function generateCapabilityIndex(register) {
   void server.close();
   const body = [
     '网页入口｜用途｜MCP 工具 → action。直接调用 mcp__negus__ 后接工具名，按需读详细手册。已列出的操作无需先搜索工具、入口、手册或实现。',
-    '查询结果按原编号核对，直接使用返回的 url。执行与回传分别说明。只在授权范围内读取。',
+    '查询结果按原编号核对，直接使用返回的 url。执行与回传分别说明。',
     ...lines.sort(),
     '以下常用读取已加载。用 functions.exec 时直接执行下列调用，替换参数值。第一步就是业务读取，禁止先查 ALL_TOOLS、读手册、查代码或查本地文件。其他客户端直接用对应 MCP 工具和参数。',
     ...common.sort().reverse(),

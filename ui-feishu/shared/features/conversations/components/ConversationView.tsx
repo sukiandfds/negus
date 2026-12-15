@@ -1,9 +1,12 @@
+import { useEdgeBounce } from '../../../shared/hooks/useEdgeBounce';
+import { useLatencyBody } from "../realtime/latencyReceipts";
 import { OccupationNotice } from "./OccupationNotice";
 import { terminalPhases } from "../../../../../windows/server/execution/protocol.mjs";
 import { executionHandoff } from "../state/executionHandoff";
-import { Fragment, type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, Fragment, type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { CircleAlert, CalendarClock, Clock3, LoaderCircle, Target } from "lucide-react";
 import { Avatar } from "../../../components/Avatar";
+import { useReturnToBottom } from "../../../components/JumpToLatest/useReturnToBottom";
 import { JumpToLatest } from "../../../components/JumpToLatest/JumpToLatest";
 import type { ContentSyncState, SessionDetail, SessionMessage } from "../model/types";
 import { MessageActions } from "./MessageActions";
@@ -21,9 +24,9 @@ import type { ThreadGoal } from "../../goals/model/types";
 import { completedGoalMessageId } from "../../goals/model/completedGoal";
 import { composeForwardedMessages, forwardableMessage } from "../state/forwardMessages";
 
-const messageListKey = (message: SessionMessage) => (
+const messageListKey = (message: SessionMessage, aliases?: ReadonlyMap<string, string>) => (
   message.role === "user" && message.submissionId
-    ? `submission:${message.submissionId}`
+    ? `submission:${aliases?.get(message.submissionId) || message.submissionId}`
     : message.itemId || message.id
 );
 
@@ -96,6 +99,8 @@ export function Message({
   const own = message.role === "user" && !message.displaySourceAgentId;
   const sender = message.displaySourceAgentId || message.authorId || assistantId || "assistant";
   const reserveTimestamp = !executionPlaceholder && (message.role === "assistant" || Boolean(message.displaySourceAgentId));
+  const bodyRef = useLatencyBody(threadId, message, !executionPlaceholder && !streaming &&
+    message.role === "assistant" && Boolean(shown.text?.trim() || shown.blocks?.some(block => block.type === "markdown" && block.text.trim())));
   if (assistantText === "" && !streaming && !executionStatus && !executionPlaceholder && !richBlocks) return null;
   return (
     <><article className={`${styles.message} ${own ? styles.user : styles.assistant}`}>
@@ -112,7 +117,7 @@ export function Message({
           <span>由已安排任务发送</span>
         </div>
       ) : null}
-      {!executionPlaceholder ? <div className={`${styles.body} ${own ? styles.userBubble : styles.assistantBody}`}>
+      {!executionPlaceholder ? <div ref={bodyRef} className={`${styles.body} ${own ? styles.userBubble : styles.assistantBody}`}>
         {!queued && message.modelSwitchState !== "switching" && message.deliveryState === "pending" ? <Clock3 className={styles.waiting} role="status" aria-label="正在确认指令是否已送达" /> : null}
         {message.modelSwitchState !== "switching" && message.deliveryState === "sending" ? <LoaderCircle className={styles.sending} role="status" aria-label="发送中" /> : null}
         {streaming ? <><ContentRenderer message={shown} threadId={threadId} /><i className={styles.cursor} /></> : heartbeatUser ? <CollapsedMarkdown text={heartbeatUser.instructions} /> : <ContentRenderer message={shown} threadId={threadId} />}
@@ -178,6 +183,7 @@ interface ConversationViewProps {
   assistantId?: string;
   onQuoteMessage?: (message: SessionMessage) => void;
   queue?: ReactNode;
+  queueRowIds?: ReadonlyMap<string, string>;
   queuedMessages?: { message: SessionMessage; content: ReactNode; waiting: boolean }[];
   completedGoal?: ThreadGoal | null;
   active?: boolean;
@@ -206,6 +212,7 @@ type ConversationItem = {
   executionPlaceholder?: boolean;
   local?: boolean;
   content?: ReactNode;
+  waiting?: boolean;
 };
 
 export function ConversationView({
@@ -216,6 +223,7 @@ export function ConversationView({
   assistantId,
   onQuoteMessage,
   queue,
+  queueRowIds,
   queuedMessages = [],
   completedGoal,
   active = true,
@@ -236,11 +244,27 @@ export function ConversationView({
   retryingMessageId,
   }: ConversationViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const followBottomRef = useRef(true);
-  const previousScrollTopRef = useRef(0);
-  const previousScrollSizeRef = useRef("");
+  const edgeBounce = useEdgeBounce({ hasOlder: loadingOlder || session?.hasMore });
   const openedThreadRef = useRef("");
-  const [returnButtonThread, setReturnButtonThread] = useState("");
+  const getScrollElement = useCallback(() => scrollRef.current, []);
+  const scrollToBottom = useCallback(() => {
+    const root = scrollRef.current;
+    if (root) root.scrollTop = root.scrollHeight;
+  }, []);
+  const { visible, stickToBottomRef: followBottomRef, onScroll, returnToBottom } = useReturnToBottom({
+    active, getScrollElement, scrollToBottom, isStreaming: executionStatus.active, promptDistance: 2,
+  });
+  const returnButtonThread = visible ? session?.threadId || "" : "";
+  const [unreadThread, setUnreadThread] = useState("");
+  const lastMessage = session?.messages.at(-1)?.id;
+  const previousMessage = useRef(lastMessage);
+  useLayoutEffect(() => {
+    if (followBottomRef.current || !active || !returnButtonThread) setUnreadThread("");
+    else if (lastMessage && previousMessage.current !== lastMessage && returnButtonThread === session?.threadId) {
+      setUnreadThread(returnButtonThread);
+    }
+    previousMessage.current = lastMessage;
+  }, [active, lastMessage, returnButtonThread, session?.threadId]);
   const loadingOlderThreadsRef = useRef(new Set<string>());
   const olderLoadTimersRef = useRef(new Map<string, number>());
   const messages = session?.messages || [];
@@ -269,7 +293,7 @@ export function ConversationView({
     message.role === "assistant" && message.phase === "commentary"
     && (message.protocolTurnId || message.turnId) === executionStatus.turnId
   )).at(-1) : undefined;
-  const queueRows = queuedMessages.filter(({ message }) => !messages.some(current => current.submissionId === message.submissionId))
+  const queueRows = queuedMessages
     .map(({ message, content, waiting }) => ({ id: `message:${messageListKey(message)}`, message, content, waiting, streaming: false, execution: false }));
   const visibleItems = ([
     ...transcript.persisted.map((message) => ({
@@ -307,23 +331,9 @@ export function ConversationView({
     const threadId = session?.threadId;
     const root = scrollRef.current;
     if (!threadId || loading || !root || openedThreadRef.current === threadId) return;
-    followBottomRef.current = true;
-    root.scrollTop = root.scrollHeight;
+    returnToBottom();
     openedThreadRef.current = threadId;
-    setReturnButtonThread("");
-  }, [active, loading, session?.threadId]);
-
-  useLayoutEffect(() => {
-    const root = scrollRef.current;
-    const content = root?.firstElementChild;
-    if (!active || !root || !content) return;
-    const observer = new ResizeObserver(() => {
-      if (followBottomRef.current) root.scrollTop = root.scrollHeight;
-    });
-    observer.observe(content);
-    observer.observe(root);
-    return () => observer.disconnect();
-  }, [active]);
+  }, [active, loading, session?.threadId, returnToBottom]);
 
   useEffect(() => {
     if (!active) return undefined;
@@ -379,24 +389,16 @@ export function ConversationView({
 
   return (
     <div className={styles.viewport}>
-      <div className={styles.scrollArea} ref={scrollRef} onScroll={(event) => {
-        const root = event.currentTarget;
-        const size = `${root.scrollHeight}:${root.clientHeight}`;
-        if (root.scrollHeight - root.scrollTop - root.clientHeight <= 2) followBottomRef.current = true;
-        else if (size === previousScrollSizeRef.current && root.scrollTop < previousScrollTopRef.current) followBottomRef.current = false;
-        previousScrollTopRef.current = root.scrollTop;
-        previousScrollSizeRef.current = size;
-        setReturnButtonThread(root.scrollHeight - root.scrollTop - root.clientHeight > 120 ? session?.threadId || "" : "");
-      }}>
+      <div className={styles.scrollArea} {...edgeBounce} ref={scrollRef} onScroll={event => onScroll(event.currentTarget)}>
         <section className={styles.conversation} aria-label="真实项目对话" aria-live="off">
         {!loading && !error && !session && listAvailable ? <div className={styles.state}>当前项目暂无可显示对话</div> : null}
         {session ? (
           <>
             {visibleItems.map((item) => (
-              <Fragment key={item.id}>
+              <Fragment key={item.message.role === "user" ? `message:${messageListKey(item.message, queueRowIds)}` : item.id}>
                 <div data-message-id={item.message.id}>
                   {selectedMessages && !item.executionPlaceholder && forwardableMessage(item.message).text.trim() ? <label className={styles.selectMessage}><input type="checkbox" aria-label={`选择消息 ${item.message.id}`} checked={selectedMessages.has(item.id)} onChange={() => onSelectMessage?.(item.id)} />选择</label> : null}
-                  {item.content ?? <Message
+                  <Message queued={item.waiting} actions={item.content}
                         message={item.message}
                         assistantId={assistantId}
                         failureReported={showExecution && Boolean(executionStatus.turnId)
@@ -426,7 +428,7 @@ export function ConversationView({
                         executionStatus={item.execution ? executionStatus : undefined}
                         contextStatus={item.execution ? contextStatus : undefined}
                         executionPlaceholder={item.executionPlaceholder}
-                      />}
+                      />
                 </div>
                 {item.message.modelSwitch ? <ModelSwitchNotice message={item.message} /> : null}
               </Fragment>
@@ -439,12 +441,7 @@ export function ConversationView({
         </section>
       </div>
       {loadingOlder ? <div className={styles.older} role="status" aria-label="正在加载更早消息"><LoaderCircle aria-hidden="true" /></div> : null}
-      <JumpToLatest visible={Boolean(session?.threadId && returnButtonThread === session.threadId)} className={styles.jumpToLatest} onClick={() => {
-        const root = scrollRef.current;
-        followBottomRef.current = true;
-        if (root) root.scrollTop = root.scrollHeight;
-        setReturnButtonThread("");
-      }} />
+      <JumpToLatest label={unreadThread === session?.threadId ? "有新消息" : "回到底部"} visible={Boolean(session?.threadId && returnButtonThread === session.threadId)} className={styles.jumpToLatest} onClick={returnToBottom} />
     </div>
   );
 }

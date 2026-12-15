@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createGroupRoomStore } from "../server/group-room-store.mjs";
+import { createGroupRoomStore } from "../server/group-chat/group-room-store.mjs";
 
 test("deduplicates retried client messages and preserves message order", async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "negus-group-room-"));

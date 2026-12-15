@@ -20,7 +20,7 @@ const until=async f=>{
 async function reopenQueued() {
   const [, , employeeUrl, stateRoot, history] = process.argv;
   const {extendEmployeeTasks} = await import(employeeUrl);
-  const {createFollowUpQueueService} = await import(new URL('../../windows/server/follow-up-queue-service.mjs',employeeUrl));
+  const {createFollowUpQueueService} = await import(new URL('../server/follow-up-queue/follow-up-queue-service.mjs',employeeUrl));
   const worker=JSON.parse(history), source={turns:[]}, starts=[], resumes=[];
   const execution={getStatus:()=>({active:false,phase:'completed'})};
   const queue=createFollowUpQueueService({stateFile:stateRoot+'/queue.json',execution,
@@ -65,10 +65,10 @@ test('legacy handover and final operation checkpoint', async t=>{
   const {restartWithRecovery}=await import('../../scripts/negus-supervisor.mjs');
   const oldGate=await import(path.join(old,'windows/server/http/maintenance-gate.mjs'));
   const original=await import(employee+'?original');
-  const current=await import('../../ui-feishu/server/employee-task-extension.mjs');
+  const current=await import('../server/tasks/employee-task-extension.mjs');
   const modern=await import('../server/http/maintenance-gate.mjs');
   const bridge=await import('../../scripts/negus-legacy-task-bridge.mjs');
-  const {createFollowUpQueueService}=await import('../server/follow-up-queue-service.mjs');
+  const {createFollowUpQueueService}=await import('../server/follow-up-queue/follow-up-queue-service.mjs');
   const entry=path.join(old,'windows/scripts/remote-room-demo.mjs');
   const job=randomUUID();
   const directory=path.join(common.runtime,'releases/test-candidate');
@@ -191,7 +191,7 @@ test('legacy handover and final operation checkpoint', async t=>{
       assert.equal((await api('POST','?release='+job)).status,409);
       assert.equal(tasks.releaseHold(),'');
       assert.equal((await read()).tasks[0].resume.verificationPending,true);
-      const {createRequestHandler}=await import('../server/request-handler.mjs');
+      const {createRequestHandler}=await import('../server/http/request-handler.mjs');
       requestHandler=createRequestHandler({token:cfg.token,projectRoot:root,agentTasks:tasks,execution,
         realtime:{broadcast(){}},followUpQueue:queue,conversations:{getGoal:async()=>({})},
         agentConversationStore:{resolve:async()=>({runtimeSessionId:'thread',conversationKind:'task'})}});

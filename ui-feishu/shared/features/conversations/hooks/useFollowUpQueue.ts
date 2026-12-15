@@ -1,3 +1,4 @@
+import { beginLatencySend } from "../realtime/latencyReceipts";
 import { currentConversationId } from "../../../shared/api/conversationScope";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaFile } from "../../../shared/model/media";
@@ -53,6 +54,7 @@ export function useFollowUpQueue(threadId: string, store: ConversationStore) {
         state: 'pending', error: '', createdAt: row.createdAt, updatedAt: row.createdAt, position: items.length }]);
       return row.submissionId;
     }, `queue-${createSubmissionId()}`);
+    beginLatencySend(targetThreadId,submissionId);
     try {
       const id = resolveThread ? await resolveThread(targetThreadId) : targetThreadId;
       if (!id) return false;
@@ -93,7 +95,13 @@ export function useFollowUpQueue(threadId: string, store: ConversationStore) {
     const key = JSON.stringify([threadId, itemId]);
     store.sendingQueue.set(key, new Date().toISOString());
     store.notify();
-    try { return await run(threadId, () => followUpQueueApi.action(threadId, "sendNow", itemId), true); }
+    try { return await run(threadId, async () => {
+      const response = await followUpQueueApi.action(threadId, "sendNow", itemId);
+      if (response.item?.state === "accepted") {
+        store.completeQueueItem({ ...response.item, state: "dispatching" });
+      }
+      return response;
+    }, true); }
     finally { store.sendingQueue.delete(key); store.notify(); }
   }, [run, store, threadId]);
 
@@ -103,6 +111,11 @@ export function useFollowUpQueue(threadId: string, store: ConversationStore) {
     }
     if (event.type !== "queue_changed") return;
     requestRef.current.set(event.threadId, (requestRef.current.get(event.threadId) || 0) + 1);
+    if (event.reason === "completed" || event.reason === "accepted") {
+      for (const item of store.get(event.threadId).queueItems) {
+        if (item.state === "dispatching" && !event.items.some(next => next.id === item.id)) store.completeQueueItem(item);
+      }
+    }
     store.update(event.threadId, { queueItems: event.items || [] }, true);
     setError("");
   }, [store]);

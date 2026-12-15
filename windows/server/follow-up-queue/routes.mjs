@@ -2,6 +2,7 @@ import { submissionIdFor } from "../conversations/conversation-input.mjs";
 import { resolveIncoming } from "../media/cos-attachments.mjs";
 import { isReasoningEffort } from '../models/reasoning-efforts.mjs';
 import { createHash, randomUUID } from "node:crypto";
+import { latencyNow } from "../ops-latency/clock.mjs";
 import { readJson, sendJson } from "../http/request-utils.mjs";
 
 const publicAttachment = ({ id, name, mimeType, url, width, height }) => ({
@@ -24,6 +25,7 @@ export const createFollowUpQueueRoutes = ({ queue, media, museMessages }) => asy
   }
 
   if (url.pathname !== "/api/session/queue" || request.method !== "POST") return false;
+  const receivedAt = latencyNow();
   const body = await readJson(request);
   const threadId = String(body.threadId || "").trim();
   if (!threadId) {
@@ -48,7 +50,7 @@ export const createFollowUpQueueRoutes = ({ queue, media, museMessages }) => asy
     if (modelSettings !== undefined && (!modelSettings || typeof modelSettings.model !== "string"
       || !modelSettings.model || modelSettings.model.length > 240
       || typeof modelSettings.reasoningEffort !== "string"
-      || !isReasoningEffort(modelSettings.reasoningEffort))) {
+      || !isReasoningEffort(modelSettings.reasoningEffort) || modelSettings.continueCurrent !== undefined || modelSettings.initialOnly !== undefined)) {
       sendJson(response, { error: "排队消息的模型设置无效" }, 400);
       return true;
     }
@@ -56,7 +58,7 @@ export const createFollowUpQueueRoutes = ({ queue, media, museMessages }) => asy
       modelSettings?.model, modelSettings?.reasoningEffort])).digest("hex");
     const submissionId = submissionIdFor(body.submissionId, threadId, request.externalActor, museMessages) || randomUUID();
     const item = await queue.enqueue({
-      explicit: true,
+      explicit: true, latencyBrowser:request.externalActor ? null : body.latency, latencyReceivedAt:receivedAt,
       fingerprint,
       modelSettings,
       threadId,

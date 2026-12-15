@@ -10,17 +10,12 @@ export function registerDesktopTools({ deps, register, id, select, workError }) 
   const endpoint = '/api/desktop/workspace';
   const preference = z.enum(['origins','hiddenModels','expanded']);
   const revision = z.int().nonnegative();
-  const scope = (p, key) => {
-    if (key === 'expanded') return p.projectId;
-    if (p.kind !== 'personal') throw denied();
-    return '';
-  };
+  const scope = (p, key) => key === 'expanded' ? p.projectId : '';
   const get = (p,key) => invoke(deps.workspaceRoutes, endpoint, { query:{ key,scope:scope(p,key) } });
   const save = async (p,ctx,key,value,revision) => {
-    await ctx.checkGrant();
     return invoke(deps.workspaceRoutes, endpoint, { externalActor:ctx.actor, body:{ key,scope:scope(p,key),value,revision } });
   };
-  register('workspace_preference_get','查看会话来源筛选、能力榜隐藏模型（个人主项目）或项目进度展开项。', {
+  register('workspace_preference_get','查看会话来源筛选、能力榜隐藏模型或当前项目进度展开项。', {
     key:preference,
   }, (a,p) => get(p,a.key));
   register('workspace_preference_set','按版本设置会话来源 origins（user、assistant、employee）、隐藏模型 hiddenModels 或展开项 expanded。', {
@@ -35,7 +30,7 @@ export function registerDesktopTools({ deps, register, id, select, workError }) 
       ...(tile.content && { hasContent:true }),
     })),
   });
-  register('workspace_layout_get','查看个人主项目的工作台组件与布局版本，宽 12 列。',{},async(_,p) => layout(await get(p,'tiles')));
+  register('workspace_layout_get','查看实例工作台组件与布局版本，宽 12 列。',{},async(_,p) => layout(await get(p,'tiles')));
   const shape = z.enum(['circle','rectangle']);
   const tile = z.strictObject({
     kind:z.enum(['tasks','content','automations']),title:z.string().trim().min(1).max(120),
@@ -64,7 +59,7 @@ export function registerDesktopTools({ deps, register, id, select, workError }) 
     return layout(await save(p,ctx,'tiles',next,revision));
   },false,true);
 
-  register('workspace_tile_message','在个人主项目授权会话中针对工作台区域提需求，使用同一组件名称、位置与编号。', {
+  register('workspace_tile_message','在当前项目会话中针对工作台区域提需求，使用同一组件名称、位置与编号。', {
     id, revision, thread:id, text:z.string().trim().min(1).max(31000),
   },async (a,p,_,ctx)=>{
     const {value,revision} = await get(p,'tiles');

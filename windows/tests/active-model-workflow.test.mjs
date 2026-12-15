@@ -5,10 +5,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { modelWorkflow } from './model-workflow.fixture.mjs';
-import { createCcSwitchConfigService } from '../server/cc-switch-config-service.mjs';
-import { createGroupRoomStore } from '../server/group-room-store.mjs';
-import { createGroupTaskService } from '../../ui-feishu/server/group-task-service.mjs';
-import { backgroundTaskRoute, routeForTask, selectTaskRoute } from '../server/background-tasks/model-policy.mjs';
+import { createCcSwitchConfigService } from '../server/models/cc-switch-config-service.mjs';
+import { createGroupRoomStore } from '../server/group-chat/group-room-store.mjs';
+import { createGroupTaskService } from '../server/group-chat/group-task-service.mjs';
+import { backgroundTaskRoute, routeForTask, selectTaskRoute } from '../server/tasks/model-policy.mjs';
 
 test('active default edit across ordinary, direct employee and two group employees', async t => {
   let id, database;

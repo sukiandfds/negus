@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createConversationService } from "../server/conversation-service.mjs";
+import { createConversationService } from "../server/conversations/conversation-service.mjs";
 import { createImageGenerationRunStore } from "../server/image-generation/image-generation-run-store.mjs";
 
 const message = (blocks = [{ id: "text", type: "markdown", text: "Done" }]) => ({

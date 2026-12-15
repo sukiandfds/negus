@@ -4,11 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import test from 'node:test';
-import { createAppServerConversationStore } from '../server/app-server-conversation-store.mjs';
-import { createProviderConversationStore } from '../server/provider-conversation-store.mjs';
-import { createConversationService } from '../server/conversation-service.mjs';
-import { createContextManagementService } from '../server/context-management-service.mjs';
-import { createConversationRoutes } from '../server/routes/conversation-routes.mjs';
+import { createAppServerConversationStore } from '../server/conversations/app-server-conversation-store.mjs';
+import { createProviderConversationStore } from '../server/conversations/provider-conversation-store.mjs';
+import { createConversationService } from '../server/conversations/conversation-service.mjs';
+import { createContextManagementService } from '../server/context-management/context-management-service.mjs';
+import { createConversationRoutes } from '../server/conversations/routes/conversation-routes.mjs';
 
 for (const loaded of [true, false]) test(`aggregate read does not start work for ${loaded ? 'loaded' : 'unloaded'} thread`, async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-readonly-aggregate-'));

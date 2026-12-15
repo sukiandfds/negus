@@ -9,7 +9,7 @@ import {
   loadTaskRoutingPolicy,
   modelDefaultsFromRoute,
   requestedBackgroundRoute,
-} from '../server/background-tasks/model-policy.mjs';
+} from '../server/tasks/model-policy.mjs';
 
 const routingFixture = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-routing-defaults-'));
 const previousInstallRoot = process.env.NEGUS_INSTALL_ROOT;

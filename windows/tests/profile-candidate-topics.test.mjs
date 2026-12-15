@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { readTopics, topicWriter } from "../server/status-panel/topics.mjs";
-import { listProfileCandidates } from "../server/profile-service.mjs";
+import { listProfileCandidates } from "../server/settings/profile-service.mjs";
 
 const createRoot = async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "negus-topics-"));

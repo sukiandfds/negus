@@ -243,19 +243,34 @@ export const createEmployeeProjectDirectory = ({
     });
     const rootKey = root => clean(root, 800).toLowerCase();
     const byRoot = new Map();
+    const destinations = new Map([...employeeProjects, ...businessIdentities].map(p => [p.projectId, p]));
+    const byProject = new Map();
     let activeSessionStatus;
     for (const session of sessions) {
       const entry = sessionEntry(session);
       const root = rootKey(session.cwd);
-      if (!byRoot.has(root)) byRoot.set(root, []);
-      byRoot.get(root).push(entry);
+      const destination = destinations.get(session.directoryProjectId);
+      if (destination && rootKey(destination.root) === root) {
+        const projectId = destination.projectId;
+        if (!byProject.has(projectId)) byProject.set(projectId, []);
+        byProject.get(projectId).push({ ...entry, projectId });
+      } else {
+        if (!byRoot.has(root)) byRoot.set(root, []);
+        byRoot.get(root).push(entry);
+      }
       conversationStatuses[entry.threadId] = entry.status;
       if (entry.status.indicator && (!activeSessionStatus || activeSessionStatus.indicator === "green" && entry.status.indicator === "red")) {
         activeSessionStatus = entry.status;
       }
     }
+    for (const project of employeeProjects) {
+      const ordinary = byProject.get(project.projectId);
+      if (!ordinary) continue;
+      project.conversations.push(...ordinary);
+      project.lastActivityAt = latestTimestamp([project.lastActivityAt, ...ordinary.map(row => row.updatedAt)]);
+    }
     const businessProjects = businessIdentities.map((identity) => {
-      const projectSessions = byRoot.get(rootKey(identity.root)) || [];
+      const projectSessions = [...(byProject.get(identity.projectId) || []), ...(byRoot.get(rootKey(identity.root)) || [])];
       const projectId = clean(identity.projectId, 200) || clean(identity.key, 120);
       const isPersonal = identity.kind === "personal";
       return {

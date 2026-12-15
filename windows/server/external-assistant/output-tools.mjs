@@ -62,7 +62,6 @@ export function registerOutputTools({ deps, register, id, records, workError, re
       if (!room) throw denied();
     }
     await deps.readFile(p, a.file);
-    await ctx.checkGrant();
     const artifact = await deps.artifacts.publish({ ...identity, room, messageId, mediaId: a.file,
       artifactId: a.previous, expectedVersion: a.expectedVersion ?? previous?.currentVersion });
     return resource(artifact);
@@ -84,7 +83,6 @@ export function registerOutputTools({ deps, register, id, records, workError, re
     const identity = author(p, a.task, ctx.actor);
     const html = await reportHtml(deps, p, a);
     if (Buffer.byteLength(html) > 5 * 1024 * 1024) throw workError('网页超过 5 MiB，请缩短正文或附件');
-    await ctx.checkGrant();
     const service = deps.webOutputs;
     const job = await service.createJob({ sourceMessageId: ctx.callId, agentId: identity.createdByAgent });
     try {
@@ -126,11 +124,26 @@ export function registerOutputTools({ deps, register, id, records, workError, re
     task: id, files: z.array(id).min(2).max(4),
     options: z.strictObject({ prompt, ratio: z.enum(['1:1','3:4','4:3','9:16','16:9','2.35:1']), resolution }),
   }, request('photo_job'));
+  const photoJobs = async p => (await deps.approvals.list(p.projectId)).filter(row =>
+    row.operation === 'photo_job' && row.execution?.state === 'completed' && row.execution.result?.job);
+  register('photo_job_list','按本项目已获本人确认的工作台任务列出编号和实际状态',{
+    task:id.optional(),offset:z.int().nonnegative().default(0),limit:z.int().min(1).max(30).default(10),
+  },async(a,p)=>{
+    if (a.task) resolveTask(p,a.task);
+    const rows = (await photoJobs(p)).filter(row=>!a.task || row.execution.result.task===a.task);
+    const jobs = [];
+    for (const row of rows.slice(a.offset,a.offset+a.limit)) {
+      const {job,task} = row.execution.result;
+      resolveTask(p,task);
+      const {state,saveState} = await lynn(deps,'jobs/'+job);
+      jobs.push({job,task,state,saveState});
+    }
+    return {jobs,next:a.offset+a.limit<rows.length?a.offset+a.limit:null};
+  });
   register('photo_job_get', '查询本项目工作台任务，保存完成后返回可用 file_read 读取的文件。', {
     job: z.uuid(),
   }, async ({ job }, p) => {
-    const approval = (await deps.approvals.list(p.projectId)).find(row =>
-      row.operation === 'photo_job' && row.execution?.state === 'completed' && row.execution.result?.job === job);
+    const approval = (await photoJobs(p)).find(row => row.execution.result.job === job);
     if (!approval) throw denied();
     resolveTask(p, approval.execution.result.task);
     const { state, saveState } = await lynn(deps, 'jobs/' + job);

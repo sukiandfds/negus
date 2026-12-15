@@ -12,7 +12,6 @@ export function registerHandoffTools(register, operations) {
           throw Object.assign(Error('list_tasks 只查询当前来源对话的派工；请用 task_list 加项目编号查项目任务。'), { statusCode: 400, publicWorkError: true });
         throw denied();
       }
-      await ctx.checkGrant();
       const result = await run(args);
       return result;
     }, true, !annotations?.readOnlyHint, { ownReceipt: true, requestId });
@@ -37,7 +36,7 @@ export function registerHandoffTools(register, operations) {
       kind: z.enum(['risk', 'decision', 'blocker']), text: z.string().trim().min(1).max(240) }),
   }, args => call('groupNotice', args));
   define('list_tasks', {
-    description: '员工对话查可见的同事任务进度，直接传 taskIds（原编号数组），一次读取 tasks 的 state、result、error 和原任务 url。delivery 单列回传状态。外部助手使用项目任务查询。',
-    fields: { taskIds: z.array(z.string().trim().min(1).max(240)).min(1).max(100).optional() }, annotations: { readOnlyHint: true },
+    description: '员工对话查可见的同事任务进度，直接传 taskIds（原编号数组），一次读取 tasks 的 state、result、error 和原任务 url。delivery 单列回传状态。仅查可委派的在册员工时传 delegatesOnly: true，只返回 delegates（编号、姓名、职责）。外部助手使用项目任务查询。',
+    fields: { taskIds: z.array(z.string().trim().min(1).max(240)).min(1).max(100).optional(), delegatesOnly: z.boolean().optional() }, annotations: { readOnlyHint: true },
   }, args => call('list', args));
 }

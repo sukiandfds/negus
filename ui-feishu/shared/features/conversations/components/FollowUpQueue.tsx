@@ -5,9 +5,7 @@ import styles from "./FollowUpQueue.module.css";
 import actions from "./MessageActions.module.css";
 import { MessageActions } from "./MessageActions";
 import { ExecutionNotice } from "../../execution/components/ExecutionTimeline";
-import { Message } from "./ConversationView";
 import { formatModelDisplayName } from "../../models/model/modelDisplayName";
-import { deliveryPatch, queuedTranscriptMessage } from "../state/optimisticMessage";
 
 interface FollowUpQueueProps {
   items: FollowUpQueueItem[];
@@ -41,12 +39,7 @@ export function FollowUpQueue({ items, onlyId, compacting, runningModel, isHidde
           : running ? `直接发送，插入当前轮次（${running}）`
           : queued ? `直接发送（${queued}）` : "直接发送";
         return (
-          <Message key={item.id}
-            message={{ ...queuedTranscriptMessage(item), authorName: item.authorName || "我",
-              ...deliveryPatch(item.state === "dispatching" ? "sending" : item.state === "failed" ? "failed" : undefined, item.error) }}
-            threadId={item.threadId} queued={item.state === "pending"}
-            onFork={async () => false} onEdit={() => void onEdit(item)}
-            actions={<div className={styles.controls}>
+          <div key={item.id} className={styles.controls}>
               <MessageActions text={item.text} forkable={false} forking={false} onFork={async () => false} editable editing={locked} onEdit={() => void onEdit(item)}>
                   <button className={actions.button} type="button" title={sendLabel} aria-label={sendLabel} disabled={locked} onClick={() => compacting ? setNotice(value => value + 1) : void onSendNow(item.id)}><Send aria-hidden="true" /></button>
                   {item.state === "failed" && <button className={actions.button} type="button" title="重试" aria-label="重试" disabled={locked} onClick={() => void onRetry(item.id)}><RotateCcw aria-hidden="true" /></button>}
@@ -56,8 +49,7 @@ export function FollowUpQueue({ items, onlyId, compacting, runningModel, isHidde
               {!compacting && item.state === "pending" && running && queued && running !== queued && (
                 <small>直接发送用 {running}，等候发送用 {queued}</small>
               )}
-            </div>}
-          />
+          </div>
         );
       })}
     </section>

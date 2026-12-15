@@ -47,9 +47,7 @@ export function ModelSettingsControl({
   const providerOf = (model: string) => providerIdForModel(models, model);
   const provider = providerOf(currentModel);
   const selectedProvider = provider;
-  const candidates = models.filter(model => providerOf(model.model) === selectedProvider);
-  const local = candidates.filter(model => providerOf(model.model) === provider);
-  const visibleModels = local.length ? local : candidates;
+  const visibleModels = models.filter(model => providerOf(model.model) === selectedProvider);
   const busy = changing || refreshing;
   const closeMenu = () => { if (!busy) setOpen(false); };
   const stageModel = async (model: string) => {

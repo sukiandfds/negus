@@ -116,17 +116,19 @@ const parsePriorityMap = rows => {
 };
 
 const readFeature = async (projectRoot, row, indexMarkdown, priorityMap) => {
-  const id = row["功能编号"] || "";
-  const recordValue = String(row["记录"] || "");
-  const recordMatch = recordValue.match(/(?:features[\\/])?([^\\/]+\.md)$/i);
-  const recordName = recordMatch?.[1] || `${id}.md`;
-  const relativeRecordPath = recordName.includes("/") ? recordName : `feature-records/${recordName}`;
+  const id = row["功能编号"] || row["编号"];
+  const indexStatus = row["当前状态"] || row["既有记录状态"];
+  const indexSummary = row["当前结论"] || row["边界与结论"];
+  const recordValue = row["记录"] || row["详细来源"] || "";
+  const link = recordValue.match(/\]\((feature-records\/[^/)]+\.md)\)/i);
+  const recordLabel = cleanMarkdown(recordValue);
+  const relativeRecordPath = link?.[1] || `feature-records/${/^[^/\\]+\.md$/i.test(recordLabel) ? recordLabel : `${id}.md`}`;
   const featurePath = path.resolve(projectRoot, "docs", "negus-knowledge", "features", relativeRecordPath);
   const featureRoot = path.resolve(projectRoot, "docs", "negus-knowledge", "features");
   const safePath = featurePath.toLowerCase().startsWith(`${featureRoot.toLowerCase()}${path.sep}`) ? featurePath : null;
   let markdown = "";
   if (safePath) {
-    try { markdown = await fs.readFile(safePath, "utf8"); } catch { markdown = ""; }
+    try { markdown = await fs.readFile(safePath, "utf8"); } catch (error) { if (error.code !== "ENOENT") throw error; }
   }
   const frontMatter = parseFrontMatter(markdown);
   const { exact, matching } = indexSections(markdown);
@@ -135,14 +137,14 @@ const readFeature = async (projectRoot, row, indexMarkdown, priorityMap) => {
   const userVisible = firstUsefulLines(headings.map(exact).find(Boolean) || matching(headings), 5);
   const goal = firstUsefulLines(exact("目标与边界"), 5);
   const nextStep = firstUsefulLines(exact("下一步"), 3);
-  const summary = truncate(row["当前结论"] || currentSnapshot || userVisible || row["功能"] || "未记录摘要");
-  const updates = parseTimeline(exact("版本时间线"), { ...row, status: row["当前状态"], summary });
-  const relatedIds = [...new Set([
-    ...extractIds(markdown),
-    ...extractIds(row["当前结论"]),
-  ])].filter((relatedId) => relatedId !== id);
-  const status = frontMatter.status || row["当前状态"] || "planned";
+  const summary = truncate(indexSummary || currentSnapshot || userVisible || row["功能"] || "未记录摘要");
+  const status = frontMatter.status || indexStatus || "planned";
   const updatedAt = row["最近更新"] || frontMatter.last_updated || "";
+  const updates = parseTimeline(exact("版本时间线"), { updatedAt, status, summary });
+  const relatedItems = [...new Set([
+    ...extractIds(markdown),
+    ...extractIds(indexSummary),
+  ])].filter((relatedId) => relatedId !== id);
   const userQuote = firstUsefulLines(exact("用户原话"), 5);
   const initialAnalysis = firstUsefulLines(exact("助手初步理解"), 5);
   return {
@@ -160,12 +162,12 @@ const readFeature = async (projectRoot, row, indexMarkdown, priorityMap) => {
     initialAnalysis: initialAnalysis || "当前功能文档未记录助手对用户字面意思的初步理解，待补录。",
     concreteContent: [currentSnapshot ? `当前体验：${currentSnapshot}` : "当前体验：未记录", goal ? `本次范围：${goal}` : nextStep ? `本次范围：${nextStep}` : "本次范围：未记录"].join("\n\n"),
     expectedEffect: userVisible ? `修改后体验：${userVisible}` : "修改后体验：功能文档未记录用户可见效果。",
-    relatedItems: relatedIds,
+    relatedItems,
     sourcePath: relativeRecordPath,
     updates,
     evidence: [relativeRecordPath, "FEATURE_STATUS_INDEX.md"],
-    sourceStatus: frontMatter.status || row["当前状态"] || "未记录",
-    indexExcerpt: indexMarkdown.includes(id) ? row["当前结论"] || "" : "",
+    sourceStatus: frontMatter.status || indexStatus || "未记录",
+    indexExcerpt: indexMarkdown.includes(id) ? indexSummary || "" : "",
   };
 };
 
@@ -173,7 +175,11 @@ export const readProjectProgress = async ({ project, projectRoot, progressFile =
   const { markdown, updatedAt } = await readDocument(progressFile);
   const { exact } = indexSections(markdown);
   const table = name => parseTable(exact(name), cleanMarkdown, { firstOnly: true });
-  const rows = table("当前功能");
+  const rows = parseTable(exact("当前功能"), value => value.trim(), { firstOnly: true })
+    .map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [
+      cleanMarkdown(key), ['记录', '详细来源'].includes(key) ? value : cleanMarkdown(value),
+    ])))
+    .filter(row => /^[A-Z][A-Z0-9]+-\d{3}$/u.test(row["功能编号"] || row["编号"] || ""));
   const todoRows = table("当前待办开发顺序");
   const priorityMap = parsePriorityMap(todoRows);
   const entries = await Promise.all(rows.map((row) => readFeature(projectRoot, row, markdown, priorityMap)));

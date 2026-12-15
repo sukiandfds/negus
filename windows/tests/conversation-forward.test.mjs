@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { createConversationSummaryService, createSummaryGenerator } from "../server/conversation-summary-service.mjs";
-import { createConversationForwardService } from "../server/conversation-forward-service.mjs";
-import { createFollowUpQueueService } from "../server/follow-up-queue-service.mjs";
+import { createConversationSummaryService, createSummaryGenerator } from "../server/conversations/conversation-summary-service.mjs";
+import { createConversationForwardService } from "../server/conversation-forward/conversation-forward-service.mjs";
+import { createFollowUpQueueService } from "../server/follow-up-queue/follow-up-queue-service.mjs";
 
 const temporary = async t => { const root = await fs.mkdtemp(path.join(os.tmpdir(), "negus-forward-")); t.after(() => fs.rm(root, { recursive: true, force: true })); return root; };
 const message = (id, role, text, createdAt = "2026-09-30T00:00:00Z") => ({ id, role, text, createdAt });
@@ -58,11 +58,11 @@ const fixture = async t => {
 };
 test("forward reads all pages and sends only a document link; duplicate submission survives restart",async t=>{
   const f=await fixture(t);let delivered;
-  f.options.queue.enqueue=async item=>{delivered=item;return{id:"queued"};};
+  f.options.queue.enqueue=async item=>{delivered=item;return{id:"queued",submissionId:item.submissionId};};
   const service=createConversationForwardService(f.options);
   const input={sourceThreadId:"source",targetThreadId:"target",requestId:"request-123"};
   const a=await service.forward(input);
-  assert.equal(a.state,"queued"); assert.ok(delivered.text.length<1000); assert.doesNotMatch(delivered.text,/old answer/); assert.match(delivered.text,/等待用户下一步指令/); assert.doesNotMatch(delivered.text,/结合本对话目标处理/);
+  assert.equal(a.state,"queued"); assert.equal(a.submissionId,"forward-request-123"); assert.ok(delivered.text.length<1000); assert.doesNotMatch(delivered.text,/old answer/); assert.match(delivered.text,/等待用户下一步指令/); assert.doesNotMatch(delivered.text,/结合本对话目标处理/);
   const files=await fs.readdir(f.options.uploadRoot);
   const transcript=await fs.readFile(path.join(f.options.uploadRoot,files.find(f=>f.includes("原对话"))),"utf8");
   assert.ok(transcript.indexOf("old answer")<transcript.indexOf("new answer"));

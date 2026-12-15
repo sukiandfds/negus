@@ -1,23 +1,25 @@
+import { toolCall } from './fixtures/mcp-call.mjs';
 import { mkdtemp, rm, mkdir, writeFile, appendFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { createModelProviderService } from '../server/model-provider-service.mjs';
-import { createEmployeeProjectRegistry } from '../server/employee-project-registry.mjs';
-import { createEmployeeRuntimeService } from '../server/employee-runtime-service.mjs';
-import { createAgentConversationStore } from '../server/agent-conversation-store.mjs';
-import { createExecutionTracker } from '../server/execution-tracker.mjs';
-import { createFollowUpQueueService } from '../server/follow-up-queue-service.mjs';
-import { createConversationRoutes } from '../server/routes/conversation-routes.mjs';
-import { createFollowUpQueueRoutes } from '../server/routes/follow-up-queue-routes.mjs';
-import { createSystemRoutes } from '../server/routes/system-routes.mjs';
-import { createModelDefaultsStore } from '../server/model-defaults-store.mjs';
-import { createAppServerConversationStore } from '../server/app-server-conversation-store.mjs';
-import { createSubmissionStore } from '../server/submission-store.mjs';
+import { createModelProviderService } from '../server/models/model-provider-service.mjs';
+import { createEmployeeProjectRegistry } from '../server/project-directory/employee-project-registry.mjs';
+import { createEmployeeRuntimeService } from '../server/employees/employee-runtime-service.mjs';
+import { createAgentConversationStore } from '../server/employees/agent-conversation-store.mjs';
+import { createExecutionTracker } from '../server/execution/execution-tracker.mjs';
+import { createFollowUpQueueService } from '../server/follow-up-queue/follow-up-queue-service.mjs';
+import { queueConversations } from '../server/follow-up-queue/queue-conversations.mjs';
+import { createConversationRoutes } from '../server/conversations/routes/conversation-routes.mjs';
+import { createFollowUpQueueRoutes } from '../server/follow-up-queue/routes.mjs';
+import { createSystemRoutes } from '../server/http/system-routes.mjs';
+import { createModelDefaultsStore } from '../server/models/model-defaults-store.mjs';
+import { createAppServerConversationStore } from '../server/conversations/app-server-conversation-store.mjs';
+import { createSubmissionStore } from '../server/conversations/submission-store.mjs';
 import { topicWriter } from '../server/status-panel/topics.mjs';
-import { createProviderConversationStore } from '../server/provider-conversation-store.mjs';
-import { createJsonlConversationStore } from '../server/jsonl-conversation-store.mjs';
+import { createProviderConversationStore } from '../server/conversations/provider-conversation-store.mjs';
+import { createJsonlConversationStore } from '../server/conversations/jsonl-conversation-store.mjs';
 import { externalRoutes } from '../server/external-assistant/routes.mjs';
 import { externalAccess } from '../server/external-assistant/access.mjs';
 import { externalMessages } from '../server/external-assistant/messages.mjs';
@@ -114,9 +116,10 @@ export async function modelWorkflow(t, serve = () => false, configureProviders, 
   await configureProviders?.(providerOptions,root);
   let providers, bindings, registry, runtime, queue, execution, ordinary, submissions;
   const stores=new Map();
-  const saved = (id,...args) => {
+  const saved = async (id,...args) => {
     if(!stores.has(id))stores.set(id,createJsonlConversationStore({sessionRoot:path.join(home(id),'sessions'),projectRoot:root,onChange(){}}));
-    return stores.get(id).findSession(...args);
+    const history = await stores.get(id).findSession(...args);
+    return history && controls.partialRecovery && args[2]?.includeEventTimes ? {...history,hasMore:true} : history;
   };
   const defaults = createModelDefaultsStore(path.join(root,'runtime/model-defaults.json'));
   if (!firstEmployeeSend) await defaults.save({providerId:'current',model:'fixture-a',effort:'high'});
@@ -160,10 +163,11 @@ export async function modelWorkflow(t, serve = () => false, configureProviders, 
   ]));
   files.set(ordinaryId,ordinaryFile);
   const projects = () => [...workers.map(employee=>({name:employee.name,projectId:employee.projectKey,kind:'employee',employeeId:employee.id,
-    mainThreadId:ids[employee.id],conversations:[{role:'main',title:employee.name+'主对话',threadId:ids[employee.id]}]})),
+    mainThreadId:ids[employee.id],mainConversationId:registry.require(employee.id).conversationId,conversations:[{role:'main',title:employee.name+'主对话',threadId:ids[employee.id]}]})),
     {name:'普通项目',projectId:'ordinary',kind:'personal',root,conversations:[{threadId:ordinaryId,role:'standard',title:'普通对话'}]},
     {name:'范围外',projectId:'outside',conversations:[{threadId:'outside-thread'}]}];
-  const museMessages=externalMessages(root);
+  const museMessages=externalMessages(root,{directory:()=>({list:async()=>({projects:projects()})}),
+    get submissions(){return submissions;},get modelProviders(){return providers;}});
   const media={resolveMany:ids=>ids?.includes('fixture-file') ? [{id:'fixture-file',name:'fixture.txt',
     mimeType:'text/plain',url:'/api/media/fixture-file',path:path.join(root,'private-fixture.txt')}] : []};
   let endpoints;
@@ -192,27 +196,25 @@ export async function modelWorkflow(t, serve = () => false, configureProviders, 
     const conversations={...ordinary};
     runtime=createEmployeeRuntimeService({registry,conversationStore:bindings,projectRoot:root,client:clientFor('current'),modelProviders:providers,
       execution,topicRecords:topics,readRevision:async(id,threadId)=>(await metadata(id,threadId))?.sourceRevision,readHistory:saved,readSavedHistory:saved,onTurnCompleted:event=>queue.handleTurnTerminal(event)});
-    const employeeFor=threadId=>workers.find(e=>ids[e.id]===threadId).id;
     queue=createFollowUpQueueService({stateFile:path.join(root,'runtime','queue.json'),execution,media,publishThreadEvent:execution.publishThreadEvent,
-      sourceActorFor:museMessages.actorFor,conversations:{
-        assertSendAvailable:(id,options)=>runtime.assertSendAvailable(employeeFor(id),options),
-        sendMessage:(id,text,attachments,requestId)=>runtime.sendMessage({employeeId:employeeFor(id),text,attachments,requestId}),
-      }});
-    const ex=externalRoutes({projectRoot:root,directory:{list:async()=>({projects:projects()})},conversations,media,modelProviders:providers,modelDefaults:defaults,
-      employeeRuntime:runtime,events:providers.modelEvents.events,followUpQueue:queue,execution,museMessages,
-      ownerOptions:{configured:'fixture-owner',request:async()=>Response.json({user:{id:'fixture-owner',email:'fixture@example.invalid',emailVerified:true}})}});
+      sourceActorFor:museMessages.actorFor,submissionStore:submissions,museMessages,modelProviders:providers,
+      isCompacting:threadId=>controls.compacting?.has(threadId) === true,
+      conversations:queueConversations(conversations,registry,()=>runtime),
+    });
     const contextManagement={load:async threadId=>{
       const employee=workers.find(e=>ids[e.id]===threadId);
       const pick=employee ? await runtime.getModelSelection(employee.id) : await ordinary.getModelSelection(threadId);
       return {threadId,model:pick.lastSuccessfulSettings?.model||pick.current.model,reasoningEffort:pick.current.reasoningEffort,
         lastSuccessfulSettings:pick.lastSuccessfulSettings,phase:'idle',updatedAt:'2026-11-29T00:00:00.000Z',autoCompactThreshold:80};
     }};
-    endpoints={...ex,routes:[
-      ex.admin,createConversationRoutes({projectRoot:root,conversations,contextManagement,execution,followUpQueue:queue,media,museMessages,
-        agentConversationStore:bindings,employeeRuntime:runtime,modelProviders:providers,submissionStore:submissions}),
-      createFollowUpQueueRoutes({queue,media}),
-      createSystemRoutes({projectRoot:root,modelProviders:providers,modelDefaults:defaults,fushengUsage:{readChannelRatios:async()=>({})}}),
-    ]};
+    const conversationRoutes=createConversationRoutes({projectRoot:root,conversations,contextManagement,execution,followUpQueue:queue,media,museMessages,
+      agentConversationStore:bindings,employeeRuntime:runtime,modelProviders:providers,submissionStore:submissions});
+    const queueRoutes=createFollowUpQueueRoutes({queue,media,museMessages});
+    const channelRoutes=createSystemRoutes({projectRoot:root,modelProviders:providers,modelDefaults:defaults,fushengUsage:{readChannelRatios:async()=>({})}});
+    const ex=externalRoutes({conversationRoutes,queueRoutes,channelRoutes,agentConversationStore:bindings,contextManagement,projectRoot:root,directory:{list:async()=>({projects:projects()})},conversations,media,modelProviders:providers,modelDefaults:defaults,
+      employeeRuntime:runtime,events:providers.modelEvents.events,followUpQueue:queue,execution,museMessages,
+      ownerOptions:{configured:'fixture-owner',request:async()=>Response.json({user:{id:'fixture-owner',email:'fixture@example.invalid',emailVerified:true}})}});
+    endpoints={...ex,routes:[ex.admin,conversationRoutes,queueRoutes,channelRoutes]};
   };
   const stop=async()=>{ await queue.close(); await submissions.close(); runtime.close(); ordinary.close();
     await registry.close(); await execution.close(); providers.close(); };
@@ -229,20 +231,20 @@ export async function modelWorkflow(t, serve = () => false, configureProviders, 
   t.after(async()=>{host.closeAllConnections();await new Promise(r=>host.close(r));await stop();for(const s of stores.values())s.close();});
   const origin='http://127.0.0.1:'+host.address().port;
   const access=externalAccess(root);
-  await access.grant(0,[...workers.map(w=>w.projectKey),'ordinary'],new Set(projects().map(p=>p.projectId)),false);
-  const {secret}=await access.issue(1);
+  const {secret}=await access.issue(0);
   const api = async (route, body, cookie) => {
     const response=await fetch(origin+route,{...(body?{method:'POST',body:JSON.stringify(body)}:{}),headers:{'Content-Type':'application/json',origin,...(cookie?{cookie}:{})}});
     return {status:response.status,cookie:response.headers.get('set-cookie')?.split(';')[0],body:await response.json()};
   };
   const call=async(name,args)=>{
     const r=await fetch(origin+'/mcp/muse',{method:'POST',headers:{accept:'application/json,text/event-stream','content-type':'application/json',authorization:'Bearer '+secret},
-      body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}})});
+      body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:toolCall(name,args)})});
     const json=await r.json(), content=json.result?.content?.[0]?.text||'{}';
     let data;try{data=JSON.parse(content);}catch{data={error:content};}
     return {isError:json.result?.isError||Boolean(json.error),...data};
   };
   return {root,origin,workers,ids,ordinaryId,controls,call,api,projects,clients,get registry(){return registry;},get providers(){return providers;},get queue(){return queue;},get runtime(){return runtime;},get execution(){return execution;},
+    get ordinary(){return ordinary;},get submissions(){return submissions;},
     replaceChannelList:async(remove,add)=>{
       const idx=shared.findIndex(entry=>entry.id===remove);
       shared.splice(idx,1,{...shared[idx],id:add,displayName:add});

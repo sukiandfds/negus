@@ -1,3 +1,4 @@
+import { actionSchema, toolCall } from './fixtures/mcp-call.mjs';
 import { createGroupRoutes } from '../server/group-chat/routes.mjs';
 import { statusPanelRoute } from '../server/status-panel/route.mjs';
 import { createConversationHistoryRoutes } from '../server/conversations/routes/conversation-history-routes.mjs';
@@ -85,18 +86,17 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  const login=await admin({action:'login',email:'a@example.org',code:'123456'});
  const cookie=login.headers.get('set-cookie').split(';')[0];
  assert.equal((await admin({action:'issue',revision:0},cookie,{origin:'https://example.org'})).status,403);
- assert.equal((await admin({action:'grant',revision:0,projects:['missing']},cookie)).status,403);
- assert.equal((await admin({action:'grant',revision:0,projects:['A'],level:'work'},cookie)).status,200);
- const issued=await (await admin({action:'issue',revision:1},cookie)).json();assert.ok(issued.link);
+ const issued=await (await admin({action:'issue',revision:0},cookie)).json();assert.ok(issued.link);
  const client=new Client({name:'isolated-sdk-client',version:'1'});
  await client.connect(new StreamableHTTPClientTransport(new URL(issued.link)));
- assert.ok((await client.listTools()).tools.some(t=>t.name==='project_get'));
+ assert.ok(actionSchema((await client.listTools()).tools, 'project_get'));
  await client.close();
  const rpc=async(method,params={},url=issued.link)=>{const r=await fetch(url,{method:'POST',headers:{accept:'application/json, text/event-stream','content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});return {status:r.status,body:await r.json()};};
  assert.equal((await rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'test',version:'1'}})).body.result.serverInfo.name,'negus-projects');
- const names=(await rpc('tools/list')).body.result.tools.map(t=>t.name);
- assert.ok(names.includes('approval_list'));assert.ok(!names.some(n=>/approve|issue|revoke|credential/.test(n)));
- const call=(name,args)=>rpc('tools/call',{name,arguments:args});
+ const tools=(await rpc('tools/list')).body.result.tools;
+ const names=tools.map(t=>t.name);
+ assert.ok(actionSchema(tools, 'approval_list'));assert.ok(!names.some(n=>/approve|issue|revoke|credential/.test(n)));
+ const call=(name,args)=>rpc('tools/call',toolCall(name, args));
  const data=r=>JSON.parse(r.body.result.content[0].text);
  assert.deepEqual(data(await call('project_list',{})).projects.map(p=>p.name),['A']);
  assert.ok((await call('conversation_list',{project:'B'})).body.result.isError);
@@ -116,7 +116,7 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  assert.ok((await call('room_model_set', { ...settings, project: 'B' })).body.result.isError);
  assert.equal(agent.model, 'before');
  assert.equal(names.filter(name => name === 'room_model_set').length, 1);
- assert.equal(names.includes('room_agent_model_set'), false);
+ assert.equal(Boolean(actionSchema(tools, 'room_agent_model_set')), false);
  assert.equal(data(await call('room_model_set', { ...settings, project: 'A' })).model, 'after');
  const groupWeb = await fetch(origin + '/api/group/snapshot?roomId=roomA').then(response => response.json());
  assert.equal(groupWeb.agents[0].model, 'after');
@@ -159,7 +159,7 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
   project_entry_get:[{entry:'FEAT-017'},v=>v.id==='FEAT-017'&&!!v.title],external_activity_list:[{},v=>v.events.length>0],
   room_list:[{},v=>Array.isArray(v.rooms)],file_read:[{file:'f1',offset:2,size:4},v=>Buffer.from(v.content,'base64').equals(payload.subarray(2,6))],
   version_get:[{},v=>v.buildId==='build']};
- for (const name of [...Object.keys(cases), 'project_list', 'message_submit', 'task_stop']) assert.ok(names.includes(name), name);
+ for (const name of [...Object.keys(cases), 'project_list', 'message_submit', 'task_stop']) assert.ok(actionSchema(tools, name), name);
  for (const [name,[args,check]] of Object.entries(cases)){const r=await call(name,{project:'A',...args});assert.ok(!r.body.result.isError && check(data(r)),name);}
  assert.ok((await call('usage_get',{project:'A'})).body.result.isError);
  await writeFile(localFile,Buffer.alloc(payload.length));assert.ok((await call('file_read',{project:'A',file:'f1'})).body.result.isError);
@@ -167,7 +167,7 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
  const upload={project:'A',thread:'threadA',submissionId:'ref-1',attachment:{name:'参考.png',mimeType:'image/png',base64:png.toString('base64')}};
  for(const wrong of [{project:'B',thread:'threadB'},{thread:'threadB'}]){
-   assert.match(data(await call('message_submit',{...upload,...wrong})).error,/未授权/);
+   assert.match(data(await call('message_submit',{...upload,...wrong})).error,/未授权|另一个项目|不匹配|不存在/);
  }
  await assert.rejects(readdir(uploadRoot),{code:'ENOENT'});
  const accepted=data(await call('message_submit',upload));
@@ -182,7 +182,7 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  assert.equal(actor.authorName,'00');
  assert.equal(data(await call('message_list',{project:'A',thread:'threadA'})).messages.find(x=>x.submissionId===accepted.submissionId).authorName,'00');
  assert.deepEqual(Buffer.from(data(await call('file_read',{project:'A',file:accepted.file})).content,'base64'),png);
- assert.match(data(await call('file_read',{project:'B',file:accepted.file})).error,/未授权/);
+ assert.match(data(await call('file_read',{project:'B',file:accepted.file})).error,/未授权|另一个项目|不匹配|不存在/);
  assert.ok(data(await call('external_activity_list',{project:'A'})).events.some(e=>e.actor==='00'&&e.callId===accepted.callId&&e.state==='accepted'));
  const full={name:'large.bin',mimeType:'application/octet-stream',base64:Buffer.alloc(maxUploadBytes,7).toString('base64')};
  assert.equal(data(await call('message_submit',{...upload,submissionId:'limit',attachment:full})).state,'accepted');
@@ -200,12 +200,9 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  assert.equal((await admin({...review,fingerprint:'wrong'},cookie)).status,403);
  assert.equal((await admin(review,cookie)).status,200);assert.equal((await admin({...review,decision:'approve'},cookie)).status,403);
  assert.equal(data(await call('approval_list',{project:'A',pendingOnly:false})).items.find(x=>x.id===pending.id).state,'rejected');
- assert.equal((await admin({action:'grant',projects:['A'],allProjects:true,revision:2},cookie)).status,200);
  projectIds.push('C');
  assert.deepEqual(data(await call('project_list',{})).projects.map(p=>p.name),['A','B','C']);
  assert.equal(data(await call('project_get',{project:'C'})).name,'C');
  assert.ok((await call('project_get',{project:'missing'})).body.result.isError);
- assert.equal((await admin({action:'grant',projects:['A'],allProjects:false,revision:3},cookie)).status,200);
- assert.ok((await call('project_get',{project:'C'})).body.result.isError);
- assert.equal((await admin({action:'revoke',revision:4},cookie)).status,200);assert.equal((await rpc('tools/list')).status,403);
+ assert.equal((await admin({action:'revoke',revision:1},cookie)).status,200);assert.equal((await rpc('tools/list')).status,403);
 });

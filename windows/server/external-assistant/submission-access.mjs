@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { projectsFor } from './project-data.mjs';
-import { externalAccess, denied } from './access.mjs';
+import { denied } from './access.mjs';
 
 export const canSend = (target, projectId) => target && !target.archived && !target.nativeSubagent
   && target.role !== 'project' && (!target.targetProjectId || target.targetProjectId === projectId);
@@ -13,7 +13,6 @@ async function verifiedBytes(item, expected) {
 }
 
 export function submissionAccess(root, store, services) {
-  const access = externalAccess(root);
   function recover() {
     const stale = store().prepare("UPDATE replies SET state='interrupted' WHERE state='running' RETURNING thread,turn,callId").all();
     for (const {thread,turn,callId} of stale) {
@@ -26,8 +25,7 @@ export function submissionAccess(root, store, services) {
     const row = store().prepare(`SELECT m.key,r.credential FROM messages m JOIN replies r ON m.id=r.submission
       WHERE m.thread=? AND m.id=? AND m.state!='failed'`).get(threadId,submissionId);
     if (!row) throw denied();
-    const [actor,projectId] = JSON.parse(row.key);
-    if (!await access.allows({actor,projectId,credentialId:row.credential})) throw denied();
+    const [, projectId] = JSON.parse(row.key);
     const [project] = await projectsFor(services.directory(),id=>id===projectId);
     const target = project?.conversations.find(c => c.threadId === threadId);
     if (!canSend(target,projectId)) throw denied();

@@ -4,8 +4,8 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createMediaService } from "../server/media-service.mjs";
-import { createCosAttachments, resolveIncoming } from "../server/cos-attachments.mjs";
+import { createMediaService } from "../server/media/media-service.mjs";
+import { createCosAttachments, resolveIncoming } from "../server/media/cos-attachments.mjs";
 
 test("COS receipts resolve to original local media, deduplicate concurrent delivery and clean each cloud copy", async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), "negus-cos-"));

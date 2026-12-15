@@ -6,7 +6,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { negusToolPrompt } from "../server/negus-tool-prompt.mjs";
 import { negusSystemPrompt } from "../server/negus-system-prompt.mjs";
-import { conversationPrompt } from "../server/conversation-prompt.mjs";
+import { conversationPrompt } from "../server/conversations/conversation-prompt.mjs";
 
 test("普通对话和员工角色均加载一份共用交互规则", () => {
   const ordinary = conversationPrompt();
@@ -22,9 +22,9 @@ test("普通对话和员工角色均加载一份共用交互规则", () => {
 });
 
 test("普通后台实际首次创建、首轮、恢复、后续轮次和分支请求各含一份共用规则", async t => {
-  const { createAppServerConversationStore } = await import("../server/app-server-conversation-store.mjs");
-  const { createBackgroundTaskService } = await import("../server/background-tasks/service.mjs");
-  const { createConversationRoutes } = await import("../server/routes/conversation-routes.mjs");
+  const { createAppServerConversationStore } = await import("../server/conversations/app-server-conversation-store.mjs");
+  const { createBackgroundTaskService } = await import("../server/tasks/background-service.mjs");
+  const { createConversationRoutes } = await import("../server/conversations/routes/conversation-routes.mjs");
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "negus-worker-prompt-"));
   await fs.writeFile(path.join(root, "USER_PROFILE.md"), "隔离画像标记");
   const requests = [];
@@ -111,8 +111,8 @@ test("普通后台实际首次创建、首轮、恢复、后续轮次和分支�
 });
 
 test("普通对话新建、发送和切换渠道都使用 negus助手岗位", async t => {
-  const { loadEmployeeDefinitions } = await import("../server/employee-definitions.mjs");
-  const { createAppServerConversationStore } = await import("../server/app-server-conversation-store.mjs");
+  const { loadEmployeeDefinitions } = await import("../server/employees/employee-definitions.mjs");
+  const { createAppServerConversationStore } = await import("../server/conversations/app-server-conversation-store.mjs");
   const role = (await loadEmployeeDefinitions()).find(employee => employee.id === "negus-assistant").instructions;
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "negus-default-role-"));
   const thread = { id: "ordinary", cwd: root }, calls = [];

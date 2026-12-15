@@ -6,9 +6,9 @@ import vm from 'node:vm';
 import { Writable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import test from 'node:test';
-import { resolveConversationFile } from '../server/conversation-file.mjs';
-import { createMediaService } from '../server/media-service.mjs';
-import { createConversationRoutes } from '../server/routes/conversation-routes.mjs';
+import { resolveConversationFile } from '../server/conversations/conversation-file.mjs';
+import { createMediaService } from '../server/media/media-service.mjs';
+import { createConversationRoutes } from '../server/conversations/routes/conversation-routes.mjs';
 
 test('remote file links: resolve references, reject unrelated files and serve safe text', async () => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'negus-link-')));

@@ -89,13 +89,13 @@ for (const scenario of ['scope','aba','rollback','rollback-failed']) test(scenar
   }
   const phase=scenario==='rollback'?'rolled-back':'rollback-failed', live=scenario==='rollback'?'live-A':'other-live';
   assert.equal(job.phase,phase,job.reason);assert.equal(job.actual.buildId,live);
-  const {extendEmployeeTasks}=await import('../../ui-feishu/server/employee-task-extension.mjs');
-  const {createFollowUpQueueService}=await import('../server/follow-up-queue-service.mjs');
+  const {extendEmployeeTasks}=await import('../server/tasks/employee-task-extension.mjs');
+  const {createFollowUpQueueService}=await import('../server/follow-up-queue/follow-up-queue-service.mjs');
   const histories=new Map(tasks.map(task=>[task.source.threadId,[]]));
   const execution={getStatus:()=>({active:false,phase:'completed'})};
   const queue=createFollowUpQueueService({stateFile:path.join(runtime,'queue.json'),execution,conversations:{sendMessage:async(id,text)=>histories.get(id).push({items:[{type:'userMessage',content:[{text}]}]})},media:{resolveMany:()=>[]},publishThreadEvent:()=>{}});
   const client={request:async(method,{threadId})=>{assert.equal(method,'thread/read');return {thread:{turns:histories.get(threadId)}}}};
-  const ext=await extendEmployeeTasks({close:async()=>{}},{stateRoot,releaseDirectory:path.join(runtime,'release-requests'),registry:{list:()=>[],require:id=>({id,name:id})},execution,queue,appServerClient:client,bindings:{bindRuntime:async()=>{},findByRuntimeSession:()=>null}});
+  const ext=await extendEmployeeTasks({close:async()=>{}},{projectRoot:root,projectIdentity:{ list: () => [] },stateRoot,releaseDirectory:path.join(runtime,'release-requests'),registry:{list:()=>[],require:id=>({id,name:id})},execution,queue,appServerClient:client,bindings:{bindRuntime:async()=>{},findByRuntimeSession:()=>null}});
   try {
     const end=Date.now()+3500;while(!ext.deliveries().every(d=>d.state==='delivered')) {assert.ok(Date.now()<end);await new Promise(r=>setTimeout(r,10));}
     for(const task of tasks) {

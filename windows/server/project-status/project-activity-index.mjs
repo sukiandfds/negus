@@ -108,6 +108,8 @@ export const createProjectActivityIndex = ({
   projectDirectory,
   conversations,
   roomDirectory,
+  readEmployeeSessions = async () => [],
+  readEmployeeSession,
   excludeThread = () => false,
   readGitCommits = readProjectGitCommits,
   defaultTimeZoneOffsetMinutes = -new Date().getTimezoneOffset(),
@@ -122,11 +124,6 @@ export const createProjectActivityIndex = ({
       ? projectDirectory.get(requestedId)
       : projectDirectory.list?.().find((entry) => requestedRoot && sameRoot(entry?.root, requestedRoot));
     if (!identity) throw statusError("Project does not exist.", 404);
-    if (identity.kind === "employee") {
-      const error = statusError("员工项目不纳入项目日历和审阅索引，请选择普通项目查询活动。", 409);
-      error.publicWorkError = true;
-      throw error;
-    }
     return identity;
   };
 
@@ -149,34 +146,39 @@ export const createProjectActivityIndex = ({
       if (!activities.has(normalized.id)) activities.set(normalized.id, normalized);
     };
 
-    const [activeSessions, archivedSessions] = await Promise.all([
+    const employee = identity.kind === "employee";
+    const [activeSessions, archivedSessions] = employee ? [await readEmployeeSessions(identity), []] : await Promise.all([
       conversations.listSessions("all", false),
       conversations.listSessions("all", true),
     ]);
+    const ownsSession = session => employee
+      ? session.projectId === identity.projectId && (!session.targetProjectId || session.targetProjectId === identity.projectId)
+      : sameRoot(session?.cwd, root) && !excludeThread(clean(session?.threadId, 200));
     const activeThreadIds = new Set(activeSessions
-      .filter((session) => sameRoot(session?.cwd, root) && !excludeThread(clean(session?.threadId, 200)))
+      .filter(session => !session.archived && ownsSession(session))
       .map((session) => clean(session?.threadId, 200))
       .filter(Boolean));
-    const archivedThreadIds = new Set(archivedSessions
-      .filter((session) => sameRoot(session?.cwd, root) && !excludeThread(clean(session?.threadId, 200)))
+    const archivedThreadIds = new Set([...archivedSessions,...activeSessions.filter(session=>session.archived)]
+      .filter(ownsSession)
       .map((session) => clean(session?.threadId, 200))
       .filter((threadId) => threadId && !activeThreadIds.has(threadId)));
     const sessions = new Map();
     for (const [archived, list] of [[false, activeSessions], [true, archivedSessions]]) {
       for (const session of list) {
         const threadId = clean(session?.threadId, 200);
-        if (!threadId || !sameRoot(session?.cwd, root) || excludeThread(threadId)) continue;
+        if (!threadId || !ownsSession(session)) continue;
         const updatedAt = timestamp(session?.updatedAt);
         if (Number.isFinite(updatedAt) && updatedAt < startMs) continue;
         const existing = sessions.get(threadId);
         if (existing && !existing.archived && archived) continue;
-        sessions.set(threadId, { ...session, archived });
+        sessions.set(threadId, { ...session, archived:archived || session.archived === true });
       }
     }
 
     for (const [threadId, summary] of sessions) {
       try {
-        const session = await conversations.findSession(threadId, "all");
+        const session = employee && readEmployeeSession
+          ? await readEmployeeSession(identity,summary) : await conversations.findSession(threadId, "all",{readOnly:true});
         const conversationMessages = [];
         for (const message of session?.messages || []) {
           const text = messageText(message);
@@ -257,7 +259,7 @@ export const createProjectActivityIndex = ({
     }
 
     try {
-      for (const commit of await readGitCommits({ root, start, end })) {
+      for (const commit of employee ? [] : await readGitCommits({ root, start, end })) {
         add({
           id: `git:${commit.hash}`,
           kind: "git_commit",

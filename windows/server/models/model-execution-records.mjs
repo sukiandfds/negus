@@ -1,4 +1,4 @@
-import { catalogDefaultEffort } from './model-catalog.mjs';
+import { textFromItem } from '../conversations/content-blocks.mjs';
 import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -34,6 +34,24 @@ export function messageAttachments(attachments) {
     /^\/api\/media\/[\w.-]+(?:\?w=\d+&h=\d+)?$/u.test(url))
     .map(({ id, name, mimeType, url, width, height }) => ({ id, name, mimeType, url,
       ...(Number.isSafeInteger(width) && Number.isSafeInteger(height) ? { width, height } : {}) }));
+}
+
+const actions = new Set([
+  'commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall',
+  'webSearch', 'imageGeneration', 'imageView', 'function_call', 'custom_tool_call', 'web_search_call', 'image_generation_call',
+]);
+
+export function isModelOutput(item) {
+  if (actions.has(item?.type)) return true;
+  if (item?.type === 'agent_message') return typeof item.message === 'string' && Boolean(item.message.trim());
+  return (item?.type === 'agentMessage' || (item?.type === 'message' && item.role === 'assistant'))
+    && Boolean(textFromItem(item).trim());
+}
+
+export function hasModelOutput(method, params) {
+  if (method === 'item/agentMessage/delta') return Boolean(params.delta?.trim());
+  if (method === 'item/started' || method === 'item/completed') return isModelOutput(params.item);
+  return method === 'turn/completed' && params.turn?.items?.some(isModelOutput);
 }
 
 export function createModelExecutionRecords(file) {
@@ -88,30 +106,42 @@ export function createModelExecutionRecords(file) {
     return row;
   };
   const active = input => { if (input.submissionId || input.taskId) upsert({ ...normalize(input), state: 'running' }); };
-  const withEffort = settings => {
-    if (!settings?.model || settings.reasoningEffort) return settings;
-    const effort = catalogDefaultEffort(settings.model);
-    return effort ? { ...settings, reasoningEffort: effort } : settings;
-  };
   const rememberSuccess = (threadId, settings, seed = false) => store()
-    .prepare(`INSERT ${seed ? 'OR IGNORE' : 'OR REPLACE'} INTO successful VALUES(?,?)`).run(threadId,JSON.stringify(withEffort(settings)));
+    .prepare(`INSERT ${seed ? 'OR IGNORE' : 'OR REPLACE'} INTO successful VALUES(?,?)`).run(threadId,JSON.stringify(settings));
   const lastSuccess = threadId => {
     const row = hasStore() && store().prepare('SELECT data FROM successful WHERE thread=?').get(threadId);
-    return row ? withEffort(JSON.parse(row.data)) : null;
+    return row ? JSON.parse(row.data) : null;
   };
-  const terminal = (threadId, turnId, error, { failed = false, completed = false } = {}) => {
+  const recordedTurns = new Map();
+  const recordOutput = (threadId, turnId) => {
+    if (!threadId || !turnId || !hasStore() || recordedTurns.get(threadId) === turnId) return;
+    const attempt = store().prepare(
+      "SELECT data FROM attempts WHERE thread=? AND turn=? AND state='running' ORDER BY rowid LIMIT 1"
+    ).get(threadId, turnId);
+    const row = attempt && JSON.parse(attempt.data);
+    if (!row?.model) return;
+    const { model, modelProviderId, reasoningEffort = '', providerName } = row;
+    rememberSuccess(threadId, { model, modelProviderId, reasoningEffort, providerName });
+    recordedTurns.set(threadId, turnId);
+  };
+  const terminal = (threadId, turnId, error, { failed = false } = {}) => {
     if (!threadId || !turnId || !hasStore()) return false;
+    if (recordedTurns.get(threadId) === turnId) recordedTurns.delete(threadId);
     const data = store();
     const rows = data.prepare("SELECT data FROM attempts WHERE thread=? AND turn=? AND state='running'").all(threadId, turnId);
     if (failed) for (const row of rows) fail(JSON.parse(row.data), error);
     else if (rows.length) {
-      const row = JSON.parse(rows[0].data);
-      if (completed && row.model) rememberSuccess(threadId, {model:row.model,modelProviderId:row.modelProviderId,reasoningEffort:row.reasoningEffort || ''});
       data.prepare("DELETE FROM attempts WHERE thread=? AND turn=? AND state='running'").run(threadId, turnId);
     }
     return rows.length > 0;
   };
   const list = thread => hasStore() ? store().prepare('SELECT data FROM attempts WHERE thread=? ORDER BY rowid').all(thread).map(row => JSON.parse(row.data)) : [];
+  const submission = (threadId, submissionId) => {
+    const row = submissionId && hasStore() && store().prepare("SELECT data FROM attempts WHERE thread=? AND submission=? AND task=''")
+      .get(threadId, submissionId);
+    return row ? JSON.parse(row.data) : null;
+  };
+  const failedSubmission = (threadId, submissionId) => submission(threadId, submissionId)?.state === "failed";
   const task = id => {
     if (!hasStore()) return null;
     const row = store().prepare("SELECT data FROM attempts WHERE task=? AND state='failed' ORDER BY rowid DESC LIMIT 1").get(id);
@@ -134,7 +164,7 @@ export function createModelExecutionRecords(file) {
       else if (turn.status === 'failed' || turn.error && turn.status !== 'interrupted') fail({ ...input, turnId }, turn.error);
     }, close: () => unsubscribe?.() };
   };
-  return { disabled, fail, active, terminal, list, task, revision, observe, rememberSuccess, lastSuccess,
+  return { disabled, fail, active, terminal, list, submission, failedSubmission, task, revision, observe, recordOutput, rememberSuccess, lastSuccess,
     close: () => { if (db) { db.close(); db = null; } } };
 }
 

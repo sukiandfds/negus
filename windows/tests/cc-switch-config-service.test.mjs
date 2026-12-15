@@ -6,11 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { operateSharedDatabase } from '../server/shared-config-database.mjs';
-import { createCcSwitchConfigService } from '../server/cc-switch-config-service.mjs';
-import { createModelProviderService } from '../server/model-provider-service.mjs';
-import { createFushengUsageService } from '../server/fusheng-usage-service.mjs';
-import { createSystemRoutes } from '../server/routes/system-routes.mjs';
+import { operateSharedDatabase } from '../server/models/shared-config-database.mjs';
+import { createCcSwitchConfigService } from '../server/models/cc-switch-config-service.mjs';
+import { createModelProviderService } from '../server/models/model-provider-service.mjs';
+import { createFushengUsageService } from '../server/usage-monitor/fusheng-usage-service.mjs';
+import { createSystemRoutes } from '../server/http/system-routes.mjs';
 
 test('shared database round trip preserves metadata and selection; backs up; never returns keys', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-cc-switch-'));
@@ -251,7 +251,7 @@ test("provider IDs reject path traversal, TOML injection and truncation collisio
 });
 
 test('model test requires a completed streaming reply and reports upstream 503', async () => {
-  const { createProviderProbe } = await import('../server/provider-probe.mjs');
+  const { createProviderProbe } = await import('../server/models/provider-probe.mjs');
   const draft = { action: 'test', model: 'chosen' };
   const run = response => createProviderProbe({
     resolveDraft: async () => ({ baseUrl: 'https://supplier.test/v1', key: 'fixture' }),
@@ -276,7 +276,7 @@ test('draft discovery and model test save a usable shared Codex configuration wi
   const original = await service.save({ name: 'Original', baseUrl: 'https://supplier.test/v1', apiKey: 'old-secret', model: 'gpt-original' });
   const activeDb = new DatabaseSync(database); activeDb.exec('UPDATE providers SET is_current=1'); activeDb.close();
   const before = await fs.readFile(database);
-  const { createProviderProbe } = await import('../server/provider-probe.mjs');
+  const { createProviderProbe } = await import('../server/models/provider-probe.mjs');
   const calls = [];
   let failed = false, incomplete = false;
   const probe = createProviderProbe({ resolveDraft: service.resolveDraft, fetchImpl: async (url, options) => {
@@ -330,7 +330,7 @@ test('optional fields, inherited copy key and explicit clearing round trip witho
 });
 test('shared defaults survive a second client and empty selection resets them', async t => {
  const { database } = await fixture(t);
- const {createModelDefaultsStore}=await import('../server/model-defaults-store.mjs');
+ const {createModelDefaultsStore}=await import('../server/models/model-defaults-store.mjs');
  const file=path.join(path.dirname(database),'defaults.json'), a=createModelDefaultsStore(file), b=createModelDefaultsStore(file);
  await a.save({providerId:'current',model:'gpt-test',effort:''});
  assert.equal((await b.read()).model,'gpt-test');

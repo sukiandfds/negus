@@ -1,6 +1,6 @@
+import { isReasoningEffort } from "../../models/reasoning-efforts.mjs";
 import { creatorFor } from '../../external-assistant/messages.mjs';
 import { createConversationCommands } from './conversation-commands.mjs';
-import { randomUUID } from 'node:crypto';
 import { resolveConversationFile } from "../conversation-file.mjs";
 import { paginationFrom, readJson, sendJson } from "../../http/request-utils.mjs";
 
@@ -12,10 +12,9 @@ export async function searchConversations({ conversations, museMessages }, term,
 
 export const createConversationHistoryRoutes = options => {
   const { museMessages, conversations, execution, followUpQueue, contextManagement, media, agentConversationStore,
-    employeeRuntime, roomDirectory, agentTasks, modelProviders, authorizeAgentThread, isEmployeeDirectBinding,
+    employeeRuntime, roomDirectory, agentTasks, modelProviders, submissionStore, authorizeAgentThread, isEmployeeDirectBinding,
     sessionSource, readAgentSession, readOrdinarySession, publicUserInputRequest } = options;
   const commands = createConversationCommands(options);
-  const detailReads = new Map();
   return async (request, response, url) => {
   if (url.pathname === "/api/session/file" && request.method === "GET") {
     const threadId = url.searchParams.get("threadId") || "";
@@ -77,11 +76,15 @@ export const createConversationHistoryRoutes = options => {
   }
   if (url.pathname === "/api/session" && request.method === "POST") {
     const body = await readJson(request);
+    if (body.reasoningEffort !== undefined && !isReasoningEffort(body.reasoningEffort)) {
+      sendJson(response, { error: "无效的思考等级" }, 400);
+      return true;
+    }
     const session = await conversations.createSession(
       String(body.model || "").trim(),
       String(body.projectRoot || "").trim(),
       String(body.modelProviderId || "").trim(),
-      { ...creatorFor(request.externalActor), persistEmptyThread: true },
+      { ...creatorFor(request.externalActor), directoryProjectId: String(body.projectId || "").trim(), persistEmptyThread: true, reasoningEffort: body.reasoningEffort },
     );
     options.publishThreadEvent(session.threadId, { type: "sessions_changed", threadId: session.threadId });
     sendJson(response, session, 201);
@@ -96,19 +99,6 @@ export const createConversationHistoryRoutes = options => {
     if (url.searchParams.get("beforeMessageId")) pagination.beforeMessageId = url.searchParams.get("beforeMessageId");
     const binding = await authorizeAgentThread({ threadId, conversationId, allowGroup: true });
     const view = url.searchParams.get("view") === "1";
-    const continuation = url.searchParams.get('details');
-    if (view && continuation) {
-      const read = detailReads.get(continuation);
-      if (!read || read.threadId !== threadId || read.conversationId !== conversationId) {
-        throw Object.assign(new Error("详情读取已过期，请刷新对话"), { statusCode: 409 });
-      }
-      const result = await (read.settled ? read.result() : read.promise);
-      detailReads.delete(continuation);
-      sendJson(response, result);
-      return true;
-    }
-    let timer;
-    const budget = view ? new Promise(resolve => { timer = setTimeout(() => resolve(false), 120); }) : null;
     const requestedRevision = view ? url.searchParams.get("sourceRevision") : null;
     const revisionSource = sessionSource(binding);
     const actor = view ? Promise.resolve(agentTasks?.actorRevisionFor?.(threadId)) : null;
@@ -140,6 +130,12 @@ export const createConversationHistoryRoutes = options => {
       if (museMessages && !museMessages.read) session=museMessages.decorate(threadId,session);
       if (view) bodyRevision = session.sourceRevision
         ? combineRevision(session.sourceRevision, await actor) : await initialRevision;
+      const settings = new Map(submissionStore?.deliveryForThread?.(threadId)
+        .filter(entry => entry.delivery.modelSettings).map(entry => [entry.result?.body?.submissionId || entry.submissionId, entry.delivery.modelSettings]));
+      if (settings.size && Array.isArray(session.messages)) session = { ...session, messages: session.messages.map(message => {
+        const choice = message.deliveryState === "failed" && settings.get(message.submissionId);
+        return choice ? { ...message, sendModelSettings: choice } : message;
+      }) };
       return session;
     };
     if (view) {
@@ -147,41 +143,33 @@ export const createConversationHistoryRoutes = options => {
       const capture = (key, read) => Promise.resolve().then(read).then(value => { ready[key] = value; }, error => {
         errors[key] = { message: error.message, statusCode: error.statusCode || 500 };
       });
-      const complete = Promise.all([
+      await Promise.all([
         capture('session', readBody),
         capture('context', () => contextManagement.load(threadId)),
         capture('goal', async () => (await revisionSource.getGoal(threadId)).goal),
         capture('input', async () => publicUserInputRequest(await revisionSource.getPendingUserInput(threadId))),
         initialRevision,
       ]);
-      const snapshot = (refreshBody = false, verified = false) => {
-        if (errors.session) throw Object.assign(new Error(errors.session.message), { statusCode: errors.session.statusCode });
-        const fields = { ...ready };
-        if (refreshBody) { if (!fields.session) delete fields.session; delete fields.context; }
-        // A locally validated body can ship while the independent version lookup is slow.
-        if (!verified && (currentRevision === undefined || (bodyRevision !== undefined && currentRevision !== bodyRevision))) delete fields.context;
-        return { ...fields, status: execution.getStatus(threadId), queue: followUpQueue.list(threadId),
-          sourceRevision: currentRevision === null ? null : bodyRevision ?? null, historyFormatVersion: 5,
-          ...(refreshBody ? { refreshBody: true } : {}),
-          ...(Object.keys(errors).length ? { detailErrors: { ...errors } } : {}) };
-      };
-      const result = async () => {
-        const finalRevision = await readRevision();
-        const changed = currentRevision !== finalRevision || (finalRevision !== null && bodyRevision !== finalRevision);
-        return { ...snapshot(changed, true), sourceRevision: changed ? bodyRevision ?? null : finalRevision };
-      };
-      const full = complete.then(result);
-      void full.catch(() => {});
-      let finished;
-      try { finished = await Promise.race([full, budget]); } finally { clearTimeout(timer); }
-      if (finished !== false) { sendJson(response, finished); return true; }
-      const token = randomUUID();
-      const read = { threadId, conversationId, promise: full, result, settled: false };
-      detailReads.set(token, read);
-      void full.then(() => { read.settled = true; }, () => { read.settled = true; });
-      const expiry = setTimeout(() => detailReads.delete(token), 60000);
-      expiry.unref?.();
-      sendJson(response, { ...snapshot(), details: token });
+      if (errors.session) throw Object.assign(new Error(errors.session.message), { statusCode: errors.session.statusCode });
+      const finalRevision = await readRevision();
+      const changed = currentRevision !== finalRevision || (finalRevision !== null && bodyRevision !== finalRevision);
+      if (changed) delete ready.context;
+      if (!ready.context && ready.session) {
+        const last = modelProviders?.executionRecords?.lastSuccess?.(threadId);
+        if (last) ready.context = { ...contextManagement.getStatus(threadId), lastSuccessfulSettings: last };
+      }
+      const queue = followUpQueue.list(threadId);
+      const deliveryMessages = (submissionStore?.deliveryForThread?.(threadId) || [])
+        .filter(entry => entry.state !== "accepted" && !entry.submissionId.startsWith("muse-")
+          && !queue.some(item => item.submissionId === entry.submissionId))
+        .map(entry => ({ id:entry.messageId, submissionId:entry.submissionId, createdAt:entry.createdAt,
+          text:entry.delivery.text, attachments:entry.delivery.attachments, modelSettings:entry.delivery.modelSettings,
+          state:entry.state, error:entry.error }));
+      sendJson(response, { ...ready, status: execution.getStatus(threadId), queue,
+        ...(deliveryMessages.length && { deliveryMessages }),
+        sourceRevision: changed ? bodyRevision ?? null : finalRevision, historyFormatVersion: 5,
+        ...(changed && { refreshBody: true }),
+        ...(Object.keys(errors).length && { detailErrors: errors }) });
       return true;
     }
     const session = await readBody();

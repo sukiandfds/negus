@@ -16,11 +16,12 @@ const fixture = async (t, { execution = null, onTurnCompleted = null, taskServic
     stateFile: path.join(root, "employee-projects.json"),
     workspaceRoot: "D:\\project",
   });
-  let listener = () => {};
+  const listeners = new Set();
+  const listener = message => { for (const handle of listeners) handle(message); };
   let healthListener = () => {};
   const calls = [];
   const client = {
-    subscribe(handler) { listener = handler; return () => {}; },
+    subscribe(handler) { listeners.add(handler); return () => listeners.delete(handler); },
     subscribeHealth(handler) { healthListener = handler; return () => {}; },
     close() {},
     async request(method, params) {
@@ -112,6 +113,28 @@ test("employee cached-view history reads the existing binding without resuming o
   assert.deepEqual(calls, []);
 });
 
+test("sending to an archived employee restores once without reading the page body", async (t) => {
+  const { runtime, registry, client, calls } = await fixture(t, {
+    readHistory: async () => { throw Error("send must not read archive preview"); },
+  });
+  await registry.bindMainThread("developer", "employee-thread");
+  await registry.setConversationArchived("developer", true);
+  const request = client.request.bind(client);
+  client.request = async (method, params) => {
+    const result = await request(method, params);
+    if (method === "thread/read") return { thread: { id: params.threadId, status: { type: "idle" } } };
+    return result;
+  };
+  const result = await runtime.sendMessage({ employeeId: "developer", text: "继续原对话", requestId: "archive-send" });
+  assert.equal(result.turnId, "employee-turn");
+  assert.equal(registry.get("developer").conversationArchived, false);
+  assert.equal(calls.filter(call => call.method === "thread/resume").length, 1);
+  assert.equal(calls.filter(call => call.method === "thread/unarchive").length, 1);
+  assert.deepEqual(calls.slice(-3).map(({ method }) => method), ["thread/resume", "thread/read", "turn/start"]);
+  assert.equal(calls.at(-2).params.includeTurns, false);
+  assert.equal(calls.at(-1).params.clientUserMessageId, "archive-send");
+});
+
 test("employee registry keeps identity state private from API-shaped values", async (t) => {
   const { registry } = await fixture(t);
   const employee = registry.get("developer");
@@ -126,8 +149,7 @@ test("employee registry keeps identity state private from API-shaped values", as
 
 test("employee runtime binds one main thread with main-agent host access", async (t) => {
   const { registry, runtime, events, calls, listener } = await fixture(t);
-  const opened = await runtime.open("developer");
-  assert.equal(opened.employee.modificationConfirmed, true);
+  await runtime.open("developer");
   assert.equal(calls.find((call) => call.method === "thread/start").params.sandbox, "danger-full-access");
   assert.equal(calls.find((call) => call.method === "thread/start").params.approvalPolicy, "never");
   await runtime.sendMessage({ employeeId: "developer", text: "先讨论方案", requestId: "request-1" });
@@ -139,14 +161,8 @@ test("employee runtime binds one main thread with main-agent host access", async
   assert.ok(role.includes(registry.require("developer").instructions), "each turn carries the current employee's actual role");
   assert.ok(role.includes(path.resolve("employees/developer/system-prompt.md")));
   assert.equal(turnStart.params.additionalContext["negus.model"].kind, "application");
-  assert.equal((events.find((event) => event.type === "employee_status")?.modificationConfirmed), true);
+  assert.equal(events.some((event) => event.type === "employee_status"), true);
   listener({ method: "turn/completed", params: { threadId: "employee-thread", turn: { status: "completed" } } });
-  await runtime.confirmModification("developer");
-  assert.equal(calls.at(-1).method, "thread/resume");
-  assert.equal(calls.at(-1).params.sandbox, "danger-full-access");
-  assert.equal(calls.at(-1).params.approvalPolicy, "never");
-  assert.equal(registry.get("developer").modificationConfirmed, true);
-  assert.equal((await runtime.getStatus("developer")).modificationConfirmed, true);
 });
 
 test("employee runtime mirrors status and message progress to the shared conversation UI", async (t) => {
@@ -758,8 +774,8 @@ test('product leader starts with task tools and sends first message without resu
   assert.equal(f.calls.filter(c => c.method === 'thread/resume').length, 0);
   const start = f.calls.find(c => c.method === 'thread/start');
   assert.ok(start.params.config['mcp_servers.negus']);
-  assert.match(start.params.developerInstructions, /dispatch\/SKILL\.md/);
-  assert.match(f.calls.find(c => c.method === 'turn/start').params.developerInstructions, /dispatch\/SKILL\.md/);
+  assert.match(start.params.developerInstructions, /dispatch\/SKILL\.md|MCP 工具名 `source_task`/);
+  assert.match(f.calls.find(c => c.method === 'turn/start').params.developerInstructions, /dispatch\/SKILL\.md|MCP 工具名 `source_task`/);
 });
 
 for (const state of ['idle', 'active', 'unknown']) test(`existing product leader tool reload does not gate on ${state} state`, async t => {

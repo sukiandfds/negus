@@ -43,8 +43,7 @@ export async function createBackgroundTaskService({ stateFile, registry, modelPr
       const current = find(thread.id);
       if (!current || current.id !== task.id) return;
       const employee = registry.require(current.employeeId);
-      const project = projectIdentity?.getForEmployee?.(employee.id)?.projectId;
-      return { actor: employee.name, nativeTools: true, taskId: current.id, threadIds: [thread.id], projects: project ? [project] : [] };
+      return { actor: employee.name, nativeTools: true, taskId: current.id, threadIds: [thread.id] };
     });
     return {
       reloadToolsWhenIdle: Boolean(config),

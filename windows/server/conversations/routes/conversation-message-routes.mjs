@@ -1,16 +1,18 @@
+import { readSubmissionModelSettings } from "../submission-model-settings.mjs";
 import { assertSameRequest } from "../../http/request-fingerprint.mjs";
 import { submissionIdFor, deliverInput } from "../conversation-input.mjs";
 import { optimisticMessageId } from "../message-identity.mjs";
-import { lookupSubmission } from "../submission-recovery.mjs";
+import { recoverSubmission } from "../submission-recovery.mjs";
 import { resolveIncoming } from "../../media/cos-attachments.mjs";
+import { latencyNow } from "../../ops-latency/clock.mjs";
 import { randomUUID } from "node:crypto";
 import { readJson, sendJson } from "../../http/request-utils.mjs";
 
 export const createConversationMessageRoutes = (context) => {
-  const { museMessages, conversations, execution, followUpQueue, media, submissionStore,
+  const { museMessages, conversations, execution, followUpQueue, media, submissionStore, latency,
     employeeRuntime, agentTasks, authorizeAgentThread, isEmployeeDirectBinding, sessionSource, publicAttachment } = context;
   const inFlightSubmissions = new Map();
-  const recover = (id, binding) => submissionStore.recover(id, entry => lookupSubmission(entry, binding, context));
+  const recover = (id, binding) => recoverSubmission(submissionStore, id, binding, context);
 
   const resolveStoredSubmission = (entry) => {
     if (entry.state === "accepted" && entry.result) return entry.result;
@@ -20,6 +22,7 @@ export const createConversationMessageRoutes = (context) => {
 
   return async (request, response, url) => {
   if (url.pathname === "/api/session/message" && request.method === "POST") {
+    const receivedAt = latency ? latencyNow() : undefined;
     const body = await readJson(request);
     const threadId = String(body.threadId || "").trim();
     const text = String(body.text || "").trim();
@@ -35,6 +38,11 @@ export const createConversationMessageRoutes = (context) => {
     const conversationId = String(body.conversationId || "").trim();
     const binding = await authorizeAgentThread({ threadId, conversationId });
     const employeeDirect = isEmployeeDirectBinding(binding);
+    const modelSettings = readSubmissionModelSettings(body.modelSettings);
+    if (modelSettings?.initialOnly && (!employeeDirect || modelSettings.continueCurrent)) {
+      throw Object.assign(Error("首次员工模型设置与当前对话不匹配"), { statusCode: 400 });
+    }
+    const modelPolicy = { allowProviderSwitch: binding?.conversationKind !== "task", requireContinue: true };
     const submissionId = submissionIdFor(body.submissionId, threadId, request.externalActor, museMessages) || randomUUID();
     const messageId = optimisticMessageId(submissionId);
     const createdAt = new Date().toISOString();
@@ -43,6 +51,7 @@ export const createConversationMessageRoutes = (context) => {
       conversationId,
       text,
       attachmentIds: Array.isArray(body.attachmentIds) ? body.attachmentIds : [],
+      ...(modelSettings && { modelSettings }),
     });
     const replay = ({body, statusCode}) => {
       request.featureReplayed = true;
@@ -67,25 +76,39 @@ export const createConversationMessageRoutes = (context) => {
       if (queued) result.body.itemId = queued.id;
       return replay(result);
     }
+    if (retryUnaccepted && entry?.state === "failed") {
+      const turnId = execution.acceptedTurn?.(threadId, submissionId)
+        || context.modelProviders?.executionRecords?.submission?.(threadId, submissionId)?.turnId;
+      if (turnId) return replay({body:{threadId,submissionId,turnId,status:"accepted"},statusCode:202});
+    }
     const previous = !entry && museMessages?.submission?.(threadId, submissionId);
     if (previous?.received === "accepted") {
       return replay({body:{threadId,submissionId,turnId:previous.turnId,status:"accepted"},statusCode:202});
     }
+    const trace = latency?.begin({ thread:threadId, submission:submissionId, employee:binding?.agentId,
+      conversation:binding?.conversationId, browser:request.externalActor ? null : body.latency, at:receivedAt });
     const run = async () => {
       const status = execution.getStatus(threadId);
       const publicFiles = attachments.map(publicAttachment);
       if (followUpQueue?.isCompacting?.(threadId)) {
         const item = await followUpQueue.enqueue({threadId, submissionId, text, fingerprint, explicit:true,
-          attachmentIds:attachments.map(file => file.id), attachments:publicFiles, stableDispatchId:submissionId});
+          attachmentIds:attachments.map(file => file.id), attachments:publicFiles, stableDispatchId:submissionId, modelSettings, modelPolicy});
         return {statusCode:202,body:{threadId,submissionId,itemId:item?.id,status:"pending"}};
       }
-      return deliverInput(context, status, {threadId,submissionId,text,attachments,publicFiles,createdAt,
+      latency?.stage(trace, 'dequeued');
+      return deliverInput(context, status, {threadId,submissionId,text,attachments,publicFiles,createdAt,modelSettings,modelPolicy,
         employee:employeeDirect ? {id:binding.agentId,runtime:employeeRuntime} : null});
     };
-    submissionStore?.begin({ submissionId, threadId, fingerprint, messageId, createdAt }, { retryUnaccepted });
+    const delivery = { text, attachments: attachments.map(publicAttachment), modelSettings };
+    submissionStore?.begin({ submissionId, threadId, fingerprint, messageId, createdAt, delivery }, { retryUnaccepted });
+    latency?.stage(trace, "queued");
+    const dispatch = async () => {
+      if (modelSettings) await submissionStore?.flush?.();
+      return run();
+    };
     const submit = followUpQueue?.withThreadLock
-      ? followUpQueue.withThreadLock(threadId, run)
-      : run();
+      ? followUpQueue.withThreadLock(threadId, dispatch)
+      : dispatch();
     inFlightSubmissions.set(submissionId, { fingerprint, promise: submit });
     let responsePayload;
     try {
@@ -93,8 +116,14 @@ export const createConversationMessageRoutes = (context) => {
       if (responsePayload.body.status !== 'pending') submissionStore?.complete(submissionId, responsePayload);
       if (submissionStore) await (submissionStore.save || submissionStore.flush)?.();
     } catch (error) {
-      submissionStore?.fail(submissionId, error);
-      throw error;
+      if (!error.uncertainSteer || !submissionStore) {
+        latency?.stage(trace, "submit_failed", { status:"failed" });
+        submissionStore?.fail(submissionId, error);
+        throw error;
+      }
+      submissionStore.deferSteer(submissionId,error.uncertainSteer.turnId);
+      await (submissionStore.save || submissionStore.flush)?.();
+      responsePayload = { statusCode:202,body:{ threadId,submissionId,status:"pending" } };
     } finally {
       inFlightSubmissions.delete(submissionId);
     }
@@ -119,6 +148,7 @@ export const createConversationMessageRoutes = (context) => {
       result.state = queued.state;
       result.error = queued.error;
       result.itemId = queued.id;
+      if (queued.modelSettings) result.modelSettings = queued.modelSettings;
     } else {
       let entry = submissionStore?.get(submissionId, { includeDispatch: true });
       if (entry?.threadId === threadId && entry.state === "pending") {
@@ -127,11 +157,11 @@ export const createConversationMessageRoutes = (context) => {
       }
       if (entry && (entry.threadId === threadId || entry.result?.body?.threadId === threadId)) {
         Object.assign(result, resolveStoredSubmission(entry).body, { status:entry.state });
+        if (entry.delivery?.modelSettings) result.modelSettings = entry.delivery.modelSettings;
       }
     }
     const receipt = museMessages?.submission(threadId, submissionId);
-    const record = context.modelProviders?.executionRecords?.list(threadId)
-      .find(row => !row.taskId && row.submissionId === submissionId);
+    const record = context.modelProviders?.executionRecords?.submission?.(threadId, submissionId);
     const current = execution.getStatus(threadId);
     result.turnId ||= record?.turnId || receipt?.turnId;
     result.active = !!(current.active && result.turnId && current.turnId === result.turnId);

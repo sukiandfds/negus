@@ -9,7 +9,6 @@ import os from "node:os";
 import { requestThreadGoal } from "../goals/thread-goal-objective.mjs";
 import { createAppServerClient } from "../execution/app-server-client.mjs";
 import { conversationPrompt, modelContext } from "./conversation-prompt.mjs";
-import { readJsonFile } from "../persistence/json-file.mjs";
 import { createNativeHistory } from "./native-history.mjs";
 import { monitorNativeRuns } from "./native-run-monitor.mjs";
 import { createNativeResume, isSameProjectRoot, threadNotLoaded, unloadIdleThread } from "./native-resume.mjs";
@@ -20,7 +19,7 @@ export const createAppServerConversationStore = ({
   projectRoot, projectRoots = [projectRoot], registerMedia, onProtocolMessage, onSubmitted, onFailed, onHealthState,
   goalAttachmentRoot = path.join(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "attachments"),
   autoTitleStateFile = "", onTopicChanged, topicRecords, publicThreadIdForNative = id => id,
-  historyFallback,
+  historyFallback, latency,
   nativeSubagents,
   ordinaryRole = "",
   threadRuntimeOptions = async () => null,
@@ -72,11 +71,6 @@ export const createAppServerConversationStore = ({
     };
   };
 
-  const fullAccess = async id => {
-    const permissions = await readJsonFile(path.join(projectRoot, "runtime", "thread-permissions.json"), {});
-    return !permissions[id] || permissions[id] === "full-access";
-  };
-
   const createSession = async (model = "", requestedProjectRoot = "", options = {}) => {
     const cwd = requestedProjectRoot ? path.resolve(requestedProjectRoot) : projectRoot;
     if (!options.managed && !isAllowedProjectRoot(cwd)) throw new Error("This project folder is not registered in Negus.");
@@ -88,7 +82,6 @@ export const createAppServerConversationStore = ({
     }, { role: options.managed ? "" : ordinaryRole });
     if (model) params.model = model;
     if (options.handoffFrom) {
-      if (!await fullAccess(options.handoffFrom)) delete params.sandbox;
       if (options.reasoningEffort) params.config = { ...params.config, model_reasoning_effort: options.reasoningEffort };
       params.persistExtendedHistory = true;
     }
@@ -145,7 +138,7 @@ export const createAppServerConversationStore = ({
     let runtimeOptions = await threadRuntimeOptions(thread);
     const managed = Boolean(runtimeOptions && !runtimeOptions.ordinaryConversation);
     if (!belongsToProject && !runtimeOptions) throw foreignThreadError();
-    if (belongsToProject && !runtimeOptions && await fullAccess(publicThreadId)) {
+    if (belongsToProject && !runtimeOptions) {
       runtimeOptions = { resume: { ...executionPolicy }, turn: { ...turnExecutionPolicy } };
     }
     threadCache.set(thread.id, thread);
@@ -159,7 +152,7 @@ export const createAppServerConversationStore = ({
     ensureProjectThread, summaryFromThread, historyFallback,
   });
 
-  const resumeThread = async (threadId, publicThreadId = threadId) => {
+  const resumeThread = async (threadId, publicThreadId = threadId, excludeTurns = false) => {
     const { runtimeOptions } = await ensureProjectThread(threadId, publicThreadId).catch(async error => {
       if (!threadNotLoaded(error)) throw error;
       await loadThreadForResume(threadId);
@@ -173,6 +166,7 @@ export const createAppServerConversationStore = ({
     return resumeConversationThread(client, withDeveloperInstructions({
       threadId,
       ...runtimeOptions?.resume,
+      ...(excludeTurns && { excludeTurns: true }),
     }));
   };
 
@@ -214,7 +208,7 @@ export const createAppServerConversationStore = ({
     const publicId = settings.publicThreadId || threadId;
     onSubmitted?.(publicId);
     try {
-      const runtime = await resumeThread(threadId, publicId);
+      const runtime = await resumeThread(threadId, publicId, true);
       const { runtimeOptions, managed } = await ensureProjectThread(threadId, publicId);
       const input = withDeveloperInstructions({
         threadId,
@@ -226,7 +220,7 @@ export const createAppServerConversationStore = ({
         ...(settings.reasoningEffort ? { effort: settings.reasoningEffort } : {}),
       });
       const result = await startDirectTurn(client, input, { topics: managed ? null : topics,
-        publicThreadId: publicId, firstHandoff: settings.firstHandoff, assertExecution: settings.assertExecution });
+        publicThreadId: publicId, onDispatch: () => latency?.markOperation(publicId,submissionId,"dispatch"), firstHandoff: settings.firstHandoff, assertExecution: settings.assertExecution });
       freshThreadRuntime.delete(threadId);
       const cached = threadCache.get(threadId);
       if (cached && !cached.preview) {
@@ -247,7 +241,7 @@ export const createAppServerConversationStore = ({
       threadId,
       input,
       ...(submissionId ? { clientUserMessageId: submissionId } : {}),
-    }, turnId);
+    }, turnId, { latency });
   };
 
   const interrupt = async (threadId, turnId) => {

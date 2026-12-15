@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { checkAssistantGrant } from '../tasks/assistant-work.mjs';
 import { containsSubmittedInput } from '../conversations/message-identity.mjs';
 import { steerTurn, turnOutcomes as terminalStates } from '../execution/protocol.mjs';
 import { routeForTask } from '../tasks/model-policy.mjs';
@@ -9,7 +8,7 @@ import { createMessageInbox } from './message-inbox.mjs';
 import { routeMessage } from './message-routing.mjs';
 import { mentionedAgentIds } from './mentions.mjs';
 
-// Persist the message and selection before dispatch. Only steer turns within the same execution grant.
+// Persist the message and selection before dispatch. Only steer turns within the same task.
 export function createDiscussionIntake({ stateRoot, room, kernel, modelProviders, selectGroupAgent, clientFor, log,
   installationRoot, resolveAttachments }) {
   const roomId = room.info().id;
@@ -40,7 +39,7 @@ export function createDiscussionIntake({ stateRoot, room, kernel, modelProviders
         log({ event: 'group_message_steered', messageId: sourceMessageId, taskId: running.id,
           agentId, role: running.publication?.role || 'reply' });
         const modelProviderId = running.runtime.modelProviderId || running.modelProviderId || 'current';
-        const client = await clientFor({ modelProviderId, model: '' });
+        const client = await clientFor({ modelProviderId });
         let delivered = prior?.accepted;
         if (prior && !delivered) {
           const history = await client.request('thread/read', { threadId: running.runtime.threadId, includeTurns: true });
@@ -57,7 +56,6 @@ export function createDiscussionIntake({ stateRoot, room, kernel, modelProviders
           if (files.length !== attachments.length) throw Object.assign(Error('补充消息附件不可用'), { statusCode: 400 });
           const input = await inputFromAttachments(requestText, files);
           const channel = modelProviders?.assertChannelAvailable?.(modelProviderId);
-          if (assistant && !await checkAssistantGrant(installationRoot, assistant)) throw Error('项目授权已撤销');
           await kernel.recordInput(running.id, { actor: source.actor, requestId: requestKey, submissionId: requestKey, messageId: sourceMessageId, turnId: running.runtime.turnId, text: requestText });
           try {
             await steerTurn(client, { threadId: running.runtime.threadId, clientUserMessageId: requestKey, input }, running.runtime.turnId);
@@ -80,7 +78,6 @@ export function createDiscussionIntake({ stateRoot, room, kernel, modelProviders
   return createMessageInbox({ stateFile: path.join(stateRoot, 'inbox.json'),
     publish: async entry => (await room.addMessageWithStatus({ ...entry.input.message, clientMessageId: entry.input.requestId })).message,
     dispatch: async (input, message, intake) => {
-      if (input.assistant && !await checkAssistantGrant(installationRoot, input.assistant)) throw Error('项目授权已撤销');
       const { agents: members, messages } = room.snapshot();
       // FEAT-002 2026-11-07: employees are optional, so a group may have nobody to wake.
       if (!members.length) return { agentIds: [], agentNames: [], status: 'listening' };

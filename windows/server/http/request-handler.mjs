@@ -4,8 +4,6 @@ import { externalRoutes } from '../external-assistant/routes.mjs';
 import { panelSignals } from '../status-panel/resources.mjs';
 import { taskChatUrl } from "../conversations/links.mjs";
 import { createTaskRoutes } from "../tasks/task-routes.mjs";
-import { createDot } from '../dot/briefing.mjs';
-import { createDotRoutes } from '../dot/routes.mjs';
 import { secureInputRoute } from '../connections/secret-input.mjs';
 import { createCloudflareConnection } from '../connections/cloudflare.mjs';
 import { createConnectionRoutes } from '../connections/routes.mjs';
@@ -15,6 +13,7 @@ import { createConversationForwardRoutes } from "../conversation-forward/routes.
 import { createMaintenanceGate, serviceBlockers } from "./maintenance-gate.mjs";
 import { authorized, rememberAuthorizedDevice } from "./access-control.mjs";
 import { sendJson } from "./request-utils.mjs";
+import { latencyRoutes } from '../ops-latency/routes.mjs';
 import { featureUsage } from './feature-usage.mjs';
 import { createArtifactRoutes } from "../artifacts/routes.mjs";
 import { createConversationRoutes } from "../conversations/routes/conversation-routes.mjs";
@@ -42,14 +41,11 @@ export const createRequestHandler = ({
   conversationForward, followUpQueue, contextManagement, groupRoom, roomDirectory, multiAgentDirectory, artifacts, webOutputs, fushengUsage, readWebVersion, serveStatic,
   agentConversationStore, agentPublicationService,
   employeeRuntime, employeeProjectDirectory, employeeGrowth, modelProviders, projectActivityIndex, projectStatus, agentTasks,
-  ongoingDot, ownerOptions, readAutomations = createDesktopAutomationReader({ projectRoot }),
+  ownerOptions, latency, latencyRegistry, readAutomations = createDesktopAutomationReader({ projectRoot }),
   usage = featureUsage(projectRoot),
 }) => {
   const connectPanel=panelSignals({readAutomations,agentTasks});
   const externalEvents = modelProviders?.modelEvents?.events || projectEvents(projectRoot, usage);
-  const dot = createDot({ projectRoot, directory: employeeProjectDirectory, tasks: agentTasks, roomDirectory,
-    multiAgentDirectory, execution, schedules: readAutomations, events: externalEvents,
-    workspaceToken: token, broadcast: realtime.broadcast });
   const modelDefaults = createModelDefaultsStore(path.join(projectRoot, 'runtime/model-defaults.json'));
   const legacyTaskLedger = employeeProjectDirectory && openLegacyTaskLedger({projectRoot});
   const maintenance = createMaintenanceGate({
@@ -58,7 +54,7 @@ export const createRequestHandler = ({
     busyReasons: auto => serviceBlockers({ execution, followUpQueue, employeeRuntime, conversationForward, agentTasks,
       ...Object.fromEntries([...multiAgentDirectory.values()].map((service, i) => [`group:${i}`, service])) }, auto),
   });
-  const conversationRoutes = createConversationRoutes({ projectRoot, museMessages, readAutomations,
+  const conversationRoutes = createConversationRoutes({ projectRoot, latency, museMessages, readAutomations,
       conversations, execution, followUpQueue, contextManagement, media, submissionStore: submissions,
       broadcast: realtime.broadcast,
       publishThreadEvent: execution.publishThreadEvent,
@@ -84,19 +80,18 @@ export const createRequestHandler = ({
       ? ids.map(employeeRuntime.publicThreadIdForNative).filter(Boolean) : ids)];
   };
   const external = externalRoutes({
-    agentRoutes, connection, readLoadedThreads, dot, ongoingDot, ownerOptions,
+    agentRoutes, latency, latencyRegistry, connection, readLoadedThreads, ownerOptions,
     queueRoutes,
     channelRoutes, workspaceRoutes, usage, broadcast: realtime.broadcast,
     lynnRoutes, webOutputs,
     conversationRoutes, directoryRoutes, imageRoutes, chatPluginAttachments,
     device, topicRecords, conversationForward, projectStatus, projectActivityIndex,
     employeeGrowth, agentPublicationService, contextManagement, projectRoot, execution, employeeRuntime, museMessages, followUpQueue, legacyTaskLedger, events:externalEvents, workspaceToken:token, directory:employeeProjectDirectory, roomDirectory, agentConversationStore, multiAgentDirectory, tasks:agentTasks, artifacts, schedules:readAutomations, conversations, media, fushengUsage, readWebVersion, modelProviders, modelDefaults});
-  ongoingDot?.setApprovals(external.requestApproval, external.listApprovals);
   const routes = [
     usage.clientAction,
+    ...(latency ? [latencyRoutes(latency, latencyRegistry)] : []),
     workspaceRoutes,
     external.admin,
-    createDotRoutes(dot, ongoingDot),
     createTaskRoutes({ roomDirectory, multiAgentDirectory, agentTasks, employeeProjectDirectory }),
     createGroupRoutes({ groupRoom, roomDirectory, media, multiAgentDirectory }),
     secureInputRoute,
@@ -136,7 +131,7 @@ export const createRequestHandler = ({
     if(url.pathname === '/mcp/muse') {
       if (maintenance(request,response,url)) return;
       try { await external.mcp(request,response,url); }
-      catch(error) { if(!response.headersSent) sendJson(response,{error:error.statusCode===403?'接入已撤销或未获授权':'请求无法处理'},error.statusCode||503); else response.end(); }
+      catch(error) { if(!response.headersSent) sendJson(response,{error:error.statusCode===403?'接入已失效或请求不可用':'请求无法处理'},error.statusCode||503); else response.end(); }
       finally { maintenance.release(request); }
       return;
     }

@@ -14,7 +14,7 @@ export async function followupTask({ kernel, source, target, input, queue, execu
     if (JSON.stringify(prior.attachmentIds || []) !== JSON.stringify(attachmentIds)) throw Object.assign(Error('交接标识已用于其他附件'), { statusCode: 409 });
     const pending = queue.list(threadId).find(item => item.submissionId === submissionId);
     if (prior.accepted && !pending) {
-      const client = await clientFor({ modelProviderId: target.runtime.modelProviderId || await providerForThread(threadId), model: '' });
+      const client = await clientFor({ modelProviderId: target.runtime.modelProviderId || await providerForThread(threadId) });
       const history = await client.request('thread/read', { threadId, includeTurns: true });
       const confirmed = history.thread?.turns?.some(turn => containsSubmittedInput(turn.items, submissionId));
       return { taskId: target.id, threadId, submissionId, status: confirmed ? 'confirmed' : 'needs-reconciliation' };

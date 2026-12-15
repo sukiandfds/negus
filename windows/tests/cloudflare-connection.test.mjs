@@ -1,3 +1,4 @@
+import { actionSchema, toolCall } from './fixtures/mcp-call.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -102,10 +103,10 @@ test('shared MCP stays available before authorization and never exposes credenti
   const { tools } = await client.listTools();
   // request_secret_input 是 baa3cd8 有意新增的凭据输入工具（只开私有对话框、不经手密钥值），工具面包含它。
   for (const name of ['cloudflare_call', 'cloudflare_discover', 'request_secret_input', 'cloudflare_status'])
-    assert.ok(tools.some(t => t.name === name));
-  const status = await client.callTool({ name: 'cloudflare_status', arguments: {} });
+    assert.ok(actionSchema(tools, name), name);
+  const status = await client.callTool(toolCall('cloudflare_status', {}));
   assert.equal(JSON.parse(status.content[0].text).connected, false);
-  const discovery = await client.callTool({ name: 'cloudflare_discover', arguments: {} });
+  const discovery = await client.callTool(toolCall('cloudflare_discover', {}));
   assert.equal(discovery.isError, true);
   assert.ok(!/access_token|refresh_token/.test(discovery.content[0].text));
 });

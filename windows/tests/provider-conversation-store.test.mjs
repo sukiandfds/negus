@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createProviderConversationStore as createStoreUnderTest } from "../server/provider-conversation-store.mjs";
-import { createJsonlConversationStore } from "../server/jsonl-conversation-store.mjs";
-import { createBackgroundTaskService } from '../server/background-tasks/service.mjs';
+import { createProviderConversationStore as createStoreUnderTest } from "../server/conversations/provider-conversation-store.mjs";
+import { createJsonlConversationStore } from "../server/conversations/jsonl-conversation-store.mjs";
+import { createBackgroundTaskService } from '../server/tasks/background-service.mjs';
 
 const createProviderConversationStore = options => createStoreUnderTest({
   historyFor: id => {

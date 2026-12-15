@@ -1,10 +1,11 @@
 import { assertTurnReady, deliverInput } from "../conversations/conversation-input.mjs";
 import { assertSameRequest } from "../http/request-fingerprint.mjs";
 import { createFollowUpQueueStore } from "./follow-up-queue-store.mjs";
+import { verifySteer } from "../conversations/submission-recovery.mjs";
 
 export const createFollowUpQueueService = ({
-  stateFile,
-  submissionStore,
+  stateFile, latency, identifyLatencyThread = () => ({}),
+  submissionStore, modelProviders,
   museMessages,
   execution,
   isCompacting = () => false,
@@ -15,10 +16,10 @@ export const createFollowUpQueueService = ({
 }) => {
   const store = createFollowUpQueueStore({ stateFile });
   const locks = new Map();
-  const delivery = {execution, conversations, museMessages, publishThreadEvent};
+  const delivery = {execution, conversations, museMessages, publishThreadEvent, latency, submissionStore, modelProviders};
   const actorFor = item => sourceActorFor(item.threadId, item.submissionId)
     || (item.stableDispatchId ? sourceActorFor(item.threadId, item.stableDispatchId) : null);
-  const publicItem = ({ fingerprint, resumeStopped, receipt, ...item }) => ({ ...item,
+  const publicItem = ({ fingerprint, resumeStopped, receipt, modelPolicy, steerTurnId, ...item }) => ({ ...item,
     attachments: (item.attachments || []).map(attachment => ({ ...attachment })),
     ...(actorFor(item) || {}),
   });
@@ -54,23 +55,21 @@ export const createFollowUpQueueService = ({
       const attachments = media.resolveMany(item.attachmentIds);
       if (attachments.length !== item.attachmentIds.length) throw Error("排队中的附件已不可用");
       const submissionId = item.submissionId.startsWith("muse-") ? item.submissionId : item.dispatchSubmissionId;
+      latency?.queueDispatch(threadId,item.submissionId,submissionId);
       status = execution.getStatus(threadId);
       if (isCompacting(threadId)) throw Error("当前轮次已更换，请重试");
-      if (!status.active && item.modelSettings?.model) {
-        const settings = item.modelSettings;
-        const result = await conversations.updateModel(threadId, settings.model, {
-          allowProviderSwitch: true, reasoningEffort: settings.reasoningEffort, allowRetired: true,
-        });
-        if (result?.threadId && result.threadId !== threadId) throw new Error("排队任务的会话发生变化，消息未发送");
-        if (settings.reasoningEffort && result?.reasoningEffort !== settings.reasoningEffort) {
-          await conversations.updateReasoningEffort(threadId, settings.reasoningEffort);
-        }
-      }
+      if (!item.modelPolicy || !item.modelSettings?.continueCurrent) await conversations.assertQueuedModel?.(threadId, item.modelSettings);
       receipt = await deliverInput(delivery, status, {
         threadId, submissionId, text:item.text, attachments, publicFiles:item.attachments,
         createdAt:item.sentAt, queueSubmissionId:item.submissionId, actor:actorFor(item),
+        modelSettings:item.modelSettings, modelPolicy:item.modelPolicy || { queueSteer:true, allowRetired:true, requireContinue:true },
       });
     } catch (error) {
+      if (error.uncertainSteer) {
+        const pending = store.update(threadId,item.id,{steerTurnId:error.uncertainSteer.turnId},{allowDispatching:true});
+        await store.flush().catch(() => {});
+        return verifyQueuedSteer(pending);
+      }
       const failed = store.markFailed(threadId, item.id, error);
       broadcastQueue(threadId, "failed");
       return failed;
@@ -85,7 +84,9 @@ export const createFollowUpQueueService = ({
   const finishDelivery = async (item, receipt) => {
     const {threadId} = item;
     if (item.fingerprint && submissionStore) {
-      submissionStore.begin({ ...item, createdAt: item.sentAt });
+      submissionStore.begin({ ...item, createdAt: item.sentAt, delivery: {
+        text: item.text, attachments: item.attachments, modelSettings: item.modelSettings,
+      } });
       submissionStore.complete(item.submissionId, receipt);
       try {
         await submissionStore.flush();
@@ -109,6 +110,20 @@ export const createFollowUpQueueService = ({
     store.complete(threadId, item.id);
     broadcastQueue(threadId, "completed");
     await store.flush().catch(() => {}); // The receipt remains authoritative if the queue write fails.
+  };
+
+  const verifyQueuedSteer = async item => {
+    const { threadId, steerTurnId } = item;
+    const submissionId = item.submissionId.startsWith("muse-") ? item.submissionId : item.dispatchSubmissionId;
+    const outcome = await verifySteer({threadId,submissionId,steerTurnId,createdAt:item.sentAt},null,delivery).catch(() => null);
+    if (!outcome) return item;
+    if (outcome.error) {
+      const failed = store.markFailed(threadId,item.id,outcome.error);
+      broadcastQueue(threadId,"failed");
+      return failed;
+    }
+    await finishDelivery(item,outcome);
+    return {...item,state:"accepted"};
   };
 
   const isStopped = status => ["failed", "interrupted", "systemError"].includes(status.phase);
@@ -138,6 +153,7 @@ export const createFollowUpQueueService = ({
       if (existing) return { ...publicItem(existing), replayed: true };
       if (prior?.state === "accepted") return null;
     }
+    if (!input.modelPolicy || !modelSettings?.continueCurrent) await conversations.assertQueuedModel?.(threadId, modelSettings);
     const resumeStopped = explicit && !held && isStopped(execution.getStatus(threadId));
     const item = store.enqueue({ ...input, resumeStopped });
     try { await store.flush(); }
@@ -145,6 +161,8 @@ export const createFollowUpQueueService = ({
       if (!existing) store.remove(threadId, item.id);
       throw error;
     }
+    latency?.queueEnter(threadId,item.submissionId,identifyLatencyThread(threadId),input.latencyBrowser,input.latencyReceivedAt);
+    latency?.markOperation(threadId,item.submissionId,"queue_ack");
     broadcastQueue(threadId, "queued");
     const status = execution.getStatus(threadId);
     if (!status.active && !item.held) void dispatchNext(threadId);
@@ -213,7 +231,12 @@ export const createFollowUpQueueService = ({
 
   const handleTurnTerminal = ({ threadId, status }) => {
     if (!["completed", "idle", "failed", "interrupted", "systemError"].includes(status)) return;
-    if (!execution.getStatus(threadId).active) void dispatchNext(threadId);
+    if (execution.getStatus(threadId).active) return;
+    if (store.list(threadId).some(item=>item.steerTurnId && !item.receipt)) {
+      void withThreadLock(threadId,async () => {
+        for (const item of store.list(threadId)) if (item.steerTurnId && !item.receipt) await verifyQueuedSteer(item);
+      }).then(()=>dispatchNext(threadId)).catch(error=>console.warn("[queue] 回执核对失败",error.message));
+    } else void dispatchNext(threadId);
   };
 
   const start = async () => {
@@ -221,6 +244,7 @@ export const createFollowUpQueueService = ({
       for (const item of store.list(threadId)) {
         const receipt = item.fingerprint && submissionStore?.get(item.submissionId);
         if (item.receipt) await finishDelivery(item, item.receipt);
+        else if (item.steerTurnId) await verifyQueuedSteer(item);
         else if (receipt?.state === "accepted" && receipt.fingerprint === item.fingerprint) store.complete(threadId, item.id);
       }
       const status = execution.getStatus(threadId);

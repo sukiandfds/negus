@@ -53,7 +53,7 @@ export function DropdownMenu({ label, icon, items, title, align = 'end' }: Props
       {position &&
         createPortal(
           <div ref={menu} className={styles.menu} role="menu" style={position}>
-            {title && <div style={{ padding: '6px 10px', color: '#999faa', fontSize: 12 }}>{title}</div>}
+            {title && <div style={{ padding: '6px 10px', color: 'var(--color-text-muted)', fontSize: 'var(--text-label)' }}>{title}</div>}
             {items.map(item => (
               <button
                 key={item.label}

@@ -21,9 +21,9 @@ export async function listenRuntimeMcp(openServer) {
         if (tokens.get(token) !== lease) throw denied();
         const scope = await lease.resolve();
         if (!scope) throw denied();
-        const { actor, projects, nativeTools, threadIds, dotOrigin, dotAgent, pluginActor, taskId, upstream } = scope;
-        const identity = { actor, projects, nativeTools, threadIds, dotOrigin, dotAgent, pluginActor, taskId, upstream };
-        return { ...identity, id: lease.id, revision: JSON.stringify(identity), allProjects: false, runtime: true };
+        const { actor, nativeTools, threadIds, dotOrigin, dotAgent, pluginActor, taskId } = scope;
+        const identity = { actor, nativeTools, threadIds, dotOrigin, dotAgent, pluginActor, taskId };
+        return { ...identity, id: lease.id, revision: JSON.stringify(identity), runtime: true };
       };
       await authorize();
       const body = await readJson(req, maxMcpBytes);
@@ -32,7 +32,7 @@ export async function listenRuntimeMcp(openServer) {
       res.writeHead(reply.status, { 'Content-Type': reply.type || 'application/json', 'Cache-Control': 'no-store' });
       res.end(reply.body);
     } catch (error) {
-      sendJson(res, { error: error.statusCode === 403 ? '助手运行授权已失效' : 'Negus MCP 请求失败' }, error.statusCode || 500);
+      sendJson(res, { error: error.statusCode === 403 ? '助手接入已失效' : 'Negus MCP 请求失败' }, error.statusCode || 500);
     }
   });
   listener.listen(0, '127.0.0.1');

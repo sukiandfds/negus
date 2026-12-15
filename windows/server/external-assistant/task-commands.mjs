@@ -54,7 +54,6 @@ export function registerTaskCommands({
         : '请根据所附原文给出供本人审阅的修改建议和统一 diff。只能提供建议和待执行检查；缺少源码时列出缺失的文件。'),
       a.sourceText && '待分析源码：\n' + a.sourceText,
     ].filter(Boolean).join('\n');
-    await ctx.checkGrant();
     const task = await tasks.createAssistantTask({
       source: origin, agentId, requestId: request(p, ctx, action), parentTaskId: parentId, followup,
       title, instructions, model: a.model || (followup && parent.model) || '',
@@ -72,7 +71,7 @@ export function registerTaskCommands({
   };
   write('task_create', '按项目派发后台任务，可指定员工和来源对话。按 task_get 读取执行过程、结果与回传状态。',
     { ...assignment, employee: id.optional(), source: id.optional().describe('可省略。仅填写本项目未归档的来源对话 threadId。') }, assign('task_create'));
-  write('repair_task_create', '委托后台员工修复项目。默认返回建议和待审差异，apply=true 时在授权项目执行修改。',
+  write('repair_task_create', '委托后台员工修复项目。默认返回建议和待审差异，apply=true 时在项目执行修改。',
     { ...assignment, employee: id.optional(), apply:z.boolean().optional(), sourceText: z.string().max(64000).optional() }, assign('repair_task_create'));
   register('repair_diff', '读取已生成的修改建议、待审差异和实际检查状态。', { task: id }, async (a, p) => {
     const { task } = resolveTask(p, a.task);
@@ -90,7 +89,6 @@ export function registerTaskCommands({
         const available = new Set(records(p).map(record => record.id));
         if (a.artifacts.some(id => !available.has(id))) throw denied();
       }
-      await ctx.checkGrant();
       const report = await tasks.recordAssistantProgress(task.id, {
         id: request(p, ctx, 'task_report'), text: a.text, phase: 'external', actor: assistantSource(p, ctx).actor,
         artifactIds: a.artifacts,
@@ -109,7 +107,6 @@ export function registerTaskCommands({
     { thread: id, providerRef: id, expectedProviderId: id.nullable().default(null) }, async (a, p, _, ctx) => {
       if (!ownedTasks(p).some(t => t.kind === 'delegation' && t.background && t.runtime?.threadId === a.thread
         && t.runtime.modelProviderId === a.providerRef)) throw denied();
-      await ctx.checkGrant();
       const result = await tasks.registerExistingBackground({
         threadId: a.thread, providerId: a.providerRef, expectedProviderId: a.expectedProviderId,
       });
@@ -117,7 +114,6 @@ export function registerTaskCommands({
     });
   write('task_reconcile', '按已登记的真实执行编号重新核对任务状态。', { task: id }, async (a, p, _, ctx) => {
     const target = resolveTask(p, a.task);
-    await ctx.checkGrant();
     await runTaskAction(tasks, target, a.task, 'reconcile');
     return { task: select(target.service.taskById(a.task), ['id','state']) };
   });
@@ -125,13 +121,11 @@ export function registerTaskCommands({
     const target = resolveTask(p, a.task);
     const { service } = target;
     const receipt = () => service.deliveries().find(d => d.taskId === a.task);
-    await ctx.checkGrant();
     await runTaskAction(tasks, target, a.task, 'retry-delivery');
     return { delivery: select(receipt(), ['id','taskId','state','attempts']) };
   });
   register('task_stop', '停止已连接项目内的指定任务。用 task_get 查看最终状态。', { task: id }, async (a, p, _, ctx) => {
     const target = resolveTask(p, a.task);
-    await ctx.checkGrant();
     const task = await runTaskAction(tasks, target, a.task, 'stop');
     return { task: select(task, ['id','state','cancelRequested']) };
   }, false, true, {requestId:id.optional()});

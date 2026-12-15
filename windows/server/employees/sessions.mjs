@@ -18,7 +18,7 @@ export const publicMessage = ({ id, role, text, blocks, turnId, itemId, createdA
 export const activeSegment = employee => ({ threadId: nativeThreadId(employee), providerId: routeForEmployee(employee).modelProviderId });
 
 export function employeeSessions({
-  registry, conversationStore, projectRoot, readHistory, readSavedHistory, readRevision, records,
+  registry, latency, conversationStore, projectRoot, readHistory, readSavedHistory, readRevision, records,
   registerMedia, registerSession, statusFor, ensureOpen, clientForThread, freshThreads, threadEmployees,
 }) {
   const directHistory = (employee, page) => {
@@ -42,7 +42,14 @@ export function employeeSessions({
     const current = registry.require(employeeId);
     let messages = current.historySegments?.length ? (await directHistory(current))?.messages || []
       : await conversationStore.readMessages(binding.conversationId);
-    if (!messages.length) messages = await readNativeMessages(threadId, employeeId).catch(() => []);
+    if (!messages.length) messages = await readNativeMessages(threadId, employeeId).catch(error => {
+      if (latency && !/no persisted turns|not found|no rollout/i.test(error.message)) {
+        const trace = latency.begin({thread:threadId,employee:employeeId,conversation:binding.conversationId,
+          submission:crypto.randomUUID(),origin:'diagnostic'});
+        latency.stage(trace,'history_error',{status:error.code || 'read_failed'});
+      }
+      return [];
+    });
     return {
       employee: registry.get(employee.id),
       project: {
@@ -129,9 +136,13 @@ export function employeeSessions({
     return readSession(employeeId, { limit: 0 });
   };
 
-  const unarchiveSession = async (employeeId) => {
-    await requestThread(employeeId, "thread/unarchive");
+  const restoreArchivedThread = async (employeeId, { threadId, runtimeClient }) => {
+    await runtimeClient.request("thread/unarchive", { threadId });
     await registry.setConversationArchived(employeeId, false);
+  };
+
+  const unarchiveSession = async (employeeId) => {
+    await withEmployeeThread(employeeId, thread => restoreArchivedThread(employeeId, thread));
     return readSession(employeeId, { limit: 0 });
   };
 
@@ -193,6 +204,7 @@ export function employeeSessions({
     renameSession,
     forkSession,
     revertSession: (employeeId, beforeTurnId) => requestThread(employeeId, "thread/revert", { beforeTurnId }),
+    restoreArchivedThread,
     unarchiveSession,
     reviewSession,
   };

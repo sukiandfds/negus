@@ -3,9 +3,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createAppServerConversationStore } from '../server/app-server-conversation-store.mjs';
-import { createJsonlConversationStore } from '../server/jsonl-conversation-store.mjs';
-import { createConversationService } from '../server/conversation-service.mjs';
+import { createAppServerConversationStore } from '../server/conversations/app-server-conversation-store.mjs';
+import { createJsonlConversationStore } from '../server/conversations/jsonl-conversation-store.mjs';
+import { createConversationService } from '../server/conversations/conversation-service.mjs';
 
 test('native list asks for all subagent sources and labels only native source, not fork parent', async () => {
   const root = process.cwd();

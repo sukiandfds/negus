@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { createAppServerClient, resolveCodexCommand } from '../server/app-server-client.mjs';
-import { startDirectHandoff, startDirectTurn } from '../server/conversation-provider-handoff.mjs';
+import { createAppServerClient, resolveCodexCommand } from '../server/execution/app-server-client.mjs';
+import { startDirectHandoff, startDirectTurn } from '../server/conversations/conversation-provider-handoff.mjs';
 import { topicWriter } from '../server/status-panel/topics.mjs';
 
 test('native handoff first HTTP request includes the current input and filtered details once', { timeout: 30000 }, async t => {
@@ -37,7 +37,7 @@ test('native handoff first HTTP request includes the current input and filtered 
   t.after(async()=>{
     client.close();responses.closeAllConnections();
     await new Promise(resolve=>responses.close(resolve));
-    await rm(root,{recursive:true,force:true});
+    await rm(root,{recursive:true,force:true,maxRetries:5});
   });
   await writeFile(path.join(root,'config.toml'), `model_provider = "fixture"
 model = "gpt-5.4"

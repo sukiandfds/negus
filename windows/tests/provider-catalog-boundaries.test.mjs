@@ -4,10 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import test from "node:test";
-import { createCcSwitchConfigService } from "../server/cc-switch-config-service.mjs";
-import { createModelProviderService } from "../server/model-provider-service.mjs";
-import { createProviderProbe } from "../server/provider-probe.mjs";
-import { createSystemRoutes } from "../server/routes/system-routes.mjs";
+import { createCcSwitchConfigService } from "../server/models/cc-switch-config-service.mjs";
+import { createModelProviderService } from "../server/models/model-provider-service.mjs";
+import { createProviderProbe } from "../server/models/provider-probe.mjs";
+import { createSystemRoutes } from "../server/http/system-routes.mjs";
 
 const fixture = async (t, options = {}) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "negus-provider-boundaries-"));
@@ -21,6 +21,10 @@ const fixture = async (t, options = {}) => {
     sharedConfig: { ...shared, ...(options.sharedOverrides?.(shared) || {}) },
     currentApiConfiguration: async () => ({ key: "fixture-native", baseUrl: "https://example.invalid/native" }),
     fetchModels: async () => Response.json({ data: [] }),
+    ...(options.nativeHome && {
+      defaultCodexHome: path.join(root, 'runtime/model-providers', 'ccswitch_' + rows.native, 'codex-home'),
+      defaultClient: { subscribe: () => () => {}, close() {} },
+    }),
     ...options.providers,
   });
   t.after(async () => { providers.close(); await fs.rm(root, { recursive: true, force: true }); });
@@ -120,7 +124,7 @@ test("真实直连直到响应体完成均占用，多个请求独立释放，�
 
 test("真实原生匹配和已获得的原生客户端受保护，受控关闭客户端后允许删共享行", async t => {
   let closed = 0;
-  const f = await fixture(t, { providers: { createClient: () => ({ close: () => closed++ }) } });
+  const f = await fixture(t, { nativeHome: true, providers: { createClient: () => ({ close: () => closed++ }) } });
   assert.equal((await f.remove("native")).status, 409);
   assert.equal(await f.has("native"), true);
   await f.providers.getClient({ modelProviderId: f.id("owned") });

@@ -1,3 +1,4 @@
+import { toolCall } from './fixtures/mcp-call.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -57,8 +58,7 @@ test('direct restart checkpoints running work while the foreground is busy and r
   const external = externalRoutes({ projectRoot: root, directory, conversations: {},
     tasks: { tasks: () => kernel.list(), deliveries: () => kernel.deliveries() } });
   const access = externalAccess(root);
-  await access.grant(0, ['project'], new Set(['project']), false, 'restart-test', 'read');
-  const { secret } = await access.issue(1, 'restart-test');
+  const { secret } = await access.issue(0, 'restart-test');
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     try {
@@ -114,7 +114,7 @@ test('direct restart checkpoints running work while the foreground is busy and r
   client = new Client({ name: 'restart-test', version: '1' });
   await client.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:' + cfg.port + '/mcp/muse'),
     { requestInit: { headers: { authorization: 'Bearer ' + secret } } }));
-  const reply = await client.callTool({ name: 'task_get', arguments: { project: 'project', task: active.id } });
+  const reply = await client.callTool(toolCall('task_get', { project: 'project', task: active.id }));
   assert.ok(!reply.isError, JSON.stringify(reply));
   const { task } = JSON.parse(reply.content[0].text);
   assert.deepEqual([task.id, task.threadId, task.turnId, task.state, task.result],

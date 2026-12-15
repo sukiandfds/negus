@@ -35,7 +35,7 @@ export async function registerGroupRooms({ stateRoot, roomDirectory, services, p
     if (identity) await start(identity, roomDirectory.require(room.id));
   }
   const register = async (record, { allowMissing = false } = {}) => {
-    const identity = projects().find(project => project.projectId === record.projectId && project.kind !== 'employee');
+    const identity = projects().find(project => project.projectId === record.projectId);
     if (!identity && !allowMissing) throw Object.assign(new Error('群聊关联项目不存在'), { statusCode: 400 });
     if (!identity && !record.archived) {
       record.archived = true;
@@ -63,7 +63,7 @@ export async function registerGroupRooms({ stateRoot, roomDirectory, services, p
     const record = { id: `chat-${randomUUID()}`, name, projectId: String(input.projectId || ''), agentIds, requestId,
       creator, createdAt: new Date().toISOString() };
     profilesFor(agentIds);
-    if (!projects().some(p => p.projectId === record.projectId && p.kind !== 'employee'))
+    if (!projects().some(p => p.projectId === record.projectId))
       throw Object.assign(new Error('群聊关联项目不存在'), { statusCode: 400 });
     // Persist before publishing. A failed service start can reuse the same room on retry.
     await writer.persist([...records, record]);

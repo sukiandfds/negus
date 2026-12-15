@@ -4,8 +4,8 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createGroupRoomStore } from "../server/group-room-store.mjs";
-import { createGroupRoutes } from "../server/routes/group-routes.mjs";
+import { createGroupRoomStore } from "../server/group-chat/group-room-store.mjs";
+import { createGroupRoutes } from "../server/group-chat/routes.mjs";
 
 const manager = [{ id: "manager", name: "运营管理", responsibility: "协调" }];
 
@@ -179,7 +179,7 @@ test("shares an employee reply only with groups where that employee is a member"
   const human = await source.addMessage({ authorId: "member-1", authorName: "我", text: "用户消息" });
   const agent = await source.addMessage({ type: "agent", authorId: "manager", authorName: "运营管理", agentId: "manager", text: "员工回复" });
   const roomDirectory = {
-    list: () => [source, target, unrelated],
+    listForAgent: id => [source, target, unrelated].filter(room => room.getAgent(id)).map(room => room.info()),
     require: id => ({ source, target, unrelated })[id],
   };
   const route = createGroupRoutes({

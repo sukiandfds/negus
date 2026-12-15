@@ -1,4 +1,4 @@
-export const createRealtimeHub = () => {
+export const createRealtimeHub = ({ latency } = {}) => {
   const historyLimit = 200;
   const clients = new Set();
   const activeThreads = new Set();
@@ -91,6 +91,11 @@ export const createRealtimeHub = () => {
       else activeThreads.delete(value.threadId);
     }
     const event = { id: nextEventId++, value };
+    if (latency && value?.type === 'assistant_message_completed' && value.message?.itemId
+      && (String(value.message.text || '').trim() || value.message.blocks?.length)) {
+      const stamp = latency.body?.(value.threadId,value.message.turnId,value.message.itemId,event.id,latency.now());
+      if (stamp) event.value = { ...value, latency:stamp };
+    }
     history.push(event);
     if (history.length > historyLimit) history.shift();
     for (const client of clients) writeEvent(client, event.value, event.id);

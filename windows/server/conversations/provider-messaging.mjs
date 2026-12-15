@@ -1,16 +1,19 @@
-import { finalModelError, modelFailure } from "../models/model-execution-records.mjs";
+import { hasModelOutput, finalModelError, modelFailure } from "../models/model-execution-records.mjs";
 
 export function createProviderMessaging({ index, models, providers, ready, save, storeFor, publicResult }) {
   const { routes, routesLoaded, owner, nativeId } = index;
   const handleProtocolMessage = async ({ method, params = {} } = {}) => {
     const finalError = finalModelError(method, params);
-    if (method !== "turn/started" && method !== "turn/completed" && !finalError) return;
-    const turnId = params.turn?.id || params.turnId;
+    const output = hasModelOutput(method, params);
+    if (!output && method !== "turn/started" && method !== "turn/completed" && !finalError) return;
+    const turnId = params.turn?.id || params.turnId || params.item?.turnId;
+    if (output && !routes[params.threadId]?.attemptSettings) {
+      providers.executionRecords?.recordOutput?.(params.threadId, turnId);
+    }
     if (finalError) providers.executionRecords?.terminal(params.threadId, turnId, params.error, { failed: true });
     if (method === "turn/completed") providers.executionRecords?.terminal(params.threadId, turnId,
       params.turn?.error, {
         failed: params.turn?.status === 'failed' || Boolean(params.turn?.error) && params.turn?.status !== 'interrupted',
-        completed: params.turn?.status === 'completed' && !params.turn.error,
       });
     await ready();
     const route = routes[params.threadId];
@@ -18,11 +21,14 @@ export function createProviderMessaging({ index, models, providers, ready, save,
     if (method === "turn/started") {
       route.attemptSettings.turnId = turnId;
     } else if (turnId && turnId === route.attemptSettings.turnId) {
-      if (!finalError && params.turn?.status === "completed" && !params.turn.error) {
+      if (output && !route.attemptSettings.recorded) {
         const { turnId, ...settings } = route.attemptSettings;
         route.lastSuccessfulSettings = settings;
         providers.executionRecords?.rememberSuccess(params.threadId, settings);
+        route.attemptSettings.recorded = true;
+        if (method !== "turn/completed") return save();
       }
+      if (method !== "turn/completed" && !finalError) return;
       delete route.attemptSettings;
       await save();
     }
@@ -53,6 +59,7 @@ export function createProviderMessaging({ index, models, providers, ready, save,
       modelProviderId,
     };
     const resolved = providers.resolveRoute({ model: route.attemptSettings.model, allowRetired: true, modelProviderId });
+    attempted.reasoningEffort = route.attemptSettings.reasoningEffort;
     attempted.model = resolved.model || route.attemptSettings.model;
     if (attempted.model !== route.attemptSettings.model && resolved.modelProviderId === owner(id)) {
       route.runtimeModel = attempted.model;

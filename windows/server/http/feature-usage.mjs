@@ -22,7 +22,7 @@ const commands = new Map(Object.entries({
   'group/forward': 'room_forward', 'group/share': 'room_share',
   'agent-share': 'room_share', 'agent-conversations/open': 'employee_open',
   'employee/open': 'employee_open', 'employee/message': 'employee_message',
-  'employee/confirm': 'employee_confirm', 'employee/model-settings': 'employee_model_set',
+  'employee/model-settings': 'employee_model_set',
   'employee-growth/approve': 'employee_rule_approve', 'employee-growth/reject': 'employee_rule_reject',
   'employee-growth/add-rule': 'employee_rule_add', 'employee-growth/disable-rule': 'disable_rule',
   'employee-growth/delete-rule': 'employee_rule_remove', uploads: 'file_upload',
@@ -40,12 +40,13 @@ const actions = new Map(Object.entries({
   'settings/image-generation': { default:'image_config_select', save:'image_config_save', delete:'image_config_delete', discover:'image_config_probe', test:'image_config_probe' },
   'model-channels': { rename:'channel_label_set', discover:'channel_discover', test:'channel_test', delete:'channel_delete', saveDefaultModel:'channel_model_set', save:'channel_save' },
   'model-channels/catalog': { refresh:'channel_catalog_refresh', 'delete-empty':'channel_cleanup' },
-  'external-assistant': { sendCode:'owner_code_send', login:'owner_login', grant:'assistant_grant', issue:'assistant_issue', revoke:'assistant_revoke', review:'approval_decide' },
+  'external-assistant': { sendCode:'owner_code_send', login:'owner_login', issue:'assistant_issue', revoke:'assistant_revoke', review:'approval_decide' },
 }));
 const clientActions = new Set(['clipboard_copy','share_copy','image_view',...plugins.flatMap(plugin => plugin.actions),
   'file_upload','conversation_refresh','project_status','task_get','codex_skill_list','codex_experiment_list',
   'image_config_list','share_link','topic_get','project_entries','project_entry_get','project_progress','web_update',
   'project_drafts','project_memory_get','room_messages','assistant_link_copy','schedule_list','workspace_current_tasks','model_benchmark_list','usage_get']);
+export const isClientFeature = feature => clientActions.has(feature);
 
 function featureFor({ pathname, searchParams }, method, body) {
   const route = pathname.slice(5);
@@ -56,7 +57,7 @@ function featureFor({ pathname, searchParams }, method, body) {
     return;
   }
   if (!['POST','PATCH','DELETE'].includes(method)) return;
-  if (route === 'feature-use') return clientActions.has(body.feature) ? body.feature : undefined;
+  if (route === 'feature-use') return isClientFeature(body.feature) ? body.feature : undefined;
   if (route === 'dot/ongoing' && ['create','control'].includes(body.operation)) return 'dot_ongoing_' + body.operation;
   if (route === 'session/goal') return method === 'DELETE' ? 'goal_clear' : 'goal_set';
   if (route === 'group/message') return method === 'PATCH' ? 'room_message_edit' : 'room_post';
@@ -169,7 +170,7 @@ export function featureUsage(root) {
   async function clientAction(req,res,url) {
     if (url.pathname !== '/api/feature-use' || req.method !== 'POST') return false;
     const { feature } = await readJson(req, 512);
-    if (!clientActions.has(feature)) sendJson(res,{error:'无效的功能名称'},400);
+    if (!isClientFeature(feature)) sendJson(res,{error:'无效的功能名称'},400);
     else sendJson(res,{ok:true});
     return true;
   }

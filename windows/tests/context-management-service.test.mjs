@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises';
-import { createExecutionTracker } from '../server/execution-tracker.mjs';
+import { createExecutionTracker } from '../server/execution/execution-tracker.mjs';
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createContextManagementService } from "../server/context-management-service.mjs";
+import { createContextManagementService } from "../server/context-management/context-management-service.mjs";
 
 const createService = async ({ active = false } = {}) => {
   const events = [];
@@ -52,15 +52,15 @@ test("reports the real model and current context percentage", async () => {
     method: "thread/tokenUsage/updated",
     params: {
       threadId: "thread-1",
-      tokenUsage: { last: { totalTokens: 120000 }, modelContextWindow: 240000 },
+      tokenUsage: { last: { totalTokens: 129200 }, modelContextWindow: 240000 },
     },
   });
 
   const status = service.getStatus("thread-1");
   assert.equal(status.model, "gpt-5.6-sol");
   assert.equal(status.reasoningEffort, "medium");
-  assert.equal(status.usedTokens, 120000);
-  assert.equal(status.contextWindow, 240000);
+  assert.equal(status.usedTokens, 129200);
+  assert.equal(status.contextWindow, 258400);
   assert.equal(status.percentage, 50);
 });
 
@@ -104,7 +104,7 @@ test("does not auto compact from a rounded-up display percentage", async () => {
     method: "thread/tokenUsage/updated",
     params: {
       threadId: "thread-1",
-      tokenUsage: { last: { totalTokens: 190800 }, modelContextWindow: 240000 },
+      tokenUsage: { last: { totalTokens: 205428 }, modelContextWindow: 240000 },
     },
   });
   await new Promise((resolve) => setImmediate(resolve));
@@ -285,7 +285,7 @@ test('late compact rejection belongs only to its still-active revision', async t
 test('production compaction error adapter preserves execution for stale requests', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-17T00:00:00Z') });
   // Execute the actual bootstrap callback, without starting the production server.
-  const bootstrap = await readFile(new URL('../scripts/remote-room-demo.mjs', import.meta.url), 'utf8');
+  const bootstrap = await readFile(new URL('../server/main.mjs', import.meta.url), 'utf8');
   const callback = bootstrap.match(/contextManagement = await createContextManagementService\(\{\s*onError: ([\s\S]*?),\n  stateFile:/)?.[1];
   assert.ok(callback, 'production onError adapter exists');
   for (const scenario of ['own-failure', 'completed', 'next-start', 'already-failed']) {

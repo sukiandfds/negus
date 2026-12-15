@@ -18,12 +18,14 @@ const normalizeItem = (threadId, item, index = 0) => {
     ...(item?.fingerprint ? { fingerprint: item.fingerprint } : {}),
     ...(item?.held ? { held: true } : {}),
     text: String(item?.text || "").trim(),
-    ...(item?.modelSettings?.model ? { modelSettings: { model: String(item.modelSettings.model), reasoningEffort: String(item.modelSettings.reasoningEffort || "") } } : {}),
+    ...(item?.modelPolicy && { modelPolicy: item.modelPolicy }),
+    ...(item?.modelSettings?.model ? { modelSettings: { model: String(item.modelSettings.model), reasoningEffort: String(item.modelSettings.reasoningEffort || ""), ...(item.modelSettings.continueCurrent === true && { continueCurrent: true }), ...(item.modelSettings.initialOnly === true && { initialOnly: true }) } } : {}),
     attachmentIds: [...new Set(Array.isArray(item?.attachmentIds) ? item.attachmentIds.map(String) : [])].slice(0, 6),
     attachments: Array.isArray(item?.attachments) ? item.attachments : [],
     ...(item?.receipt ? { receipt: item.receipt } : {}),
-    state: item?.receipt ? "dispatching" : dispatching ? "failed" : state,
-    error: dispatching && !item?.receipt ? "服务重启后未自动重发，请点击重试" : String(item?.error || ""),
+    ...(item?.steerTurnId && dispatching ? { steerTurnId: item.steerTurnId } : {}),
+    state: item?.receipt || (dispatching && item?.steerTurnId) ? "dispatching" : dispatching ? "failed" : state,
+    error: dispatching && !item?.receipt && !item?.steerTurnId ? "服务重启后未自动重发，请点击重试" : String(item?.error || ""),
     createdAt: String(item?.createdAt || new Date().toISOString()),
     sentAt: String(item?.sentAt || ""),
     dispatchSubmissionId: String(item?.dispatchSubmissionId || ""),
@@ -88,7 +90,7 @@ export const createFollowUpQueueStore = ({ stateFile = "" } = {}) => {
   const find = (threadId, itemId) => itemsFor(threadId).find((item) => item.id === itemId) || null;
   const findBySubmissionId = (threadId, submissionId) => itemsFor(threadId).find((item) => item.submissionId === submissionId) || null;
 
-  const enqueue = ({ threadId, text, attachmentIds = [], attachments = [], submissionId = "", modelSettings, stableDispatchId = "", held = false, resumeStopped, fingerprint }) => {
+  const enqueue = ({ threadId, text, attachmentIds = [], attachments = [], submissionId = "", modelSettings, modelPolicy, stableDispatchId = "", held = false, resumeStopped, fingerprint }) => {
     const existing = submissionId ? findBySubmissionId(threadId, submissionId) : null;
     if (existing) return { ...existing };
     if (itemsFor(threadId).length >= maxItemsPerThread) throw Object.assign(new Error("排队消息已满，请先处理已有消息"), { statusCode: 409 });
@@ -101,7 +103,7 @@ export const createFollowUpQueueStore = ({ stateFile = "" } = {}) => {
       text,
       attachmentIds,
       attachments,
-      modelSettings,
+      modelSettings, modelPolicy,
       state: "pending",
       createdAt: now,
       updatedAt: now,

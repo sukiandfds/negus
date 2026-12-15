@@ -1,3 +1,4 @@
+import { toolCall } from './fixtures/mcp-call.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -17,7 +18,7 @@ test("diagnostics_list reads back a project mismatch through MCP", async t => {
     const access = {authorize:async()=>({actor,projects:["A"],revision:1})};
     const reply = await dispatchMcpHttp(externalTools({events,projectRoot,directory,access,conversations:{}}),
       {accept:"application/json, text/event-stream","content-type":"application/json"},
-      {jsonrpc:"2.0",id:1,method:"tools/call",params:{name,arguments:{project}}});
+      {jsonrpc:"2.0",id:1,method:"tools/call",params:toolCall(name, {project})});
     const {result} = JSON.parse(reply.body);
     assert.equal(Boolean(result.isError),project==="B");
     return JSON.parse(result.content[0].text);

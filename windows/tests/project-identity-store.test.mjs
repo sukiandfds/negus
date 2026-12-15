@@ -3,9 +3,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createBusinessProjectLoader } from "../server/business-project-config.mjs";
-import { createProjectIdentityStore } from "../server/project-identity-store.mjs";
-import { createEmployeeProjectDirectory } from "../server/employee-project-directory.mjs";
+import { createBusinessProjectLoader } from "../server/project-directory/business-project-config.mjs";
+import { createProjectIdentityStore } from "../server/project-directory/project-identity-store.mjs";
+import { createEmployeeProjectDirectory } from "../server/project-directory/employee-project-directory.mjs";
 
 const employee = (root, patch = {}) => ({
   id: "developer",
@@ -286,7 +286,7 @@ test("directory aggregates employee work across main, groups, and background tas
       }),
     },
     agentTasks: {
-      directoryEntries: () => [{ id: "task-chat", conversationId: "handoff-task", threadId: "task-thread",
+      directoryEntries: () => [{ employeeId: worker.id, id: "task-chat", conversationId: "handoff-task", threadId: "task-thread",
         title: "后台任务", status: { phase: "running", label: "running", active: true } }],
       providerForThread: () => "current",
     },

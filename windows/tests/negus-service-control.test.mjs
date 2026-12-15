@@ -152,7 +152,7 @@ test("isolated backend starts, detached restart waits for work, recovers exit an
   await fs.writeFile(path.join(dir, "runtime/busy"), "busy");
   await makeBuild(path.join(dir, "ui-feishu/dist"), "fixture");
   const fixture = `import http from "node:http";import fs from "node:fs";import path from "node:path";
-import {createMaintenanceGate} from "../server/http/maintenance-gate.mjs";
+import {createMaintenanceGate} from "./http/maintenance-gate.mjs";
 const args=process.argv.slice(2),get=k=>args[args.indexOf(k)+1],root=get("--project-root"),port=Number(get("--port"));
 const gate=createMaintenanceGate({projectRoot:root,isBusy:()=>fs.existsSync(path.join(root,"runtime/busy"))});
 const server=http.createServer((req,res)=>{const url=new URL(req.url,"http://localhost");
@@ -160,7 +160,7 @@ if(!String(req.headers.cookie).includes("fixture-secret")){res.writeHead(401);re
 if(gate(req,res,url))return;try{if(url.pathname==="/api/project"){res.writeHead(200,{"content-type":"application/json"});res.end(JSON.stringify({root,mode:"interactive"}));}
 else {res.writeHead(200,{"content-type":"text/html"});res.end("<html></html>");}}finally{gate.release(req);}});
 server.listen(port,"127.0.0.1");process.on("SIGTERM",()=>{server.close();server.closeAllConnections();});`;
-  await fs.writeFile(path.join(dir, "windows/scripts/remote-room-demo.mjs"), fixture);
+  await fs.writeFile(path.join(dir, "windows/server/main.mjs"), fixture);
   const reserve = net.createServer();
   await new Promise((resolve) => reserve.listen(0, "127.0.0.1", resolve));
   const port = reserve.address().port;

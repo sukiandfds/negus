@@ -1,3 +1,4 @@
+import { readConversationSnapshot } from '../../conversations/data/conversationSnapshot';
 import { contentPreview } from "../../../../../windows/server/conversations/content-preview.mjs";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { observeProjectStream } from '../../../shared/api/projectEvents';
@@ -17,7 +18,7 @@ function compareActivity(left: RoomActivity, right: RoomActivity) {
 }
 
 export function useGroupChats() {
-  const [rooms, setRooms] = useState<ChatRoom[]>([]);
+  const [rooms, setRooms] = useState<ChatRoom[]>(() => readConversationSnapshot()?.rooms || []);
   const [ready, setReady] = useState(false);
   const requestVersion = useRef(0);
   const eventVersion = useRef(0);

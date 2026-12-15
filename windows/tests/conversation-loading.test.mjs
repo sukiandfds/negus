@@ -1,4 +1,4 @@
-import { isOptimisticId } from "../server/message-identity.mjs";
+import { isOptimisticId } from "../server/conversations/message-identity.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -90,10 +90,14 @@ test("switching during a read clears the prior error and keeps the destination e
 
 const groupSource = wireHistory(compile(await fs.readFile(new URL("../../ui-feishu/shared/features/group-chat/hooks/useGroupRoom.ts", import.meta.url), "utf8")));
 const groupMessageUrl = moduleUrl(wireHistory(compile(await fs.readFile(new URL("../../ui-feishu/shared/features/group-chat/data/groupMessageState.ts", import.meta.url), "utf8"))));
-const mentionsUrl = moduleUrl(compile(await fs.readFile(new URL("../../ui-feishu/shared/features/group-chat/model/agentMentions.ts", import.meta.url), "utf8")));
+const mentionsUrl = new URL("../server/group-chat/mentions.mjs", import.meta.url).href;
 const storageUrl = moduleUrl(compile(await fs.readFile(new URL("../../ui-feishu/shared/shared/state/storage.ts", import.meta.url), "utf8")));
 const groupSnapshotUrl = moduleUrl(wireHistory(compile(await fs.readFile(new URL("../../ui-feishu/shared/features/group-chat/data/groupSnapshot.ts", import.meta.url), "utf8")))
   .replace('"./groupMessageState"', JSON.stringify(groupMessageUrl)).replace('"../../../shared/state/storage"', JSON.stringify(storageUrl)));
+const groupReadsSource = wireHistory(compile(await fs.readFile(new URL("../../ui-feishu/shared/features/group-chat/data/groupReads.ts", import.meta.url), "utf8")))
+  .replace('"./groupMessageState"', JSON.stringify(groupMessageUrl));
+const groupReadsModule = (api) => moduleUrl(groupReadsSource.replace(/import .* from "\.\/groupApi";/, 'const groupApi=' + api + ';'));
+const sendReceiptUrl = moduleUrl(compile(await fs.readFile(new URL("../../ui-feishu/shared/features/group-chat/model/sendReceipt.ts", import.meta.url), "utf8")));
 const groupSnapshot = (id, text = id) => ({ room: { id }, messages: [{ id: `${id}-message`, text, sequence: 1 }], agents: [], members: [] });
 const groupPage = (text) => ({ messages: [{ id: text, text, sequence: 1 }], found: true, hasOlder: false, hasNewer: false, oldestSequence: 1, newestSequence: 1 });
 
@@ -107,14 +111,17 @@ async function groupHarness() {
   const api = Object.fromEntries(["snapshot", "messages"].map((kind) => [kind, (id, ...args) => new Promise((resolve, reject) => pending.push({ kind, id, args, resolve, reject }))]));
   const key = `__groupLoadingTest${Math.random().toString(36).slice(2)}`;
   globalThis[key] = { hooks, api };
-  const rewritten = groupSource.replace(/"[^"]+message-identity.mjs"/, JSON.stringify(new URL("../server/message-identity.mjs", import.meta.url).href)).replace(/import .* from "react";/, `const {useState,useRef,useCallback,useEffect}=globalThis.${key}.hooks;`)
+  const readsUrl = groupReadsModule(`globalThis.${key}.api`);
+  const rewritten = groupSource.replace(/"[^"]+message-identity.mjs"/, JSON.stringify(new URL("../server/conversations/message-identity.mjs", import.meta.url).href)).replace(/import .* from "react";/, `const {useState,useRef,useCallback,useEffect}=globalThis.${key}.hooks;`)
     .replace('"../../conversations/state/optimisticMessage"', JSON.stringify(new URL('../../ui-feishu/shared/features/conversations/state/optimisticMessage.ts', import.meta.url).href))
     .replace(/import .* from ".*groupMemberStorage";/, 'const readStoredMember=()=>null,writeStoredMember=()=>{},createMemberId=()=>"test",getOrCreateMember=()=>({id:"test",name:"我"});')
     .replace(/import .* from ".*groupApi";/, `const groupApi=globalThis.${key}.api;`)
-    .replace('"../model/agentMentions"', JSON.stringify(mentionsUrl))
+    .replace(/"[^"]+group-chat\/mentions\.mjs"/, JSON.stringify(mentionsUrl))
     .replace('"../data/groupMessageState"', JSON.stringify(groupMessageUrl))
     .replace('"../data/groupSnapshot"', JSON.stringify(groupSnapshotUrl))
-    .replace(/import .* from ".*useGroupEvents";/, 'const useGroupEvents=()=>({});');
+    .replace('"../data/groupReads"', JSON.stringify(readsUrl))
+    .replace('"../model/sendReceipt"', JSON.stringify(sendReceiptUrl))
+    .replace(/import .* from ".*useGroupEvents";/, `import {createGroupReads} from ${JSON.stringify(readsUrl)}; const useGroupEvents=(_set, id)=>({reads:createGroupReads(id)});`);
   const { useGroupRoom } = await import(moduleUrl(rewritten));
   delete globalThis[key];
   const storage = new Map([["negus-group-snapshot-v1", JSON.stringify(groupSnapshot("current-project"))]]);
@@ -176,20 +183,20 @@ test("group switch cancels the old frame and new-room deltas still paint; closed
     useState(value) { const index = cursor++; if (!(index in slots)) slots[index] = value; return [slots[index], (next) => { slots[index] = typeof next === "function" ? next(slots[index]) : next; }]; },
     useRef(value) { const index = cursor++; return slots[index] ||= { current: value }; },
     useEffect(fn) { effect = fn; },
+    useMemo(fn) { return fn(); },
   };
   const key = `__groupEventsTest${Math.random().toString(36).slice(2)}`;
-  globalThis[key] = { hooks };
-  const rewritten = source.replace(/import .* from "react";/, `const {useState,useRef,useEffect}=globalThis.${key}.hooks;`)
-    .replace(/import .* from ".*groupApi";/, 'const groupApi={eventsUrl:()=>"/events"};')
-    .replace('"../model/agentMentions"', JSON.stringify(mentionsUrl))
+  globalThis[key] = { hooks, observe: () => { const source = { close() {} }; sources.push(source); return source; } };
+  const rewritten = source.replace(/import .* from "react";/, `const {useState,useRef,useEffect,useMemo}=globalThis.${key}.hooks;`)
+    .replace(/import .* from ".*projectEvents";/, `const observeProjectStream=globalThis.${key}.observe;`)
+    .replace('"../data/groupReads"', JSON.stringify(groupReadsModule('{snapshot:()=>new Promise(()=>{})}')))
+    .replace(/"[^"]+group-chat\/mentions\.mjs"/, JSON.stringify(mentionsUrl))
     .replace('"../data/groupMessageState"', JSON.stringify(groupMessageUrl))
     .replace('"../data/groupSnapshot"', JSON.stringify(groupSnapshotUrl));
   const { useGroupEvents } = await import(moduleUrl(rewritten));
   delete globalThis[key];
   const previousWindow = globalThis.window;
   const previousDocument = globalThis.document;
-  const previousEventSource = globalThis.EventSource;
-  globalThis.EventSource = class { constructor() { sources.push(this); } close() {} };
   globalThis.window = {
     addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout,
     requestAnimationFrame(fn) { frames.set(++frameId, fn); return frameId; },
@@ -221,7 +228,6 @@ test("group switch cancels the old frame and new-room deltas still paint; closed
     cleanup?.();
     globalThis.window = previousWindow;
     globalThis.document = previousDocument;
-    globalThis.EventSource = previousEventSource;
   }
 });
 

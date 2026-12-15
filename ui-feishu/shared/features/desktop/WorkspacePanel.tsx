@@ -6,14 +6,15 @@ import { navigateChat } from "../conversations/model/chatRoute";
 import { EditableDesktop } from "../desktop/EditableDesktop";
 import { useDesktopWorkspace } from "../desktop/useDesktopWorkspace";
 import { useProjectConversations } from "../conversations/hooks/useProjectConversations";
+import type { GroupRoom } from "../group-chat/model/types";
 import { usePageSnapshot } from "../project-directory/hooks/usePageSnapshot";
 import { useProjectDirectory } from "../project-directory/hooks/useProjectDirectory";
 import dialogStyles from "../conversations/components/ConversationActions.module.css";
 import styles from "../settings/SettingsPage.module.css";
 
-export function WorkspacePanel({ onClose }: { onClose: () => void }) {
+export function WorkspacePanel({ onClose, rooms }: { onClose: () => void; rooms: GroupRoom[] }) {
   const source = useProjectConversations();
-  const page = usePageSnapshot(source, useProjectDirectory(source.store));
+  const page = usePageSnapshot(source, useProjectDirectory(source.store), rooms);
   const conversations = page.conversations, directory = page.directory;
   const workspace = useDesktopWorkspace(conversations.session, conversations.executionStatus);
   const [editing, setEditing] = useState(false);

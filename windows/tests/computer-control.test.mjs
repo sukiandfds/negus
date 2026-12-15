@@ -1,3 +1,4 @@
+import { actionSchema, toolCall } from './fixtures/mcp-call.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -26,9 +27,9 @@ test('desktop tools use the common MCP and reject unauthorized or non-web reques
   };
   const native = await connect(true);
   const limited = await connect(false);
-  const names = (await native.listTools()).tools.map(tool => tool.name);
-  assert.ok(names.includes('project_list') && names.includes('computer_open_url') && names.includes('public_source_read'));
-  const open = (client, url) => client.callTool({ name: 'computer_open_url', arguments: { url } });
+  const { tools } = await native.listTools();
+  for (const action of ['project_list', 'computer_open_url', 'public_source_read']) assert.ok(actionSchema(tools, action), action);
+  const open = (client, url) => client.callTool(toolCall('computer_open_url', { url }));
   assert.equal((await open(native, 'file:///tmp/test')).isError, true);
   assert.equal((await open(limited, 'https://example.org')).isError, true);
   assert.equal((await open(native, 'https://example.org')).isError, undefined);

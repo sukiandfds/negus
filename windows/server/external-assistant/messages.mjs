@@ -225,7 +225,6 @@ export function externalMessages(root, services){
       return !!row && JSON.parse(row.key)[0]===actor;
     },
     async submit({project,thread,text,submissionId,held=false,modelSettings,queued=false,retryUnaccepted=false},ctx,deps,attachment){
-      await ctx.checkGrant();
       const uploads = Array.isArray(attachment) ? attachment : attachment ? [attachment] : [];
       const key = JSON.stringify([ctx.actor,project,thread,submissionId]);
       // Keep old text and single-file fingerprints stable across upgrades.
@@ -243,7 +242,6 @@ export function externalMessages(root, services){
           .run(id,ctx.credentialId,thread,ctx.callId || null);
         if (prior?.state==='failed') s.prepare("UPDATE messages SET state='pending' WHERE key=?").run(key);
         const files = prior && uploads.length && filesFor(id).length ? [] : await Promise.all(uploads.map(f=>f.upload()));
-        await ctx.checkGrant();
         const saved = uploads.length ? filesFor(id) : [];
         const attachmentIds = saved.length ? saved : files.map(file=>file.id);
         if (new Set(attachmentIds).size !== attachmentIds.length) throw Object.assign(Error('附件重复，请删除重复项'),{publicWorkError:true});

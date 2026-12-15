@@ -24,13 +24,10 @@ export function createResultDelivery({ taskById, recordInput, closing, releaseDi
       }
       const assistant = source.kind === 'assistant';
       const registeredEmployee = assistant || source.kind === 'conversation' ? null : registry.require(source.agentId);
-      const recordedSourceProvider = await providerForThread(source.threadId);
-      const sourceEmployee = registeredEmployee
-        ? { ...registeredEmployee, modelProviderId: recordedSourceProvider || registeredEmployee.modelProviderId,
-          ...(recordedSourceProvider ? { model: '' } : {}) }
-        : { modelProviderId: assistant ? recordedSourceProvider : source.providerId, model: '' };
       const client = registeredEmployee?.mainThreadId === source.threadId
-        ? await employeeSourceClient(registeredEmployee, source.threadId) : await clientFor(sourceEmployee);
+        ? await employeeSourceClient(registeredEmployee, source.threadId)
+        : await clientFor({ modelProviderId: assistant || registeredEmployee
+          ? await providerForThread(source.threadId) || registeredEmployee?.modelProviderId : source.providerId });
       const marker = `[Negus任务结果 ${task.id}]`;
       const acknowledged = async () => {
         const history = await client.request('thread/read', { threadId: source.threadId, includeTurns: true });
@@ -57,7 +54,7 @@ export function createResultDelivery({ taskById, recordInput, closing, releaseDi
           ? { id: task.agentId, name: registry.require(task.agentId).name }
           : sourceActor(task.runtime.modelProviderId || task.modelProviderId, task.runtime.model || task.model, task.runtime.threadId) });
       let receipt = await queue.enqueue({ threadId: source.threadId, submissionId: id, stableDispatchId: resultSubmissionId,
-        text: `${marker}\n任务：${task.title}\n状态：${task.state}\n${task.error || task.result || (task.state === 'interrupted' ? '任务已中断，未完成。' : '未产生文字结果')}\n${release?.text ? release.text + '\n' : ''}任务对话：${taskChatUrl(task)}\n这是已有任务的反馈，属于内部报告。先对照用户原始要求和验收证据核验；达到要求后简洁汇报实际结果。未达到要求或证据缺失、矛盾时，在原授权内继续处理或只补派缺项，不重复执行已验证工作，不重复创建相同任务；仅需用户决策时询问用户。` });
+        text: `${marker}\n任务：${task.title}\n状态：${task.state}\n${task.error || task.result || (task.state === 'interrupted' ? '任务已中断，未完成。' : '未产生文字结果')}\n${release?.text ? release.text + '\n' : ''}任务对话：${taskChatUrl(task)}\n这是已有任务的反馈，属于内部报告。先对照用户原始要求和验收证据核验；达到要求后简洁汇报实际结果。未达到要求或证据缺失、矛盾时，在原要求内继续处理或只补派缺项，不重复执行已验证工作，不重复创建相同任务；仅需用户决策时询问用户。` });
       if (retryRequested && receipt.state === 'failed') receipt = await queue.retry(source.threadId, receipt.id);
       if ((retryRequested && sourceBlocked(false)) || sourceRestarted()) {
         const queued = queue.list(source.threadId).find(item => item.submissionId === id);

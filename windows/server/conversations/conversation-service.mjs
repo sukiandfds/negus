@@ -204,6 +204,8 @@ export const createConversationService = ({ primary, fallback, contentVersionSto
     },
     sendMessage,
     steerMessage: (...args) => primary.steerMessage(...args),
+    restoreFailedModel: (...args) => primary.restoreFailedModel?.(...args),
+    assertQueuedModel: (id, settings) => primary.assertQueuedModel?.(id, settings),
     interrupt: (...args) => primary.interrupt(...args),
     forkSession: (...args) => primary.forkSession(...args),
     createFromProvider: (...args) => primary.createFromProvider(...args),

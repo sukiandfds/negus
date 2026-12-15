@@ -3,7 +3,7 @@ import { HttpError } from "../../../shared/api/http";
 import { createClientId } from "../../../shared/id/clientId";
 import { readLocalCache, writeLocalCache } from "../../../shared/state/localCache";
 import { readModelCatalog } from "../../models/data/modelCatalogCache";
-import { providerIdOf, readModelDefaults, resolveVisibleEffort, resolveVisibleModel } from "../../models/model/modelDefaults";
+import { providerIdOf, readModelDefaults, resolveVisibleModel } from "../../models/model/modelDefaults";
 import { conversationApi } from "../data/conversationApi";
 import { isPendingThread } from "../model/pendingThread";
 import type { useConversationCatalog } from "./useConversationCatalog";
@@ -101,7 +101,7 @@ export function useConversationDrafts(
       projectRoot = "",
       requestedModel = "",
       requestedProviderId = "",
-      options: { deferred?: boolean; onCreated?: (threadId: string) => void } = {}
+      options: { projectId?: string; deferred?: boolean; onCreated?: (threadId: string) => void } = {}
     ) => {
       if (openingNewSessionRef.current) return false;
       openingNewSessionRef.current = true;
@@ -130,11 +130,15 @@ export function useConversationDrafts(
         const chosenModel = draft?.model || model;
         const chosenEntry = readModelCatalog().find(entry => entry.model === chosenModel);
         const chosenProvider = draft && chosenEntry ? providerIdOf(chosenEntry) : providerId;
-        const created = await catalog.createSession(projectRoot, chosenModel, pendingId, chosenProvider, true);
+        const reasoningEffort = draft?.reasoningEffort ?? defaults.effort;
+        const created = await catalog.createSession(projectRoot, chosenModel, pendingId, chosenProvider, true, reasoningEffort, options.projectId);
         if (!created) return "";
+        const choice = draftSettingsRef.current.get(pendingId);
+        if (choice && selection.selectedIdRef.current === created) draftSettingsRef.current.set(created, choice);
+        draftSettingsRef.current.delete(pendingId);
         contextManagement.applyModelSettings(created, {
           model: chosenModel,
-          reasoningEffort: draft?.reasoningEffort || resolveVisibleEffort(models, defaults, chosenModel, ""),
+          reasoningEffort,
         });
         if (draftNames.current.has(pendingId)) {
           const renamed = await conversationApi.rename(created, draftNames.current.get(pendingId)!).catch(() => {

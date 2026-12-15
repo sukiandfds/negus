@@ -22,7 +22,6 @@ const fixture = async (t) => {
     projectIdentity: { getForEmployee: () => ({ projectId: "employee-project" }) },
     runtimeMcp: { config(key, grant) {
       assert.equal(key, "legacy-background:task-thread");
-      assert.deepEqual(grant().projects, ["employee-project"]);
       assert.equal(grant().actor, employee.name);
       return { "mcp_servers.negus": { url: "http://127.0.0.1:1/mcp" } };
     } },

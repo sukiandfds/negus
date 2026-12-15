@@ -72,6 +72,7 @@ export const createSubmissionStore = ({ stateFile = "", ttlMs = defaultTtlMs } =
       threadId: String(entry.threadId || ""),
       fingerprint: String(entry.fingerprint || ""),
       messageId: String(entry.messageId || optimisticMessageId(submissionId)),
+      ...(entry.delivery && { delivery: entry.delivery }),
       createdAt,
       expiresAt: new Date((Date.parse(createdAt) || Date.now()) + ttlMs).toISOString(),
       state: "pending",
@@ -100,10 +101,17 @@ export const createSubmissionStore = ({ stateFile = "", ttlMs = defaultTtlMs } =
     return cloneJson(next);
   };
 
-  // Only reconcile persisted orphans. A live send owns its own receipt.
+  const deferSteer = (id, turnId) => {
+    const entry = submissions.get(id);
+    if (entry?.state !== "pending") return;
+    entry.steerTurnId = turnId;
+    schedulePersist();
+  };
+
+  // Reconcile persisted orphans or sends whose native receipt was interrupted.
   const recover = async (id, lookup) => {
     const entry = submissions.get(id);
-    if (!restored.has(entry)) return;
+    if (entry?.state !== "pending" || (!restored.has(entry) && !entry.steerTurnId)) return;
     const outcome = await lookup(entry);
     if (!outcome || submissions.get(id) !== entry) return;
     if (outcome.error) fail(id, outcome.error);
@@ -111,6 +119,8 @@ export const createSubmissionStore = ({ stateFile = "", ttlMs = defaultTtlMs } =
     await persist().catch(retryPersist);
   };
 
-  return { get, begin, complete, fail, recover, flush: persist, close: persist,
+  const deliveryForThread = threadId => [...submissions.values()]
+    .filter(entry => entry.threadId === threadId && entry.delivery && Date.parse(entry.expiresAt) > Date.now());
+  return { get, begin, complete, fail, deferSteer, recover, deliveryForThread, flush: persist, close: persist,
     save: () => persist().catch(retryPersist) };
 };

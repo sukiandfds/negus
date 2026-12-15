@@ -11,6 +11,7 @@
         {"name":"project_entry_get","tool":"project_entry_get"},
         {"name":"project_get","tool":"project_get"},
         {"name":"project_memory_get","tool":"project_memory_get"},
+        {"name":"project_panel_open","tool":"project_panel_open"},
         {"name":"project_progress","tool":"project_progress"},
         {"name":"project_status","tool":"project_status"}
       ]

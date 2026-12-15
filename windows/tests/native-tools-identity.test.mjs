@@ -1,13 +1,21 @@
+import { toolCall } from './fixtures/mcp-call.mjs';
 import test from 'node:test';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { externalRoutes } from '../server/external-assistant/routes.mjs';
 
 for (const nativeTools of [false, true]) {
   test('common MCP tools with ' + (nativeTools ? 'session' : 'local') + ' identity', async t => {
+    const projectRoot = await mkdtemp(path.join(os.tmpdir(), 'negus-local-grant-'));
+    t.after(() => rm(projectRoot, { recursive: true, force: true }));
+    await mkdir(path.join(projectRoot, 'runtime/local-mcp'), { recursive: true });
+    await writeFile(path.join(projectRoot, 'runtime/local-mcp/grant.json'), JSON.stringify({ id: 'fixture', projects: [] }));
     const calls = [];
     const routes = externalRoutes({
-      projectRoot: process.cwd(), conversations: {}, directory: { list: async () => ({ projects: [] }) },
+      projectRoot, conversations: {}, directory: { list: async () => ({ projects: [] }) },
       events: { append: async () => {} },
       computerCommand: async args => { calls.push(args[0]); return { result: 'ok' }; },
       connection: {
@@ -35,7 +43,7 @@ for (const nativeTools of [false, true]) {
     const cases = [
       ['cloudflare_status', {}, hint],
       ['cloudflare_discover', {}, hint],
-      ['cloudflare_call', { name: 'search', arguments: {} }, reason],
+      ['cloudflare_call', toolCall('search', {}), reason],
       ['request_secret_input', { thread: 'thread', kind: 'google', label: 'test', instruction: 'test' }, reason],
       ['computer_permissions', {}, reason],
       ['computer_open_url', { url: 'https://example.org' }, reason],
@@ -48,7 +56,7 @@ for (const nativeTools of [false, true]) {
       ['computer_scroll', { lines: 1 }, reason],
     );
     for (const [name, args, expected] of cases) {
-      const result = await client.callTool({ name, arguments: args });
+      const result = await client.callTool(toolCall(name, args));
       assert.equal(result.isError, nativeTools ? undefined : true, name);
       if (!nativeTools) assert.equal(JSON.parse(result.content[0].text).error, expected, name);
     }

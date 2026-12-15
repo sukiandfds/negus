@@ -19,15 +19,17 @@ test('moving the installation moves every guide, independently of the chat worki
     if (dir === second) await fs.rename(first, second);
     const { negusToolPrompt } = await import(pathToFileURL(path.join(dir, 'negus-tool-prompt.mjs')));
     const prompt = negusToolPrompt();
-    const base = prompt.split('\n').find(line => line.startsWith('说明文件相对于：')).split('：')[1];
+    const base = prompt.split('\n').find(line => line.startsWith('说明文件相对于：')).slice('说明文件相对于：'.length);
+    assert.equal(await fs.realpath(base), await fs.realpath(path.join(dir, 'tool-guides')));
     const entries = JSON.parse(await fs.readFile(path.join(base, 'catalog.json'), 'utf8'));
     assert.equal(new Set(entries.map(x => x.command)).size, entries.length);
     for (const entry of entries) {
       assert.match(entry.path, /^[a-z-]+\/SKILL\.md$/);
-      assert.ok(prompt.includes(entry.command + ' | ') && prompt.includes(' | ' + entry.path));
       const guide = await fs.readFile(path.join(base, entry.path), 'utf8');
-      assert.ok(guide.startsWith('# ' + entry.label) || (guide.startsWith('---\n') && guide.split('\n---\n')[0].split('\n').includes('name: ' + entry.id)));
-      assert.ok(!prompt.includes(guide.trim()));
+      assert.ok(entry.id === 'dispatch' && guide.startsWith(entry.label + '：') || guide.startsWith('# ' + entry.label) || (guide.startsWith('---\n') && guide.split('\n---\n')[0].split('\n').includes('name: ' + entry.id)));
+      const indexEntry = entry.command + ' | ' + entry.label + '：' + entry.detail + ' | ' + entry.path;
+      if (entry.id === 'dispatch' && prompt.includes(guide.trim())) assert.ok(prompt.includes(entry.command + ' | ' + guide.trim()));
+      else { assert.ok(prompt.includes(indexEntry)); assert.ok(!prompt.includes(guide.trim())); }
       for (const drive of ['C:', 'D:']) {
         const winBase = drive + '\\我的 Negus\\tool-guides';
         assert.equal(path.win32.relative(winBase, path.win32.resolve(winBase, entry.path)), entry.path.replace('/', '\\'));

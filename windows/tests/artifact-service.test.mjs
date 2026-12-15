@@ -3,9 +3,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createArtifactService } from "../server/artifact-service.mjs";
-import { createGroupRoomStore } from "../server/group-room-store.mjs";
-import { createMediaService } from "../server/media-service.mjs";
+import { createArtifactService } from "../server/artifacts/artifact-service.mjs";
+import { createGroupRoomStore } from "../server/group-chat/group-room-store.mjs";
+import { createMediaService } from "../server/media/media-service.mjs";
 
 const createTemporaryRoot = async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "codex-artifacts-"));

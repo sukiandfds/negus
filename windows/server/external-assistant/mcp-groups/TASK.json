@@ -9,6 +9,7 @@
           "name": "employee_growth_get",
           "tool": "employee_growth_get"
         },
+        { "name": "employee_growth_review", "tool": "employee_growth_review" },
         {
           "name": "employee_list",
           "tool": "employee_list",

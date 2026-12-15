@@ -6,7 +6,7 @@ import { isReasoningEffort } from "../models/reasoning-efforts.mjs";
 export function createProviderModels({
   index, ready, save, providers, modelDefaults, storeFor, providerConfigured, storedRouteInfo, rememberPreviousSettings,
 }) {
-  const { routes, owner, nativeId, activeSegment, mapNative } = index;
+  const { routes, routesLoaded, owner, nativeId, activeSegment, mapNative } = index;
   const restored = new Set();
   const restoring = new Map();
   const activating = new Map();
@@ -110,7 +110,7 @@ export function createProviderModels({
   };
 
   const updateModel = async (id, model, {
-    reasoningEffort = "", allowRetired = false, continueSubmission = "", modelProviderId, modelChange, initialOnly = false, allowProviderSwitch = true,
+    reasoningEffort = "", allowRetired = false, continueSubmission = "", modelProviderId, modelChange, initialOnly = false, allowProviderSwitch = true, requireContinue = false, selectionSubmission = "", restorePrevious = false,
   } = {}) => {
     await ready();
     if (initialOnly && !routes[id]?.unboundCopy) return;
@@ -121,6 +121,8 @@ export function createProviderModels({
       const sourceProviderId = owner(id);
       if (!allowProviderSwitch && target.modelProviderId !== sourceProviderId)
         throw Object.assign(Error("任务对话须使用原渠道"), { statusCode: 409 });
+      if (requireContinue && target.modelProviderId !== sourceProviderId && !routes[id]?.unboundCopy && !continueSubmission)
+        throw Object.assign(Error("当前对话的配置已变化，请重新打开对话后确认切换"), { statusCode: 409 });
       if (!isReasoningEffort(reasoningEffort)) throw new Error("无效的思考等级");
       providers.assertChannelAvailable?.(target.modelProviderId);
       await requireConfigured(target.modelProviderId);
@@ -131,7 +133,7 @@ export function createProviderModels({
         await (await storeFor(target.modelProviderId)).resumeProviderSession(id, { ...destination,
           model: target.model, modelProvider: target.modelProviderId === 'current' ? undefined : target.modelProviderId, reasoningEffort, strictPath: true });
         routes[id] = { ...route, unboundCopy: undefined, providerId: target.modelProviderId, model,
-          activeModel: target.model, runtimeModel: target.model, reasoningEffort, resumeInfo: { ...destination, model: target.model } };
+          activeModel: target.model, runtimeModel: target.model, reasoningEffort, selectionSubmission, resumeInfo: { ...destination, model: target.model } };
         await save();
         restored.add(`${target.modelProviderId}:${id}`);
         await fs.rm(info.path, { force: true });
@@ -150,15 +152,15 @@ export function createProviderModels({
         const result = await source.updateModel(nativeId(id), runtimeModel, { reasoningEffort });
         routes[id] = {
           ...routes[id], providerId: owner(id), pendingProviderId: undefined, modelChange: undefined,
-          model, runtimeModel, activeModel: runtimeModel, ...(reasoningEffort ? { reasoningEffort } : {}),
+          model, runtimeModel, activeModel: runtimeModel, selectionSubmission, ...(reasoningEffort || restorePrevious ? { reasoningEffort } : {}),
         };
         if (continueSubmission) routes[id].switchNotices = { ...routes[id].switchNotices, [continueSubmission]: model };
         await save();
         await modelSwitchEvent(previousChange, 'superseded');
         return { ...result, model, ...(continueSubmission ? { switched: true, modelProvider: sourceProviderId } : {}) };
       }
-      const pending = { pendingProviderId: target.modelProviderId, model, runtimeModel, reasoningEffort };
-      if (continueSubmission || !sourceConfigured) {
+      const pending = { pendingProviderId: target.modelProviderId, model, runtimeModel, reasoningEffort, selectionSubmission };
+      if (continueSubmission || restorePrevious || !sourceConfigured) {
         await continueOnProvider(id, { ...routes[id], ...pending, modelChange: undefined }, continueSubmission);
         await modelSwitchEvent(previousChange, 'superseded');
         return { threadId: id, model, modelProvider: target.modelProviderId, reasoningEffort, switched: true };
@@ -167,10 +169,10 @@ export function createProviderModels({
         const targetStore = await storeFor(target.modelProviderId);
         const created = await targetStore.createSession(runtimeModel, routes[id]?.summary?.cwd || "", { persistEmptyThread: true, reasoningEffort });
         await source.releaseSession?.(id);
-        const { manualTitle, createdBy, creatorName } = routes[id] || {};
+        const { manualTitle, createdBy, creatorName, directoryProjectId } = routes[id] || {};
         if (manualTitle) await targetStore.renameSession(created.threadId, manualTitle);
         delete routes[id];
-        routes[created.threadId] = { manualTitle, createdBy, creatorName, providerId: target.modelProviderId, model, runtimeModel, activeModel: runtimeModel, reasoningEffort, summary: created, lastSuccessfulSettings: null };
+        routes[created.threadId] = { manualTitle, createdBy, creatorName, directoryProjectId, providerId: target.modelProviderId, model, runtimeModel, activeModel: runtimeModel, reasoningEffort, summary: created, lastSuccessfulSettings: null };
         await save();
         return { threadId: created.threadId, model, modelProvider: target.modelProviderId, reasoningEffort };
       }
@@ -194,10 +196,32 @@ export function createProviderModels({
     try { return await task; } finally { switching.delete(id); }
   };
 
+  const restoreFailedModel = async (id, confirmedUnaccepted) => {
+    await routesLoaded;
+    const route = routes[id];
+    const records = providers.executionRecords;
+    const submission = route?.selectionSubmission;
+    if (!submission || (!records?.failedSubmission?.(id, submission) && !await confirmedUnaccepted?.(id, submission))) return;
+    if (routes[id]?.selectionSubmission !== submission) return;
+    const previous = records?.lastSuccess(id) || route.lastSuccessfulSettings;
+    if (previous?.model) await updateModel(id, previous.model, {
+      modelProviderId: previous.modelProviderId, reasoningEffort: previous.reasoningEffort || "",
+      allowRetired: true, restorePrevious: true,
+    });
+  };
+  const assertQueuedModel = async (id, settings) => {
+    if (!settings?.model) return;
+    await ready();
+    if (routes[id]?.unboundCopy) return;
+    const target = providers.resolveRoute({ model: settings.model, allowRetired: true });
+    if (target.modelProviderId !== owner(id) || (routes[id]?.pendingProviderId && routes[id].pendingProviderId !== target.modelProviderId)) {
+      throw Object.assign(Error("切换配置需要先退出等候队列模式，再点击发送"), { statusCode: 409, publicWorkError: true });
+    }
+  };
   const bindCopy = async id => {
     const defaults = await modelDefaults.read();
     if (!defaults.model) throw Object.assign(Error('请先为副本选择模型或配置默认模型'), {statusCode:409,publicWorkError:true});
     await updateModel(id, defaults.model, {modelProviderId:defaults.providerId, reasoningEffort:defaults.effort, initialOnly:true});
   };
-  return { waitForSwitch, ensureRestored, prepareTurn, updateModel, bindCopy };
+  return { waitForSwitch, ensureRestored, prepareTurn, updateModel, bindCopy, restoreFailedModel, assertQueuedModel };
 }

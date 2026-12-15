@@ -97,11 +97,14 @@ export const createCcSwitchConfigService = ({ database = path.join(os.homedir(),
   };
   const save = async (input) => {
     if (input.action === 'saveDefaultModel') {
-      if (!input.id || Object.keys(input).some(key => !['action', 'id', 'model', 'expectedVersion'].includes(key)))
-        throw failure('此操作仅允许修改默认模型');
+      if (!input.id || Object.keys(input).some(key => !['action', 'id', 'model', 'reasoningEffort', 'expectedVersion'].includes(key)))
+        throw failure('此操作仅允许修改默认模型和允许编辑的思考等级');
       const model = typeof input.model === 'string' ? input.model.trim() : '';
       if (!model || model.length > 120 || model.includes('::') || /[\r\n]/u.test(model)) throw failure('请填写有效的默认模型');
-      await invoke({ action: input.action, id: input.id, expectedVersion: input.expectedVersion, model });
+      if (input.reasoningEffort !== undefined && !isReasoningEffort(input.reasoningEffort))
+        throw failure('请填写有效的思考等级');
+      await invoke({ action: input.action, id: input.id, expectedVersion: input.expectedVersion, model,
+        reasoningEffort: input.reasoningEffort });
       cachedRecords = null; cachedList = null;
       return { saved: true, id: input.id, changedModel: model };
     }

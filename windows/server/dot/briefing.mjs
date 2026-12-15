@@ -163,7 +163,7 @@ export function createDot({ projectRoot, directory, tasks, roomDirectory, multiA
     };
   }
 
-  async function follow(scope, { item, action, revision }, actor, project, checkGrant) {
+  async function follow(scope, { item, action, revision }, actor, project) {
     if (typeof item !== 'string' || item.length > 250 || !['follow', 'unfollow', 'read'].includes(action))
       throw badRequest('请选择任务与关注操作');
     if (action === 'read' && (typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision)))
@@ -172,7 +172,6 @@ export function createDot({ projectRoot, directory, tasks, roomDirectory, multiA
     const row = items.get(item);
     if (!row || (project && row.projectId !== project)) throw denied();
     const saved = await writer.update(async data => {
-      await checkGrant?.();
       const current = data.follows[item];
       if (action === 'read' && (!current || revision !== row.revision))
         throw Object.assign(Error('任务已有新变化，请刷新简报后再标记已阅'), { statusCode: 409, publicWorkError: true });

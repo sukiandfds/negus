@@ -1,3 +1,4 @@
+import type { SubmissionModelSettings } from "../../conversations/model/types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createSubmissionId } from "../../conversations/state/optimisticMessage";
 import { executionApi } from "../data/executionApi";
@@ -161,6 +162,7 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
     targetThreadId = threadId,
     conversationId?: string,
     retryUnaccepted = false,
+    modelSettings?: SubmissionModelSettings,
   ): Promise<SendMessageAttempt | null> => {
     const message = text.trim();
     if (!targetThreadId || (!message && !attachmentIds.length) || sendingThreads.has(targetThreadId)) return null;
@@ -180,7 +182,7 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
     }
     const sendRevision = stateRevisionRef.current;
     try {
-      const accepted = await executionApi.sendMessage(targetThreadId, message, attachmentIds, acceptedSubmissionId, controller.signal, conversationId, retryUnaccepted);
+      const accepted = await executionApi.sendMessage(targetThreadId, message, attachmentIds, acceptedSubmissionId, controller.signal, conversationId, retryUnaccepted, modelSettings);
       if (!isCurrent() || targetThreadId !== threadId) return accepted.status === "pending"
         ? { outcome: "uncertain", result: null }
         : { outcome: "accepted", result: accepted };
@@ -213,7 +215,7 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
       return { outcome: "accepted", result: accepted };
     } catch (reason) {
       const receipt = await executionApi.submissionStatus(targetThreadId, acceptedSubmissionId, undefined, conversationId).catch(() => null);
-      if (receipt?.status === "accepted") return { outcome: "accepted", result: { threadId: receipt.threadId, turnId: receipt.turnId || "", status: "accepted" } };
+      if (receipt?.status === "accepted") return { outcome: "accepted", result: { threadId: receipt.threadId, turnId: receipt.turnId || "", status: "accepted", modelProviderId: receipt.modelProviderId } };
       const uncertain = receipt?.status !== "failed" && (receipt?.status === "pending" || controller.signal.aborted || reason instanceof TypeError);
       const detail = uncertain
         ? "发送确认超时，未重复提交；请确认任务状态后重试"

@@ -2,7 +2,7 @@ import { maxFiles, maxUploadBytes } from "./attachment-limits.mjs";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { imageSize } from "image-size";
 import { imageSizeFromFile } from "image-size/fromFile";
 import sharp from "sharp";
@@ -185,7 +185,7 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
     if (!uploadRoot) return;
     try {
       const files = await fsp.readdir(uploadRoot, { withFileTypes: true });
-      await Promise.all(files.filter((file) => file.isFile()).map(async (file) => {
+      await Promise.all(files.filter((file) => file.isFile() && !file.name.startsWith(".upload-")).map(async (file) => {
         const resolved = path.join(uploadRoot, file.name);
         const inferredType = mimeTypes.get(path.extname(resolved).toLowerCase()) || "";
         const dimensions = inferredType.startsWith("image/") ? await dimensionsFromFile(resolved) : {};
@@ -196,7 +196,8 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
     }
   };
 
-  const store = async (body, { name, mimeType, digest }) => {
+  const store = async (body, { name, mimeType, digest, signal }) => {
+    signal?.throwIfAborted();
     if (!uploadRoot) throw new Error("附件上传服务未配置");
     const displayName = safeUploadName(name);
     await fsp.mkdir(uploadRoot, { recursive: true });
@@ -204,11 +205,13 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
     if (digest && digest !== contentHash) throw Object.assign(new Error("附件完整性校验失败，请重新选择文件"), { statusCode: 422 });
     const storedName = `${contentHash}__${displayName}`;
     const file = path.join(uploadRoot, storedName);
+    const pending = path.join(uploadRoot, ".upload-" + randomUUID());
     try {
-      await fsp.writeFile(file, body, { flag: "wx" });
-    } catch (error) {
-      if (error?.code !== "EEXIST") throw error;
-    }
+      await fsp.writeFile(pending, body, { flag:"wx",mode:0o600,signal });
+      signal?.throwIfAborted();
+      try { await fsp.link(pending,file); }
+      catch (error) { if (error?.code !== "EEXIST") throw error; }
+    } finally { await fsp.rm(pending,{force:true}); }
     const registered = register(file, { name: displayName, mimeType, buffer: body });
     const entry = entries.get(registered.id);
     if (entry && attachmentContent?.inspect) {

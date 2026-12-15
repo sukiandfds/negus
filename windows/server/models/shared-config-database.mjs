@@ -85,6 +85,11 @@ export const operateSharedDatabase = async (database, request) => {
       const { settings, config, editable } = readSharedSettings(row);
       if (!editable) throw failure("此认证方式暂不支持编辑", 400);
       config.model = request.model;
+      if (request.reasoningEffort !== undefined) {
+        if (row.is_current) throw failure("当前启用配置仅允许修改默认模型", 409);
+        if (request.reasoningEffort) config.model_reasoning_effort = request.reasoningEffort;
+        else delete config.model_reasoning_effort;
+      }
       updatedSettings = JSON.stringify({ ...settings, config: TOML.stringify(config) });
     }
     const backupDir = path.join(path.dirname(file), "backups");

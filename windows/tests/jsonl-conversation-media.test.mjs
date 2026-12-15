@@ -1,9 +1,10 @@
+import { visibleMessage } from './fixtures/rollout-message.mjs';
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createJsonlConversationStore } from "../server/jsonl-conversation-store.mjs";
+import { createJsonlConversationStore } from "../server/conversations/jsonl-conversation-store.mjs";
 
 test("attaches tool preview images to the following final assistant message", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "codex-jsonl-media-"));
@@ -20,7 +21,7 @@ test("attaches tool preview images to the following final assistant message", as
       type: "agent_message", phase: "final_answer", message: "Here are the images.",
     } },
   ];
-  await writeFile(file, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`, "utf8");
+  await writeFile(file, `${lines.map(row => row.payload.type === 'message' ? visibleMessage(row) : row).map(JSON.stringify).join("\n")}\n`, "utf8");
 
   const store = createJsonlConversationStore({
     sessionRoot: root,
@@ -54,7 +55,7 @@ test("keeps the delivered image card and only distinct tool previews", async t =
     { type: "event_msg", payload: { type: "agent_message", phase: "final_answer",
       message: `::file{path=${JSON.stringify(image)}}` } },
   ];
-  await writeFile(path.join(root, "rollout-preview.jsonl"), lines.map(JSON.stringify).join("\n") + "\n");
+  await writeFile(path.join(root, "rollout-preview.jsonl"), lines.map(row => row.payload.type === 'message' ? visibleMessage(row) : row).map(JSON.stringify).join("\n") + "\n");
   const store = createJsonlConversationStore({
     sessionRoot: root, projectRoot: root, onChange: () => {},
     registerMedia: () => ({ url: "/api/media/preview", mimeType: "image/png", name: "preview.png" }),
@@ -78,7 +79,7 @@ test("keeps archived JSONL sessions out of the active list", async () => {
       { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Hello" }] } },
       { type: "response_item", payload: { type: "message", role: "assistant", phase: "final_answer", content: [{ type: "output_text", text: "Done" }] } },
     ];
-    await writeFile(path.join(directory, `rollout-${threadId}.jsonl`), `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`, "utf8");
+    await writeFile(path.join(directory, `rollout-${threadId}.jsonl`), `${lines.map(row => row.payload.type === 'message' ? visibleMessage(row) : row).map(JSON.stringify).join("\n")}\n`, "utf8");
   };
   const activeId = "00000000-0000-4000-8000-000000000011";
   const archivedId = "00000000-0000-4000-8000-000000000012";
@@ -118,7 +119,7 @@ test("lists sessions from each configured business project and preserves cwd", a
       { type: "session_meta", payload: { id: threadIds[index], cwd: projectRoot, title: `Project ${index + 1}` } },
       { type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Hello" }] } },
     ];
-    await writeFile(path.join(root, `rollout-${threadIds[index]}.jsonl`), `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`, "utf8");
+    await writeFile(path.join(root, `rollout-${threadIds[index]}.jsonl`), `${lines.map(row => row.payload.type === 'message' ? visibleMessage(row) : row).map(JSON.stringify).join("\n")}\n`, "utf8");
   }
 
   const store = createJsonlConversationStore({
@@ -148,7 +149,7 @@ test("JSONL preserves internal identity and links commentary/final to enclosing 
     ...['commentary','final_answer'].map((phase,i)=>({timestamp:`2026-10-27T05:56:${i ? '25.045' : '00.434'}Z`,type:'response_item',payload:{type:'message',id:`reply-${i}`,role:'assistant',phase,content:[{type:'output_text',text:phase}],internal_chat_message_metadata_passthrough:{turn_id:'4840b54c-internal'}}})),
     {type:'event_msg',payload:{type:'task_complete',turn_id:turn}},
   ];
-  await writeFile(path.join(root,`rollout-${threadId}.jsonl`),lines.map(JSON.stringify).join('\n')+'\n');
+  await writeFile(path.join(root,`rollout-${threadId}.jsonl`),lines.map(row => row.payload.type === 'message' ? visibleMessage(row) : row).map(JSON.stringify).join('\n')+'\n');
   const store=createJsonlConversationStore({sessionRoot:root,projectRoot:root,registerMedia:()=>null,onChange:()=>{}});
   t.after(()=>store.close());
   const session=await store.findSession(threadId);
@@ -168,7 +169,7 @@ test('no-reply history evidence requires task_complete and survives reloading', 
   const lines=[{type:'session_meta',payload:{id:threadId,cwd:root}},
     {type:'event_msg',payload:{type:'task_started',turn_id:'empty'}},
     {type:'response_item',payload:{type:'message',role:'user',content:[{type:'input_text',text:'hello'}]}}];
-  await writeFile(file,lines.map(JSON.stringify).join('\n')+'\n');
+  await writeFile(file,lines.map(row => row.payload.type === 'message' ? visibleMessage(row) : row).map(JSON.stringify).join('\n')+'\n');
   const make=()=>createJsonlConversationStore({sessionRoot:root,projectRoot:root,registerMedia:()=>null,onChange:()=>{}});
   let store=make();
   try {
@@ -193,7 +194,7 @@ test('reads legacy roots and trusted recorded paths with thread and project vali
     const file = path.join(dir, `rollout-${id}.jsonl`);
     await writeFile(file, [
       { type: 'session_meta', payload: { id, cwd } },
-      { timestamp: '2026-11-03T00:00:00Z', type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'retained history' }] } },
+      visibleMessage({ timestamp: '2026-11-03T00:00:00Z', payload: { role: 'user', content: [{ type: 'input_text', text: 'retained history' }] } }),
     ].map(JSON.stringify).join('\n') + '\n');
     return file;
   };

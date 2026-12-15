@@ -5,7 +5,7 @@ import ts from "../../ui-feishu/node_modules/typescript/lib/typescript.js";
 
 const source = await fs.readFile(new URL("../../ui-feishu/shared/features/conversations/rendering/heartbeatMessage.ts", import.meta.url), "utf8");
 const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { parseHeartbeatUser, heartbeatAssistantText, QUIET_HEARTBEAT_TEXT } = await import("data:text/javascript;base64," + Buffer.from(output).toString("base64"));
+const { parseHeartbeatUser, heartbeatAssistantText, QUIET_HEARTBEAT_TEXT } = await import("data:text/javascript;base64," + Buffer.from(output.replace('"../../../../../windows/server/media/heartbeat-text.mjs"', JSON.stringify(new URL('../server/media/heartbeat-text.mjs', import.meta.url).href))).toString("base64"));
 
 const instructions = "\u53ea\u6267\u884c\u56fa\u5b9a\u5de1\u68c0\u811a\u672c\u3002";
 const userText = `<heartbeat>\r\n  <automation_id>negus</automation_id>\r\n  <current_time_iso>2026-09-22T09:02:05.816Z</current_time_iso>\r\n  <instructions>\r\n${instructions}\r\n  </instructions>\r\n</heartbeat>\r\n`;

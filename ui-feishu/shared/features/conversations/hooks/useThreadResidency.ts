@@ -6,12 +6,11 @@ const empty: ReadonlySet<string> = new Set();
 // This is live process state. Keep it out of the persisted conversation cache.
 export function useThreadResidency() {
   const [loaded, setLoaded] = useState(empty);
-  const inFlight = useRef<AbortController | null>(null);
+  const inFlight = useRef<{ controller: AbortController; done: Promise<void> } | null>(null);
   const refresh = useCallback(() => {
-    if (inFlight.current) return;
+    if (inFlight.current) return inFlight.current.done;
     const controller = new AbortController();
-    inFlight.current = controller;
-    void fetchJson<{ threadIds: string[] }>('/api/thread-residency', AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]))
+    const done = fetchJson<{ threadIds: string[] }>('/api/thread-residency', AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]))
       .then(({ threadIds }) => new Set(threadIds))
       .catch(() => empty)
       .then(next => {
@@ -19,7 +18,9 @@ export function useThreadResidency() {
           setLoaded(previous => previous.size === next.size && [...next].every(id => previous.has(id)) ? previous : next);
         }
       })
-      .finally(() => { if (inFlight.current === controller) inFlight.current = null; });
+      .finally(() => { if (inFlight.current?.controller === controller) inFlight.current = null; });
+    inFlight.current = { controller, done };
+    return done;
   }, []);
 
   useEffect(() => {
@@ -32,7 +33,7 @@ export function useThreadResidency() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refreshVisible);
       window.removeEventListener('negus:realtime-recovered', refreshVisible);
-      inFlight.current?.abort();
+      inFlight.current?.controller.abort();
       inFlight.current = null;
     };
   }, [refresh]);

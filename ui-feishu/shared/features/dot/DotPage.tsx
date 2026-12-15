@@ -1,11 +1,12 @@
 import { useState, type MouseEvent } from 'react';
 import { ArrowRight, ArrowUpRight, Bell, CalendarDays, Check, CircleAlert, Clock3, History, RefreshCw, Sparkles, Star } from 'lucide-react';
 import { type DotBriefing, type DotItem, type useDot } from './useDot';
+import { LatencyOperations } from './LatencyOperations';
 import { OngoingDot } from './OngoingDot';
 import './dot.css';
 
 type Props = {
-  dot: ReturnType<typeof useDot>; opening: boolean; openError: string;
+  dot: ReturnType<typeof useDot>; showLatency?:boolean; opening: boolean; openError: string;
   onAssistant: (target: NonNullable<DotBriefing['assistant']>) => void;
   onOrigin: (href: string) => void;
 };
@@ -50,7 +51,7 @@ function DotCard({ item, dot, onOrigin }: { item: DotItem; dot: Props['dot']; on
   </li>;
 }
 
-export function DotPage({ dot, opening, openError, onAssistant, onOrigin }: Props) {
+export function DotPage({ dot, showLatency, opening, openError, onAssistant, onOrigin }: Props) {
   const [followedOnly, setFollowedOnly] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const { briefing, updates } = dot;
@@ -87,6 +88,7 @@ export function DotPage({ dot, opening, openError, onAssistant, onOrigin }: Prop
           <button type="button" aria-label="刷新简报" title="刷新简报" disabled={dot.loading} onClick={dot.refresh}><RefreshCw size={16} aria-hidden /></button>
         </div>
       </div>
+      <LatencyOperations initiallyOpen={showLatency} />
       {openError && <p className="dot-error" role="alert">{openError}</p>}
       {dot.actionError && <p className="dot-error" role="alert">{dot.actionError}。可刷新简报后重试。</p>}
       {dot.error && <p className="dot-error" role="alert">简报读取失败：{dot.error}。{briefing && '当前显示上次读取的内容。'}请点“刷新简报”重试。</p>}

@@ -1,17 +1,19 @@
+import { visibleMessage } from './fixtures/rollout-message.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { zstdCompressSync } from 'node:zlib';
-import { createJsonlConversationStore } from '../server/jsonl-conversation-store.mjs';
-import { latestAssistantReplyAtFromRollout, createAppServerConversationStore } from '../server/app-server-conversation-store.mjs';
-import { latestRolloutFile } from '../server/rollout-file.mjs';
+import { createJsonlConversationStore } from '../server/conversations/jsonl-conversation-store.mjs';
+import { latestAssistantReplyAtFromRollout } from '../server/conversations/rollout-summary.mjs';
+import { createAppServerConversationStore } from '../server/conversations/app-server-conversation-store.mjs';
+import { latestRolloutFile } from '../server/conversations/rollout-file.mjs';
 test('compressed history shares parsing, metadata and settings without rewriting the source', async () => {
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'negus-zst-'));
  const file=path.join(root,'test.jsonl.zst');
  const content=[{type:'session_meta',payload:{id:'test',cwd:root}},
- {type:'response_item',timestamp:'2026-11-03T10:00:00Z',payload:{type:'message',role:'assistant',content:[{type:'output_text',text:'compressed reply'}]}}].map(JSON.stringify).join('\n')+'\n';
+ {type:'response_item',timestamp:'2026-11-03T10:00:00Z',payload:{type:'message',role:'assistant',content:[{type:'output_text',text:'compressed reply'}]}}].map(row => row.payload.type === 'message' ? visibleMessage(row) : row).map(JSON.stringify).join('\n')+'\n';
  const packed=zstdCompressSync(Buffer.from(content));await fs.writeFile(file,packed);
  const history=createJsonlConversationStore({sessionRoot:root,projectRoot:root});
  const client={request:async()=>{throw Error('thread not loaded')},subscribe:()=>()=>{},close:()=>{}};
@@ -30,7 +32,7 @@ test('compacted continuation rollout supplies the latest preview and runtime usa
  await fs.mkdir(directory,{recursive:true});
  const original=path.join(directory,`rollout-2026-11-07T20-00-00-${id}.jsonl`);
  const continuation=path.join(directory,`rollout-2026-11-08T20-00-00-${id}_continuation.jsonl`);
- const record=(timestamp,payload,type='response_item')=>JSON.stringify({timestamp,type,payload})+'\n';
+ const record=(timestamp,payload,type='response_item')=>JSON.stringify(payload.type === 'message' ? visibleMessage({timestamp,payload}) : {timestamp,type,payload})+'\n';
  await fs.writeFile(original,
   record('2026-11-07T12:00:00Z',{type:'message',role:'assistant',content:[{type:'output_text',text:'旧摘要'}]})
   + record('2026-11-07T12:00:01Z',{type:'token_count',info:{last_token_usage:{total_tokens:470103},model_context_window:996147}},'event_msg'));
@@ -48,9 +50,9 @@ test('compacted continuation rollout supplies the latest preview and runtime usa
 });
 
 test('restarted employee context reads persisted usage through the provider history reader without a writer', async t => {
-  const { createProviderConversationStore } = await import('../server/provider-conversation-store.mjs');
-  const { createEmployeeRuntimeService } = await import('../server/employee-runtime-service.mjs');
-  const { createContextManagementService } = await import('../server/context-management-service.mjs');
+  const { createProviderConversationStore } = await import('../server/conversations/provider-conversation-store.mjs');
+  const { createEmployeeRuntimeService } = await import('../server/employees/employee-runtime-service.mjs');
+  const { createContextManagementService } = await import('../server/context-management/context-management-service.mjs');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-employee-usage-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const file = path.join(root, 'rollout.jsonl'), calls = [];

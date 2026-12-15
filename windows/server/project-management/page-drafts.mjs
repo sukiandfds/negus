@@ -48,7 +48,7 @@ const pageDraft = (cleanRequest, cleanLocation) => {
     dataBinding: {
       status: "not_connected",
       statusLabel: "未连接真实业务数据",
-      message: "这是结构化页面草稿；发布前需要确认数据来源、权限和业务动作。",
+      message: "这是结构化页面草稿；发布前需要确认数据来源和业务动作。",
     },
     publication: { status: "draft", statusLabel: "待确认发布", canPublish: false },
     source: "runtime/project-page-drafts.json",

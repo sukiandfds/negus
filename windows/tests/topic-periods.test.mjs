@@ -6,7 +6,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {projectTopics} from '../server/status-panel/topic-projection.mjs';
-import {startDirectTurn} from '../server/conversation-provider-handoff.mjs';
+import {startDirectTurn} from '../server/conversations/conversation-provider-handoff.mjs';
 import {statusPanelRoute} from '../server/status-panel/route.mjs';
 import {topicWriter} from '../server/status-panel/topics.mjs';
 

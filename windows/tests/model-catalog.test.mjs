@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { neutralModelInstructions, neutralThreadInstructions } from '../server/model-catalog.mjs';
-import { syncModelCatalog } from '../server/sync-model-catalog.mjs';
+import { neutralModelInstructions, neutralThreadInstructions } from '../server/models/model-catalog.mjs';
+import { syncModelCatalog } from '../server/models/sync-model-catalog.mjs';
 
 test('catalog refresh adds only requested compatible metadata after native validation', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-refresh-'));
@@ -47,7 +47,7 @@ test('resumed conversation overrides only a fixed identity and never rewrites hi
 });
 
 test('shared DeepSeek metadata has official context, modality and effort values without identity prompts', async () => {
-  const { models } = JSON.parse(await fs.readFile(new URL('../server/deepseek-models.json', import.meta.url), 'utf8'));
+  const { models } = JSON.parse(await fs.readFile(new URL('../server/models/deepseek-models.json', import.meta.url), 'utf8'));
   assert.equal(models.length, 2);
   for (const model of models) {
     assert.equal(model.context_window, 1048576);
@@ -59,7 +59,7 @@ test('shared DeepSeek metadata has official context, modality and effort values 
 });
 
 test('decimal model names and every shared resume/fork path lose only fixed identity', async () => {
-  const { requestWithNeutralIdentity } = await import('../server/model-catalog.mjs');
+  const { requestWithNeutralIdentity } = await import('../server/models/model-catalog.mjs');
   const file = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'negus-identity-')), 'rollout.jsonl');
   const original = 'You are Codex, an agent based on GPT-6.1. Keep employee duties.';
   await fs.writeFile(file, JSON.stringify({type:'session_meta',payload:{base_instructions:{text:original}}})+'\n');
@@ -78,7 +78,7 @@ test('decimal model names and every shared resume/fork path lose only fixed iden
 });
 
 test('DeepSeek effective context follows official capacity and native 95 percent budget', async () => {
-  const { verifiedContextWindow, sharedModelCatalogArguments } = await import('../server/model-catalog.mjs');
+  const { verifiedContextWindow, sharedModelCatalogArguments } = await import('../server/models/model-catalog.mjs');
   assert.equal(verifiedContextWindow('ccswitch_deepseek::deepseek-flash'), 996147);
   assert.equal(verifiedContextWindow('deepseek-v4-pro'), 996147);
   assert.equal(verifiedContextWindow('unknown'), null);
@@ -100,7 +100,7 @@ test('DeepSeek effective context follows official capacity and native 95 percent
 });
 
 test('Muse native resume by ID resolves the live rollout instead of stale compressed index', async t => {
-  const { requestWithNeutralIdentity } = await import('../server/model-catalog.mjs');
+  const { requestWithNeutralIdentity } = await import('../server/models/model-catalog.mjs');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-native-resume-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const current = path.join(root, 'rollout.jsonl');

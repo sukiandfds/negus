@@ -3,7 +3,7 @@ import { createServer } from 'node:net';
 import path from 'node:path';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { maxMcpBytes } from '../media/attachment-limits.mjs';
-import { localGrant } from './access.mjs';
+import { localIdentity } from './access.mjs';
 
 // The private directory is the OS access boundary. No TCP request can select this identity.
 export async function listenPrivateMcp(dir, socketName, makeServer, beforeListen) {
@@ -44,7 +44,5 @@ export async function listenPrivateMcp(dir, socketName, makeServer, beforeListen
 }
 
 export async function listenLocalMcp(root, makeServer) {
-  // The project MCP uses the local project's grant. Other private listeners
-  // supply their own authorization and never inherit that grant.
-  return listenPrivateMcp(path.join(root, 'runtime/local-mcp'), process.pid + '.sock', makeServer, () => localGrant(root));
+  return listenPrivateMcp(path.join(root, 'runtime/local-mcp'), process.pid + '.sock', makeServer, () => localIdentity(root));
 }

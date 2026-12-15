@@ -1,5 +1,5 @@
 import { sourceTaskRows } from '../tasks/task-routes.mjs';
-import { createGroupCoordination } from './coordination.mjs';
+import { createGroupCoordination, publicTaskFailure } from './coordination.mjs';
 import { startFollowupRecovery } from './group-followup-recovery.mjs';
 import { handoffConversationId, registerTaskThread, taskThreadOptions } from "../tasks/task-thread.mjs";
 import { containsSubmittedInput } from "../conversations/message-identity.mjs";
@@ -19,16 +19,17 @@ import { followupTask } from '../tasks/task-followup.mjs';
 import { migrateGroupAgentThread } from './model-handoff.mjs';
 
 const clip = (value, length) => String(value || '').trim().slice(0, length);
+const assignedTo = (plan, id) => !plan || plan.assignments.some(({ agentId }) => agentId === id);
 
 export async function createGroupTaskService({ stateRoot, room, projectRoot, installationRoot = projectRoot, projectFor, employeeWorkRoots = {}, modelProviders,
-  changingMembers = () => false, runtimeMcp,
+  changingMembers = () => false, runtimeMcp, latency,
   appServerClient, broadcast = () => {}, resolveAttachments = () => [], resolveArtifacts = () => [], onContextDelivered = async () => {}, bindings, agentTasks, queue, execution, registerSession, providerForThread = async () => null, transferThread, selectGroupAgent = null }) {
   const roomId = room.info().id;
   const log = event => console.log(JSON.stringify({ scope: 'negus-tasks', roomId, at: new Date().toISOString(), ...event }));
   let kernel;
   let projection = Promise.resolve();
   let closing = false;
-  const { coordinationFor, rootTaskOf, isDelegatedOwner, writeOwnerStatus, delegationSource, publishCoordinationIfReady,
+  const { coordinationFor, rootTaskOf, isDelegatedOwner, writeOwnerStatus, delegationSource, publishWorkStatus,
     scheduleOwnerFinalization, ensureCoordinatedDelegations, coordinationInstructions } = createGroupCoordination({
     room, modelProviders, getKernel: () => kernel, closing: () => closing, log,
   });
@@ -44,31 +45,35 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
           || tasks.find(task => !terminalStates.has(task.state))
           || tasks.reduce((latest, task) => String(task.updatedAt).localeCompare(String(latest.updatedAt)) > 0 ? task : latest);
         const active = !terminalStates.has(selected.state);
-        const phase = !active ? selected.state : selected.state === 'stopping' ? 'stopping' : selected.state === 'queued' ? 'queued' : 'working';
-        const label = phase === 'queued' ? '排队中' : phase === 'stopping' ? '正在停止' : selected.state === 'needs-reconciliation' ? '等待核对状态'
+        const phase = !active ? selected.state : selected.state === 'stopping' ? 'stopping'
+          : ['queued', 'starting'].includes(selected.state) ? 'queued' : 'working';
+        const label = phase === 'queued' ? '排队中' : phase === 'stopping' ? '正在停止' : ['recovering', 'needs-reconciliation'].includes(selected.state) ? '等待核对状态'
           : phase === 'completed' ? '已完成' : phase === 'interrupted' ? '已停止' : phase === 'failed' ? '执行失败' : '正在处理任务';
-        const detail = selected.error || '';
+        const detail = phase === 'failed' ? '请查看任务详情，处理后重试。' : '';
         if (agent.active !== active || agent.phase !== phase || agent.label !== label || agent.detail !== detail)
           await room.updateAgent(agent.id, { active, phase, label, detail });
       }
     });
     return projection;
   };
-  const clientFor = async agent => modelProviders
-    ? modelProviders.getClient(modelProviders.resolveRoute({ modelProviderId: agent.modelProviderId || 'current', model: agent.model || '' }))
-    : appServerClient;
+  const clientFor = ({ modelProviderId }) => modelProviders ? modelProviders.getClient({ modelProviderId: modelProviderId || 'current' }) : appServerClient;
   const tools = createTaskTools({ runtimeMcp, namespace: 'group-handoff:' + roomId, groupNotices: true,
     identity: sourceId => {
       const source = kernel.get(sourceId);
       const agent = source && room.getAgent(source.agentId);
       if (!agent || source.cancelRequested || terminalStates.has(source.state)) return;
-      const project = room.info().projectId;
-      return { actor: agent.name, nativeTools: true, ...(source.background && {taskId: source.id}), threadIds: [source.runtime.threadId].filter(Boolean), projects: project ? [project] : [] };
+      return { actor: agent.name, nativeTools: true, ...(source.background && {taskId: source.id}), threadIds: [source.runtime.threadId].filter(Boolean) };
     }, invoke: async (sourceId, input) => {
     const source = kernel.get(sourceId);
     if (!source || terminalStates.has(source.state) || source.cancelRequested) throw Object.assign(Error('来源任务已经结束'), { statusCode: 409 });
     if (source.background) throw Object.assign(Error('后台执行者不能再次派工'), { statusCode: 403 });
-    if (input.action === 'list') return { tasks: sourceTaskRows(kernel, input, source, room) };
+    if (input.action === 'list') {
+      if (!input.delegatesOnly) return { tasks: sourceTaskRows(kernel, input, source, room) };
+      const plan = coordinationFor(source);
+      return { delegates: room.listAgents()
+        .filter(({ id }) => id !== source.agentId && assignedTo(plan, id))
+        .map(({ id, name, responsibility }) => ({ id, name, responsibility })) };
+    }
     if (input.action === 'groupNotice') {
       const owner = rootTaskOf(source);
       const text = typeof input.text === 'string' ? input.text.trim() : '';
@@ -103,13 +108,12 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
         ...selection,
         attachmentIds: source.attachmentIds || [], source: { ...delegationSource(source),
           threadId: source.runtime.threadId } });
-      await writeOwnerStatus(source, `正在执行：${input.title}。`);
       return taskStartupReceipt(kernel, task);
     }
     if (input.action !== 'delegate') throw Object.assign(Error('不支持的任务操作'), { statusCode: 400 });
     if (!room.getAgent(input.agentId) || input.agentId === source.agentId) throw Object.assign(Error('交接对象必须是群内其他员工'), { statusCode: 400 });
     const coordination = coordinationFor(source);
-    if (coordination && !coordination.assignments.some(assignment => assignment.agentId === input.agentId))
+    if (!assignedTo(coordination, input.agentId))
       throw Object.assign(Error('该协作任务只能交给已发布的员工'), { statusCode: 403 });
     const visited = new Set();
     const ancestors = [source.id];
@@ -127,8 +131,6 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
       publication: { role: 'internal' },
       ...selection,
       source: delegationSource(source) });
-    await writeOwnerStatus(source, `正在执行：${room.getAgent(input.agentId)?.name || input.agentId}负责「${clip(input.title, 80)}」。`);
-    if (coordination) await publishCoordinationIfReady(kernel.get(sourceId));
     return taskStartupReceipt(kernel, delegated);
   } });
   const replyToFor = task => {
@@ -155,7 +157,7 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
     await room.updateAgent(task.agentId, { active: true, phase: 'working', label: '正在处理任务', detail: '' });
     broadcast({ type: 'group_agent_started', ...work });
   };
-  const runtime = createNativeTaskRuntime({ log, modelProviders, installationRoot,
+  const runtime = createNativeTaskRuntime({ log, modelProviders, latency, installationRoot,
     sourceFor: task => rootTaskOf(task)?.source || task.source,
     projectFor: id => room.info().projectId === id ? projectFor(id) : null,
     resolve: async (task, controls, { recovering }) => {
@@ -191,7 +193,7 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
       const modelProviderId = task.runtime.modelProviderId || agent.modelProviderId || 'current';
       if (!recovering) modelProviders?.assertChannelAvailable?.(modelProviderId);
       const modelExecution = { modelProviderId, model: agent.model, ...modelProviders?.channelAvailability?.(modelProviderId) };
-      const client = await clientFor({ ...agent, modelProviderId });
+      const client = await clientFor({ modelProviderId });
       const independent = task.conversationId !== roomId;
       let threadId = task.runtime.threadId || task.resumeThreadId || (recovering || independent ? '' : agent.threadId);
       const taskInstructions = conversationPrompt(task.background ? workerInstructions : agent.instructions, task.background ? '' : groupGuidance(agent, room));
@@ -271,16 +273,11 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
         const root = rootTaskOf(task);
         if (isDelegatedOwner(root) || task.publication?.role === 'owner-final') {
           const detail = waiting === 'waitingOnUserInput' ? '需要您补充信息后才能继续。' : '正在等待您确认风险操作。';
-          await writeOwnerStatus(root || task, `${room.getAgent(task.agentId)?.name || task.agentId}${detail}`, { important: true });
+          await writeOwnerStatus(root || task, `${room.getAgent(task.agentId)?.name || task.agentId}${detail}`);
         }
         return;
       }
-      if (method === 'turn/started') {
-        await beginReply(task);
-        const root = rootTaskOf(task);
-        if (isDelegatedOwner(root) || task.publication?.role === 'owner-final')
-          await writeOwnerStatus(root || task, `${room.getAgent(task.agentId)?.name || task.agentId}已开始执行${task.publication?.role === 'owner-final' ? '最终核对' : `「${clip(task.title, 80)}」`}。`);
-      }
+      if (method === 'turn/started') await beginReply(task);
       if (method === 'item/completed') await publishCommentary(task, [params.item].filter(Boolean));
       if (method === 'turn/completed') {
         await publishCommentary(task, params.turn?.items);
@@ -288,10 +285,14 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
       }
     },
   });
-  kernel = await createTaskKernel({ stateFile: path.join(stateRoot, 'tasks.json'), runtime, log,
+  kernel = await createTaskKernel({ deferStart: true, stateFile: path.join(stateRoot, 'tasks.json'), runtime, log,
+    onDeliveryState: (task, stage) => latency?.turn(task.runtime.threadId,task.runtime.turnId,stage),
     broadcast: event => {
       broadcast(event);
       void projectStates();
+      if (['task_accepted', 'task_started', 'task_resumed', 'task_terminal', 'task_stop_requested', 'task_reconciliation_required'].includes(event.event))
+        void publishWorkStatus(event.taskId).catch(error =>
+          log({ event: 'group_status_failed', taskId: event.taskId, error: error.message }));
       if (event.event === 'task_result_delivered') void scheduleOwnerFinalization(event.taskId)
         .catch(error => log({ event: 'owner_finalization_failed', taskId: event.taskId, error: error.message }));
     },
@@ -302,7 +303,7 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
     deliver: async ({ id, task }) => {
       const agent = room.getAgent(task.agentId);
       const succeeded = task.state === 'completed' && task.result;
-      const failureText = `${agent?.name || '员工'}${task.state === 'interrupted' ? '的任务已停止。' : '未能完成回复。'}${task.error || ''}`;
+      const failureText = (agent?.name || '员工') + publicTaskFailure(task);
       const root = rootTaskOf(task);
       const finalDelivery = task.publication?.role === 'owner-final';
       const delegatedOwner = isDelegatedOwner(task);
@@ -313,20 +314,14 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
         await writeOwnerStatus(root, '负责人发现仍需继续核验，正在完成后续检查。');
       } else if (finalDelivery) {
         message = await writeOwnerStatus(root, succeeded ? task.result : failureText,
-          { failure: task.state !== 'completed', important: true });
-      } else if (internal) {
-        if (task.state !== 'completed' && root) {
-          await writeOwnerStatus(root, `${agent?.name || task.agentId}${task.state === 'interrupted' ? '已停止' : '执行失败'}：${task.error || '没有返回可用结果'}`, { failure: true });
-        }
-      } else if (delegatedOwner) {
-        await writeOwnerStatus(task, succeeded
-          ? '主流程已结束，正在核对子任务和复验结果。'
-          : failureText, { failure: task.state !== 'completed' });
-      } else if (!task.background) {
+          { failure: task.state !== 'completed' });
+      } else if (delegatedOwner && task.state !== 'completed') {
+        await writeOwnerStatus(task, failureText, { failure: true });
+      } else if (!delegatedOwner && !internal) {
         message = await room.addMessage({ type: succeeded ? 'agent' : 'system',
           authorId: succeeded ? task.agentId : 'system', authorName: succeeded ? agent?.name : '系统',
           agentId: task.agentId, workId: task.id, replyTo: replyToFor(task),
-          text: task.result || failureText, failure: task.state === 'failed' });
+          text: succeeded ? task.result : failureText, failure: task.state === 'failed' });
       }
       room.finishAgentWork(task.id);
       await projectStates();
@@ -334,6 +329,7 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
       return { ...(message ? { messageId: message.id } : {}), parentTaskId: task.parentTaskId || null, published: Boolean(message) };
     },
   });
+  await kernel.start();
   await projectStates();
   const inbox = await createDiscussionIntake({
     stateRoot, room, kernel, modelProviders, selectGroupAgent, clientFor, log, installationRoot,
@@ -355,7 +351,7 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
       if (!target || target.cancelRequested) return;
       let items = [...(event.params?.turn?.items || []), event.params?.item].filter(Boolean);
       if (!items.some(item => item.type === 'userMessage')) {
-        const client = await clientFor({ modelProviderId: target.runtime.modelProviderId, model: '' });
+        const client = await clientFor({ modelProviderId: target.runtime.modelProviderId });
         const history = await client.request('thread/read', { threadId, includeTurns: true });
         items = history.thread?.turns?.find(item => item.id === turnId)?.items || [];
       }
@@ -391,7 +387,7 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
             const pending = queue.list(task.runtime.threadId).find(item => item.submissionId === input.submissionId);
             if (!pending) continue;
             try { if (pending.state === 'dispatching') {
-              const client = await clientFor({ modelProviderId: task.runtime.modelProviderId, model: '' });
+              const client = await clientFor({ modelProviderId: task.runtime.modelProviderId });
               const history = await client.request('thread/read', { threadId: task.runtime.threadId, includeTurns: true });
               const active = history.thread?.turns?.find(turn => !terminalStates.has(turn.status) && containsSubmittedInput(turn.items, input.submissionId));
               if (!active?.id) { unresolved++; continue; }

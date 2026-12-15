@@ -6,16 +6,16 @@
   border: 1px solid rgba(255, 255, 255, .12);
   border-radius: 16px;
   padding: 0 11px;
-  background: var(--material-bg, rgba(26, 29, 35, .72));
-  -webkit-backdrop-filter: var(--material-blur, blur(20px) saturate(1.5));
-  backdrop-filter: var(--material-blur, blur(20px) saturate(1.5));
-  box-shadow: var(--material-highlight, inset 0 1px 0 rgba(255, 255, 255, .07)), 0 7px 20px rgba(0, 0, 0, .32);
-  color: #ededed;
+  background: var(--material-bg);
+  -webkit-backdrop-filter: var(--material-blur);
+  backdrop-filter: var(--material-blur);
+  box-shadow: var(--material-highlight), 0 7px 20px rgba(0, 0, 0, .32);
+  color: var(--color-text);
   cursor: pointer;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
-.button:hover { background: var(--color-surface-hover, #1E222A); }
-.button { transition: background var(--duration-fast, 120ms) var(--ease-out, cubic-bezier(0.25, 1, 0.5, 1)), transform var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.32, 0.72, 0, 1)); }
-.button:active { transform: scale(var(--press-scale-small, 0.92)); }
+.button:hover { background: var(--color-surface-hover); }
+.button { transition: background var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-spring); }
+.button:active { transform: scale(var(--press-scale-small)); }
 .button svg { width: 14px; height: 14px; }

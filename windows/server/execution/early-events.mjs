@@ -1,5 +1,5 @@
 import { waitingPhaseFor } from "./protocol.mjs";
-import { finalModelError } from "../models/model-execution-records.mjs";
+import { finalModelError, hasModelOutput } from "../models/model-execution-records.mjs";
 
 export function turnIdFromMessage(message) {
   const params = message?.params;
@@ -19,10 +19,8 @@ export function bufferEarlyEvent(submission, status, threadId, message) {
     || submission.boundTurnId || submission.replaying) return false;
   const { method } = message;
   const params = message.params || {};
-  const item = params.item;
-  const finalReply = method === "item/completed" && item?.type === "agentMessage"
-    && (!item.phase || item.phase === "final_answer");
-  const needsTurn = finalReply || method === "turn/started" || method === "item/agentMessage/delta";
+  const needsTurn = method === "turn/started" || method === "item/agentMessage/delta"
+    || (method.startsWith("item/") && hasModelOutput(method, params));
   const turnId = turnIdFromMessage(message);
   if (needsTurn && !turnId) return true;
   if (method === "turn/completed" && !turnId) {

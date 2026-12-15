@@ -4,7 +4,7 @@ import { turnCompletion, waitingPhaseFor } from "../execution/protocol.mjs";
 import { nativeThreadId } from "./employee-model.mjs";
 import { textFromItem } from "../conversations/content-blocks.mjs";
 import { updateTopicFromEvent } from "../status-panel/topics.mjs";
-import { finalModelError, modelFailure } from "../models/model-execution-records.mjs";
+import { hasModelOutput, finalModelError, modelFailure } from "../models/model-execution-records.mjs";
 import { publicMessage } from "./sessions.mjs";
 
 export const idleStatus = (updatedAt = null) => ({
@@ -13,7 +13,7 @@ export const idleStatus = (updatedAt = null) => ({
 export const isWaiting = phase => phase === "waitingOnApproval" || phase === "waitingOnUserInput";
 
 export function employeeEvents({
-  registry, conversationStore, execution, topicRecords, broadcast, onTurnCompleted, records,
+  registry, latency, conversationStore, execution, topicRecords, broadcast, onTurnCompleted, records,
   defaultClient, threadClients, threadEmployees, nativeThreads, sendLocks, freshThreads,
 }) {
   const clientSubscriptions = new Map();
@@ -116,7 +116,6 @@ export function employeeEvents({
       type: "employee_status",
       employeeId,
       status: next,
-      modificationConfirmed: Boolean(registry.get(employeeId)?.modificationConfirmed),
     });
     const threadId = clean(registry.get(employeeId)?.mainThreadId, 120);
     if (syncExecution && threadId && execution?.publishStatus) {
@@ -127,7 +126,7 @@ export function employeeEvents({
   };
 
   const publishTurnCompletion = ({ employeeId, threadId, turnId, status, error, modelError = error }, syncExecution = true) => {
-    if (records?.terminal(threadId, turnId, modelError, { failed: status === 'failed', completed: status === 'completed' }) && status === 'failed')
+    if (records?.terminal(threadId, turnId, modelError, { failed: status === 'failed' }) && status === 'failed')
       error = modelFailure(modelError).reason;
     publishStatus(employeeId, {
       phase: status === "failed" ? "failed" : status === "interrupted" ? "interrupted" : "idle",
@@ -136,6 +135,7 @@ export function employeeEvents({
       active: false,
       turnId: "",
     }, syncExecution);
+    if (syncExecution) latency?.turn(threadId, turnId, "terminal", { status });
     const completion = { employeeId, threadId, turnId, status, error };
     broadcast({ type: "employee_turn_completed", ...completion });
     if (typeof onTurnCompleted === "function") {
@@ -170,7 +170,10 @@ export function employeeEvents({
   };
 
   const handleProtocolMessage = (message, alreadyPublic = false) => {
-    if (!alreadyPublic) message = publicProtocolMessage(message);
+    if (!alreadyPublic) {
+      message = publicProtocolMessage(message);
+      if (message && latency && message.params?.threadId && sendLocks.size) message = { ...message, latencyAt:latency.now() };
+    }
     if (!message) return;
     const threadId = clean(message?.params?.threadId, 120);
     const employeeId = threadEmployees.get(threadId);
@@ -198,6 +201,7 @@ export function employeeEvents({
       if (!current.active) return;
       turnId = clean(current.turnId, 160);
     }
+    if (hasModelOutput(method, params)) records?.recordOutput?.(threadId, turnId);
     forwardToExecution(message, threadId, turnId);
     // Execution callbacks may synchronously change the active turn.
     if (statusFor(employeeId) !== current && !acceptsProtocolMessage(message)) return;

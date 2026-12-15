@@ -1,11 +1,16 @@
 import { pinStore, type Pins } from './conversationPins';
 import { fetchJson, HttpError } from "../../../shared/api/http";
-import { createCachedResource } from "../../../shared/state/localCache";
+import { createCachedResource, readLocalCache } from "../../../shared/state/localCache";
 import type { DirectoryProject, ProjectDirectoryResponse } from "../model/types";
 
 const validProjects = (value: unknown): value is DirectoryProject[] => Array.isArray(value)
   && value.every((entry) => Boolean(entry) && typeof entry === "object" && typeof entry.id === "string");
-export const projectDirectoryResource = createCachedResource("negus-project-directory-v1", validProjects);
+export const projectDirectoryResource = createCachedResource(null, validProjects);
+export function restoreDirectory(projects?: DirectoryProject[], pins?: Pins) {
+  const cached = projects ?? readLocalCache("negus-project-directory-v1", validProjects);
+  if (cached) projectDirectoryResource.restore(cached);
+  pinStore.restore(pins);
+}
 
 export const projectDirectoryApi = {
   list: (_signal?: AbortSignal, invalidate = false): Promise<DirectoryProject[]> =>

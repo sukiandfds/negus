@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mergeIdentified } from "../server/message-identity.mjs";
+import { mergeIdentified } from "../server/conversations/message-identity.mjs";
 
 const latest = (_, right) => right;
 test("a late receipt joins the optimistic input and the protocol item even after employee attribution", () => {

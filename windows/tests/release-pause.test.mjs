@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { toolCall } from './fixtures/mcp-call.mjs';
 const until = async check => {
   const deadline = Date.now()+3000;
   while (!check()) {
@@ -16,19 +17,21 @@ const until = async check => {
 test('automatic release with active employee work', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(),'negus-pause-'));
   process.env.NEGUS_INSTALL_ROOT = root;
+  const { listenRuntimeMcp } = await import('../server/external-assistant/runtime-mcp.mjs');
+  const { externalRoutes } = await import('../server/external-assistant/routes.mjs');
   t.after(()=>fs.rm(root,{recursive:true,force:true}));
-  const { extendEmployeeTasks } = await import('../../ui-feishu/server/employee-task-extension.mjs');
-  const { createExecutionTracker } = await import('../server/execution-tracker.mjs');
+  const { extendEmployeeTasks } = await import('../server/tasks/employee-task-extension.mjs');
+  const { createExecutionTracker } = await import('../server/execution/execution-tracker.mjs');
   const { createMaintenanceGate, serviceBlockers } = await import('../server/http/maintenance-gate.mjs');
   const common = await import('../../scripts/negus-service-common.mjs');
   assert.equal(common.root,root);
   const {stopWhenIdle,resumeReleaseTasks} = await import('../../scripts/negus-backend.mjs');
   const {restartWithRecovery} = await import('../../scripts/negus-supervisor.mjs');
   const { advance,releaseBlocker } = await import('../../scripts/negus-release-request.mjs');
-  const {createConversationMessageRoutes}=await import('../server/routes/conversation-message-routes.mjs');
-  const {createTaskRoutes}=await import('../../ui-feishu/server/task-routes.mjs');
+  const {createConversationMessageRoutes}=await import('../server/conversations/routes/conversation-message-routes.mjs');
+  const {createTaskRoutes}=await import('../server/tasks/task-routes.mjs');
   const {publishBuild}=await import('../../scripts/negus-frontend.mjs');
-  const {createFollowUpQueueService}=await import('../server/follow-up-queue-service.mjs');
+  const {createFollowUpQueueService}=await import('../server/follow-up-queue/follow-up-queue-service.mjs');
   const key = await common.maintenanceKey();
   for (const buildId of ['new','old']) {
     const dir=path.join(root,'dist',buildId);
@@ -88,9 +91,13 @@ test('automatic release with active employee work', async t => {
           main.turns[0].items.push({type:'userMessage',content:[{text}]});
         }
       }});
+    const external = externalRoutes({ projectRoot: root, conversations: {}, directory: { list: async () => ({ projects: [] }) },
+      events: { append: async () => {} } });
+    const runtimeMcp = await listenRuntimeMcp(external.runtimeServer);
+    t.after(() => runtimeMcp.close());
     const boot=async()=>{
       tasks=await extendEmployeeTasks({hasPendingWork:()=>false,close:async()=>{}},{
-        stateRoot,execution,appServerClient:client,
+        projectRoot:root,projectIdentity:{ list: () => [] },runtimeMcp,stateRoot,execution,appServerClient:client,
         registry:{list:()=>[],require:id=>({id,name:id,projectRoot:root,mainThreadId:'main',conversationId:'direct',reasoningEffort:'high'})},
         modelProviders:{providers:()=>[{id:'deepseek',displayName:'DeepSeek',models:[{model:'deepseek-flash'}]}],
           resolveRoute:r=>r,isProviderConfigured:async()=>true,getClient:async()=>client},
@@ -123,10 +130,20 @@ test('automatic release with active employee work', async t => {
     const cfg={port:server.address().port,token:randomUUID(),state:{pid:process.pid}};
     let job=randomUUID();
     const probe=(method='GET')=>common.http(cfg,'/api/maintenance?release='+job,{key,method});
-    const auth=tasks.leaderConfig('a')['mcp_servers.negus_handoffs'].env;
-    const dispatch=()=>fetch(auth.NEGUS_HANDOFF_ENDPOINT,{method:'POST',headers:{Authorization:'Bearer '+auth.NEGUS_HANDOFF_TOKEN},
-      body:JSON.stringify({action:'background',modelProviderId:'deepseek',model:'deepseek-flash',requestId:randomUUID(),title:'长任务',instructions:'延续原工作'})});
-    child=await (await dispatch()).json();
+    const auth=tasks.leaderConfig('a')['mcp_servers.negus'];
+    const dispatch=async()=>{
+      const response=await fetch(auth.url,{method:'POST',headers:{...auth.http_headers,
+        accept:'application/json, text/event-stream','content-type':'application/json'},
+        body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:toolCall('create_background_task',{
+          modelProviderId:'deepseek',model:'deepseek-flash',requestId:randomUUID(),title:'长任务',instructions:'延续原工作'})})});
+      const body=await response.json();
+      assert.equal(response.status,200,JSON.stringify(body));
+      assert.ok(body.result,JSON.stringify(body));
+      return body.result;
+    };
+    const accepted = await dispatch();
+    assert.equal(accepted.isError, undefined, accepted.content[0]?.text);
+    child=JSON.parse(accepted.content[0].text);
     assert.equal(child.startup?.confirmed,true,JSON.stringify(child));
     assert.match(await releaseBlocker(cfg),/execution/);
     assert.equal((await probe('POST')).status,409,'foreground is protected');
@@ -149,7 +166,7 @@ test('automatic release with active employee work', async t => {
     assert.equal(worker.turns[0].status,'inProgress','frontend publication does not interrupt');
     await publish({id:'old'});
     const stop=()=>stopWhenIdle(cfg,{releaseId:job,deferBusy:true,beforeStop:async()=>{
-      assert.equal((await dispatch()).ok,false);
+      assert.equal((await dispatch()).isError,true);
       if(mode==='abort')throw Error('source changed');
       if(mode==='session-stop'){
         const response=await fetch('http://127.0.0.1:'+cfg.port+'/api/session/interrupt',{

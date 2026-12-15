@@ -1,3 +1,4 @@
+import { toolCall } from './fixtures/mcp-call.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -72,7 +73,7 @@ test('MCP assistant result ' + mode, { timeout: 10000 }, async t => {
     const server = local ? routes.localServer() : routes.runtimeServer(authorize);
     const response = await dispatchMcpHttp(server,
       { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
-      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: { project: 'work', ...args } } });
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: toolCall(name, { project: 'work', ...args }) });
     const { result } = JSON.parse(response.body);
     assert.equal(Boolean(result?.isError), error, response.body.toString());
     return JSON.parse(result.content[0].text);

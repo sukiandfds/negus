@@ -1,3 +1,4 @@
+import { actionSchema, toolCall } from './fixtures/mcp-call.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
@@ -38,8 +39,7 @@ test('remote and built-in MCP share webpage submission, readback and attribution
   });
   const external = externalRoutes({ projectRoot, directory, conversations, museMessages, followUpQueue, conversationRoutes });
   const access = externalAccess(projectRoot);
-  await access.grant(0, ['work'], new Set(['work']), false, 'claude-test', 'work');
-  const { secret } = await access.issue(1, 'claude-test');
+  const { secret } = await access.issue(0, 'claude-test');
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
@@ -90,17 +90,17 @@ test('remote and built-in MCP share webpage submission, readback and attribution
     try {
       await stdio.connect(new StdioClientTransport({ command: process.execPath, args: [bridge] }));
       assert.deepEqual(await list(stdio), remoteCatalogue);
-      const reply = await stdio.callTool({ name: 'project_list', arguments: {} });
+      const reply = await stdio.callTool(toolCall('project_list', {}));
       assert.equal(JSON.parse(reply.content[0].text).projects[0].projectId, 'work');
-      assert.equal((await stdio.callTool({ name: 'project_get', arguments: { project: 'outside' } })).isError, true);
+      assert.equal((await stdio.callTool(toolCall('project_get', { project: 'outside' }))).isError, true);
     } finally {
       await stdio.close();
       closeLocal();
     }
   }
-  assert.ok(remoteCatalogue.some(([name]) => name === 'message_submit'));
+  assert.ok(actionSchema(remoteCatalogue.map(([name, inputSchema]) => ({ name, inputSchema })), 'message_submit'));
   const request = { project: 'work', thread: 'thread-a', text: '远程助手提交', submissionId: 'assistant-1' };
-  const call = (client, args) => client.callTool({ name: 'message_submit', arguments: args });
+  const call = (client, args) => client.callTool(toolCall('message_submit', args));
   assert.equal((await call(remote, { ...request, project: 'unauthorized' })).isError, true);
   assert.equal((await call(internal, { ...request, project: 'unauthorized' })).isError, true);
   assert.equal(calls.length, 0);

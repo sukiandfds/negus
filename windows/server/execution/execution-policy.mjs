@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isAbsolute } from "node:path";
 
-// A project grant follows the native request, including provider handoffs.
-// Never take cwd, tool permissions or sandbox settings from MCP input.
+// Project scope follows the native request, including provider handoffs.
+// Never take cwd or sandbox settings from MCP input.
 const projectAccess = new AsyncLocalStorage();
 const projectMcpConfigs = new WeakSet();
 export function allowProjectMcp(config) {
@@ -10,9 +10,9 @@ export function allowProjectMcp(config) {
   if (endpoint) projectMcpConfigs.add(endpoint);
   return config;
 }
-export function withProjectAccess(root, run, { expectedTurnId, writable = false } = {}) {
+export function withProjectAccess(root, run, { expectedTurnId } = {}) {
   if (!root || !isAbsolute(root)) throw Object.assign(Error("项目目录不可用"), {statusCode:403});
-  return projectAccess.run({root, expectedTurnId, writable}, run);
+  return projectAccess.run({root, expectedTurnId}, run);
 }
 
 // The shared transport outlives the request that first starts it.
@@ -27,11 +27,9 @@ export function executionParams(method, params) {
   if (scope && method === "turn/steer" && (!scope.expectedTurnId || params.expectedTurnId !== scope.expectedTurnId))
     throw Object.assign(Error("当前轮次已更换，请重新发送"), {statusCode:409});
   if (scope && method === "turn/start") {
-    const sandboxPolicy = scope.writable
-      ? { type:"workspaceWrite", writableRoots:[scope.root],
-          excludeTmpdirEnvVar:true, excludeSlashTmp:true, networkAccess:false }
-      : { type:"readOnly", networkAccess:false };
-    return { ...params, cwd:scope.root, approvalPolicy:"never", sandboxPolicy };
+    return { ...params, cwd:scope.root, approvalPolicy:"never",
+      sandboxPolicy:{ type:"workspaceWrite", writableRoots:[scope.root],
+        excludeTmpdirEnvVar:true, excludeSlashTmp:true, networkAccess:false } };
   }
   if (method === 'turn/start') return { ...params, ...turnExecutionPolicy, sandboxPolicy: { ...turnExecutionPolicy.sandboxPolicy } };
   if (!['thread/start', 'thread/resume', 'thread/fork'].includes(method)) return params;
@@ -42,7 +40,7 @@ export function executionParams(method, params) {
     if (config["mcp_servers.negus"] && !projectMcpConfigs.has(config["mcp_servers.negus"]))
       config["mcp_servers.negus"] = { ...config["mcp_servers.negus"], enabled: false, required: false };
     config["mcp_servers.node_repl"] = disabledMcpServer();
-    return { ...params, config, cwd:scope.root, sandbox:scope.writable ? "workspace-write" : "read-only", approvalPolicy:"never" };
+    return { ...params, config, cwd:scope.root, sandbox:"workspace-write", approvalPolicy:"never" };
   }
   return { ...params, ...(config && { config }), ...executionPolicy };
 }

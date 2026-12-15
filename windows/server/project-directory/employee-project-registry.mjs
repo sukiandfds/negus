@@ -41,6 +41,7 @@ const normalize = (definition, saved = {}, workspaceRoot, defaultModelSettings =
     reasoningEffort,
     modelSelectionSource: explicitSelection ? 'explicit' : 'default',
     pendingModelSettings,
+    selectionSubmission: clean(saved.selectionSubmission, 160),
     mainThreadId: clean(saved.mainThreadId, 120) || null,
     mainCreator: existingThread ? saved.mainCreator : undefined,
     runtimeThreadIds: (Array.isArray(saved.runtimeThreadIds) ? saved.runtimeThreadIds : []).map(id => clean(id, 120)).filter(Boolean),
@@ -49,9 +50,6 @@ const normalize = (definition, saved = {}, workspaceRoot, defaultModelSettings =
     conversationId: clean(saved.conversationId, 120) || null,
     conversationTitle: clean(saved.conversationTitle, 240) || null,
     conversationArchived: saved.conversationArchived === true,
-    // User-visible employees inherit the main Agent's host-level authorization;
-    // the legacy confirmation flag is retained for API compatibility only.
-    modificationConfirmed: true,
     updatedAt: saved.updatedAt || null,
   };
 };
@@ -69,7 +67,9 @@ export const createEmployeeProjectRegistry = async ({ stateFile, workspaceRoot, 
   const { persist, close } = createJsonWriter(stateFile, () => ({ version: 1, employees: [...employees.values()] }));
   const publicEmployee = (employee) => {
     if (!employee) return null;
-    const { instructions, historySegments, ...publicValue } = employee;
+    const { instructions, historySegments, selectionSubmission, pendingModelSettings, ...publicValue } = employee;
+    const { selectionSubmission: _submission, ...pending } = pendingModelSettings || {};
+    publicValue.pendingModelSettings = pendingModelSettings ? pending : null;
     return cloneJson(publicValue);
   };
   const requireEmployee = (employeeId) => {
@@ -103,9 +103,12 @@ export const createEmployeeProjectRegistry = async ({ stateFile, workspaceRoot, 
     bindConversation: (employeeId, conversationId) => update(employeeId, { conversationId: clean(conversationId, 120) || null }),
     setConversationTitle: (employeeId, conversationTitle) => update(employeeId, { conversationTitle: clean(conversationTitle, 240) || null }),
     setConversationArchived: (employeeId, conversationArchived) => update(employeeId, { conversationArchived: conversationArchived === true }),
-    setPendingModelSettings: (employeeId, settings) => update(employeeId, { pendingModelSettings: settings }),
+    setPendingModelSettings: (employeeId, settings, selectionSubmission) => update(employeeId, {
+      pendingModelSettings: settings, ...(selectionSubmission !== undefined && { selectionSubmission }),
+    }),
     setModelSettings: (employeeId, settings, { source = 'explicit', runtimeThreadId = "", modelSwitchPending, historySegments } = {}) => update(employeeId, {
       pendingModelSettings: null,
+      selectionSubmission: clean(settings?.selectionSubmission, 160),
       modelSelectionSource: source === 'default' ? 'default' : 'explicit',
       modelProviderId: clean(settings?.modelProviderId, 80) || CURRENT_MODEL_PROVIDER_ID,
       model: clean(settings?.model, 120),
@@ -115,9 +118,6 @@ export const createEmployeeProjectRegistry = async ({ stateFile, workspaceRoot, 
       ...(modelSwitchPending !== undefined ? { modelSwitchPending } : {}),
     }),
     clearModelSwitchNotice: employeeId => update(employeeId, { modelSwitchPending: "" }),
-    // Retain the legacy setter for callers that still acknowledge the old UI;
-    // employees are always authorized and cannot be downgraded by that flag.
-    setModificationConfirmed: (employeeId) => update(employeeId, { modificationConfirmed: true }),
     close,
   };
 };

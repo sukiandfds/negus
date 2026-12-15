@@ -1,3 +1,4 @@
+import { toolCall } from './fixtures/mcp-call.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -41,9 +42,9 @@ for (const background of [false, true]) {
     t.after(() => server.close());
     await client.connect(right);
     t.after(() => client.close());
-    const list = await client.callTool({ name: 'project_list', arguments: {} });
+    const list = await client.callTool(toolCall('project_list', {}));
     assert.deepEqual(JSON.parse(list.content[0].text).projects.map(p => p.projectId), [personal]);
-    const version = project => client.callTool({ name: 'version_get', arguments: { project } });
+    const version = project => client.callTool(toolCall('version_get', { project }));
     assert.match((await version(personal)).content[0].text, /fixture/);
     assert.equal((await version(employee)).isError, true);
   });

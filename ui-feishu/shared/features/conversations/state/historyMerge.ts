@@ -3,6 +3,7 @@ import { isOptimisticId, mergeIdentified, clientKey, indexMessages } from "../..
 interface HistoryMessage {
   id: string; role?: string; type?: string; createdAt?: string; sequence?: number;
   submissionId?: string; itemId?: string; serverTimestamp?: boolean;
+  sendModelSettings?: { model: string; reasoningEffort: string; continueCurrent?: boolean; initialOnly?: boolean };
 }
 export const historyReadIsStale = (current: number, requested: number) => current > requested;
 const isOptimisticMessage = (message: HistoryMessage) => isOptimisticId(message.id);
@@ -24,6 +25,7 @@ export const orderMessageList = <T extends HistoryMessage>(messages: T[]) => [..
 
 const mergeTimestamp = <T extends HistoryMessage>(current: T, incoming: T): T => ({
   ...incoming,
+  ...(isOptimisticMessage(incoming) && current.sendModelSettings && !incoming.sendModelSettings && { sendModelSettings: current.sendModelSettings }),
   createdAt: current.serverTimestamp ? current.createdAt : incoming.createdAt || current.createdAt,
   serverTimestamp: current.serverTimestamp || incoming.serverTimestamp,
 });

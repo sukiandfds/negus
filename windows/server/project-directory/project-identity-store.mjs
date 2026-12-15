@@ -68,7 +68,6 @@ const normalizeCapabilities = (value, kind) => {
       directConversation: { enabled: true, source: "employee-conversation-store", key: "employeeId" },
       localHistory: { enabled: true, source: "employee-conversation-store", key: "employeeId" },
       growth: { enabled: true, source: "employee-growth-store", key: "employeeId" },
-      permissions: { enabled: true, source: "employee-project-registry", key: "modificationConfirmed" },
       status: { enabled: true, source: "employee-runtime-service", key: "employeeId" },
       groupPublication: { enabled: true, source: "agent-publication-service", key: "employeeId" },
       subagents: { enabled: true, source: "runtime-adapter", key: "provider" },
@@ -76,14 +75,15 @@ const normalizeCapabilities = (value, kind) => {
     : {
       identity: { source: "project-directory", key: "projectId" },
       growth: { enabled: false, source: null, key: null },
-      permissions: { source: "execution-tracker", key: "projectId" },
       status: { source: "execution-tracker", key: "projectId" },
     };
   if (!value || typeof value !== "object" || Array.isArray(value)) return defaults;
-  // Keep saved extension keys while ensuring the built-in references remain.
+  // Keep saved extension keys while removing retired permission metadata.
+  const saved = cloneJson(value);
+  delete saved.permissions;
   return {
     ...defaults,
-    ...cloneJson(value),
+    ...saved,
   };
 };
 
@@ -153,7 +153,6 @@ const employeeProject = (employee) => {
       directConversation: { enabled: true, source: "employee-conversation-store", key: employeeId },
       localHistory: { enabled: true, source: "employee-conversation-store", key: employeeId },
       growth: { enabled: true, source: "employee-growth-store", key: employeeId },
-      permissions: { enabled: true, source: "employee-project-registry", key: "modificationConfirmed" },
       status: { enabled: true, source: "employee-runtime-service", key: employeeId },
       groupPublication: { enabled: true, source: "agent-publication-service", key: employeeId },
       subagents: { enabled: true, source: "runtime-adapter", key: "provider" },
@@ -181,7 +180,6 @@ const personalProject = ({ project, projectRoot }) => ({
     directConversation: { enabled: false, source: null, key: null },
     localHistory: { enabled: true, source: "conversation-store", key: "projectId" },
     growth: { enabled: false, source: null, key: null },
-    permissions: { enabled: true, source: "execution-tracker", key: "projectId" },
     status: { enabled: true, source: "execution-tracker", key: "projectId" },
     groupPublication: { enabled: false, source: null, key: null },
     subagents: { enabled: true, source: "runtime-adapter", key: "provider" },
@@ -203,7 +201,6 @@ const businessProject = (definition) => ({
   capabilities: {
     identity: { enabled: true, source: "project-directory", key: "projectId" },
     localHistory: { enabled: true, source: "conversation-store", key: "projectId" },
-    permissions: { enabled: true, source: "execution-tracker", key: "projectId" },
     status: { enabled: true, source: "execution-tracker", key: "projectId" },
     groupPublication: { enabled: false, source: null, key: null },
     subagents: { enabled: true, source: "runtime-adapter", key: "provider" },

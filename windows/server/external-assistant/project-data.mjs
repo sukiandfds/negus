@@ -9,10 +9,10 @@ export function projectMismatchMessage(project, projects, error) {
   const { missingProjectThread: id, missingProjectEmployee: employee } = error;
   if (id && projects.some(other => other.projectId !== project.projectId
     && other.conversations.some(row => row.threadId === id && (!row.targetProjectId || row.targetProjectId === other.projectId)))) {
-    return '此对话属于另一已授权项目，请用 conversation_list 核对项目与对话编号。';
+    return '此对话属于另一个项目，请用 conversation_list 核对项目与对话编号。';
   }
   if (employee && projects.some(other => other.projectId !== project.projectId && other.employeeId === employee)) {
-    return '此员工属于另一已授权项目，请用 employee_list 核对项目与员工编号。';
+    return '此员工属于另一个项目，请用 employee_list 核对项目与员工编号。';
   }
 }
 
@@ -29,7 +29,7 @@ function projectConversations(projects) {
   return project => [...(project.conversations || []), ...(tasks.get(project.projectId) || [])];
 }
 
-export async function projectsFor(directory, allowed) {
+export async function projectsFor(directory, allowed = () => true) {
   const {projects} = await directory.list();
   const conversationsFor = projectConversations(projects);
   return projects.filter(p => allowed(p.projectId)).map(p => ({
@@ -56,7 +56,6 @@ export function projectData({ tasks, artifacts, roomDirectory, multiAgentDirecto
     const workProject = task.workProjectId || task.source?.projectId;
     if (workProject) {
       if (workProject === project.projectId) return true;
-      // The project directory has already excluded rows outside the caller's grants.
       return includeAssignee && project.employeeId && project.employeeId === task.agentId
         && task.runtime?.threadId && project.conversations.some(row => row.role === 'task'
           && row.threadId === task.runtime.threadId && row.targetProjectId === workProject);

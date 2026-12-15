@@ -50,7 +50,6 @@ export function registerRoomTools({ deps, register, select, id, rooms, workError
   });
   write('room_create', '在项目中新建群聊，名称和员工均可省略。', { name: z.string().trim().max(120).optional(), members: members.default([]) },
     async (a, p, projects, ctx) => {
-      if (p.kind === 'employee') throw workError('请使用普通项目创建群聊');
       checkMembers(p, projects, a.members);
       return { room: describe(await roomDirectory.create({ requestId: request(p, ctx, 'room_create'),
         name: a.name, projectId: p.projectId, agentIds: a.members }, assistantSource(p, ctx).actor)) };
@@ -79,7 +78,6 @@ export function registerRoomTools({ deps, register, select, id, rooms, workError
     const files = [...new Set(a.files)].map(id => deps.locate(p, id));
     if (files.some(({ version }) => version.size > maxUploadBytes)) throw workError('每个群附件最大 20 MiB');
     for (const { entry } of files) await deps.readFile(p, entry.id);
-    await ctx.checkGrant();
     const result = await postGroupMessage(room, groupService(multiAgentDirectory, room), {
       requestId: request(p, ctx, 'room_post'), agentIds: a.mentions, assistant, actor: assistant.actor,
       text: a.text || '', attachments: files.map(file => file.entry), replyTo: a.replyTo && { id: a.replyTo },

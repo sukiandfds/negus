@@ -22,7 +22,7 @@ import { isInternalTaskResult, isVisibleTaskMessage, withMessageAuthor } from '.
 import type { ChatTab, Conversation, ConversationState, UsageState } from '../../project-directory/model/workspaceTypes';
 import { conversationApi } from '../data/conversationApi';
 import { mergeMessageList } from '../state/conversationMerge';
-import { queuedTranscriptMessage } from '../state/optimisticMessage';
+import { deliveryPatch, queuedTranscriptMessage } from '../state/optimisticMessage';
 
 type Props = {
   visible: boolean;
@@ -122,9 +122,12 @@ export function ChatWorkspace({
   ]);
   const [renameDraft, setRenameDraft] = useState<string | null>(null);
   const projectRoot = c.session?.cwd || selected?.session?.cwd || c.project?.root;
-  const waitingItems = useMemo(() => c.queueItems.filter(item => item.state !== 'dispatching'), [c.queueItems]);
-  const displaySession = useMemo(() => {
-    if (!c.session) return null;
+  const { displaySession, waitingItems, queueRowIds } = useMemo(() => {
+    const queueRowIds = c.store.queueRowIds(c.selectedId);
+    const persisted = new Set(c.session?.messages.filter(message => !isOptimisticId(message.id)).map(message => message.submissionId));
+    const waitingItems = c.queueItems.filter(item => item.state !== 'dispatching' && !isInternalTaskResult(item.text)
+      && !persisted.has(item.submissionId) && !(item.dispatchSubmissionId && persisted.has(item.dispatchSubmissionId)));
+    if (!c.session) return { displaySession: null, waitingItems, queueRowIds };
     const queuedIds = new Set(waitingItems.flatMap(item => [item.submissionId, item.dispatchSubmissionId]));
     const messages = c.session.messages.filter(message => {
       if (!isVisibleTaskMessage(message)) return false;
@@ -136,11 +139,11 @@ export function ChatWorkspace({
         ...queuedTranscriptMessage(item, item.dispatchSubmissionId || item.submissionId),
         deliveryState: 'sending' as const,
       }));
-    return {
+    return { waitingItems, queueRowIds, displaySession: {
       ...c.session,
       messages: mergeMessageList(dispatching, messages).map(message => withMessageAuthor(message, selectedName, agentId)),
-    };
-  }, [c.session, c.queueItems, selectedName, agentId, waitingItems]);
+    } };
+  }, [c.session, c.queueItems, selectedName, agentId, c.store, c.selectedId]);
   const files = useMemo(
     () =>
       c.session?.messages.flatMap(message => {
@@ -267,10 +270,11 @@ export function ChatWorkspace({
               queue={
                 c.queueError ? <FollowUpQueue items={[]} {...queueActions} error={c.queueError} onEdit={async () => false} /> : null
               }
+              queueRowIds={queueRowIds}
               queuedMessages={waitingItems
-                .filter(item => !isInternalTaskResult(item.text))
                 .map(item => ({
-                  message: queuedTranscriptMessage(item),
+                  message: { ...queuedTranscriptMessage(item), authorName: item.authorName || "我",
+                    ...deliveryPatch(item.state === "failed" ? "failed" : undefined, item.error) },
                   waiting: item.state === 'pending',
                   content: (
                     <FollowUpQueue

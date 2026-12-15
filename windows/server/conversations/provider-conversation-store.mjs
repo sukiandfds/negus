@@ -64,6 +64,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
       ...session, ...(messages && { messages }),
       ...(route?.summary?.forkedFromId && { forkedFromId: route.summary.forkedFromId }),
       ...(route?.unboundCopy && { unboundCopy: true, archived: !!route.summary?.archived }),
+      ...(route?.directoryProjectId && { directoryProjectId: route.directoryProjectId }),
       createdBy: route?.createdBy || session.createdBy,
       creatorName: route?.creatorName || session.creatorName,
       ...(route?.manualTitle && { title: route.manualTitle }),
@@ -105,6 +106,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
   const service = {
     ...history, ...createProviderMessaging({ index, models, providers, ready, save, storeFor, publicResult }),
     publicThreadIdForNative, updateModel: models.updateModel,
+    restoreFailedModel: models.restoreFailedModel, assertQueuedModel: models.assertQueuedModel,
     async applyInitialTopicTitle(id) {
       await routesLoaded;
       const title = await readyStores.get(owner(id))?.applyInitialTopicTitle?.(nativeId(id));
@@ -165,12 +167,13 @@ export const createProviderConversationStore = ({ current, providers, createStor
     return publicResult(id, result);
   };
 
-  service.updateReasoningEffort = async (id, reasoningEffort) => {
+  service.updateReasoningEffort = async (id, reasoningEffort, { preserveSelection = false } = {}) => {
     await models.waitForSwitch(id);
     await models.ensureRestored(id);
     const route = routes[id];
     if (route?.pendingProviderId) {
       route.reasoningEffort = reasoningEffort;
+      if (!preserveSelection) route.selectionSubmission = "";
       await save();
       return { model: route.model, modelProvider: route.pendingProviderId, reasoningEffort };
     }
@@ -178,6 +181,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
     await rememberPreviousSettings(id);
     const result = await source.updateReasoningEffort(nativeId(id), reasoningEffort);
     routes[id].reasoningEffort = reasoningEffort;
+    if (!preserveSelection) routes[id].selectionSubmission = "";
     await save();
     return publicResult(id, result);
   };
@@ -259,6 +263,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
       qualifyModel(route.modelProviderId,effectiveModel),
       {
         ...(options.title && { manualTitle:options.title }),
+        ...(options.directoryProjectId && { directoryProjectId: options.directoryProjectId }),
         createdBy: options.createdBy === 'assistant' ? 'assistant' : 'user', creatorName:options.creatorName, lastSuccessfulSettings: null,
         ...(sessionOptions.reasoningEffort ? { reasoningEffort: sessionOptions.reasoningEffort } : {}) });
   };
@@ -270,7 +275,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
     const model = result.model || routes[id]?.activeModel
       || (routes[id]?.pendingProviderId ? routes[id]?.resumeInfo?.model : routes[id]?.model) || '';
     return registerSession({ ...result, forkedFromId: id }, providerId,
-      qualifyModel(providerId,model), metadata);
+      qualifyModel(providerId,model), { directoryProjectId: routes[id]?.directoryProjectId, ...metadata });
   };
   service.createReadOnlyCopy = async (id, info, metadata) => {
     const dir = path.join(path.dirname(stateFile), 'conversation-copies');
@@ -332,7 +337,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
       }, target.modelProviderId, registeredModel,
       { createdBy: createdBy === "assistant" ? "assistant" : "user", creatorName, manualTitle: title, reasoningEffort,
         lastSuccessfulSettings: (await service.getRuntimeContext(id)).lastSuccessfulSettings, activeModel: effectiveModel, runtimeModel: effectiveModel,
-        crossProviderCopyFrom: id,
+        crossProviderCopyFrom: id, directoryProjectId: routes[id]?.directoryProjectId,
         resumeInfo: { ...destination, model: effectiveModel, reasoningEffort } });
       return { session, sourceThreadId: id, model: session.model || registeredModel, modelProvider: target.modelProviderId, reasoningEffort };
     } catch (error) {

@@ -16,7 +16,7 @@ import { employeeModels } from "./models.mjs";
 import { employeeSender } from "./send.mjs";
 
 export const createEmployeeRuntimeService = ({
-  registry,
+  registry, latency,
   conversationStore,
   readHistory,
   readSavedHistory = readHistory,
@@ -46,7 +46,7 @@ export const createEmployeeRuntimeService = ({
   const nativeThreads = new Map();
   const records = modelProviders?.executionRecords;
 
-  const events = employeeEvents({
+  const events = employeeEvents({ latency,
     registry, conversationStore, execution, topicRecords, broadcast, onTurnCompleted, records,
     defaultClient, threadClients, threadEmployees, nativeThreads, sendLocks, freshThreads,
   });
@@ -113,6 +113,7 @@ export const createEmployeeRuntimeService = ({
     const ready = !needsReload || await unloadIdleThread(runtimeClient, threadId).catch(() => false);
     const result = await resumeConversationThread(runtimeClient, {
       threadId,
+      excludeTurns: true,
       ...(hasTools ? { config,
         developerInstructions: conversationPrompt(employee.instructions),
       } : {}),
@@ -125,6 +126,17 @@ export const createEmployeeRuntimeService = ({
   const readAuthoritativeStatus = async (threadId, employee) => {
     try {
       const runtimeClient = await clientForThread(threadId, employee);
+      // An idle native thread has no current turn to identify. Read history only
+      // when metadata alone does not settle the question.
+      const metadata = !statusFor(employee.id).turnId
+        ? await runtimeClient.request("thread/read", { threadId, includeTurns: false }).catch(() => null)
+        : null;
+      const brief = metadata?.thread || metadata;
+      const status = brief?.status || brief?.state;
+      const flags = brief?.activeFlags;
+      if ((status?.type || status) === "idle" && brief.active !== true && !Object.keys(flags || {}).length) {
+        return { known: true, active: false, turnId: "" };
+      }
       const result = await runtimeClient.request("thread/read", { threadId, includeTurns: true });
       const thread = result?.thread || result || {};
       const rawStatus = thread.status || thread.state;
@@ -192,14 +204,19 @@ export const createEmployeeRuntimeService = ({
     if (events.closed) throw new Error("员工运行时已关闭");
     const employee = registry.require(employeeId);
     const existing = openPromises.get(employee.id);
-    if (existing) return existing;
+    // A concurrent opener may have resumed under a different request scope.
+    if (existing) return { ...await existing, resumedHere: false };
     const opening = (async () => {
       let threadId = clean(employee.mainThreadId, 120);
       const hadExistingThread = Boolean(threadId);
+      let resumedHere = false;
       if (threadId) {
         threadEmployees.set(threadId, employee.id);
         try {
-          if (!employee.conversationArchived) await resumeThread(threadId, employee);
+          if (!employee.conversationArchived) {
+            await resumeThread(threadId, employee);
+            resumedHere = true;
+          }
         } catch (error) {
           if (!/thread.*not found|not found.*thread|会话不存在/iu.test(String(error?.message || error))) throw error;
           threadId = "";
@@ -208,6 +225,7 @@ export const createEmployeeRuntimeService = ({
       }
       if (!threadId) {
         threadId = await startThread(employee);
+        resumedHere = true;
       }
       const latest = registry.require(employee.id);
       const binding = await bindConversation(latest, threadId, latest.mainThreadId === threadId ? latest.mainCreator : creator);
@@ -228,7 +246,7 @@ export const createEmployeeRuntimeService = ({
             });
         }
       }
-      return { employee: registry.require(employee.id), binding, threadId };
+      return { employee: registry.require(employee.id), binding, threadId, resumedHere };
     })();
     openPromises.set(employee.id, opening);
     try {
@@ -238,25 +256,11 @@ export const createEmployeeRuntimeService = ({
     }
   };
 
-  const confirmModification = async (employeeId) => {
-    const employee = registry.require(employeeId);
-    const { threadId } = await ensureOpen(employee.id);
-    const runtimeClient = await clientForThread(threadId, employee);
-    await resumeConversationThread(runtimeClient, { threadId, ...executionPolicy });
-    // Keep this legacy endpoint idempotent for older clients. Confirmation
-    // never changes the execution policy or gates access anymore.
-    const confirmed = await registry.setModificationConfirmed(employee.id, true);
-    publishStatus(employee.id, idleStatus());
-    broadcast({ type: "employee_confirmation_changed", employeeId: employee.id, modificationConfirmed: true });
-    return { employee: confirmed, status: statusFor(employee.id) };
-  };
-
   const getStatus = async (employeeId) => {
     const employee = registry.require(employeeId);
     return {
       employee: registry.get(employee.id),
       status: statusFor(employee.id),
-      modificationConfirmed: Boolean(employee.modificationConfirmed),
       threadId: clean(employee.mainThreadId, 120) || null,
       conversationId: clean(employee.conversationId, 120) || null,
     };
@@ -329,7 +333,7 @@ export const createEmployeeRuntimeService = ({
   };
 
   const sessions = employeeSessions({
-    registry, conversationStore, projectRoot, readHistory, readSavedHistory, readRevision, records,
+    registry, latency, conversationStore, projectRoot, readHistory, readSavedHistory, readRevision, records,
     registerMedia, registerSession, statusFor, ensureOpen, clientForThread, freshThreads, threadEmployees,
   });
   const threads = {
@@ -341,8 +345,8 @@ export const createEmployeeRuntimeService = ({
     statusFor, modelChanges, sendLocks, openPromises, threads, employeeForThread,
   });
   const sendMessage = employeeSender({
-    registry, modelProviders, projectRoot, topicRecords, growthService, events, models,
-    modelChanges, sendLocks, ensureOpen, unarchiveSession: sessions.unarchiveSession,
+    registry, latency, modelProviders, projectRoot, topicRecords, growthService, events, models,
+    modelChanges, sendLocks, ensureOpen, restoreArchivedThread: sessions.restoreArchivedThread,
     readAuthoritativeStatus, threads,
   });
 
@@ -358,12 +362,12 @@ export const createEmployeeRuntimeService = ({
     sendMessage,
     assertSendAvailable: models.assertSendAvailable,
     getModelSelection: models.getModelSelection,
+    restoreFailedModel: models.restoreFailedModel,
     updateModelSettings: models.updateModelSettings,
     getRuntimeContext: models.getRuntimeContext,
     acceptsProtocolMessage: events.acceptsProtocolMessage,
     publicProtocolMessage: events.publicProtocolMessage,
     publicThreadIdForNative: events.publicThreadIdForNative,
-    confirmModification,
     getStatus,
     getThreadStatus: threadStatus,
     compactContext,

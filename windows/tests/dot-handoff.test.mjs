@@ -1,3 +1,4 @@
+import { toolCall } from './fixtures/mcp-call.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -92,12 +93,12 @@ test('Dot receives one final result for ' + mode, { timeout: 10000 }, async t =>
       const authorize = async () => ({ ...await resolve(), id: key, revision: key, runtime: true });
       const response = await dispatchMcpHttp(external.runtimeServer(authorize, operations, key),
         { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
-        { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
+        { jsonrpc: '2.0', id: 1, method: 'tools/call', params: toolCall(name, args) });
       const { result } = JSON.parse(response.body);
       assert.ok(result && !result.isError, response.body.toString());
       return JSON.parse(result.content[0].text);
     }
-    const reply = await client.callTool({ name, arguments: args });
+    const reply = await client.callTool(toolCall(name, args));
     assert.ok(!reply.isError, reply.content[0].text);
     return JSON.parse(reply.content[0].text);
   };

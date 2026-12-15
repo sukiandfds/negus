@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createExecutionTracker } from "../server/execution-tracker.mjs";
+import { createExecutionTracker } from "../server/execution/execution-tracker.mjs";
 
 test("publishes only complete bubbles, without final answer deltas", () => {
   const events = [];

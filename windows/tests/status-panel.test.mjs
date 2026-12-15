@@ -57,7 +57,7 @@ test('展开活动时只返回该轮助手产物，沿用原文件地址',async(
  assert.deepEqual(result,[{id:'owner',role:'assistant',text:'',blocks:[file]}]);
 });
 test('日程增量只返回更新的记录，删除的编号同步移除；日程读取不查询任务',async()=>{
- let rows=['a','b','c'].map(id=>({threadId:'thread',id,name:id})),taskReads=0;
+ let rows=['a','b','c'].map(id=>({threadId:'thread',id,name:id,runs:[]})),taskReads=0;
  const route=statusPanelRoute({authorizeAgentThread:async()=>null,agentTasks:{tasks:()=>{taskReads++;return [];}},readAutomations:async()=>({items:rows,warnings:[]})});
  const read=async base=>{let data;await route({method:'GET'},{writeHead(){},end(text){data=JSON.parse(text)}},
    new URL('http://localhost/api/session/status-panel?threadId=thread&section=schedules&delta=1&base='+base));return data;};
@@ -66,7 +66,7 @@ test('日程增量只返回更新的记录，删除的编号同步移除；日�
 });
 
 test('普通对话：当前助手写草稿，完成后才发布；续谈、无进展、中断和新话题',async t=>{
- const {createAppServerConversationStore}=await import('../server/app-server-conversation-store.mjs');
+ const {createAppServerConversationStore}=await import('../server/conversations/app-server-conversation-store.mjs');
  const {readTopics}=await import('../server/status-panel/topics.mjs');
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'panel-topics'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
  const listeners=new Set();

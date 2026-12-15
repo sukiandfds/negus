@@ -1,3 +1,4 @@
+import { updateConversationModel } from "../submission-model-settings.mjs";
 import { isReasoningEffort } from '../../models/reasoning-efforts.mjs';
 import { readJson, sendJson } from "../../http/request-utils.mjs";
 
@@ -28,17 +29,11 @@ export const createConversationSettingsRoutes = ({ conversations, execution, fol
       const modelChange = request.modelChange && { ...request.modelChange, threadId, previous: (await selection(threadId)).current };
       const settings = { model, modelProviderId: body.modelProviderId };
       if (typeof body.reasoningEffort === "string") settings.reasoningEffort = body.reasoningEffort;
-      let result;
-      if (direct) {
-        const { employee } = await employeeRuntime.updateModelSettings(binding.agentId, settings, { modelChange });
-        result = { model: employee.model || model, modelProvider: employee.modelProviderId || "current",
-          reasoningEffort: employee.reasoningEffort || "" };
-      } else {
-        result = await conversations.updateModel(threadId, model, {
-          ...settings, modelChange, allowProviderSwitch: binding?.conversationKind !== "task",
-          continueSubmission: !binding && typeof body.continueSubmission === "string" ? body.continueSubmission.slice(0, 120) : "",
-        });
-      }
+      const result = await updateConversationModel({
+        conversations, employee: direct ? { id: binding.agentId, runtime: employeeRuntime } : null,
+      }, threadId, settings, { modelChange, allowProviderSwitch: binding?.conversationKind !== "task",
+        continueSubmission: !binding && typeof body.continueSubmission === "string" ? body.continueSubmission.slice(0, 120) : "",
+      });
       const selectedId = result.threadId || threadId;
       publishThreadEvent(selectedId, { type: "sessions_changed", threadId: selectedId });
       if (modelChange) {

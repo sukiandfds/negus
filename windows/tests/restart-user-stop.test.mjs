@@ -1,3 +1,4 @@
+import { toolCall } from './fixtures/mcp-call.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -45,8 +46,7 @@ test('MCP stops a turn before the provider responds; reopening preserves the sto
   const directory = { list: async () => ({ projects: [{ projectId: 'work', conversations: [{ threadId: 'stopped' }] }] }) };
   const external = externalRoutes({ projectRoot, directory, execution, conversations, conversationRoutes });
   const access = externalAccess(projectRoot);
-  await access.grant(0, ['work'], new Set(['work']), false, 'stop-test');
-  const { secret } = await access.issue(1, 'stop-test');
+  const { secret } = await access.issue(0, 'stop-test');
   const server = createServer(async (req, res) => {
     try { await external.mcp(req, res, new URL(req.url, 'http://localhost')); }
     catch (error) { sendJson(res, { error: error.message }, error.statusCode || 500); }
@@ -62,9 +62,9 @@ test('MCP stops a turn before the provider responds; reopening preserves the sto
     new URL('http://127.0.0.1:' + server.address().port + '/mcp/muse'),
     { requestInit: { headers: { authorization: 'Bearer ' + secret } } },
   ));
-  const result = await client.callTool({ name: 'turn_interrupt', arguments: {
+  const result = await client.callTool(toolCall('turn_interrupt', {
     project: 'work', thread: 'stopped', turn: 'one', requestId: 'stop-once',
-  } });
+  }));
   assert.ok(!result.isError, JSON.stringify(result));
   assert.equal(interrupts, 1);
 });

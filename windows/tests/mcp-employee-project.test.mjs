@@ -1,3 +1,4 @@
+import { toolCall } from './fixtures/mcp-call.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
@@ -20,7 +21,7 @@ test('employee queries distinguish a visible project mismatch from a blind looku
   const close = [() => rm(projectRoot, { recursive: true, force: true })];
   t.after(async () => { for (const cleanup of close.reverse()) await cleanup(); });
   const staff = new Map(['alpha', 'beta', 'private'].map(id => [id, {
-    id, name: 'Fixture ' + id, mainThreadId: 'thread-' + id, modificationConfirmed: id === 'beta',
+    id, name: 'Fixture ' + id, mainThreadId: 'thread-' + id,
   }]));
   const registry = {
     get: id => staff.get(id),
@@ -38,9 +39,7 @@ test('employee queries distinguish a visible project mismatch from a blind looku
     projects: [...staff.keys()].map(employeeId => ({ projectId: 'project-' + employeeId, employeeId, conversations: [] })),
   }) };
   const access = externalAccess(projectRoot);
-  await access.grant(0, ['project-alpha', 'project-beta'], new Set(['project-alpha', 'project-beta', 'project-private']),
-    false, 'employee-fixture', 'read');
-  const { secret } = await access.issue(1, 'employee-fixture');
+  const { secret } = await access.issue(0, 'employee-fixture');
   const external = externalRoutes({ projectRoot, directory, employeeRuntime, employeeGrowth, conversations: {} });
   const statusRoute = createEmployeeRoutes({ employeeRuntime });
   const growthRoute = createEmployeeGrowthRoutes({ growth: employeeGrowth });
@@ -63,7 +62,7 @@ test('employee queries distinguish a visible project mismatch from a blind looku
   for (const [name, route] of [['employee_status', '/api/employee/status'], ['employee_growth_get', '/api/employee-growth']]) {
     await t.test(name, async () => {
       const call = async (project, employee) => {
-        const response = await client.callTool({ name, arguments: { project, employee } });
+        const response = await client.callTool(toolCall(name, { project, employee }));
         const { callId, ...data } = JSON.parse(response.content[0].text);
         assert.ok(callId);
         return { isError: Boolean(response.isError), ...data };
@@ -78,7 +77,6 @@ test('employee queries distinguish a visible project mismatch from a blind looku
           assert.equal(result.employee.id, id);
           assert.equal(result.threadId, 'thread-' + id);
           assert.equal(result.threadId, page.threadId);
-          assert.equal(result.modificationConfirmed, page.modificationConfirmed);
           assert.equal(result.status.active, page.status.active);
         } else {
           assert.equal(result.employeeId, id);
@@ -87,12 +85,13 @@ test('employee queries distinguish a visible project mismatch from a blind looku
           assert.deepEqual(result.proposals, page.proposals);
         }
       }
-      const blind = { isError: true, error: '当前项目未授权此对象' };
-      assert.deepEqual(await call('project-alpha', 'private'), blind);
-      assert.deepEqual(await call('project-alpha', 'missing'), blind);
-      assert.deepEqual(await call('project-private', 'beta'), blind);
+      const unknown = { isError: true, error: '对象编号与当前项目不匹配或不存在' };
+      const otherProject = { isError: true, error: '此员工属于另一个项目，请用 employee_list 核对项目与员工编号。' };
+      assert.deepEqual(await call('project-alpha', 'private'), otherProject);
+      assert.deepEqual(await call('project-alpha', 'missing'), unknown);
+      assert.deepEqual(await call('project-private', 'beta'), otherProject);
       assert.deepEqual(await call('project-alpha', 'beta'), {
-        isError: true, error: '此员工属于另一已授权项目，请用 employee_list 核对项目与员工编号。',
+        isError: true, error: '此员工属于另一个项目，请用 employee_list 核对项目与员工编号。',
       });
     });
   }

@@ -18,7 +18,6 @@ test('Dot survives idle time and restart, executes a real ledger task and return
   await call('dot_ongoing_create', {...args, goal: '不同交办'}, true);
   await external('dot_ongoing_create', { ...args, project: 'private', thread: 'secret' }, true);
   await external('dot_ongoing_create', { ...args, thread: 'secret' }, true);
-  await read('dot_ongoing_create', { ...args, thread: f.main }, true);
   const page = () => f.json('/api/dot/ongoing?item=' + item.id).then(r => r.items[0]);
   const history = () => external('message_list', {project: 'work', thread: f.main});
   const controls = (action, more = {}) => f.json('/api/dot/ongoing', {
@@ -57,7 +56,7 @@ test('Dot survives idle time and restart, executes a real ledger task and return
   assert.deepEqual(api.messages.filter(m => m.authorName === 'Dot').map(m => m.id), chat.map(m => m.id));
   const viaMcp = await external('dot_ongoing_list', {project: 'work', item: item.id});
   assert.deepEqual(viaMcp.items[0].results, second.results);
-  assert.equal((await external('dot_ongoing_list', {})).projects.some(p => p.id === 'private'), false);
+  assert.equal((await external('dot_ongoing_list', {})).projects.some(p => p.id === 'private'), true);
   await external('dot_ongoing_control', {project:'work', item:item.id, action:'stop', requestId:'foreign'}, true);
   await controls('stop');
   await f.restart();

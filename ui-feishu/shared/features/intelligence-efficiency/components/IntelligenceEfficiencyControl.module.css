@@ -1,55 +1,53 @@
 .root { position: relative; flex: 0 0 auto; }
-.trigger, .closeButton, .actionButton { display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--color-text-secondary); cursor: pointer; transition: background var(--duration-fast, 120ms) var(--ease-out, cubic-bezier(0.25, 1, 0.5, 1)), color var(--duration-fast, 120ms) var(--ease-out, cubic-bezier(0.25, 1, 0.5, 1)), transform var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.32, 0.72, 0, 1)); }
-.trigger:active:not(:disabled), .closeButton:active:not(:disabled), .actionButton:active:not(:disabled) { transform: scale(var(--press-scale-small, 0.92)); }
-.filterButton, .textButton { transition: border-color var(--duration-fast, 120ms) var(--ease-out, cubic-bezier(0.25, 1, 0.5, 1)), background var(--duration-fast, 120ms) var(--ease-out, cubic-bezier(0.25, 1, 0.5, 1)), color var(--duration-fast, 120ms) var(--ease-out, cubic-bezier(0.25, 1, 0.5, 1)), transform var(--duration-fast, 120ms) var(--ease-spring, cubic-bezier(0.32, 0.72, 0, 1)); }
-.filterButton:active, .textButton:active { transform: scale(var(--press-scale, 0.97)); }
-.trigger { width: 22px; height: 22px; border-radius: 5px; }
+.trigger { composes: ui-icon from global; width: 22px; height: 22px; flex: none; }
+.closeButton { composes: ui-icon from global; }
+.actionButton { composes: ui-icon from global; }
+.filterButton, .textButton { transition: border-color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-spring); }
+.filterButton:active, .textButton:active { transform: scale(var(--press-scale)); }
 .trigger svg { width: 15px; height: 15px; stroke-width: 1.8; }
 .trigger[aria-expanded="true"] { background: var(--color-surface-active); color: var(--color-text); }
 .popover { --model-dialog-width: 1120px; }
 .header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 14px 10px; }
-.header h2 { margin: 0; font-size: 14px; font-weight: 650; }
-.header p { margin: 3px 0 0; color: var(--color-text-muted); font-size: 11px; }
+.header h2 { margin: 0; font-size: var(--text-body); font-weight: var(--weight-semibold); }
+.header p { margin: 3px 0 0; color: var(--color-text-muted); font-size: var(--text-caption); }
 .headerActions { display: flex; align-items: center; gap: 3px; }
-.closeButton, .actionButton { width: 30px; height: 30px; flex: 0 0 30px; }
 .closeButton svg, .actionButton svg { width: 15px; height: 15px; }
-.actionButton:disabled { cursor: default; opacity: .45; }
 .controls { display: grid; gap: 8px; padding: 0 14px 10px; }
 .filterRow, .sortRow { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
-.controlLabel, .sortLabel { flex: 0 0 auto; margin-right: 3px; color: var(--color-text-muted); font-size: 11px; }
-.filterButton, .textButton { display: inline-flex; align-items: center; justify-content: center; min-height: 26px; padding: 0 8px; border: 1px solid var(--color-border-strong); border-radius: 5px; background: var(--color-surface-soft); color: var(--color-text-secondary); font-size: 11px; line-height: 1; white-space: nowrap; cursor: pointer; }
+.controlLabel, .sortLabel { flex: 0 0 auto; margin-right: 3px; color: var(--color-text-muted); font-size: var(--text-caption); }
+.filterButton, .textButton { display: inline-flex; align-items: center; justify-content: center; min-height: 26px; padding: 0 8px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-small); background: var(--color-surface-soft); color: var(--color-text-secondary); font-size: var(--text-caption); line-height: 1; white-space: nowrap; cursor: pointer; }
 .filterButton.active { border-color: color-mix(in srgb, var(--color-accent) 55%, var(--color-border-strong)); background: color-mix(in srgb, var(--color-accent) 13%, transparent); color: var(--color-text); }
-.sortRow select { height: 26px; padding: 0 22px 0 7px; border: 1px solid var(--color-border-strong); border-radius: 5px; background: var(--color-surface-soft); color: var(--color-text); font: inherit; font-size: 11px; }
+.sortRow select { height: 26px; padding: 0 22px 0 7px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-small); background: var(--color-surface-soft); color: var(--color-text); font-size: var(--text-caption); }
 .textButton { gap: 4px; border-color: transparent; }
 .textButton svg { width: 13px; height: 13px; }
 .modelFilters { display: flex; flex-wrap: wrap; gap: 6px; }
-.filterRow { padding: 4px 6px; border: 1px solid var(--color-border); border-radius: 7px; }
+.filterRow { padding: 4px 6px; border: 1px solid var(--color-border); border-radius: var(--radius-medium); }
 .modelFilter[aria-pressed="true"] { color: var(--model-color); border-color: color-mix(in srgb, var(--model-color) 40%, var(--color-border)); background: color-mix(in srgb, var(--model-color) 9%, var(--color-surface)); }
 .cardViewport { padding: 0 16px 14px; border-block: 1px solid var(--color-border); }
 .versionSection + .versionSection { margin-top: 20px; border-top: 1px solid var(--color-border-strong); }
-.versionSection h3 { margin: 14px 0 10px; font-size: 15px; color: var(--color-text); }
-.modelGroup { --model-border: color-mix(in srgb, var(--model-color) 27%, var(--color-border)); margin-top: 8px; padding: 8px 10px 10px; border: 1px solid var(--model-border); border-radius: 9px; background: color-mix(in srgb, var(--model-color) 4%, var(--color-surface)); }
-.modelGroup h4 { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; font-size: 12px; font-weight: 650; color: var(--model-color); }
+.versionSection h3 { margin: 14px 0 10px; font-size: var(--text-message); color: var(--color-text); }
+.modelGroup { --model-border: color-mix(in srgb, var(--model-color) 27%, var(--color-border)); margin-top: 8px; padding: 8px 10px 10px; border: 1px solid var(--model-border); border-radius: var(--radius-button); background: color-mix(in srgb, var(--model-color) 4%, var(--color-surface)); }
+.modelGroup h4 { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; font-size: var(--text-label); font-weight: var(--weight-semibold); color: var(--model-color); }
 .modelGroup h4::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .cardGrid { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 7px; }
-.card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; min-width: 0; gap: 4px; padding: 7px 8px; border: 1px solid var(--model-border); border-radius: 7px; background: var(--color-surface); }
-.cardHead { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; color: var(--color-text-secondary); font-size: 10px; }
+.card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; min-width: 0; gap: 4px; padding: 7px 8px; border: 1px solid var(--model-border); border-radius: var(--radius-medium); background: var(--color-surface); }
+.cardHead { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; color: var(--color-text-secondary); font-size: var(--text-badge); }
 .cardHead strong { overflow-wrap: anywhere; }
-.cardHead span { color: var(--color-text-muted); font-size: 9px; }
-.cardMain { color: var(--model-color); font-size: clamp(19px, 2.25vw, 29px); line-height: 1; font-weight: 720; font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
-.cardMeta { display: grid; gap: 2px; color: var(--color-text-secondary); font-size: 10px; line-height: 1.15; text-align: right; font-variant-numeric: tabular-nums; }
+.cardHead span { color: var(--color-text-muted); font-size: var(--text-micro); }
+.cardMain { color: var(--model-color); font-size: clamp(19px, 2.25vw, 29px); line-height: 1; font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
+.cardMeta { display: grid; gap: 2px; color: var(--color-text-secondary); font-size: var(--text-badge); line-height: 1.15; text-align: right; font-variant-numeric: tabular-nums; }
 .cardMeta span { overflow-wrap: anywhere; }
-.state, .empty { display: grid; min-height: 180px; place-items: center; align-content: center; gap: 12px; color: var(--color-text-muted); font-size: 12px; }
+.state, .empty { display: grid; min-height: 180px; place-items: center; align-content: center; gap: 12px; color: var(--color-text-muted); font-size: var(--text-label); }
 .state p { margin: 0; }
-.state button { min-height: 30px; padding: 0 12px; border: 1px solid var(--color-border-strong); border-radius: 6px; background: var(--color-surface-hover); color: var(--color-text); }
-.footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; padding: 0 14px; color: var(--color-text-muted); font-size: 10px; }
+.state button { min-height: 30px; padding: 0 12px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-small); background: var(--color-surface-hover); color: var(--color-text); }
+.footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; padding: 0 14px; color: var(--color-text-muted); font-size: var(--text-badge); }
 .footer a { color: var(--color-accent); text-decoration: none; }
-.spinning { animation: radar-spin .8s linear infinite; }
-@media (hover: hover) { .trigger:hover, .closeButton:hover, .actionButton:hover:not(:disabled), .filterButton:hover, .textButton:hover { background: var(--color-surface-hover); color: var(--color-text); } .card:hover { filter: brightness(1.08); } }
+.spinning { animation: var(--spin-animation) .8s linear infinite; }
+@media (hover: hover) { .filterButton:hover, .textButton:hover { background: var(--color-surface-hover); color: var(--color-text); } .card:hover { filter: brightness(1.08); } }
 @media (max-width: 900px) {
   .header { padding: 11px 11px 8px; }
-  .header h2 { font-size: 13px; }
-  .header p { font-size: 10px; }
+  .header h2 { font-size: var(--text-small); }
+  .header p { font-size: var(--text-badge); }
   .closeButton, .actionButton { width: 26px; height: 26px; flex-basis: 26px; }
   .controls { gap: 6px; padding: 0 10px 8px; }
   .filterButton, .textButton { min-height: 28px; padding-inline: 6px; }
@@ -58,6 +56,5 @@
   .cardGrid { grid-template-columns: repeat(var(--compact-columns), minmax(0, 1fr)); gap: 5px; }
   .card { grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 6px; }
   .cardMeta { display: flex; flex-wrap: wrap; gap: 2px 6px; text-align: left; }
-  .footer { min-height: 32px; padding-inline: 10px; font-size: 9px; }
+  .footer { min-height: 32px; padding-inline: 10px; font-size: var(--text-micro); }
 }
-@keyframes radar-spin { to { transform: rotate(360deg); } }

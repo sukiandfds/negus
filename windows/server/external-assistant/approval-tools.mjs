@@ -6,11 +6,9 @@ import { denied } from './access.mjs';
 import { executeOutput } from './output-tools.mjs';
 import { executeRoomTransfer } from './room-transfer.mjs';
 import { executeForward } from './history-tools.mjs';
-import path from 'node:path';
 
 const digest = value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
-async function checkRemoval(deps,p,operation,id,revision) {
-  if (p.kind!=='personal' || path.resolve(p.root)!==path.resolve(deps.projectRoot)) throw denied();
+async function checkRemoval(deps,operation,id,revision) {
   if (operation==='channel_delete') {
     const entries=await deps.modelProviders.sharedConfig.list(undefined,{force:true});
     const row=entries.find(entry=>entry.id===id);
@@ -48,21 +46,13 @@ export async function versionFor(deps,p,operation,params) {
 
 // Called exclusively after the owner has claimed the exact fingerprint in the review panel.
 export async function executeApproved(deps,plan) {
-  const {projectId,operation,revision,params,actor,credentialId}=plan;
-  if (!await deps.access.allows({actor,credentialId,projectId})) throw denied();
+  const {projectId,operation,revision,params,actor}=plan;
   const [p] = await projectsFor(deps.directory,id=>id===projectId);
   if (!p) throw denied();
-  if (operation==='employee_confirm') {
-    if (p.employeeId!==params.employee || p.mainThreadId!==revision) throw denied();
-    const snapshot=await deps.employeeRuntime.getStatus(p.employeeId);
-    if (snapshot.threadId!==revision || snapshot.status?.active || snapshot.modificationConfirmed) throw denied();
-    const result=await deps.employeeRuntime.confirmModification(p.employeeId);
-    return {employee:p.employeeId,confirmed:result.employee.modificationConfirmed};
-  }
   if (operation === 'room_share' || operation === 'room_forward') return executeRoomTransfer(deps, plan);
   if (['message_forward','conversation_forward'].includes(operation)) return executeForward(deps,plan);
   if (['channel_delete','image_config_delete'].includes(operation)) {
-    await checkRemoval(deps,p,operation,params.id,revision);
+    await checkRemoval(deps,operation,params.id,revision);
     if (operation==='channel_delete') {
       await invoke(deps.channelRoutes,'/api/model-channels',{body:{action:'delete',id:params.id,expectedVersion:revision}});
     } else {
@@ -100,8 +90,8 @@ export async function executeApproved(deps,plan) {
 export function registerApprovals({deps,register,thread,id,workError}) {
   const ownerActions={
     review:'处理待审批事项',assistant_issue:'发放助手接入令牌',assistant_revoke:'撤销助手接入令牌',
-    assistant_grant:'调整助手接入项目范围',credentials_view:'本人查看凭证',credentials_update:'本人更新凭证',
-    connection_connect:'连接云账号',connection_disconnect:'解除云账号连接',share_link:'生成带访问权限的分享链接',
+    credentials_view:'本人查看凭证',credentials_update:'本人更新凭证',
+    connection_connect:'连接云账号',connection_disconnect:'解除云账号连接',share_link:'生成站内分享链接',
     channel_save:'添加或修改模型配置',channel_delete:'删除模型配置',channel_cleanup:'清理空渠道',
     image_config_save:'添加或修改图片配置',image_config_delete:'删除图片配置',usage_credentials_set:'更新用量账号',
     provider_model_check:'输入密钥查询模型',secret_input:'在安全输入框录入凭证',
@@ -120,10 +110,6 @@ export function registerApprovals({deps,register,thread,id,workError}) {
     const plan=await build(a,p);
     return deps.requestApproval(p,ctx,{...plan,summary:description+' · '+a.reason});
   },false,true);
-  request('employee_confirm_request','申请确认员工执行修改',{employee:id},(a,p)=>{
-    if (!p.mainThreadId || p.employeeId!==a.employee) throw denied();
-    return {operation:'employee_confirm',target:p.name,revision:p.mainThreadId,params:{employee:a.employee}};
-  });
   for(const [name,label,fields,params] of [
     ['goal_clear','清除目标',{},()=>({})],
     ['conversation_revert','回退到指定轮次前',{beforeTurn:id},a=>({body:{beforeTurnId:a.beforeTurn}})],
@@ -144,9 +130,9 @@ export function registerApprovals({deps,register,thread,id,workError}) {
     });
   }
   for (const [operation,label] of [['channel_delete','渠道'],['image_config_delete','图片配置']]) {
-    request(operation+'_request','申请删除无凭证的'+label,{id,revision:id},async(a,p)=>{
+    request(operation+'_request','申请删除无凭证的'+label,{id,revision:id},async a=>{
       const key=operation==='channel_delete'?a.id.replace(/^ccswitch_/,''):a.id;
-      const name=await checkRemoval(deps,p,operation,key,a.revision);
+      const name=await checkRemoval(deps,operation,key,a.revision);
       return {operation,target:name+' · '+key,revision:a.revision,params:{id:key}};
     });
   }

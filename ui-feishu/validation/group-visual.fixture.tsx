@@ -3,9 +3,6 @@ import { Message } from '../shared/features/conversations/components/Conversatio
 import { ConversationComposer } from '../shared/features/conversations/components/ConversationComposer';
 import { MessageTimeline } from '../shared/features/group-chat/components/MessageTimeline';
 import { GroupComposer } from '../shared/features/group-chat/components/GroupComposer';
-import { ChatSkin } from '../src/ChatSkin';
-import '../shared/styles/tokens.css';
-import '../shared/styles/global.css';
 import '../src/style.css';
 
 const date = '2026-11-04T12:00:00Z';
@@ -16,7 +13,7 @@ const messages = [
 ] as any;
 const background = new URLSearchParams(location.search).has('background');
 const noop = async () => true;
-createRoot(document.getElementById('root')!).render(<div className="feishu-app" style={{ height: '100dvh', display: 'flex', flexDirection: 'column' }}><ChatSkin />
+createRoot(document.getElementById('root')!).render(<div className="feishu-app" style={{ height: '100dvh', display: 'flex', flexDirection: 'column' }}>
   <style>{'.background-messages { flex: 1; padding: 30px; } .background-content { width: min(var(--content-width), 100%); margin: 0 auto; } @media (max-width: 760px) { .background-messages { padding: 22px 15px 24px; } }'}</style>
   {background ? <div className="background-messages"><div className="background-content">
     <Message message={{ id: 'a', role: 'user', text: messages[0].text, createdAt: date, authorName: '我' } as any} onFork={noop} onEdit={() => {}} />

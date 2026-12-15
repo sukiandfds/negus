@@ -1,9 +1,10 @@
+import { createSubmissionStore } from "../server/conversations/submission-store.mjs";
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import test from "node:test";
-import { createConversationService } from "../server/conversation-service.mjs";
-import { createConversationRoutes } from "../server/routes/conversation-routes.mjs";
+import { createConversationService } from "../server/conversations/conversation-service.mjs";
+import { createConversationRoutes } from "../server/conversations/routes/conversation-routes.mjs";
 
 const invoke = (route, body) => {
   const request = Readable.from([Buffer.from(JSON.stringify(body))]);
@@ -261,7 +262,9 @@ test("shows the real Runtime thread for a group employee conversation while keep
   assert.equal(session.readOnly, true);
 });
 
-test("reuses the in-flight result for a repeated submission id", async () => {
+test("reuses the in-flight result for a repeated submission id", async t => {
+  const submissionStore = createSubmissionStore();
+  t.after(() => submissionStore.close());
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
   let sendCalls = 0;
@@ -277,6 +280,7 @@ test("reuses the in-flight result for a repeated submission id", async () => {
     },
     execution: { getStatus: () => ({ active: false, turnId: "" }) },
     contextManagement: {},
+    submissionStore,
     media: { resolveMany: () => [] },
     broadcast: (event) => events.push(event),
   });
@@ -289,12 +293,14 @@ test("reuses the in-flight result for a repeated submission id", async () => {
     type: "user_message_submitted",
     threadId: "thread-1",
     submissionId: "submission-1",
+    queueSubmissionId: undefined,
     messageId: "optimistic-submission-1",
     text: "same message",
     attachments: [],
     createdAt: events[0].createdAt,
   });
   const second = invoke(route, body);
+  await new Promise(resolve => setImmediate(resolve));
   release();
   await Promise.all([first.promise, second.promise]);
 
@@ -302,12 +308,12 @@ test("reuses the in-flight result for a repeated submission id", async () => {
   assert.equal(events.length, 1);
   assert.equal(first.response.status, 202);
   assert.equal(second.response.status, 202);
-  assert.deepEqual(JSON.parse(first.response.body), JSON.parse(second.response.body));
+  assert.deepEqual(JSON.parse(second.response.body), { ...JSON.parse(first.response.body), replayed: true });
   const third = invoke(route, body);
   await third.promise;
   assert.equal(sendCalls, 1);
   assert.equal(events.length, 1);
-  assert.deepEqual(JSON.parse(first.response.body), JSON.parse(third.response.body));
+  assert.deepEqual(JSON.parse(third.response.body), JSON.parse(second.response.body));
 });
 
 test("routes image requests through the real Codex turn without a web-side bypass", async () => {
@@ -505,6 +511,7 @@ test("employee model switch preserves an explicitly cleared effort", async () =>
   let selected;
   const route = createConversationRoutes({
     conversations: {}, execution: { getStatus: () => ({ active: false }) },
+    followUpQueue: { withThreadLock: async (_id, run) => run() },
     agentConversationStore: { resolve: async () => binding },
     employeeRuntime: { ownsConversation: () => true, supportsEmployee: () => true,
       updateModelSettings: async (_id, settings) => ({ employee: selected = settings }) },
@@ -512,7 +519,7 @@ test("employee model switch preserves an explicitly cleared effort", async () =>
   const call = invokePost(route, "/api/session/model", { threadId: "thread", conversationId: "employee", model: "vip::compact", reasoningEffort: "" });
   await call.promise;
   assert.equal(call.response.status, 200);
-  assert.deepEqual(selected, { model: "vip::compact", reasoningEffort: "" });
+  assert.deepEqual(selected, { model: "vip::compact", modelProviderId: undefined, reasoningEffort: "" });
 });
 
 test("routes employee attachments through employee runtime", async () => {
@@ -672,7 +679,7 @@ test('task binding opens, steers and stops its own thread while leader is busy',
   const body = { threadId: 'worker', conversationId: 'task-chat', text: '补充资料', submissionId: 'amend-task' };
   await invoke(route, body).promise;
   await invokePost(route, '/api/session/interrupt', body).promise;
-  assert.deepEqual(calls.map(c => c.slice(0, 3)), [['steer', 'worker', 'worker-turn'], ['stop', 'worker', 'worker-turn'], ['related', 'worker', 'worker-turn']]);
+  assert.deepEqual(calls.map(c => c.slice(0, 3)), [['steer', 'worker', 'worker-turn'], ['related', 'worker', 'worker-turn'], ['stop', 'worker', 'worker-turn']]);
   await assert.rejects(invoke(route, { ...body, threadId: 'leader', submissionId: 'wrong-thread' }).promise, /不匹配/);
   await assert.rejects(invoke(route, { ...body, conversationId: '', submissionId: 'missing-binding' }).promise, /conversationId/);
 });
@@ -705,6 +712,7 @@ test('goal submission with attachment records and broadcasts the submitted messa
   const events = [];
   const route = createConversationRoutes({
     conversations: { setGoal: async () => ({ goal: { status: 'active' } }) },
+    followUpQueue: { withThreadLock: async (_id, run) => run() },
     media: { resolveMany: ids => ids?.length ? [{ id: 'file-1', name: 'note.txt', mimeType: 'text/plain', url: '/media/file-1', path: '/tmp/note.txt' }] : [] },
     execution: { recordMessage: () => {} },
     publishThreadEvent: (_threadId, event) => events.push(event),

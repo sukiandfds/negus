@@ -1,3 +1,5 @@
+import { recoverSubmission, submissionReceipt } from "./submission-recovery.mjs";
+import { applySubmissionModel } from "./submission-model-settings.mjs";
 import { optimisticMessageId } from "./message-identity.mjs";
 
 export function submissionIdFor(value, threadId, actor, messages) {
@@ -20,11 +22,49 @@ export const submitThreadInput = (conversations, status, threadId, text, attachm
     : conversations.sendMessage(threadId, text, attachments, submissionId);
 
 export async function deliverInput(context, status, input) {
-  const { execution, conversations, museMessages, publishThreadEvent } = context;
-  const { threadId, submissionId, text, attachments, publicFiles, employee, createdAt, queueSubmissionId, actor } = input;
+  const { execution, conversations, museMessages, publishThreadEvent, latency } = context;
+  const { threadId, submissionId, text, attachments, publicFiles, employee, createdAt, queueSubmissionId, actor, modelSettings, modelPolicy } = input;
+  latency?.markOperation(threadId,submissionId,"preparing");
   const external = submissionId.startsWith("muse-");
   if (external) await museMessages.checkSubmission(threadId, submissionId, attachments);
   if (!employee) assertTurnReady(status);
+  if (!status.active && (!modelSettings || modelSettings.initialOnly)) {
+    const confirmedUnaccepted = async (selectedThreadId, selectedId) => {
+      const store = context.submissionStore;
+      if (selectedThreadId !== threadId || selectedId === submissionId || !store) return false;
+      let entry = store.get(selectedId);
+      if (entry?.threadId !== threadId) return false;
+      if (entry.state === "pending") {
+        await recoverSubmission(store, selectedId, null, {
+          ...context,
+          ...(employee && { readSubmissionHistory: (_id, options) => employee.runtime.readSession(employee.id, options) }),
+        });
+        entry = store.get(selectedId);
+      }
+      if (entry?.state === "pending") {
+        throw Object.assign(Error("上一条消息仍待确认，请先核对提交状态"), { statusCode: 409 });
+      }
+      return entry?.state === "failed";
+    };
+    if (employee) await employee.runtime.restoreFailedModel?.(employee.id, confirmedUnaccepted);
+    else await conversations.restoreFailedModel?.(threadId, confirmedUnaccepted);
+  }
+  let appliedSettings;
+  if (modelSettings) {
+    if (status.active && !modelPolicy?.queueSteer) {
+      throw Object.assign(Error("当前任务运行中，请在完成后切换模型"), { statusCode: 409 });
+    }
+    if (!status.active) {
+      appliedSettings = await applySubmissionModel({ conversations, employee }, threadId, modelSettings, {
+        allowProviderSwitch: modelPolicy?.allowProviderSwitch !== false,
+        requireContinue: modelPolicy?.requireContinue === true,
+        allowRetired: modelPolicy?.allowRetired === true,
+        selectionSubmission: submissionId,
+        initialOnly: modelSettings.initialOnly === true,
+        continueSubmission: modelSettings.continueCurrent ? submissionId : "",
+      });
+    }
+  }
   if (employee) await employee.runtime.assertSendAvailable?.(employee.id);
   else await conversations.assertSendAvailable?.(threadId, { active: status.active, sending: true });
   if (status.active && execution.getStatus(threadId).turnId !== status.turnId)
@@ -36,6 +76,9 @@ export async function deliverInput(context, status, input) {
     return submitThreadInput(conversations, status, threadId, text, attachments, submissionId);
   };
   const receipt = await submitWithReceipt(execution, threadId, submissionId, status, send);
+  if (appliedSettings?.modelProvider) receipt.body.modelProviderId = appliedSettings.modelProvider;
+  latency?.bindOperation(threadId,submissionId,receipt.body.turnId);
+  latency?.markOperation(threadId,submissionId,"runtime_ack");
   if (external) {
     try { museMessages.linkTurn(threadId, submissionId, receipt.body.turnId, !status.active || status.turnId !== receipt.body.turnId); }
     catch (error) { console.warn("[submission] 回执关联失败", error.message); }
@@ -52,22 +95,6 @@ export async function submitWithReceipt(execution, threadId, submissionId, statu
     result = { turnId, recovered: true };
   }
   return submissionReceipt(threadId, submissionId, status, result);
-}
-
-export function submissionReceipt(threadId, submissionId, status, result) {
-  const turn = result?.turn;
-  return {
-    statusCode: 202,
-    body: {
-      threadId: result?.threadId || threadId,
-      turnId: result?.turnId ?? (status.active ? status.turnId : turn?.id || ""),
-      status: result?.status || (status.active ? "steered" : turn?.status || "inProgress"),
-      submissionId,
-      messageId: optimisticMessageId(submissionId),
-      ...(result?.recovered && { recovered: true }),
-      ...(result?.migratedFromThreadId ? { migratedFromThreadId: result.migratedFromThreadId } : {}),
-    },
-  };
 }
 
 export function publishSubmitted(publish, { threadId, submissionId, text, attachments, createdAt, messageId = optimisticMessageId(submissionId), ...metadata }) {

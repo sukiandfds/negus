@@ -1,6 +1,5 @@
 import { turnCompletion, turnOutcomes as terminal, startTurn, interruptTurn } from "../execution/protocol.mjs";
 import { withProjectAccess } from '../execution/execution-policy.mjs';
-import { checkAssistantGrant } from './assistant-work.mjs';
 import { finalModelError, modelFailure } from '../models/model-execution-records.mjs';
 const resultFrom = turn => ({ ...turnCompletion(turn, "unknown"),
   ...(turn.error ? { modelError: turn.error } : {}),
@@ -34,7 +33,7 @@ async function finalCheckpoint(client, threadId, turnId, before, pending = []) {
 
 // Shared protocol adapter. resolve supplies the existing provider/client and channel context.
 export function createNativeTaskRuntime({ resolve, installationRoot, projectFor, sourceFor = task => task.source,
-  onEvent = () => {}, log = () => {}, healthIntervalMs = 10000, modelProviders }) {
+  onEvent = () => {}, log = () => {}, healthIntervalMs = 10000, modelProviders, latency }) {
   const active = new Map();
   const trace = event => { try { log(event); } catch {} };
   const run = async (task, controls, recovering) => {
@@ -48,6 +47,7 @@ export function createNativeTaskRuntime({ resolve, installationRoot, projectFor,
       const channel = route.billingChannelId ? {} : (modelProviders.channelContext?.(route.modelProviderId) || modelProviders.channelAvailability(route.modelProviderId));
       return records.fail({ ...initial, ...route, ...channel, threadId, turnId }, error).reason;
     };
+    const preparingAt = latency?.now();
     let prepared;
     try { prepared = await resolve(task, controls, { recovering }); }
     catch (error) {
@@ -65,6 +65,13 @@ export function createNativeTaskRuntime({ resolve, installationRoot, projectFor,
     if (!threadId) return recovering && !task.runtime.starting
       ? { status: 'interrupted', text: '', error: '服务在任务启动前退出' }
       : recovering ? { status: 'unknown', error: '尚未确认原任务的会话编号' } : { status: 'failed', error: '无法建立执行会话' };
+    const traceId = !recovering && latency?.begin({ thread:threadId, submission:task.id, employee:task.agentId,
+      conversation:task.conversationId, at:Date.parse(task.createdAt) || latency.now(), origin:'task' });
+    if (traceId) {
+      latency.stage(traceId,'queued',{ at:Date.parse(task.createdAt) || latency.now() });
+      latency.stage(traceId,'dequeued',{ at: preparingAt });
+      latency.stage(traceId,'preparing',{ at:preparingAt });
+    }
     let turnId = recovering ? task.runtime.turnId || '' : '';
     let startRequested = false;
     const route = prepared.modelExecution || initial;
@@ -90,12 +97,19 @@ export function createNativeTaskRuntime({ resolve, installationRoot, projectFor,
     let resolveResult;
     const completion = new Promise(resolve => { resolveResult = resolve; });
     const started = () => announcePromise ||= (async () => {
+      if (traceId) latency.bind(traceId,turnId);
       await controls.started({ threadId, turnId, ...prepared.startFields?.() });
       await prepared.onStarted?.();
     })();
     const ignored = new Set(recovering ? task.runtime.previousTurnIds || [] : previousTurnIds);
     const earlyErrors = new Map();
-    const finish = result => { if (!ended) { ended = true; resolveResult(result); } };
+    const finish = result => {
+      if (ended) return;
+      if (traceId && !turnId) latency.stage(traceId,'submit_failed',{status:result.status});
+      if (turnId) latency?.turn(threadId,turnId,'terminal',{status:result.status});
+      ended = true;
+      resolveResult(result);
+    };
     const interrupt = async () => {
       if (ended || !turnId || interrupting) return;
       interrupting = true;
@@ -239,15 +253,20 @@ export function createNativeTaskRuntime({ resolve, installationRoot, projectFor,
         // Persist intent before the side effect. Lost RPC acknowledgment is reconciled, never replayed.
         await controls.checkpoint({ threadId, starting: true, registrationPending: false, previousTurnIds });
         if (route.modelProviderId) {
-          try { Object.assign(route, modelProviders?.assertChannelAvailable?.(route.modelProviderId)); }
+          try {
+            modelProviders?.resolveRoute({ modelProviderId: route.modelProviderId, model: route.model });
+            Object.assign(route, modelProviders?.assertChannelAvailable?.(route.modelProviderId));
+          }
           catch (error) { return { status: 'failed', text: '', error: fail(error, route, threadId, turnId) || error.message }; }
         }
         if (controls.signal.aborted) return { status: 'interrupted', text: '' };
         startRequested = true;
         try {
+          if (traceId) latency.stage(traceId,"dispatch");
           const response = await startTurn(client, { ...turnOptions, threadId, input });
           if (!response?.turn?.id) throw Error('运行时没有返回执行编号');
           turnId ||= response.turn.id;
+          if (traceId) latency.stage(traceId,"runtime_ack");
           await started();
           if (controls.signal.aborted) await interrupt();
           if (earlyErrors.has(turnId)) finish({ status: 'failed', modelError: earlyErrors.get(turnId), text });
@@ -281,14 +300,12 @@ export function createNativeTaskRuntime({ resolve, installationRoot, projectFor,
   };
   return {
     async execute(task, controls) {
-      // Re-check the originating grant at dispatch, including jobs delayed by a release.
       const source = sourceFor(task);
       const execute = () => run(task, controls, false);
       if (source?.kind !== 'assistant') return execute();
       const root = projectFor(source.projectId);
-      if (!root || !await checkAssistantGrant(installationRoot, source))
-        return { status: 'interrupted', error: '外部助手的项目授权已撤销' };
-      return withProjectAccess(root, execute, { writable: true });
+      if (!root) return { status: 'interrupted', error: '找不到任务所属项目' };
+      return withProjectAccess(root, execute);
     },
     observe: (task, controls) => run(task, controls, true),
     verifyPause: async task => {

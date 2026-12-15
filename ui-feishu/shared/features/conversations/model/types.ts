@@ -1,5 +1,7 @@
 import type { MediaFile } from "../../../shared/model/media";
 
+export type SubmissionModelSettings = { model: string; reasoningEffort: string; continueCurrent?: boolean; initialOnly?: boolean };
+
 export type MessageRole = "user" | "assistant";
 export type SessionSource = "codex" | "happy";
 export type ContentSyncState = "stable" | "syncing" | "recovering" | "degraded";
@@ -24,6 +26,7 @@ export interface SessionMessage {
   text: string;
   deliveryState?: "preparing" | "sending" | "pending" | "failed" | "occupied";
   deliveryError?: string;
+  sendModelSettings?: SubmissionModelSettings;
   modelSwitch?: string;
   modelSwitchState?: "switching" | "failed";
   submissionId?: string;
@@ -49,6 +52,7 @@ export interface SessionMessage {
 export type BodyPreview = Pick<SessionMessage, "role" | "text" | "authorId" | "authorName" | "displaySourceAgentId">;
 
 export interface SessionSummary {
+  directoryProjectId?: string;
   unboundCopy?: boolean;
   nativeSubagent?: boolean;
   sourceRevision?: string;

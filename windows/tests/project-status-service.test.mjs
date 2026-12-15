@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createProjectStatusService, createModelSummarizer } from "../server/project-status-service.mjs";
+import { createProjectStatusService, createModelSummarizer } from "../server/project-status/project-status-service.mjs";
 
 test("summary uses provider credentials without auth.json and never falls back to the chat model", async () => {
   const requests = [];

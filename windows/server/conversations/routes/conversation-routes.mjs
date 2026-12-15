@@ -20,7 +20,7 @@ const publicAttachment = ({ id, name, mimeType, url, width, height, readStatus, 
 export const createConversationRoutes = ({
   projectRoot, museMessages, conversations, execution, followUpQueue, contextManagement, media, submissionStore,
   broadcast = () => {}, publishThreadEvent = (_threadId, event) => broadcast(event), agentConversationStore,
-  employeeRuntime, roomDirectory, modelProviders, agentTasks, readAutomations,
+  employeeRuntime, roomDirectory, modelProviders, agentTasks, readAutomations, latency,
 }) => {
   const authorizeAgentThread = async ({ threadId, conversationId, allowGroup = false }) => {
     if (!agentConversationStore) return null;
@@ -71,7 +71,7 @@ export const createConversationRoutes = ({
     return readAttributedSession(conversations, agentTasks, runtimeSessionId, source, pagination, conversationKind);
   };
 
-  const context = { projectRoot, museMessages, conversations, execution, followUpQueue, contextManagement, media, submissionStore, publishThreadEvent, agentConversationStore, employeeRuntime, roomDirectory, modelProviders, agentTasks, authorizeAgentThread, isEmployeeDirectBinding, sessionSource, readAgentSession, readOrdinarySession, publicUserInputRequest, publicAttachment };
+  const context = { projectRoot, latency, museMessages, conversations, execution, followUpQueue, contextManagement, media, submissionStore, publishThreadEvent, agentConversationStore, employeeRuntime, roomDirectory, modelProviders, agentTasks, authorizeAgentThread, isEmployeeDirectBinding, sessionSource, readAgentSession, readOrdinarySession, publicUserInputRequest, publicAttachment };
   const routes = [
     statusPanelRoute({ projectRoot, conversations, employeeRuntime, agentTasks, readAutomations, authorizeAgentThread }),
     createConversationMessageRoutes(context),

@@ -4,12 +4,11 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import {
-  appendProfileRule,
   addProfileCandidate,
   approveProfileCandidate,
   listProfileCandidates,
   rejectProfileCandidate,
-} from "../server/profile-service.mjs";
+} from "../server/settings/profile-service.mjs";
 
 const COMMENT = "<!-- 助手被纠正或用户愤怒后，把教训蒸馏成一行祈使句追加到这里，格式：- 规则（日期，吐血表条目编号）。已有同义规则时不重复添加，只在原规则后补记新条目编号。本区由系统每轮自动注入，写在这里的规则对所有新对话立即生效。 -->";
 const SCAFFOLD = `优先用简短、具体的中文汇报，称呼用户为“您”。\n\n## 纠正沉淀\n\n${COMMENT}\n`;
@@ -19,6 +18,12 @@ const createRoot = async (t, profile = SCAFFOLD) => {
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   if (profile !== null) await fs.writeFile(path.join(root, "USER_PROFILE.md"), profile, "utf8");
   return root;
+};
+const appendProfileRule = async (root, { date, ...input }) => {
+  const { mock } = await import('node:test');
+  mock.timers.enable({ apis: ['Date'], now: new Date(date + 'T12:00:00Z') });
+  try { return (await addProfileCandidate(root, input)).profile; }
+  finally { mock.timers.reset(); }
 };
 const readProfile = (root) => fs.readFile(path.join(root, "USER_PROFILE.md"), "utf8");
 const ruleLines = async (root) => (await readProfile(root)).split("\n").filter((line) => line.startsWith("- "));

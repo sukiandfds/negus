@@ -1,6 +1,6 @@
 import type {ExternalWorkRecord} from '../model/types';
 
-const labels:Record<string,string>={starting:'准备启动',running:'执行中',completed:'已完成',failed:'失败',interrupted:'已中断',denied:'授权已变化'};
+const labels:Record<string,string>={starting:'准备启动',running:'执行中',completed:'已完成',failed:'失败',interrupted:'已中断',denied:'状态已变化'};
 export function ExternalWorkResult({work:w}:{work:ExternalWorkRecord}) {
   // Plain text only: neither external input nor model output can load a URL.
   return <article style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',padding:'0.5rem'}}>

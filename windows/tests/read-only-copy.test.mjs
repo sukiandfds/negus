@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { withCopyHistory } from '../server/conversation-copy.mjs';
-import { createJsonlConversationStore } from '../server/jsonl-conversation-store.mjs';
-import { createProviderConversationStore } from '../server/provider-conversation-store.mjs';
+import { withCopyHistory } from '../server/conversations/conversation-copy.mjs';
+import { createJsonlConversationStore } from '../server/conversations/jsonl-conversation-store.mjs';
+import { createProviderConversationStore } from '../server/conversations/provider-conversation-store.mjs';
 
 test('paginated copy reopens with one reply and no runtime; first selected model resumes the same copy', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(),'negus-unbound-'));

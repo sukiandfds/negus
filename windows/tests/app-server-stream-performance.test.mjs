@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { StringDecoder } from 'node:string_decoder';
 import { performance } from 'node:perf_hooks';
-import { createProtocolLineReader } from '../server/app-server-client.mjs';
-import { createAppServerConversationStore } from '../server/app-server-conversation-store.mjs';
+import { createProtocolLineReader } from '../server/execution/app-server-client.mjs';
+import { createAppServerConversationStore } from '../server/conversations/app-server-conversation-store.mjs';
 
 test('chunked JSONL preserves UTF8, CRLF, multiple records, empty lines and malformed-record isolation', () => {
   const messages = [{ id: 1, result: { text: '中文🙂' } }, { method: 'item/tool/requestUserInput', id: 2, params: {} }, { method: 'item/agentMessage/delta', params: { delta: 'done' } }];

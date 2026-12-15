@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { messagesFromTurns } from "../server/codex-thread-history.mjs";
+import { messagesFromTurns } from "../server/conversations/codex-thread-history.mjs";
 
 test("steered replies retain item order without borrowing the final reply timestamp", () => {
   const messages = messagesFromTurns([{id:"steered",startedAt:100,completedAt:200,status:"completed",items:[

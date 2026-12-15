@@ -7,11 +7,17 @@ export const createMediaRoutes = (media) => async (request, response, url) => {
     return true;
   }
   if (url.pathname === "/api/uploads" && request.method === "POST") {
-    const upload = await media.upload(request, {
-      name: url.searchParams.get("name") || "attachment",
-      mimeType: request.headers["content-type"] || "",
-    });
-    sendJson(response, upload, 201);
+    const controller = new AbortController();
+    const disconnect = () => { if (!response.writableEnded) controller.abort(); };
+    response.once?.('close',disconnect);
+    try {
+      const upload = await media.upload(request, {
+        name: url.searchParams.get("name") || "attachment",
+        mimeType: request.headers["content-type"] || "",
+        signal:controller.signal,
+      });
+      if (!response.destroyed) sendJson(response, upload, 201);
+    } finally { response.off?.('close',disconnect); }
     return true;
   }
   if (url.pathname.startsWith("/api/media/")) {

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { modelWorkflow, migrationTargets, vip } from './model-workflow.fixture.mjs';
-import { selectTaskRoute } from '../server/background-tasks/model-policy.mjs';
-import { createNativeTaskRuntime } from '../../ui-feishu/kernel/native-task-runtime.mjs';
+import { selectTaskRoute } from '../server/tasks/model-policy.mjs';
+import { createNativeTaskRuntime } from '../server/tasks/native-task-runtime.mjs';
 
 test('A–D: live submission 402 without turn, durable read, alias rejection at submission and task fallback', async t => {
   const f=await modelWorkflow(t), id=f.ids['fixture-1'], project='worker-1', other=f.ids['fixture-0'];
@@ -310,7 +310,10 @@ test('browser send routes: public history stays readable and only the first acce
     const receipts=await Promise.all([send(text,submissionId,true),send(text,submissionId,true)]);
     f.controls.dropStartResponse=false;
     assert.deepEqual(receipts.map(r=>r.status),[202,202]);
-    assert.deepEqual(receipts[0].body,receipts[1].body);
+    const { replayed: firstReplay, ...firstReceipt } = receipts[0].body;
+    const { replayed: secondReplay, ...secondReceipt } = receipts[1].body;
+    assert.deepEqual(firstReceipt, secondReceipt);
+    assert.equal([firstReplay, secondReplay].filter(Boolean).length, 1);
     const accepted=f.controls.starts.at(-1);
     assert.equal(accepted.threadId,first.threadId);
     assert.equal(accepted.provider,'ccswitch_b');

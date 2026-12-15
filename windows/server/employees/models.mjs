@@ -34,7 +34,7 @@ export function employeeModels({
     return employeeContext(saved, runtime, selection);
   };
 
-  const updateModelSettings = (employeeId, settings = {}, { modelChange } = {}) => {
+  const updateModelSettings = (employeeId, settings = {}, { modelChange, selectionSubmission = "", restorePrevious = false, initialOnly = false } = {}) => {
     const previous = modelChanges.get(employeeId);
     const task = (async () => {
       await previous?.catch(() => {});
@@ -43,21 +43,26 @@ export function employeeModels({
       await reconcileEmployeeIdle(employeeId);
       if (statusFor(employeeId).active) throw statusError("员工正在处理消息，不能修改模型", 409);
       const employee = registry.require(employeeId);
+      if (initialOnly && (employee.model || employee.pendingModelSettings || records?.lastSuccess(employee.mainThreadId))) return { skipped: true };
       const selected = { ...employee, ...employee.pendingModelSettings, ...settings };
       if (!isReasoningEffort(selected.reasoningEffort ?? "")) throw statusError("无效的思考等级", 400);
       await modelProviders.refreshShared?.();
-      const route = modelProviders.resolveRoute({ model: selected.model, modelProviderId: Object.hasOwn(settings, "model") ? settings.modelProviderId || "" : selected.modelProviderId });
+      const route = modelProviders.resolveRoute({ model: selected.model, modelProviderId: Object.hasOwn(settings, "model") ? settings.modelProviderId || "" : selected.modelProviderId, allowRetired: restorePrevious });
       modelProviders.assertChannelAvailable?.(route.modelProviderId);
       const next = { modelProviderId: route.modelProviderId, model: route.model, reasoningEffort: selected.reasoningEffort };
       if (employee.mainThreadId && next.modelProviderId === employee.modelProviderId
         && next.model === employee.model && next.reasoningEffort === employee.reasoningEffort) {
-        if (employee.pendingModelSettings) {
-          await registry.setPendingModelSettings(employeeId, null);
-          await modelSwitchEvent(employee.pendingModelSettings.modelChange, 'superseded');
+        if (employee.pendingModelSettings || employee.selectionSubmission !== selectionSubmission) {
+          await registry.setPendingModelSettings(employeeId, null, selectionSubmission);
+          await modelSwitchEvent(employee.pendingModelSettings?.modelChange, 'superseded');
         }
         return { employee: registry.get(employeeId), status: statusFor(employeeId) };
       }
-      const pending = { ...next, modelSelectionSource: "explicit", ...(modelChange ? { modelChange: { ...modelChange, next } } : {}) };
+      if (selectionSubmission && employee.mainThreadId && records && !records.lastSuccess(employee.mainThreadId)) {
+        const previous = (await getModelSelection(employeeId)).lastSuccessfulSettings;
+        if (previous) records.rememberSuccess(employee.mainThreadId, previous, true);
+      }
+      const pending = { ...next, selectionSubmission, modelSelectionSource: "explicit", ...(modelChange ? { modelChange: { ...modelChange, next } } : {}) };
       if (!employee.mainThreadId) return applyModelSettings(employeeId, pending);
       await registry.setPendingModelSettings(employeeId, pending);
       await modelSwitchEvent(employee.pendingModelSettings?.modelChange, 'superseded');
@@ -128,7 +133,7 @@ export function employeeModels({
     const switchingModel = currentRoute.model !== requestedRoute.model;
     const runtimeClient = await threads.clientForRoute(requestedRoute);
     const reasoningEffort = clean(Object.hasOwn(settings, "reasoningEffort") ? settings.reasoningEffort : employee.reasoningEffort, 40);
-    const nextSettings = { modelProviderId: requestedRoute.modelProviderId, model: requestedRoute.model, reasoningEffort };
+    const nextSettings = { modelProviderId: requestedRoute.modelProviderId, model: requestedRoute.model, reasoningEffort, selectionSubmission: settings.selectionSubmission };
     const threadId = employee.mainThreadId;
     const source = options.source || "explicit";
     if (threadId && switchingProvider && modelProviders) {
@@ -162,6 +167,20 @@ export function employeeModels({
     return employee;
   };
 
+  const selectionId = employee => (employee.pendingModelSettings || employee).selectionSubmission;
+  const restoreFailedModel = async (employeeId, confirmedUnaccepted) => {
+    const employee = registry.require(employeeId);
+    const threadId = employee.mainThreadId;
+    const submission = selectionId(employee);
+    if (!submission || (!records?.failedSubmission?.(threadId, submission) && !await confirmedUnaccepted?.(threadId, submission))) return;
+    const current = registry.require(employeeId);
+    if (current.mainThreadId !== threadId || selectionId(current) !== submission) return;
+    const previous = records?.lastSuccess(threadId);
+    if (previous?.model) await updateModelSettings(employeeId, {
+      ...previous, model: previous.model.split("::").at(-1), reasoningEffort: previous.reasoningEffort || "",
+    }, { restorePrevious: true });
+  };
+
   const recordSwitch = async (employee, { conversationId, threadId, requestId, turnId }) => {
     const model = employee.modelSwitchPending;
     try {
@@ -180,5 +199,5 @@ export function employeeModels({
     execution?.publishThreadEvent?.(threadId, acceptedInputEvent(threadId, requestId, turnId, { modelSwitch: model }));
   };
 
-  return { assertSendAvailable, getModelSelection, updateModelSettings, applyPending, recordSwitch, getRuntimeContext: runtimeContextForThread };
+  return { assertSendAvailable, getModelSelection, updateModelSettings, applyPending, restoreFailedModel, recordSwitch, getRuntimeContext: runtimeContextForThread };
 }

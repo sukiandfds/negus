@@ -3,7 +3,7 @@ import { publishSubmitted } from "../conversation-input.mjs";
 import { resolveIncoming } from "../../media/cos-attachments.mjs";
 import { readJson, sendJson } from "../../http/request-utils.mjs";
 
-export const createConversationInteractionRoutes = ({ execution, media, followUpQueue, publishThreadEvent, authorizeAgentThread, sessionSource, publicUserInputRequest, publicAttachment }) => {
+export const createConversationInteractionRoutes = ({ execution, latency, media, followUpQueue, publishThreadEvent, authorizeAgentThread, sessionSource, publicUserInputRequest, publicAttachment }) => {
   return async (request, response, url) => {
   if (url.pathname === "/api/session/user-input" && request.method === "GET") {
     const threadId = String(url.searchParams.get("threadId") || "").trim();
@@ -69,6 +69,7 @@ export const createConversationInteractionRoutes = ({ execution, media, followUp
       active: true,
       turnId: publicRequest.turnId,
     });
+    latency?.turn(threadId,publicRequest.turnId,"question_resolved",{id:String(requestId)});
     publishThreadEvent(threadId, { type: "user_input_resolved", threadId, requestId });
     sendJson(response, { threadId, requestId, status: "submitted" });
     return true;

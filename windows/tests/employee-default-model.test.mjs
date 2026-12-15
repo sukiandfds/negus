@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createEmployeeProjectRegistry } from '../server/employee-project-registry.mjs';
+import { createEmployeeProjectRegistry } from '../server/project-directory/employee-project-registry.mjs';
 
 const deepseek = {
   modelProviderId: 'ccswitch_deepseek',

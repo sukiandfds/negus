@@ -19,10 +19,10 @@ export async function saveModelDefaults(modelProviders, defaults, body, selectio
   return defaults.save(body, { selectionOnly });
 }
 
-export const createModelChannelRoutes = ({ modelProviders, fushengUsage, projectRoot,
+export const createModelChannelRoutes = ({ modelProviders, fushengUsage, projectRoot, fetchImpl = fetch,
   modelDefaults: defaults = createModelDefaultsStore(path.join(projectRoot, "runtime/model-defaults.json")) }) => {
   const probe = modelProviders?.sharedConfig?.resolveDraft
-    ? createProviderProbe({ resolveDraft: modelProviders.sharedConfig.resolveDraft }) : null;
+    ? createProviderProbe({ resolveDraft: modelProviders.sharedConfig.resolveDraft, fetchImpl }) : null;
   const emptyTickets = new Map();
   const providerIdOf = entry => entry.owner === "shared" ? "ccswitch_" + entry.id : entry.id;
   const protection = entry => entry.owner !== "shared" ? "此配置由 Negus 或原生 Codex 管理"
@@ -122,7 +122,8 @@ export const createModelChannelRoutes = ({ modelProviders, fushengUsage, project
         }
         if (body.id) {
           await modelProviders.refreshShared?.({ force: true });
-          if (body.action !== "saveDefaultModel" && (modelProviders.isInUse?.("ccswitch_" + body.id) || modelProviders.usesDefaultHome?.("ccswitch_" + body.id))) {
+          if ((body.action !== "saveDefaultModel" || body.reasoningEffort !== undefined)
+            && (modelProviders.isInUse?.("ccswitch_" + body.id) || modelProviders.usesDefaultHome?.("ccswitch_" + body.id))) {
             throw Object.assign(new Error("Codex 正在使用此配置"), { statusCode: 409 });
           }
         }
@@ -173,7 +174,7 @@ export const createModelChannelRoutes = ({ modelProviders, fushengUsage, project
         return true;
       }
       try {
-        const upstream = await fetch("https://fushengyunsuan.cn/v1/models", {
+        const upstream = await fetchImpl("https://fushengyunsuan.cn/v1/models", {
           headers: { Authorization: `Bearer ${apiKey}` },
           redirect: "error",
           signal: AbortSignal.timeout(15000),

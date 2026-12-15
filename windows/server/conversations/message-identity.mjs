@@ -5,7 +5,7 @@ export const optimisticMessageId = submissionId => prefix + submissionId;
 export const isOptimisticId = id => typeof id === "string" && id.startsWith(prefix);
 export const optimisticSubmissionId = id => isOptimisticId(id) ? id.slice(prefix.length) : "";
 export const submissionIdOf = value => value.submissionId || value.clientMessageId
-  || value.clientUserMessageId || value.clientId || value.client_id
+  || value.clientUserMessageId || value.client_user_message_id || value.clientId || value.client_id
   || (value.role === "user" ? optimisticSubmissionId(value.id) : "");
 
 export const protocolUserSubmission = item => item?.type === "userMessage" ? submissionIdOf(item) : "";

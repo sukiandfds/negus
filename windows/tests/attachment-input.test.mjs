@@ -6,8 +6,8 @@ import { Readable } from "node:stream";
 import { createServer } from "node:http";
 import sharp from "sharp";
 import test from "node:test";
-import { inputFromAttachments } from "../server/app-server-conversation-store.mjs";
-import { createMediaService } from "../server/media-service.mjs";
+import { inputFromAttachments } from "../server/conversations/attachment-input.mjs";
+import { createMediaService } from "../server/media/media-service.mjs";
 
 const pngHeader = (width, height) => {
   const buffer = Buffer.alloc(24);

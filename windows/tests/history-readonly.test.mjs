@@ -1,3 +1,4 @@
+import { visibleMessage } from './fixtures/rollout-message.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -119,7 +120,7 @@ test('short combined window includes 90ms state; slow body releases ready state 
 
 
 test('deleted configuration name is read from saved display metadata without resolving its auth command', async t => {
-  const { createProviderConversationStore } = await import('../server/provider-conversation-store.mjs');
+  const { createProviderConversationStore } = await import('../server/conversations/provider-conversation-store.mjs');
   const { default: path } = await import('node:path');
   const f = await createHistoryFixture(); t.after(f.close);
   const directory = path.join(f.root, 'model-providers', 'ccswitch_removed', 'codex-home');
@@ -136,7 +137,7 @@ test('deleted configuration name is read from saved display metadata without res
 });
 
 test('copied history retains the successful source provider, including the unqualified current model', async t => {
-  const { createProviderConversationStore } = await import('../server/provider-conversation-store.mjs');
+  const { createProviderConversationStore } = await import('../server/conversations/provider-conversation-store.mjs');
   const f = await createHistoryFixture(); t.after(f.close);
   const stateFile = `${f.root}/copy-routes.json`;
   await fs.writeFile(stateFile, JSON.stringify({ original: { providerId: 'current',
@@ -174,7 +175,7 @@ test('whole authorized detail budget includes slow version reads and preserves c
 });
 
 test('mtime changes cannot reorder complete volumes, metadata or any page', async t => {
-  const { latestRolloutFile } = await import('../server/rollout-file.mjs');
+  const { latestRolloutFile } = await import('../server/conversations/rollout-file.mjs');
   const { default: path } = await import('node:path');
   const f = await createHistoryFixture(); t.after(f.close);
   const originalCopy = path.join(path.dirname(f.file), path.basename(f.original));
@@ -194,8 +195,8 @@ test('mtime changes cannot reorder complete volumes, metadata or any page', asyn
 });
 
 test('legacy successful A survives failed B in a new volume and a cold reader', async t => {
-  const { createProviderConversationStore } = await import('../server/provider-conversation-store.mjs');
-  const { createJsonlConversationStore } = await import('../server/jsonl-conversation-store.mjs');
+  const { createProviderConversationStore } = await import('../server/conversations/provider-conversation-store.mjs');
+  const { createJsonlConversationStore } = await import('../server/conversations/jsonl-conversation-store.mjs');
   const { default: path } = await import('node:path');
   const f = await createHistoryFixture({ legacySuccess: true }); t.after(f.close);
   const reader = createJsonlConversationStore({ sessionRoot: path.dirname(f.file), fallbackSessionRoots: [path.dirname(f.original)], projectRoot: f.root });
@@ -208,7 +209,7 @@ test('legacy successful A survives failed B in a new volume and a cold reader', 
 });
 
 test('pending input reads skip a sender still initializing and read it after readiness', async t => {
-  const { createProviderConversationStore } = await import('../server/provider-conversation-store.mjs');
+  const { createProviderConversationStore } = await import('../server/conversations/provider-conversation-store.mjs');
   const f = await createHistoryFixture(); t.after(f.close);
   let release, started;
   const startedPromise = new Promise(resolve => { started = resolve; });
@@ -259,7 +260,7 @@ test('a final answer followed by the same turn abort is not the last successful 
 });
 
 test('successful history settings use the same turn terminal, retaining old format and completed B', async t => {
-  const { latestAssistantReplyAtFromRollout } = await import('../server/app-server-conversation-store.mjs');
+  const { latestAssistantReplyAtFromRollout } = await import('../server/conversations/rollout-summary.mjs');
   const f = await createHistoryFixture(); t.after(f.close);
   const context = (model, turn_id) => ({ type: 'turn_context', payload: { model, turn_id, effort: model === 'model-a' ? 'high' : 'low' } });
   const reply = turn_id => ({ type: 'response_item', payload: { type: 'message', role: 'assistant', phase: 'final_answer', internal_chat_message_metadata_passthrough: { turn_id } } });
@@ -318,7 +319,7 @@ test('legacy success migration shares complete volume lookup across send, model 
 test('whole conversation success is invariant under volume boundaries through HTTP and send migration', async t => {
   const event = (type, turn_id) => ({ type: 'event_msg', payload: { type, turn_id } });
   const context = model => ({ type: 'turn_context', payload: { model, effort: model === 'model-a' ? 'high' : 'low' } });
-  const reply = (turn_id, text) => ({ type: 'response_item', timestamp: '2026-11-20T00:00:01Z', payload: {
+  const reply = (turn_id, text) => visibleMessage({ type: 'response_item', timestamp: '2026-11-20T00:00:01Z', payload: {
     type: 'message', role: 'assistant', phase: 'final_answer', id: `reply-${turn_id || 'legacy'}`,
     internal_chat_message_metadata_passthrough: { turn_id }, content: [{ type: 'output_text', text }] } });
   const a = [event('task_started', 'a'), context('model-a'), reply('a', 'A success'), event('task_complete', 'a')];
@@ -349,7 +350,7 @@ test('whole conversation success is invariant under volume boundaries through HT
         const response = await f.request(`/api/session?threadId=${f.id}&view=1&limit=30`);
         assert.equal(response.status, 200);
         const settings = response.value.context.lastSuccessfulSettings;
-        assert.equal(response.value.session.messages.at(-1).text, rows.filter(row => row.type === 'response_item').at(-1).payload.content[0].text);
+        assert.equal(response.value.session.messages.at(-1).text, rows.filter(row => row.payload.type === 'agent_message').at(-1).payload.content[0].text);
         assert.equal(settings.model, `ccswitch_removed::${model}`, `${name} cuts=${cuts}`);
         assert.equal(settings.reasoningEffort, reasoningEffort);
         unpartitioned ||= settings; assert.deepEqual(settings, unpartitioned);

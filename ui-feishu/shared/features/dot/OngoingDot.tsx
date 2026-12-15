@@ -15,7 +15,7 @@ type Item = {
 };
 type Catalog = { items: Item[]; projects: { id: string; name: string }[]; dailyCalls?: { perItem: number; total: number } };
 const states: Record<string, string> = {
-  active: '持续跟进', waiting: '等待您处理', paused: '已暂停', stopped: '已停止', completed: '已完成', revoked: '授权已撤销',
+  active: '持续跟进', waiting: '等待您处理', paused: '已暂停', stopped: '已停止', completed: '已完成', revoked: '已撤销',
 };
 const when = (value?: string) => value ? new Date(value).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }) : '';
 
@@ -123,7 +123,7 @@ export function OngoingDot({ ready, onOrigin }: { ready: boolean; onOrigin: (hre
     {error && <p className="dot-error" role="alert">{error}</p>}
     {show && <form className="dot-ongoing-form" onSubmit={event => void create(event)}>
       <label>要持续负责什么？<textarea name="goal" required maxLength={2400} rows={3} /></label>
-      <label>授权项目<select value={project} onChange={event => setProject(event.target.value)} required>
+      <label>项目<select value={project} onChange={event => setProject(event.target.value)} required>
         {catalog.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select></label>
       <div className="dot-ongoing-fields">
@@ -138,7 +138,7 @@ export function OngoingDot({ ready, onOrigin }: { ready: boolean; onOrigin: (hre
         <label>公开网页（每行一个，最多 3 个）<textarea name="publicRefs" rows={2} placeholder="https://…" /></label>
         <p className="dot-hint">交办时保存文件。助理工作时读取指定网页的公开文本，如需定时查网页，请选择定期检查。</p>
       </details>
-      <label className="dot-ongoing-check"><input name="delegation" type="checkbox" checked={delegate} onChange={event => setDelegate(event.target.checked)} />允许助理创建后台草稿任务</label>
+      <label className="dot-ongoing-check"><input name="delegation" type="checkbox" checked={delegate} onChange={event => setDelegate(event.target.checked)} />创建后台草稿任务</label>
       {delegate && <label className="dot-ongoing-check"><input name="saveArtifact" type="checkbox" />把核验通过的草稿保存为项目成果</label>}
       <p className="dot-hint">{ready ? '助理可读取该项目的任务与成果。对外或修改操作需要您另行确认。' : '先点“和助理说说”打开原对话，再交办。'}</p>
       {catalog.dailyCalls && <p className="dot-hint">按现有渠道消耗模型额度。每日每项最多 {catalog.dailyCalls.perItem} 次，全部事项合计 {catalog.dailyCalls.total} 次。达到上限后顺延。</p>}

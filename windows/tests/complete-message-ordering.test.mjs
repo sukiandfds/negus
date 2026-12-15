@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createExecutionTracker } from '../server/execution-tracker.mjs';
+import { createExecutionTracker } from '../server/execution/execution-tracker.mjs';
 import { mergeMessageList, ConversationStore } from './frontend-conversation-store.mjs';
 const msg = (id, at, extra = {}) => ({ id, role: 'assistant', text: id, createdAt: `2026-11-03T10:${at}Z`, ...extra });
 test('display timestamps win over native turn index and turn grouping, including replay', () => {

@@ -7,6 +7,9 @@ import { denied } from './access.mjs';
 import { missingProjectEmployee } from './project-data.mjs';
 import { invoke } from './invoke.mjs';
 import { scopeDesktopAutomations } from '../desktop/desktop-automations.mjs';
+import { chatUrl } from '../conversations/links.mjs';
+import { projectFiles } from '../project-entries/scope.mjs';
+import { readProjectManagement } from '../project-management/store.mjs';
 
 export function registerWorkspaceTools({deps, register, thread, id, select, workError, rooms, ownedTasks}) {
   const {employeeRuntime, employeeGrowth, projectRoot, topicRecords} = deps;
@@ -15,17 +18,27 @@ export function registerWorkspaceTools({deps, register, thread, id, select, work
     if (!p.employeeId || a.employee !== p.employeeId) throw missing(a.employee);
     return p.employeeId;
   };
-  register('employee_list','列出授权范围内的员工和主对话',{},(a,p,projects)=>({
+  register('employee_list','列出员工和主对话',{},(a,p,projects)=>({
     employees:projects.filter(v=>v.employeeId).map(v=>select(v,['employeeId','name','projectId','mainThreadId','capabilities','status'])),
   }),true);
   register('employee_status','查看员工绑定与进度',{employee:id},async(a,p)=>{
-    const {status,threadId,employee:entry,modificationConfirmed} = await employeeRuntime.getStatus(employee(p,a,missingProjectEmployee));
-    return {threadId,modificationConfirmed,employee:select(entry,['id','name','responsibility','runtimeKind','projectKey']),
+    const {status,threadId,employee:entry} = await employeeRuntime.getStatus(employee(p,a,missingProjectEmployee));
+    return {threadId,employee:select(entry,['id','name','responsibility','runtimeKind','projectKey']),
       status:select(status,['active','turnId','label','phase','detail','updatedAt'])};
   });
-  register('employee_open','建立或打开员工主对话',{employee:id},async(a,p,_,ctx)=>{
+  register('employee_open','建立或打开员工主对话；打开项目经理可指定项目上下文',
+    {employee:id,contextProject:id.optional()},async(a,p,projects,ctx)=>{
+    const employeeId = employee(p,a,missingProjectEmployee);
+    let projectContext;
+    if (a.contextProject) {
+      if (employeeId !== 'manager') throw workError('项目上下文仅用于打开项目经理对话');
+      const context = projects.find(row=>row.projectId===a.contextProject);
+      if (!context) throw denied();
+      const {project} = await readProjectManagement(projectFiles(context));
+      projectContext = {id:context.projectId,title:project.title,phase:project.phase,goal:project.goal};
+    }
     const binding = await invoke(deps.agentRoutes,'/api/agent-conversations/open',{
-      externalActor:ctx.actor,body:{agentId:employee(p,a)},
+      externalActor:ctx.actor,body:{agentId:employeeId,projectContext},
     });
     return {employeeId:p.employeeId,...binding};
   },false,true);
@@ -44,6 +57,15 @@ export function registerWorkspaceTools({deps, register, thread, id, select, work
     const growth=employeeGrowth.get(employee(p,a,missingProjectEmployee));
     return select(growth,['employeeId','proposals','rules','skills','facts']);
   });
+  register('employee_growth_review','定位员工成长提案，读取处理状态，由本人在员工详情决定',
+    {employee:id,proposal:id},(a,p)=>{
+      const employeeId = employee(p,a,missingProjectEmployee);
+      const proposal = employeeGrowth.get(employeeId).proposals.find(item=>item.id===a.proposal);
+      if (!proposal) throw denied();
+      const href = p.mainThreadId ? chatUrl({threadId:p.mainThreadId,conversationId:p.mainConversationId,agentId:employeeId}) : '';
+      return {employeeId,proposal:select(proposal,['id','kind','text','status','writeStatus','error']),
+        href:href ? href+'&'+new URLSearchParams({details:'growth',proposal:proposal.id}) : null,section:'记忆与能力'};
+    });
   register('employee_rule_propose','提交员工规则候选，等待本人处理',{employee:id,text},async(a,p,_,ctx)=>{
     const proposal = await employeeGrowth.proposeRule(employee(p,a),a.text,ctx.callId,'external:'+ctx.actor);
     return {state:proposal.status,proposal:select(proposal,['id','status','text','createdAt'])};

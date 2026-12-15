@@ -22,7 +22,7 @@ export const createGroupRoutes = ({ groupRoom, roomDirectory, media, multiAgentD
   }
   if (url.pathname === "/api/group/snapshot") {
     const room = resolveRoom();
-    const page = room.getMessagePage();
+    const page = room.getMessagePage({ limit: url.searchParams.get("limit") });
     sendJson(response, { ...room.snapshot(), messages: page.messages, history: { ...page, messages: undefined } });
     return true;
   }

@@ -43,7 +43,6 @@ export function registerComputerTools(registerCommon, run = nativeCommand) {
      if (!ctx.nativeTools) throw Object.assign(Error('此操作仅限 Negus 会话运行身份。'), {
        statusCode: 400, publicWorkError: true,
      });
-     await ctx.checkGrant();
      try { return await fn(args); }
      catch (error) { throw Object.assign(error, { publicWorkError: true }); }
    }, true, !readOnly, options);

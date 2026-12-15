@@ -15,7 +15,7 @@ const fail = (message, statusCode = 409) => Object.assign(new Error(message), { 
  * deliver MUST deduplicate by delivery.id. Startup never replays an ambiguous native start.
  */
 export async function createTaskKernel({ stateFile, runtime, deliver, prepareTask, deferStart = false, validate = () => {},
-  broadcast = () => {}, log = () => {}, recoverDelivery = () => false, now = () => new Date().toISOString(), recoveryIntervalMs = 15000 }) {
+  broadcast = () => {}, log = () => {}, onDeliveryState = () => {}, recoverDelivery = () => false, now = () => new Date().toISOString(), recoveryIntervalMs = 15000 }) {
   let state = await readJsonFile(stateFile, { version: 1, tasks: [], deliveries: [] });
   if (state.version !== 1 || !Array.isArray(state.tasks) || !Array.isArray(state.deliveries)) throw new Error('任务记录格式错误');
   const commitListeners = new Set();
@@ -29,7 +29,7 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
   const emit = event => {
     try { log(event); } catch {}
     try { broadcast({ type: 'tasks_changed', ...event }); } catch {}
-    if (event.event === 'task_started' || event.event === 'task_terminal') {
+    if (['task_started', 'task_resumed', 'task_terminal'].includes(event.event)) {
       for (const resolve of startWaiters.get(event.taskId) || []) resolve();
       startWaiters.delete(event.taskId);
     }
@@ -97,6 +97,7 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
       return current;
     });
     if (!terminalStates.has(task.state)) return;
+    onDeliveryState(task,'delivery_expected');
     emit({ event: 'task_terminal', taskId: id, state: task.state, conversationId: task.conversationId });
   };
   const reconciliationFailed = async (id, error) => {
@@ -193,9 +194,9 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
           signal: controller.signal,
           checkpoint: patch => checkpoint(id, patch),
           started: async patch => {
-            await mutate(data => {
+            const started = await mutate(data => {
               const current = requireTask(data, id);
-              if (terminalStates.has(current.state)) return;
+              if (terminalStates.has(current.state)) return false;
               Object.assign(current.runtime, copy(patch));
               if (current.resume && !recovering) {
                 (current.releaseHistory ||= []).push({ ...current.resume, resumedTurnId: patch.turnId });
@@ -204,8 +205,9 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
               current.state = current.cancelRequested ? 'stopping' : 'running';
               current.reconciliationFailures = 0;
               if (!recovering) current.updatedAt = now();
+              return current.state === 'running';
             });
-            if (!recovering) emit({ event: 'task_started', taskId: id, conversationId: task.conversationId });
+            if (started) emit({ event: recovering ? 'task_resumed' : 'task_started', taskId: id, conversationId: task.conversationId });
           },
           delegate: input => delegate(id, input),
         };
@@ -226,6 +228,7 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
   };
   const dispatch = async deliveryId => {
     delivering.add(deliveryId);
+    let task;
     try {
       const delivery = await mutate(data => {
         const item = data.deliveries.find(item => item.id === deliveryId);
@@ -234,7 +237,8 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
         delete item.retryRequested;
         return attempt;
       });
-      const task = copy(find(delivery.taskId));
+      task = copy(find(delivery.taskId));
+      onDeliveryState(task,'delivery_start');
       const receipt = await deliver({ ...delivery, task });
       // close() drains in-flight deliveries. Acknowledge them before detaching.
       await writer.update(data => {
@@ -252,10 +256,12 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
           }
         }
       });
+      onDeliveryState(task,'delivery_complete');
       emit({ event: 'task_result_delivered', taskId: task.id, deliveryId });
     } catch (error) {
       if (closed) return; // The next instance recovers the in-flight delivery.
       await mutate(data => { const item = data.deliveries.find(item => item.id === deliveryId); item.state = 'failed'; item.error = error.message; });
+      if (task) onDeliveryState(task,'delivery_failed');
       emit({ event: 'task_delivery_failed', deliveryId });
     } finally { delivering.delete(deliveryId); schedule(); }
   };

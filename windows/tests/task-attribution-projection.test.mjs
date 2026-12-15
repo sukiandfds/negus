@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFollowUpQueueService } from '../server/follow-up-queue-service.mjs';
-import { createConversationRoutes } from '../server/routes/conversation-routes.mjs';
+import { createFollowUpQueueService } from '../server/follow-up-queue/follow-up-queue-service.mjs';
+import { createConversationRoutes } from '../server/conversations/routes/conversation-routes.mjs';
 
 test('queued assistant reports retain their native actor before and after dispatch; human metadata is ignored', async t => {
   const actor = { authorId: 'worker', authorName: '执行助手', displaySourceAgentId: 'worker' };

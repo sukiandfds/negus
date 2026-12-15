@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { extendEmployeeTasks } from '../server/employee-task-extension.mjs';
-import { messageFromThreadItem } from '../../windows/server/content-blocks.mjs';
-import { createFollowUpQueueStore } from '../../windows/server/follow-up-queue-store.mjs';
-import { createFollowUpQueueService } from '../../windows/server/follow-up-queue-service.mjs';
-import { createEmployeeGrowthStore } from '../../windows/server/employee-growth-store.mjs';
-import { createEmployeeGrowthService } from '../../windows/server/employee-growth-service.mjs';
+import { extendEmployeeTasks } from '../../windows/server/tasks/employee-task-extension.mjs';
+import { messageFromThreadItem } from '../../windows/server/conversations/content-blocks.mjs';
+import { createFollowUpQueueStore } from '../../windows/server/follow-up-queue/follow-up-queue-store.mjs';
+import { createFollowUpQueueService } from '../../windows/server/follow-up-queue/follow-up-queue-service.mjs';
+import { createEmployeeGrowthStore } from '../../windows/server/employee-growth/employee-growth-store.mjs';
+import { createEmployeeGrowthService } from '../../windows/server/employee-growth/employee-growth-service.mjs';
 const until = async check => { const end = Date.now() + 3000; while (!check()) { if (Date.now() > end) assert.fail('condition timed out'); await new Promise(resolve => setTimeout(resolve, 5)); } };
 
 for (const background of [false, true]) test(`employee ${background ? 'background' : 'delegation'} creates an independent conversation and receives its result`, async t => {
@@ -336,13 +336,14 @@ for (const scenario of ['completed', 'running', 'cancel', 'missing']) test(`unlo
   const routes = [];
   const original = { ownsThread: () => false, list: () => [], directoryEntries: () => [], hasPendingWork: () => false, close: async () => {} };
   const extension = await extendEmployeeTasks(original, { stateRoot: root, registry: { list: () => [employee], require: () => employee },
-    modelProviders: { resolveRoute: route => { routes.push(route); return route; }, getClient: async () => client },
+    modelProviders: { resolveRoute: () => { throw Error('history must not validate a retired default'); },
+      getClient: async route => { routes.push(route); return client; } },
     providerForThread: async () => 'actual-provider', bindings: { bindRuntime: async () => {} }, execution: { getStatus: () => ({ active: false }) }, queue: {} });
   t.after(async () => { await extension.close(); await fs.rm(root, { recursive: true, force: true }); });
   await until(() => scenario === 'completed' ? extension.tasks().find(item => item.id === 'followup').state === 'completed'
     : scenario === 'missing' ? extension.tasks().find(item => item.id === 'followup').state === 'interrupted'
       : calls.some(call => call.method === (scenario === 'cancel' ? 'turn/interrupt' : 'thread/read') && loaded));
-  assert.equal(routes[0].modelProviderId, 'actual-provider');
+  assert.deepEqual(routes[0], { modelProviderId: 'actual-provider' });
   assert.equal(calls.filter(call => call.method === 'thread/resume').length, 0);
   assert.equal(calls.filter(call => call.method === 'turn/start').length, 0);
   assert.equal(extension.tasks().find(item => item.id === 'parent').state, 'completed');
@@ -525,7 +526,7 @@ test('task directory excludes records without a native thread identity', async t
 });
 
 test('public task API and employee children exclude recovering/completed external while retaining real background', async t => {
-  const { createTaskRoutes } = await import('../server/task-routes.mjs');
+  const { createTaskRoutes } = await import('../../windows/server/tasks/task-routes.mjs');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-public-tasks-'));
   const now = new Date().toISOString();
   const task = (id, kind, state) => ({ id, requestKey: id, kind, state, background: kind !== 'external',
@@ -680,4 +681,29 @@ test('user stop interrupts linked running tasks without touching other turns or 
   await until(() => extension.tasks().filter(item => ['linked','nested'].includes(item.id)).every(item => item.state === 'interrupted'));
   assert.deepEqual(interrupts.sort(), ['linked', 'nested']);
   assert.ok(extension.tasks().filter(item => ['unrelated','other-child'].includes(item.id)).every(item => item.state === 'running' && !item.cancelRequested));
+});
+
+test('result history uses the source channel without selecting a default model', async () => {
+  const { createResultDelivery } = await import('../../windows/server/tasks/task-delivery.mjs');
+  const delivery = createResultDelivery({
+    clientFor: async route => {
+      assert.deepEqual(route, { modelProviderId: 'original' });
+      return { request: async () => ({ thread: { turns: [{ items: [{ type: 'userMessage', content: '[Negus任务结果 child]' }] }] } }) };
+    },
+  });
+  const result = await delivery.send({ id: 'delivery', task: { id: 'child', source: { kind: 'conversation', providerId: 'original', threadId: 'source' } } });
+  assert.equal(result.acknowledged, true);
+});
+
+test('new task rejects retired model before turn start', async () => {
+  const { createNativeTaskRuntime } = await import('../../windows/server/tasks/native-task-runtime.mjs');
+  const calls = [];
+  const client = { subscribe: () => () => {}, request: async method => { calls.push(method); } };
+  const runtime = createNativeTaskRuntime({
+    resolve: async () => ({ client, threadId: 'thread', input: [], modelExecution: { modelProviderId: 'provider', model: 'retired' } }),
+    modelProviders: { resolveRoute: route => { assert.equal(route.model, 'retired'); throw Error('retired model'); } },
+  });
+  const result = await runtime.execute({ id: 'task', runtime: {} }, { signal: new AbortController().signal, checkpoint: async () => {} });
+  assert.equal(result.error, 'retired model');
+  assert.ok(!calls.includes('turn/start'));
 });

@@ -21,7 +21,7 @@ export function startFollowupRecovery({ kernel, queue, clientFor, room, log, onM
       if (!unresolved.length) continue;
       for (const input of unresolved) recoveryAttempts.set(input.submissionId, (recoveryAttempts.get(input.submissionId) || 0) + 1);
       try {
-        const client = await clientFor({ modelProviderId: target.runtime.modelProviderId, model: '' });
+        const client = await clientFor({ modelProviderId: target.runtime.modelProviderId });
         const history = await client.request('thread/read', { threadId: target.runtime.threadId, includeTurns: true });
         for (const input of unresolved) {
           const matches = (history.thread?.turns || []).filter(turn => containsSubmittedInput(turn.items, input.submissionId));
