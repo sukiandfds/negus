@@ -1,4 +1,4 @@
-.page { height:100%; width:100%; display:grid; grid-template-columns:240px minmax(0,1fr); color:var(--color-text); background:var(--color-bg); }
+.page { animation:var(--fade-animation) var(--duration-menu) var(--ease-out); height:100%; width:100%; display:grid; grid-template-columns:240px minmax(0,1fr); color:var(--color-text); background:var(--color-bg); }
 .page button {
   display:inline-flex;
   align-items:center;
@@ -10,19 +10,19 @@
   padding:7px 12px;
   background:var(--color-surface-soft);
   color:var(--color-text);
-  cursor:pointer;
+  transition:var(--control-transition);
 }
 .page button:disabled { opacity:.4; cursor:default; }
-.page button:focus-visible,.page input:focus-visible,.page select:focus-visible { outline:2px solid var(--color-text-secondary); outline-offset:3px; }
+.page button:focus-visible,.page input:focus-visible,.page select:focus-visible { outline:2px solid var(--color-border-focus); outline-offset:2px; }
 .navigation { display:flex; flex-direction:column; min-height:0; gap:20px; padding:30px 16px 20px; border-right:1px solid var(--color-border); background:color-mix(in srgb,var(--color-bg) 60%,var(--color-sidebar)); }
 .navHeading { display:flex; align-items:center; gap:12px; }
 .navHeading h2 { margin:0; font-size:var(--text-section); outline:none; }
 .navHeading button { border:0; background:transparent; padding:6px; color:var(--color-text-secondary); }
-.search { display:flex; align-items:center; gap:8px; background:var(--color-surface-soft); border-radius:24px; padding:11px 14px; color:var(--color-text-muted); }
+.search { display:flex; align-items:center; gap:8px; background:var(--color-surface-soft); border-radius:var(--radius-button); padding:11px 14px; color:var(--color-text-muted); }
 .search input { min-width:0; width:100%; border:0; outline:none; background:transparent; color:var(--color-text); font-size:var(--text-small); }
 .navigation nav { display:grid; gap:6px; }
 .navigation nav button { justify-content:flex-start; gap:12px; padding:12px 14px; border:0; background:transparent; font-size:var(--text-body); }
-.navigation nav .selected { background:var(--color-surface-hover); }
+.navigation nav .selected { background:var(--color-surface-active); color:var(--color-accent); }
 .brand { margin-top:auto; padding:12px; color:var(--color-text-muted); letter-spacing:2px; font-size:var(--text-caption); }
 .content { overflow:auto; min-width:0; overscroll-behavior:contain; scrollbar-gutter:stable; }
 .contentInner { max-width:1000px; margin:0 auto; padding:62px 40px 40px; }
@@ -38,7 +38,8 @@
 .fields { padding:0; margin:0; border:0; min-width:0; }
 .section { margin:0 0 25px; }
 .section h2 { font-size:var(--text-small); font-weight:var(--weight-medium); color:var(--color-text-secondary); margin:0 0 11px 4px; }
-.panel { border:1px solid var(--color-border); border-radius:16px; padding:0 22px; background:color-mix(in srgb,var(--color-bg) 52%,var(--color-surface-soft)); }
+.panel, .legacySection { border:1px solid var(--color-border); border-radius:var(--radius-large); background:var(--color-surface-soft); }
+.panel { padding:0 22px; }
 .row { display:flex; align-items:center; justify-content:space-between; gap:24px; min-height:76px; padding:15px 0; }
 .row + .row { border-top:1px solid var(--color-border); }
 .rowLabel { font-size:var(--text-body); flex-shrink:0; }
@@ -72,9 +73,12 @@ select.control { margin-bottom:36px; padding:7px 10px; border:1px solid var(--co
 .featureState { padding:36px 20px; color:var(--color-text-secondary); }
 .desktopFeature { min-height:600px; height:calc(100vh - 220px); overflow:auto; }
 .desktopFeature > * { min-height:100%; }
-.legacySection { margin:20px; padding:18px; border:1px solid var(--color-border); border-radius:14px; background:color-mix(in srgb,var(--color-bg) 52%,var(--color-surface-soft)); }
+.legacySection { margin:20px; padding:18px; }
 .legacySection h2 { margin:0 0 14px; font-size:var(--text-message); }
-@media (hover:hover) { .page button:not(:disabled):hover { filter:brightness(1.15); } .navigation nav button:hover { background:var(--color-surface-hover); } }
+@media (hover:hover) {
+  .page button:hover:where(:enabled:not(.selected, .save)) { background:var(--color-control-hover); }
+  .page .save:enabled:hover { background:var(--color-accent); }
+}
 @media (max-width:900px) { .page { grid-template-columns:195px minmax(0,1fr); } .contentInner { padding:36px 22px; } .panel { padding:0 16px; } .row { gap:15px; } }
 @media (max-width:640px) {
   .page { grid-template-columns:1fr; grid-template-rows:auto minmax(0,1fr); }

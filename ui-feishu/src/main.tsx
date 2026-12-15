@@ -3,7 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { FeishuApp } from './FeishuApp';
 import { restoreConversationCache } from '../shared/features/conversations/data/conversationSnapshot';
 import './style.css';
+import { prepareMobileChat } from '../shared/features/conversations/model/chatRoute';
 
+prepareMobileChat();
 let viewportFrame = 0;
 const resize = () => {
   cancelAnimationFrame(viewportFrame);

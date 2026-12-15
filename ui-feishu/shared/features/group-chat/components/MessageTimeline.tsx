@@ -1,3 +1,4 @@
+import { useEdgeBounce } from '../../../shared/hooks/useEdgeBounce';
 import { ExecutionNotice } from "../../execution/components/ExecutionTimeline";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { JumpToLatest } from "../../../components/JumpToLatest/JumpToLatest";
@@ -161,6 +162,7 @@ export function MessageTimeline({
   unseenLiveCount?: number;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const edgeBounce = useEdgeBounce({ hasOlder: historyLoading || history?.hasOlder, hasNewer: historyLoading || history?.hasNewer });
   const streams = Object.entries(streaming).filter(([, value]) => value.text);
   const reportedFailures = new Set(messages.filter(row => row.type === "system" && row.failure).map(row => row.replyTo?.id));
   const messageWorkIds = new Set(messages.map((message) => message.workId).filter(Boolean));
@@ -263,7 +265,7 @@ export function MessageTimeline({
 
   return (
     <div className={styles.timelineShell}>
-      <div className={styles.timeline} ref={scrollRef} onScroll={(event) => onTimelineScroll(event.currentTarget)}>
+      <div className={styles.timeline} {...edgeBounce} ref={scrollRef} onScroll={(event) => onTimelineScroll(event.currentTarget)}>
         {!messages.length && !streams.length ? (
           <div className={styles.emptyState}>这个群还没有消息</div>
         ) : null}

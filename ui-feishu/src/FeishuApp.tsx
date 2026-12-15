@@ -32,7 +32,7 @@ const defaultOrigins = ['user', 'assistant', 'employee'];
 const originsStorageKey = 'negus:conversation-origins';
 
 function replaceRoute(url: URL) {
-  history.replaceState({}, '', url.pathname + url.search);
+  history.replaceState(history.state, '', url.pathname + url.search);
 }
 
 export function FeishuApp() {
@@ -91,7 +91,7 @@ export function FeishuApp() {
   const [sharing, setSharing] = useState(false);
   const closeSharing = useCallback(() => setSharing(false), []);
   const [tab, setTab] = useState<ChatTab>('messages');
-  const [mobileChat, setMobileChat] = useState(initialView !== 'dot' && initialRoute.hasChat);
+  const [mobileChat, setMobileChat] = useState(initialView !== 'dot' && (initialRoute.hasChat || initialView === 'group'));
   const [railOpen, setRailOpen] = useState(false);
   const groupRoom = roomId ? groups.rooms.find(room => room.id === roomId) : undefined;
   const employee = viewDirectory.projects.find(
@@ -120,7 +120,11 @@ export function FeishuApp() {
       setLegacyGroup(next.view === 'group');
       setSettings(next.view === 'settings');
       const plugin = pluginSection(next.view);
-      if (next.view === 'dot') setSection('messages');
+      if (history.state?.messageList) {
+        setSection('messages');
+        setRailOpen(false);
+        setSharing(false);
+      } else if (next.view === 'dot') setSection('messages');
       else if (next.view === 'employees') setSection('employees');
       else if (next.view === 'tasks') setSection('tasks');
       else if (plugin) setSection(plugin);
@@ -252,7 +256,7 @@ export function FeishuApp() {
     setSection('messages');
     setTab('messages');
   };
-  const back = () => setMobileChat(false);
+  const back = () => history.state?.mobileChat ? history.back() : setMobileChat(false);
   const share = () => setSharing(true);
   return (
     <div

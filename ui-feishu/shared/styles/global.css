@@ -60,6 +60,7 @@ body {
   background: var(--color-bg);
   color: var(--color-text);
   font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
   font-size: var(--text-body);
   font-weight: var(--weight-normal);
   letter-spacing: 0;

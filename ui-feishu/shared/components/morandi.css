@@ -4,6 +4,6 @@
 [data-morandi="ochre"] { --morandi: var(--tone-ochre); }
 [data-morandi="rose"] { --morandi: var(--tone-rose); }
 [data-morandi="slate"] { --morandi: var(--tone-slate); }
-.avatar[data-employee], .contact-main[data-morandi] > .avatar { background:var(--morandi); color:white; }
-.contact-top [data-morandi] { background:var(--color-control-hover); color:var(--color-text-secondary); }
-.sp-tag[data-morandi], .sp-entry > i[data-morandi] { background:var(--morandi); color:#fff; }
+.avatar[data-employee], .contact-main[data-morandi] > .avatar { background-color:var(--morandi); color:#f4f6ff; }
+.contact-top [data-morandi], .sp-tag[data-morandi] { background:color-mix(in srgb, var(--morandi) 26%, transparent); color:color-mix(in srgb, var(--morandi) 36%, white); }
+.sp-entry > i[data-morandi] { background:var(--morandi); color:#fff; }

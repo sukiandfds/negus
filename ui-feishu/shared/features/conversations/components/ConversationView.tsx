@@ -1,3 +1,4 @@
+import { useEdgeBounce } from '../../../shared/hooks/useEdgeBounce';
 import { useLatencyBody } from "../realtime/latencyReceipts";
 import { OccupationNotice } from "./OccupationNotice";
 import { terminalPhases } from "../../../../../windows/server/execution/protocol.mjs";
@@ -239,6 +240,7 @@ export function ConversationView({
   retryingMessageId,
   }: ConversationViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const edgeBounce = useEdgeBounce({ hasOlder: loadingOlder || session?.hasMore });
   const followBottomRef = useRef(true);
   const previousScrollTopRef = useRef(0);
   const previousScrollSizeRef = useRef("");
@@ -392,7 +394,7 @@ export function ConversationView({
 
   return (
     <div className={styles.viewport}>
-      <div className={styles.scrollArea} ref={scrollRef} onScroll={(event) => {
+      <div className={styles.scrollArea} {...edgeBounce} ref={scrollRef} onScroll={(event) => {
         const root = event.currentTarget;
         const size = `${root.scrollHeight}:${root.clientHeight}`;
         if (root.scrollHeight - root.scrollTop - root.clientHeight <= 2) followBottomRef.current = true;

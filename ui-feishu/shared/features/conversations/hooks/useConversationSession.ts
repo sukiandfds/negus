@@ -54,7 +54,7 @@ export function useConversationSession(initial: InitialConversationState) {
     if (id && !isPendingThread(id)) params.set('thread', id); else params.delete('thread');
     for (const key of ['agent', 'employee', 'employeeId', 'conversation']) params.delete(key);
     const query = params.toString();
-    window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
   }, []);
   const selectSession = useCallback((id: string, writeRoute = true) => {
     selectedIdRef.current = id; setSelectedId(id); setComposerKey(id); setSessionError('');

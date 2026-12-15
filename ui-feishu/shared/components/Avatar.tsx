@@ -15,11 +15,11 @@ const employeeAvatars = new Map<string, [LucideIcon, Tone]>([
 ]);
 
 export function Avatar({ name, text, projectRoot, agentId, active = false, pulsing = active, size = '' }: { name: string; text?: string; projectRoot?: string | null; agentId?: string; active?: boolean; pulsing?: boolean; size?: string }) {
-  text ||= projectRoot?.split(/[\\/]/).filter(Boolean).at(-1);
-  const initial = Array.from((text || name).trim())[0]?.toUpperCase() || 'N';
+  const project = text?.trim() || projectRoot?.split(/[\\/]/).filter(Boolean).at(-1);
+  const label = project ? Array.from(project).slice(0, 8).join('') : Array.from(name.trim())[0]?.toUpperCase() || 'N';
   const [Icon, tone] = employeeAvatars.get(agentId || '') ?? [Bot, 'blue'];
   return <span data-employee={agentId || undefined} className={`avatar ${size}`} data-morandi={agentId ? tone : undefined} aria-hidden="true">
-    {agentId ? <Icon size={22} strokeWidth={1.8} /> : <span className="avatar-text" title={text}>{initial}</span>}
+    {agentId ? <Icon size={22} strokeWidth={1.8} /> : <span className="avatar-text" title={project}>{label}</span>}
     {active && <AvatarDot pulsing={pulsing} />}
   </span>;
 }

@@ -132,7 +132,7 @@ export function useConversationCatalog(
     else params.delete("archived");
     params.delete("thread");
     const query = params.toString();
-    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
   }, []);
 
   const setArchiveViewMode = useCallback(async (archived: boolean) => {

@@ -1,4 +1,4 @@
-.dialog { composes: ui-fields from global; width: min(420px, calc(100vw - 40px)); max-height: calc(100dvh - 40px); overflow: auto; border: 1px solid var(--color-border-strong); border-radius: var(--radius-medium); padding: 16px; background: var(--color-surface); color: var(--color-text); }
+.dialog { composes: ui-fields from global; width: min(420px, calc(100vw - 40px)); max-height: calc(100dvh - 40px); overflow: auto; border: 1px solid var(--color-border-strong); border-radius: var(--radius-large); box-shadow: var(--shadow-dialog); padding: 16px; background: var(--color-surface); color: var(--color-text); }
 .dialog::backdrop { background: rgb(0 0 0 / 60%); }
 .dialog header, .toolbar, .dialog footer { display: flex; align-items: center; gap: 8px; }
 .dialog header { justify-content: space-between; margin-bottom: 14px; }
@@ -29,7 +29,7 @@
 .nameRow { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
 .badge { font-size:var(--text-badge); font-weight:var(--weight-normal); color:var(--color-text-secondary); border:1px solid var(--color-border); border-radius:var(--radius-tag); padding:2px 4px; white-space:nowrap; }
 .actions { position:relative; flex-shrink:0; }
-.actionMenu { position:fixed; z-index:100; width:144px; max-height:calc(100dvh - 16px); overflow:auto; box-shadow:0 8px 24px #0006; padding:4px; background:var(--color-surface); border:1px solid var(--color-border); border-radius:var(--radius-small); }
+.actionMenu { composes: ui-dropdown from global; --menu-offset: -3px; position:fixed; z-index:100; width:144px; max-height:calc(100dvh - 16px); overflow:auto; padding:4px; background:var(--color-surface); border:1px solid var(--color-border-strong); border-radius:var(--radius-medium); }
 .dialog .actionMenu button { display:flex; width:100%; border:0; justify-content:flex-start; background:transparent; }
 .dialog .actionMenu button:hover { background:var(--color-surface-soft); }
 .ratio { flex:0 0 auto; min-width:48px; margin:0 8px; font-size:var(--text-label); color:var(--color-text-secondary); }

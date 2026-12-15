@@ -1,6 +1,6 @@
 import {createRoot} from 'react-dom/client';
-import {ConversationRows} from '../src/components/ConversationRows';
-import type {Conversation,ConversationState} from '../src/types';
+import {ConversationRows} from '../shared/features/project-directory/components/ConversationRows';
+import type {Conversation,ConversationState} from '../shared/features/project-directory/model/workspaceTypes';
 import '../src/style.css';
 
 const items:Conversation[]=[

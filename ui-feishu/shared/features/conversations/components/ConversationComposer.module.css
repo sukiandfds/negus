@@ -14,12 +14,12 @@
   border: 1px solid var(--color-composer-border);
   border-radius: var(--radius-composer);
   background: var(--color-composer);
-  box-shadow: 0 5px 20px #0002;
+  box-shadow: var(--material-highlight), 0 4px 16px #0002;
   pointer-events: auto;
-  transition: border-color var(--duration-medium) var(--ease-spring), box-shadow var(--duration-medium) var(--ease-spring);
+  transition: border-color var(--duration-medium) var(--ease-out), box-shadow var(--duration-medium) var(--ease-out);
 }
 
-.composer:focus-within { border-color: var(--color-border-focus); box-shadow: var(--material-highlight), 0 4px 16px rgba(0, 0, 0, .16), 0 0 0 3px rgba(121, 165, 255, .14); }
+.composer:focus-within { border-color: var(--color-border-focus); box-shadow: var(--material-highlight), 0 6px 20px #0003, 0 0 0 3px color-mix(in srgb, var(--color-border-focus) 12%, transparent); }
 
 .editingBar {
   display: flex;
@@ -93,10 +93,11 @@
   background: var(--color-send);
   color: white;
   opacity: 1;
-  transition: var(--control-transition), opacity var(--duration-medium) var(--ease-spring), transform var(--duration-fast) var(--ease-spring);
+  transition: var(--control-transition), opacity var(--duration-medium) var(--ease-out), transform var(--duration-press) var(--ease-out);
   cursor: pointer;
 }
 
+.sendButton:hover:not(:disabled) { background: color-mix(in srgb, var(--color-send) 88%, white); }
 .sendButton:active:not(:disabled) { transform: scale(var(--press-scale-small)); }
 .sendButton:disabled { cursor: default; opacity: .38; background: var(--color-disabled); color: var(--color-text-muted); }
 .sendButton svg { width: var(--control-icon-size); height: var(--control-icon-size); stroke-width: 1.9; }

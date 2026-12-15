@@ -1,15 +1,12 @@
 .menu {
-  composes: ui-glass from global;
+  composes: ui-glass ui-dropdown from global;
   position: fixed;
   z-index: 1000;
   width: 150px;
   padding: 5px;
-  border: 1px solid var(--color-border);
-  box-shadow: var(--material-highlight), 0 8px 28px #0005;
   transform-origin: top center;
-  animation: menu-in var(--duration-overlay) var(--ease-spring);
+  --menu-offset: -3px;
 }
-@keyframes menu-in { from { opacity: 0; transform: translateY(-4px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
 .menu button {
   display: flex;
   align-items: center;
