@@ -107,7 +107,7 @@ export function registerConversationTools({ deps, register, thread, select, id, 
     const data = await panel(p,a.thread,section);
     let rows = data.activities || data.items || data;
     if (a.section === 'tasks') {
-      const allowed = new Set(ownedTasks(p,true).map(task=>task.id));
+      const allowed = new Set(ownedTasks(p).map(task=>task.id));
       rows = rows.filter(task=>allowed.has(task.id));
     }
     if (section === 'schedules') rows = rows.map(schedule=>({
@@ -134,11 +134,10 @@ export function registerConversationTools({ deps, register, thread, select, id, 
     return request?.questions.some(q=>q.isSecret) ? null : request;
   };
   register('question_get','查看普通业务选择',{thread:id},async(a,p)=>({question:await question(p,a.thread)}));
-  register('question_answer','回答本助手发起轮次中的业务选项或自填问题',{thread:id,question:z.union([id,z.int()]),choices:z.record(id,z.string().trim().min(1).max(32000))},
-    async(a,p,_,ctx)=>{
+  register('question_answer','回答指定对话中的业务选项或自填问题',{thread:id,question:z.union([id,z.int()]),choices:z.record(id,z.string().trim().min(1).max(32000))},
+    async(a,p)=>{
       const current = await question(p,a.thread);
       if (!current || String(current.requestId) !== String(a.question)) throw workError('该问题已结束或编号不匹配，请重新读取 question_get');
-      if (!museMessages.ownsTurn(a.thread,current.turnId,ctx.actor)) throw workError('请在本助手发起的轮次回答问题');
       const answers = Object.fromEntries(Object.entries(a.choices).map(([id,value]) => [id,{answers:[value]}]));
       return invoke(conversationRoutes,'/api/session/user-input',{body:{...binding(p,thread(p,a.thread)),
         requestId:current.requestId,turnId:current.turnId,answers}});
@@ -150,11 +149,8 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   };
   register('execution_get','查看当前执行状态与步骤',{thread:id},(a,p)=>status(p,a.thread));
   register('activity_list','查看当前轮次活动',{thread:id},(a,p)=>({activities:status(p,a.thread).activities || []}));
-  register('turn_interrupt','停止已连接项目内的指定当前轮次',{thread:id,turn:id},async(a,p)=>{
-    const current = status(p,a.thread);
-    if (current.turnId !== a.turn) throw denied();
-    return invoke(conversationRoutes,'/api/session/interrupt',{body:{...binding(p,thread(p,a.thread)),turnId:a.turn}});
-  },false,true);
+  register('turn_interrupt','停止目标对话的指定当前轮次',{thread:id,turn:id},(a,p)=>
+    invoke(conversationRoutes,'/api/session/interrupt',{body:{...binding(p,thread(p,a.thread)),turnId:a.turn}}),false,true);
 
   register('submission_get','按回执编号或原提交号查询排队、运行与失败状态',{thread:id,submissionId:id},async(a,p,_,ctx)=>{
     const row = thread(p,a.thread);

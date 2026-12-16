@@ -49,7 +49,7 @@ export const createRequestHandler = ({
   const modelDefaults = createModelDefaultsStore(path.join(projectRoot, 'runtime/model-defaults.json'));
   const legacyTaskLedger = employeeProjectDirectory && openLegacyTaskLedger({projectRoot});
   const maintenance = createMaintenanceGate({
-    projectRoot,
+    projectRoot, execution, followUpQueue,
     tasks: agentTasks,
     busyReasons: auto => serviceBlockers({ execution, followUpQueue, employeeRuntime, conversationForward, agentTasks,
       ...Object.fromEntries([...multiAgentDirectory.values()].map((service, i) => [`group:${i}`, service])) }, auto),

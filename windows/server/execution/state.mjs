@@ -14,10 +14,12 @@ export function createExecutionState(stateFile) {
   const historyRevisions = new Map();
   const historyChanged = threadId => historyRevisions.set(threadId, (historyRevisions.get(threadId) || 0) + 1);
   const messageTimes = new Map();
+  let restart;
   let persistTimer;
   if (stateFile) {
     try {
       const stored = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+      restart = stored.restart;
       for (const entry of stored.messageTimes || []) messageTimes.set(...entry);
       for (const entry of stored.completedMessages || []) { completedMessages.set(...entry); historyChanged(entry[1].threadId); }
       for (const status of stored.statuses || []) {
@@ -45,8 +47,32 @@ export function createExecutionState(stateFile) {
     version: 2,
     messageTimes: [...messageTimes],
     completedMessages: [...completedMessages],
-    statuses: [...statuses.values()].slice(-50),
+    restart,
+    statuses: [...statuses.values()].filter((status, i) => i >= statuses.size - 50 ||
+      restart?.turns.some(([id]) => id === status.threadId)),
   }));
+  const checkpointRestart = async (job, ownsThread) => {
+    const turns = [...statuses.values()].filter(s => s.active && s.turnId && !s.hasFinalAnswer &&
+      s.interruptionReason !== 'userStop' && !['waitingOnApproval', 'waitingOnUserInput'].includes(s.phase) &&
+      !ownsThread?.(s.threadId)).map(s => [s.threadId, s.turnId]);
+    restart = { job, turns };
+    await writer.persist();
+  };
+  const restartPending = (threadId, turnId) => restart?.turns.some(([id, turn]) => id === threadId && turn === turnId);
+  const resumeRestart = async (job, queue) => {
+    if (!restart || restart.job !== job) return;
+    const { turns } = restart;
+    if (queue) {
+      await Promise.all(turns.map(async ([threadId, turnId]) => {
+        if (!canContinue(statuses.get(threadId), turnId)) return;
+        const submissionId = `restart:${job}:${threadId}:${turnId}`;
+        await queue.enqueue({ threadId, text: '继续', explicit: true, restartTurnId: turnId,
+          submissionId, stableDispatchId: submissionId, fingerprint: submissionId });
+      }));
+    }
+    restart = undefined;
+    await writer.persist();
+  };
   const persist = () => stateFile && writer.persist()
     .catch(error => console.warn(`[execution-tracker] state persistence failed: ${error.message}`));
 
@@ -105,5 +131,9 @@ export function createExecutionState(stateFile) {
     },
   };
 
-  return { statuses, completedMessages, history, historyChanged, messageTimes, eventEpoch, schedulePersist, persistNow: writer.persist, close };
+  return { statuses, completedMessages, history, historyChanged, messageTimes, eventEpoch, schedulePersist, persistNow: writer.persist, close,
+    checkpointRestart, restartPending, resumeRestart };
 }
+
+export const canContinue = (status, turnId) => status?.turnId === turnId && !status.active &&
+  status.phase === 'interrupted' && status.interruptionReason === 'serviceRestart' && !status.hasFinalAnswer;

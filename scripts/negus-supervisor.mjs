@@ -1,7 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { root, runtime, config, http, delay, readJson, writeJson, withLock, detached, report, alive } from "./negus-service-common.mjs";
+import { once } from "node:events";
+import { root, runtime, config, http, readJson, writeJson, withLock, spawnDetached, report, alive } from "./negus-service-common.mjs";
 import { checkBackend, startBackend, stopOwnedBackend, stopWhenIdle, resumeReleaseTasks } from "./negus-backend.mjs";
 import { sourceInventory, sourceVersion } from "./negus-reviewed-source.mjs";
 import { retainFrontend } from "./negus-frontend-retention.mjs";
@@ -101,13 +102,9 @@ export const runReleaseJob = async (job, { beforeStop, progress } = {}) => {
     launch: async (release) => {
       const started = await startBackend(cfg, release.entryScript, release.loaderScript);
       const version = await validateBuild(path.join(release.directory, "ui-feishu/dist"));
-      // Require stable health and the expected frontend, not just one HTTP 200.
-      for (let i = 0; i < 5; i++) {
-        const status = await checkBackend(cfg);
-        const liveVersion = await http(cfg, "/api/version");
-        if (status.state !== "healthy" || status.frontend !== "healthy" || liveVersion.body?.buildId !== version.buildId) throw new Error("Release health validation failed.");
-        await delay(1000);
-      }
+      const [status, liveVersion] = await Promise.all([checkBackend(cfg), http(cfg, "/api/version")]);
+      if (status.state !== "healthy" || status.frontend !== "healthy" || liveVersion.status !== 200 ||
+          liveVersion.body?.buildId !== version.buildId) throw new Error("Release health validation failed.");
       return { pid: started.pid || cfg.state?.pid, buildId: version.buildId };
     },
     saveActive: (active, previous) => writeJson(releaseStateFile, { active, previous, at: new Date().toISOString() }),
@@ -159,22 +156,27 @@ export const main = async (args = process.argv.slice(2)) => {
     const cfg = await config();
     const job = { ...prepared, id: Date.now() + "-" + process.pid, expectedPid: cfg.state?.pid || null,
       handoff: true, phase: "scheduled", scheduledAt: new Date().toISOString() };
-    await writeJson(jobFile, job);
     // The worker itself runs from the candidate snapshot, so edits to working
     // source after handoff cannot remove its recovery implementation.
     const worker = path.join(prepared.candidate.directory, "scripts/negus-supervisor.mjs");
-    const workerPid = await detached(worker, ["worker", job.id], "negus-backend-worker.log", { NEGUS_INSTALL_ROOT: root });
-    job.workerPid = workerPid;
-    await writeJson(jobFile, job);
-    await fs.rm(preparedFile, { force: true });
-    console.log(JSON.stringify({ state: "scheduled", action: "restart", jobId: job.id, workerPid, graceSeconds: 15,
-      result: "runtime/negus-backend-result.json" }));
+    const child = await spawnDetached(worker, ["worker", job.id], "negus-backend-worker.log", { NEGUS_INSTALL_ROOT: root }, [], true);
+    try {
+      job.workerPid = child.pid;
+      await fs.rm(preparedFile, { force: true });
+      await writeJson(jobFile, job);
+      console.log(JSON.stringify({ state: "scheduled", action: "restart", jobId: job.id, workerPid: child.pid,
+        result: "runtime/negus-backend-result.json" }));
+    } finally {
+      if (child.connected) child.disconnect();
+    }
     return;
   });
   if (action === "worker") {
-    await delay(15000);
+    // Parent closes IPC after the atomic job write. An aborted handoff must fail closed.
+    if (process.connected) await once(process, "disconnect");
     const job = await readJson(jobFile);
-    if (!job || job.id !== args[1]) throw new Error("Restart job changed before handoff.");
+    if (job?.id !== args[1] || job?.phase !== "scheduled" || job.workerPid !== process.pid)
+      throw new Error("Restart job changed before handoff.");
     try { await withLock("negus-service-operation", () => runReleaseJob(job)); }
     catch (error) {
       await writeJson(jobFile, { ...job, phase: "failed", message: error.message, updatedAt: new Date().toISOString() });

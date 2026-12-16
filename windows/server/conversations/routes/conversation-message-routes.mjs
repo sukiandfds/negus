@@ -183,6 +183,12 @@ export const createConversationMessageRoutes = (context) => {
     }
     if (body.turnId && body.turnId !== status.turnId) throw Object.assign(Error("当前轮次已更换"), {statusCode:409});
     const hold = agentTasks?.releaseHold?.();
+    if (!status.active && execution.restartPending?.(threadId, status.turnId) &&
+        status.interruptionReason === 'serviceRestart') {
+      await execution.recordUserStop(threadId, status.turnId);
+      sendJson(response, { threadId, turnId: status.turnId, status: 'interrupted' }, 202);
+      return true;
+    }
     if (hold || !status.active) {
       const task = agentTasks?.tasks?.().find(task => {
         if (!['delegation','assistant'].includes(task.kind) || task.runtime?.threadId !== threadId || task.cancelRequested) return false;
@@ -203,8 +209,8 @@ export const createConversationMessageRoutes = (context) => {
     }
     if (status.active && status.turnId) {
       // Commit the stop before the provider emits a terminal event or maintenance resumes the turn.
-      await agentTasks?.cancelRelatedTasks?.(threadId, status.turnId);
       await execution.recordUserStop?.(threadId, status.turnId);
+      await agentTasks?.cancelRelatedTasks?.(threadId, status.turnId);
     }
     const goalSource = sessionSource(binding);
     let activeGoal = false;

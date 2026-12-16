@@ -8,8 +8,7 @@ const taskFields = ['id','title','state','agentId','agentName','employeeId','cre
 
 export function registerTaskQueries({ deps, register, select, id, threadFields, services }) {
   function* taskRows(project, detailId) {
-    // An assignee can see a legacy task in the ledger without inheriting its files.
-    for (const { service, allows, roomId } of services(project, true)) {
+    for (const { service, allows, roomId } of services(project)) {
       const room = roomId ? deps.roomDirectory.require(roomId) : undefined;
       for (const task of tasksWithDelivery(service, room)) {
         if (detailId && task.id !== detailId && task.parentTaskId !== detailId) continue;

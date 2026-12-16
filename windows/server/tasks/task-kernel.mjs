@@ -330,8 +330,7 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
       }
       if (input.source?.kind === 'assistant' && input.parentTaskId) {
         const parent = requireTask(data, input.parentTaskId);
-        if (parent.source?.credentialId !== input.source.credentialId || parent.source?.projectId !== input.source.projectId
-          || parent.cancelRequested || parent.state === 'interrupted') throw fail('来源任务不可继续');
+        if (parent.cancelRequested || parent.state === 'interrupted') throw fail('来源任务不可继续');
       }
       if (input.kind === 'delegation') {
         const parent = requireTask(data, input.parentTaskId);

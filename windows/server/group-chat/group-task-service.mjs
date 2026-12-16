@@ -90,7 +90,7 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
     }
     if (input.action === 'followup') {
       const target = kernel.get(input.taskId);
-      if (!target?.background || target.source?.roomId !== roomId || target.source?.agentId !== source.agentId || !queue || !execution)
+      if (!target?.background || target.source?.roomId !== roomId || !queue || !execution)
         throw Object.assign(Error('不能继续此后台任务'), { statusCode: 403 });
       const attachments = resolveAttachments(source.attachmentIds || []);
       if (attachments.length !== (source.attachmentIds || []).length) throw Object.assign(Error('续派附件不可用'), { statusCode: 400 });
@@ -359,7 +359,7 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
       if (!matched || matched.cancelled) return;
       if (target.runtime.turnId === turnId) { await kernel.linkInput(target.id, matched.requestId, turnId); return; }
       const source = kernel.get(matched.sourceTaskId);
-      if (!source || source.cancelRequested || source.agentId !== target.source.agentId) return;
+      if (!source || source.cancelRequested) return;
       await kernel.enqueue({ kind: 'followup', requestKey: `followup:${threadId}:${turnId}`, submissionId: matched.submissionId, background: true,
         conversationId: target.conversationId, lane: target.lane, agentId: target.agentId,
         modelProviderId: target.modelProviderId, model: target.model, reasoningEffort: target.reasoningEffort,

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { isReasoningEffort } from '../models/reasoning-efforts.mjs';
 import { denied } from './access.mjs';
-import { assistantSource, startedBy, projectThread } from './project-data.mjs';
+import { assistantSource, projectThread } from './project-data.mjs';
 import { runTaskAction } from '../tasks/task-routes.mjs';
 import { checkDispatchSource } from '../tasks/assistant-work.mjs';
 import { taskChatUrl } from '../conversations/links.mjs';
@@ -17,9 +17,9 @@ export function registerTaskCommands({
   const brief = z.string().trim().min(1).max(16000);
   const assignment = { ...settings, brief, title: z.string().trim().min(1).max(120).optional(),
     acceptance: z.string().trim().min(1).max(4000).optional() };
-  function mine(p, taskId, ctx) {
+  function employeeTask(p, taskId) {
     const { task, service } = resolveTask(p, taskId);
-    if (service !== tasks || !startedBy(task, ctx)) throw workError('请选择由本接入委托的任务，请先用 task_get 核对来源和署名');
+    if (service !== tasks) throw workError('请选择员工任务');
     return task;
   }
   const assign = action => async (a, p, projects, ctx) => {
@@ -27,10 +27,10 @@ export function registerTaskCommands({
     const followup = action === 'task_followup';
     const repair = action === 'repair_task_create';
     const parentId = followup ? a.task : a.parent;
-    const parent = parentId && mine(p, parentId, ctx);
-    const origin = { ...assistantSource(p, ctx), action, repair: repair || Boolean(parent?.source.repair) };
+    const parent = parentId && employeeTask(p, parentId);
+    const origin = { ...assistantSource(p, ctx), action, repair: repair || Boolean(parent?.source?.repair) };
     if (repair) origin.apply = a.apply;
-    else if (parent?.source.apply) origin.apply = true;
+    else if (parent?.source?.apply) origin.apply = true;
     let agentId = followup ? parent.agentId : a.employee?.trim() || p.employeeId;
     if (agentId && !employees(p, projects).has(agentId)) {
       const matches = projects.filter(v => v.employeeId && [v.name, v.projectId, 'employee-' + v.employeeId].includes(agentId));
@@ -43,7 +43,7 @@ export function registerTaskCommands({
     };
     if (a.source && !validSource(a.source))
       throw Object.assign(Error('source 需要本项目有效的对话 threadId。独立派工可省略 source。'), { auditReason: 'source_invalid', publicWorkError: true, statusCode: 400 });
-    const parentThreadId = parent?.source.threadId;
+    const parentThreadId = parent?.source?.threadId;
     const threadId = a.source || ctx.threadIds?.find(validSource)
       || (validSource(parentThreadId) ? parentThreadId : undefined);
     if (threadId) origin.threadId = threadId;
@@ -78,13 +78,13 @@ export function registerTaskCommands({
     if (task.source?.action !== 'repair_task_create') throw denied();
     return { task: task.id, state: task.state, proposal: task.result || '', applyRequested:!!task.source.apply, error:task.error };
   });
-  write('task_delegate', '为本助手的任务指定员工处理子项，保留原任务与执行人。',
+  write('task_delegate', '为指定任务委派员工处理子项，保留原任务与执行人。',
     { ...assignment, parent: id, employee: id }, assign('task_delegate'));
-  write('task_followup', '在本助手的原任务上追加要求，复用执行人与模型，按原任务顺序执行。',
+  write('task_followup', '在指定任务上追加要求，复用执行人与模型，按原任务顺序执行。',
     { ...settings, task: id, text: brief }, assign('task_followup'));
-  write('task_report', '向本助手委托的任务提交实名阶段记录。',
+  write('task_report', '向指定任务提交实名阶段记录。',
     { task: id, text: brief, artifacts: z.array(id).max(20).optional() }, async (a, p, _, ctx) => {
-      const task = mine(p, a.task, ctx);
+      const task = employeeTask(p, a.task);
       if (a.artifacts?.length) {
         const available = new Set(records(p).map(record => record.id));
         if (a.artifacts.some(id => !available.has(id))) throw workError('请传 artifact_list 中的成果编号，文件编号请先通过 artifact_record 登记');
@@ -98,16 +98,16 @@ export function registerTaskCommands({
   register('task_progress_list', '分页读取阶段记录和署名。', {
     task: id, cursor: z.int().nonnegative().default(0), limit: z.int().min(1).max(100).default(50),
   }, async (a, p) => {
-    const progress = resolveTask(p, a.task, true).task.progress || [];
+    const progress = resolveTask(p, a.task).task.progress || [];
     const end = a.cursor + a.limit;
     return { reports: progress.slice(a.cursor, end).map(r => select(r, ['id','text','actor','phase','createdAt','artifactIds'])),
       next: end < progress.length ? end : null };
   });
   write('task_register', '按任务账本核对并补登记已有的助手后台线程。',
-    { thread: id, providerRef: id, expectedProviderId: id.nullable().default(null) }, async (a, p, _, ctx) => {
+    { thread: id, providerRef: id, expectedProviderId: id.nullable().default(null) }, async (a, p) => {
       const ledger = services(p).find(row => row.service === tasks);
       const matching = ledger ? tasks.tasks().filter(t => t.background && t.runtime?.threadId === a.thread
-        && (t.kind === 'delegation' || (t.kind === 'assistant' && startedBy(t,ctx))) && ledger.allows(t)) : [];
+        && (t.kind === 'delegation' || t.kind === 'assistant') && ledger.allows(t)) : [];
       if (!matching.length) throw workError('请用 task_get 读取本项目后台委派任务的执行线程编号');
       if (!matching.some(t => t.runtime.modelProviderId && t.runtime.modelProviderId === a.providerRef))
         throw workError('providerRef 须与 task_get 返回的执行渠道 providerRef 一致');
@@ -128,7 +128,7 @@ export function registerTaskCommands({
     await runTaskAction(tasks, target, a.task, 'retry-delivery');
     return { delivery: select(receipt(), ['id','taskId','state','attempts']) };
   });
-  register('task_stop', '停止已连接项目内的指定任务。用 task_get 查看最终状态。', { task: id }, async (a, p, _, ctx) => {
+  register('task_stop', '按目标项目和任务编号停止任务。用 task_get 查看最终状态。', { task: id }, async (a, p) => {
     const target = resolveTask(p, a.task);
     const task = await runTaskAction(tasks, target, a.task, 'stop');
     return { task: select(task, ['id','state','cancelRequested']) };

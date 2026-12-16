@@ -1,9 +1,13 @@
 import fs from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { withSourceSnapshot } from "./negus-reviewed-source.mjs";
 import { retainFrontend } from "./negus-frontend-retention.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { sourceRoot, runtime, config, http, readJson, writeJson, run, withLock, detached, report } from "./negus-service-common.mjs";
+import { sourceRoot, runtime, config, http, readJson, writeJson, run, withLock, spawnDetached, report } from "./negus-service-common.mjs";
+
+const reportFrontend = data => report("negus-frontend", { ...data, jobId: process.env.NEGUS_FRONTEND_JOB });
 
 const required = ["index.html", "version.json"];
 export const validateBuild = async (directory) => {
@@ -49,9 +53,13 @@ export const publishBuild = async (source, destination) => {
 export async function buildFrontend(inputRoot, destination) {
   const cwd = path.join(inputRoot, 'ui-feishu');
   const modules = path.join(cwd, 'node_modules');
-  await run(process.execPath, [path.join(modules, 'typescript/bin/tsc'), '-b'], { cwd });
-  await run(process.execPath, [path.join(modules, 'vite/bin/vite.js'), 'build',
-    '--config', 'vite.config.ts', '--outDir', destination, '--emptyOutDir'], { cwd });
+  // tsconfig has noEmit. Wait for both processes before validating or removing the stage.
+  const results = await Promise.allSettled([
+    run(process.execPath, [path.join(modules, 'typescript/bin/tsc'), '-b'], { cwd }),
+    run(process.execPath, [path.join(modules, 'vite/bin/vite.js'), 'build',
+      '--config', 'vite.config.ts', '--outDir', destination, '--emptyOutDir'], { cwd }),
+  ]);
+  for (const result of results) if (result.status === 'rejected') throw result.reason;
   return validateBuild(destination);
 }
 
@@ -65,7 +73,7 @@ export const runFrontendRelease = async (cfg, action, beforePublish = async () =
       const files = Object.fromEntries(Object.entries(baseline.files).filter(([name]) => !name.startsWith("ui-feishu/")));
       for (const [name, hash] of Object.entries(inventory.files)) if (name.startsWith("ui-feishu/")) files[name] = hash;
       return runFrontendRelease(cfg, action, beforePublish, dir, { head: inventory.head, files }, onRollback);
-    });
+    }, undefined, Boolean(process.env.NEGUS_FRONTEND_JOB));
   }
   let previous;
   if (action === "rollback") {
@@ -77,7 +85,7 @@ export const runFrontendRelease = async (cfg, action, beforePublish = async () =
     await publishBuild(previous, cfg.webRoot);
     const version = await validateBuild(cfg.webRoot);
     await writeJson(history, { ...prior, state: "rolled-back", actual: version });
-    await report("negus-frontend", { state: "rolled-back", version });
+    await reportFrontend({ state: "rolled-back", version });
     return;
   }
   const stage = path.join(runtime, "frontend-build-" + Date.now());
@@ -122,13 +130,13 @@ export const runFrontendRelease = async (cfg, action, beforePublish = async () =
     const result={state,reason,actual};
     await writeJson(history,{previous,candidate:stage,...result,expected,backendId,
       restoredSource: restored ? restoredSource : undefined});
-    await report("negus-frontend",result);
+    await reportFrontend(result);
     return result;
   }
   await writeJson(history, { previous, candidate: stage, state: "published", version, backendId, source, restoredSource });
   await retainFrontend(stage, cfg.webRoot);
   const result = { state: "published", version, backendRestarted: false, browserReloaded: false };
-  await report("negus-frontend", result);
+  await reportFrontend(result);
   return result;
 };
 export const main = async (args = process.argv.slice(2)) => {
@@ -137,17 +145,29 @@ export const main = async (args = process.argv.slice(2)) => {
   const cfg = await config();
   if (action === "check") { console.log(JSON.stringify(await validateBuild(cfg.webRoot))); return; }
   if (!args.includes("--worker")) {
-    const workerPid = await detached(fileURLToPath(import.meta.url), [action, "--worker"], "negus-frontend-worker.log");
-    console.log(JSON.stringify({ state: "scheduled", action, workerPid, result: "runtime/negus-frontend-result.json" }));
+    const jobId = randomUUID();
+    const follow = args.includes("--follow");
+    const child = await spawnDetached(fileURLToPath(import.meta.url), [action, "--worker"],
+      "negus-frontend-worker.log", { NEGUS_FRONTEND_JOB: jobId }, [], follow);
+    console.log(JSON.stringify({ state: "scheduled", action, jobId, workerPid: child.pid, result: "runtime/negus-frontend-result.json" }));
+    if (follow) {
+      // The worker closes IPC after recording the result and releasing the publication lock.
+      if (child.connected) await once(child, "disconnect");
+      const result = await readJson(path.join(runtime, "negus-frontend-result.json"));
+      if (result?.jobId !== jobId) throw new Error("缺少本次发布结果，请检查 negus-frontend-worker.log，作业 " + jobId);
+      console.log(JSON.stringify(result));
+      if (result.state !== (action === "rollback" ? "rolled-back" : "published")) process.exitCode = 1;
+    }
     return;
   }
   await withLock("negus-service-operation", async () => {
     try { const result=await runFrontendRelease(cfg, action); if (result?.reason) process.exitCode=1;
     } catch (error) {
-      await report("negus-frontend", { state: "failed", message: error.message });
+      await reportFrontend({ state: "failed", message: error.message });
       process.exitCode = 1;
     }
   });
+  if (process.connected && process.env.NEGUS_FRONTEND_JOB) process.disconnect();
 };
 if (process.argv[1] && await fs.realpath(process.argv[1]) === await fs.realpath(fileURLToPath(import.meta.url))) {
   main().catch((error) => { console.error(error.message); process.exitCode = 1; });

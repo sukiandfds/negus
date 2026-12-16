@@ -14,7 +14,7 @@ export function serviceBlockers(services, auto) {
 }
 
 // Close admission synchronously before taking the durable task checkpoint.
-export const createMaintenanceGate = ({ projectRoot, tasks, isBusy, busyReasons = () => isBusy() ? ["active-work"] : [], pid = process.pid, now = Date.now }) => {
+export const createMaintenanceGate = ({ projectRoot, tasks, execution, followUpQueue, isBusy, busyReasons = () => isBusy() ? ["active-work"] : [], pid = process.pid, now = Date.now }) => {
   const pending = new Set();
   let expiresAt = 0;
   const keyFile = path.join(projectRoot, "runtime", "maintenance-key");
@@ -32,6 +32,9 @@ export const createMaintenanceGate = ({ projectRoot, tasks, isBusy, busyReasons 
   const release = async job => {
     if (!owner && !tasks.releaseHold()) return;
     if (owner && owner !== job) throw Error('维护锁归属不同');
+    // A release by the old process cancels the handoff. Only the new service continues it.
+    if (!owner && tasks.releaseHold() === job) await execution?.resumeRestart?.(job, followUpQueue);
+    else if (owner) await execution?.resumeRestart?.(job, null);
     await tasks.resumeRelease(job);
     clearTimeout(timer);
     owner = '';
@@ -59,6 +62,7 @@ export const createMaintenanceGate = ({ projectRoot, tasks, isBusy, busyReasons 
           timer = setTimeout(() => { if (owner === job) void release(job).catch(() => {}); }, 60000);
           timer.unref?.();
           void tasks.pauseRelease(job, { handoff }).then(async () => {
+            if (handoff) await execution?.checkpointRestart?.(job, tasks.ownsThread);
             const remaining = handoff ? [] : reasons(true);
             if (remaining.length || owner !== job || response.destroyed) throw Error(remaining.join(', ') || '维护许可已失效');
             reply();

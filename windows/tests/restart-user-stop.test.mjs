@@ -62,6 +62,11 @@ test('MCP stops a turn before the provider responds; reopening preserves the sto
     new URL('http://127.0.0.1:' + server.address().port + '/mcp/muse'),
     { requestInit: { headers: { authorization: 'Bearer ' + secret } } },
   ));
+  const stale = await client.callTool(toolCall('turn_interrupt', {
+    project: 'work', thread: 'stopped', turn: 'old', requestId: 'stop-stale',
+  }));
+  assert.ok(stale.isError);
+  assert.equal(interrupts, 0);
   const result = await client.callTool(toolCall('turn_interrupt', {
     project: 'work', thread: 'stopped', turn: 'one', requestId: 'stop-once',
   }));

@@ -4,11 +4,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
-import {execFileSync} from 'node:child_process';
+import {execFile,execFileSync} from 'node:child_process';
+import {promisify} from 'node:util';
 import {randomUUID} from 'node:crypto';
 
 // Each case has its own installation root, backend identity, Git repository and HTTP version endpoint.
-for (const scenario of ['scope','aba','rollback','rollback-failed']) test(scenario,async t=>{
+for (const scenario of ['scope','aba','rollback','rollback-failed','receipt']) test(scenario,async t=>{
   if(!process.env.REVIEW_GAP_CHILD) {
     const root=await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'negus-review-gap-')));
     t.after(()=>fs.rm(root,{recursive:true,force:true}));
@@ -77,6 +78,27 @@ for (const scenario of ['scope','aba','rollback','rollback-failed']) test(scenar
     fs.writeFileSync(p.join(stage,'assets/app.js'),observed);fs.writeFileSync(p.join(stage,'index.html'),'<script src="/assets/app.js"></script>');
     fs.writeFileSync(p.join(stage,'version.json'),JSON.stringify({buildId:observed,builtAt:new Date().toISOString()}))
     }finally{fs.writeFileSync(checkout,'approved')}`);
+  if (scenario === 'receipt') {
+    const cli = path.resolve(import.meta.dirname, '../../scripts/negus.mjs');
+    const rebuild = () => promisify(execFile)(process.execPath, [cli, 'rebuild', '--follow'], { timeout: 15000 });
+    const [scheduled, published] = (await rebuild()).stdout.trim().split('\n').map(line => JSON.parse(line));
+    assert.ok(scheduled.jobId);
+    assert.equal(published.jobId, scheduled.jobId);
+    assert.equal(published.state, 'published');
+    assert.equal(published.version.buildId, 'approved');
+    await file('ui-feishu/node_modules/typescript/bin/tsc','process.exit(2)');
+    await assert.rejects(rebuild(), error => {
+      const [next, failed] = error.stdout.trim().split('\n').map(line => JSON.parse(line));
+      assert.notEqual(next.jobId, scheduled.jobId);
+      assert.equal(failed.jobId, next.jobId);
+      return failed.state === 'failed';
+    });
+    assert.equal((await readJson(path.join(web,'version.json'))).buildId,'approved');
+    assert.equal(await readJson(path.join(runtime,'negus-service-operation.lock')), null);
+    assert.equal((await readJson(path.join(runtime,'negus-frontend-result.json'))).state, 'failed');
+    console.log('EVIDENCE rebuild --follow matched job, failed typecheck preserved approved release');
+    return;
+  }
   await Promise.all(tasks.map(task=>submit(task.id,manifest)));
   tasks.forEach(task=>Object.assign(task,{state:'completed',result:'开发结束'}));
   await writeJson(taskFile,{version:1,tasks,deliveries:tasks.map(task=>({taskId:task.id,id:'result:'+task.id,state:'pending',attempts:0}))});

@@ -36,6 +36,50 @@ test('unchanged turns, two chats, profile edits, failed delivery, clearing and c
   assert.deepEqual(Object.keys(await send('front')),['other']);
 });
 
+test('audit-only edits do not resend the profile or hide dates in the actual rule', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-audit-'));
+  t.after(() => fs.rm(root, {recursive:true, force:true}));
+  const context = conversationContext(root);
+  const file = path.join(root, 'USER_PROFILE.md');
+  const send = () => context.send('turn/start', {threadId:'chat',developerInstructions:'role'},
+    async (_, params) => params.additionalContext?.['negus.profile']?.value);
+  const rule = '保留会议日期（2026-12-16）';
+  const original = '## 纠正沉淀\n- ' + rule + '（2026-12-16，OPS-20261216-01）\n## 其他\n- 原文（2026-12-16，DOC-20261216-01）';
+  await fs.writeFile(file, original);
+  const initial = await send();
+  assert.ok(initial.includes(rule) && initial.includes('DOC-20261216-01'));
+  assert.ok(!initial.includes('OPS-20261216-01'));
+  assert.equal(await fs.readFile(file, 'utf8'), original);
+  await fs.writeFile(file, original.replace('OPS-20261216-01', 'OPS-20261216-01，OPS-20261216-02'));
+  assert.equal(await send(), undefined);
+  await fs.writeFile(file, original.replace('会议日期', '会议地点'));
+  assert.match(await send(), /会议地点/u);
+});
+
+test('returning by topic id keeps the published summary and a partial checkpoint survives interruption', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-topic-update-'));
+  t.after(() => fs.rm(root, {recursive:true, force:true}));
+  const writer = topicWriter(root);
+  async function record(turn, item, status) {
+    const {draft} = await writer.prepare('chat');
+    writer.bind('chat', turn, draft);
+    await writer.put('chat', turn, item);
+    await writer.finish('chat', turn, status);
+  }
+  const original = {title:'速度', mainline:'日常任务', summary:'原结果'};
+  await record('one', original, 'completed');
+  await record('two', {id:'one'}, 'completed');
+  const [same] = await readStoredTopics(root, 'chat');
+  assert.equal(same.summary, original.summary);
+  await record('three', {id:'one', summary:'已提速', confirmed:true}, 'interrupted');
+  const rows = await readStoredTopics(root, 'chat');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].title, original.title);
+  assert.equal(rows[0].mainline, original.mainline);
+  assert.equal(rows[0].summary, '已提速');
+  assert.deepEqual(rows[0].turnIds, ['one','two','three']);
+});
+
 test('the next turn uses its own draft and pure profile additions; confirmed records stay live', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-topic-context-'));
   t.after(() => fs.rm(root, {recursive:true, force:true}));

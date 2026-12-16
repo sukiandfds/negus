@@ -12,6 +12,7 @@ const phaseLabels = { idle: "Codex 已就绪", working: "Codex 正在处理任�
 export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTerminal = () => {}, registerMedia = () => null, observeLatency }) => {
   const {
     statuses, completedMessages, history, historyChanged, messageTimes, eventEpoch, schedulePersist, persistNow, close,
+    checkpointRestart, restartPending, resumeRestart,
   } = createExecutionState(stateFile);
   const activeGoals = new Set();
   const itemTurns = new Map();
@@ -460,6 +461,7 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
       && !background.some(run => run.threadId === status.threadId && run.turnId === status.turnId)),
     markSubmitted,
     recordUserStop,
+    checkpointRestart, restartPending, resumeRestart,
     markFailed,
     publishStatus: (threadId, next) => publish(threadId, next),
     handleProtocolMessage,

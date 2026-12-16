@@ -48,40 +48,35 @@ export const assistantSource = (project, ctx) => ({
   credentialId: ctx.credentialId, callId: ctx.callId,
 });
 
-// A task's work project takes precedence over its assignee's personal project.
-// Only pre-project ledgers need the fallback to a bound source conversation.
 export function projectData({ tasks, artifacts, roomDirectory, multiAgentDirectory }) {
   const rooms = p => (roomDirectory?.list() || []).filter(room => room.projectId === p.projectId);
-  const belongs = (project, task, includeAssignee) => {
-    const workProject = task.workProjectId || task.source?.projectId;
-    if (workProject) {
-      if (workProject === project.projectId) return true;
-      return includeAssignee && project.employeeId && project.employeeId === task.agentId
-        && task.runtime?.threadId && project.conversations.some(row => row.role === 'task'
-          && row.threadId === task.runtime.threadId && row.targetProjectId === workProject);
-    }
-    if (task.source?.threadId) return (includeAssignee || task.source.kind === 'conversation')
-      && project.conversations.some(c => c.threadId === task.source.threadId && (!c.targetProjectId || c.targetProjectId === project.projectId));
-    return Boolean(includeAssignee && project.employeeId && task.agentId === project.employeeId);
+  const workProject = task => task.workProjectId || task.source?.projectId;
+  const belongs = (project, task) => {
+    const work = workProject(task);
+    if (work === project.projectId || (!work && projectThread(project, task.source?.threadId))) return true;
+    if (!project.employeeId || project.employeeId !== task.agentId) return false;
+    if (!work && !task.source?.threadId) return true;
+    return task.runtime?.threadId && project.conversations.some(row => row.role === 'task'
+      && row.threadId === task.runtime.threadId && (!work || row.targetProjectId === work));
   };
-  function* services(project, includeAssignee = false) {
-    if (tasks) yield { service: tasks, allows: task => belongs(project, task, includeAssignee) };
+  function* services(project) {
+    if (tasks) yield { service: tasks, allows: task => belongs(project, task) };
     for (const room of rooms(project)) {
       const service = multiAgentDirectory?.get(room.id);
       if (service) yield { service, roomId: room.id, allows: task => !task.source?.projectId || task.source.projectId === project.projectId };
     }
   }
-  function resolveTask(project, id, includeAssignee = false) {
-    for (const { service, roomId, allows } of services(project, includeAssignee)) {
+  function resolveTask(project, id) {
+    for (const { service, roomId, allows } of services(project)) {
       const task = service.taskById ? service.taskById(id) : service.tasks().find(t => t.id === id);
       if (task && task.kind !== 'external' && allows(task)) return { service, roomId, task };
     }
     throw denied();
   }
-  const ownedTasks = (project, includeAssignee = false) => [...services(project, includeAssignee)]
+  const ownedTasks = project => [...services(project)]
     .flatMap(({ service, allows }) => service.tasks().filter(allows));
   const records = project => {
-    const ids = new Set(ownedTasks(project).map(t => t.id));
+    const ids = new Set(ownedTasks(project).filter(t => !workProject(t) || workProject(t) === project.projectId).map(t => t.id));
     const localRooms = rooms(project);
     return (artifacts?.list({}) || []).filter(a => a.taskId ? ids.has(a.taskId) :
       a.messageId && localRooms.some(r => roomDirectory.require(r.id).getMessage(a.messageId)?.artifactIds?.includes(a.id)))
@@ -92,6 +87,3 @@ export function projectData({ tasks, artifacts, roomDirectory, multiAgentDirecto
   })));
   return { rooms, services, ownedTasks, resolveTask, records, reviews };
 }
-
-export const startedBy = (task, ctx) => task.source?.kind === 'assistant'
-  && task.source.actor?.id === 'external:' + ctx.actor && task.source.credentialId === ctx.credentialId;

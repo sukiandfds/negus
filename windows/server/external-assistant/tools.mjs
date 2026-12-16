@@ -232,8 +232,8 @@ export function externalTools(deps) {
       return { href: groupUrl(a.room) };
     }
     if (a.task) {
-      const {task}=resolveTask(p,a.task,true);
-      if (task.source?.kind!=='assistant') throw denied();
+      const {task,roomId}=resolveTask(p,a.task);
+      if (roomId) return {href:groupUrl(roomId)};
       const href = taskChatUrl(task);
       if (!href) throw workError('该任务缺少对话记录');
       return {href};

@@ -32,14 +32,14 @@ test('employee prefix uses only registered operations and is stable across reque
   assert.ok(!conversationPrompt().includes(index));
 });
 
-test('source task filter preserves visibility, original URLs, receipts and caller order', () => {
+test('explicit task IDs span employees while the default list stays local', () => {
   const rows = ['a','b','c'].map(id => ({ id, runtime: { threadId: 'thread-' + id },
     conversationId: 'chat-' + id, agentId: id === 'b' ? 'other' : 'dev' }));
   const kernel = { tasks: () => rows, list: () => rows, get: id => rows.find(r => r.id === id),
     deliveries: () => [{ taskId: 'a', state: 'failed' }] };
   const source = { agentId: 'dev', runtime: { threadId: 'main' } };
-  const [a,,c] = tasksWithDelivery(kernel);
-  assert.deepEqual(sourceTaskRows(kernel, { taskIds: ['c','b','c','unknown','a'] }, source), [c,a]);
+  const [a,b,c] = tasksWithDelivery(kernel);
+  assert.deepEqual(sourceTaskRows(kernel, { taskIds: ['c','b','c','unknown','a'] }, source), [c,b,a]);
   assert.deepEqual(sourceTaskRows(kernel, {}, source), [a,c]);
   assert.equal(a.url, '/?thread=thread-a&agent=dev&conversation=chat-a');
   assert.equal(a.delivery.state, 'failed');

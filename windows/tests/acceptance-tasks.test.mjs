@@ -7,7 +7,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createTaskKernel } from '../server/tasks/task-kernel.mjs';
 import { assistantTaskOperations, deliverAssistantResult } from '../server/tasks/assistant-work.mjs';
-import { sourceTaskRows } from '../server/tasks/task-routes.mjs';
+import { createTaskRoutes, sourceTaskRows } from '../server/tasks/task-routes.mjs';
+import { invoke } from '../server/external-assistant/invoke.mjs';
 import { createProviderConversationStore } from '../server/conversations/provider-conversation-store.mjs';
 import { externalRoutes } from '../server/external-assistant/routes.mjs';
 import { createAcceptanceWorkspace } from './fixtures/acceptance-workspace.mjs';
@@ -15,7 +16,6 @@ import { toolCall } from './fixtures/mcp-call.mjs';
 
 test('task lifecycle via development MCP, local executor and temporary history', {timeout:180000},async t=>{
   const f=await createAcceptanceWorkspace();
-  t.after(f.close);
   const cwd=f.projectRoot;
   const file=join(cwd,'test-history.jsonl');
   await writeFile(file,JSON.stringify({type:'turn_context',payload:{model:'local'}})+'\n');
@@ -23,20 +23,25 @@ test('task lifecycle via development MCP, local executor and temporary history',
   const store=createProviderConversationStore({current:{},stateFile:join(cwd,'test-routes.json'),
     providers:{getClient:async({modelProviderId})=>modelProviderId},historyFor:()=>history,createStore:()=>history});
   let executions=0;
+  const sourceTurn=Promise.withResolvers();
   const kernel=await createTaskKernel({stateFile:join(cwd,'test-ledger.json'),
-    runtime:{async execute(task,controls){
+    runtime:{observe:()=>sourceTurn.promise,async execute(task,controls){
       executions++;
       await controls.started({threadId:randomUUID(),turnId:randomUUID(),modelProviderId:'fixture-provider'});
+      if(task.kind==='delegation'){
+        if(!controls.signal.aborted) await new Promise(resolve=>controls.signal.addEventListener('abort',resolve,{once:true}));
+        return {status:'interrupted'};
+      }
       return {status:'completed',text:'read-only proposal '+task.title};
-    }},deliver:args=>deliverAssistantResult(f.events,args.task,args.attempts)});
-  t.after(kernel.close);
+    }},deliver:args=>args.task.kind==='assistant'?deliverAssistantResult(f.events,args.task,args.attempts):{}});
+  t.after(async()=>{await kernel.close();await f.close();});
   const registry={require:id=>({id,name:'test employee'})};
-  f.tasks={tasks:kernel.list,deliveries:kernel.deliveries,...assistantTaskOperations({kernel,registry}),
+  f.tasks={tasks:kernel.list,deliveries:kernel.deliveries,cancelTask:kernel.cancel,...assistantTaskOperations({kernel,registry}),
     registerExistingBackground:store.registerExistingBackground};
   f.conversations.getRecordedProviderForThread=store.getRecordedProviderForThread;
   const source={source:{kind:'conversation'},runtime:{threadId:f.ids.thread}};
-  const server=externalRoutes(f).runtimeServer(async()=>({actor:'fixture-assistant',id:'test-client',
-    runtime:true,revision:'1',nativeTools:true,threadIds:[f.ids.thread]}),{
+  let caller={actor:'fixture-assistant',id:'test-client',threadIds:[f.ids.thread]};
+  const server=externalRoutes(f).runtimeServer(async()=>({...caller,runtime:true,revision:'1',nativeTools:true}),{
     allowsHandoff:name=>name==='list_tasks',handoff:args=>({tasks:sourceTaskRows(kernel,args,source)})});
   const client=new Client({name:'task-acceptance',version:'1'});
   t.after(async()=>{await client.close();await server.close();});
@@ -86,5 +91,27 @@ test('task lifecycle via development MCP, local executor and temporary history',
     assert.equal(current.expectedProviderId,record.providerRef);
     assert.equal((await register(current)).threadId,record.threadId);
     assert.equal(executions,2);
+  });
+  for(const actor of ['fixture-assistant','other-employee']) await t.test(actor+' can stop another conversation’s employee task',async()=>{
+    if(actor==='other-employee') caller={actor,id:actor,threadIds:['other-main'],dotAgent:actor};
+    const agentId=f.employeeId;
+    const origin=await kernel.enqueue({kind:'external',agentId,requestKey:randomUUID(),lane:'source',
+      conversationId:'employee-main',runtime:{threadId:f.ids.employeeThread,turnId:'source-turn'}});
+    const task=await kernel.delegate(origin.id,{agentId,requestId:randomUUID(),conversationId:'employee-task',
+      lane:'employee-task',background:true,instructions:'stop fixture',title:'stop fixture',
+      source:{threadId:f.ids.employeeThread,agentId,conversationId:'employee-main'}});
+    const target={project:f.employeeProject,task:task.id};
+    await kernel.waitForStart(task.id);
+    assert.equal((await call('task_get',target)).task.state,'running');
+    const report=await call('task_report',{...target,text:'received',requestId:randomUUID()});
+    assert.equal(report.report.actor.id,'external:'+actor);
+    assert.equal((await call('task_stop',target)).task.cancelRequested,true);
+    await kernel.waitForStart(task.id);
+    sourceTurn.resolve({status:'completed'});
+    await kernel.waitForStart(origin.id);
+    const web=createTaskRoutes({agentTasks:f.tasks,roomDirectory:f.roomDirectory,multiAgentDirectory:new Map()});
+    const row=(await invoke(web,'/api/tasks')).tasks.find(t=>t.id===task.id);
+    assert.equal(row.state,'interrupted');
+    assert.equal((await call('task_get',target)).task.state,row.state);
   });
 });

@@ -3,11 +3,12 @@ import path from "node:path";
 import os from "node:os";
 import net from "node:net";
 import { spawn, execFile } from "node:child_process";
+import { once } from "node:events";
 import { promisify } from "node:util";
 import { createHash, randomUUID, randomBytes } from "node:crypto";
 import { root, sourceRoot, runtime, readJson, writeJson, http, delay } from "./negus-service-common.mjs";
 import { buildFrontend, validateBuild } from "./negus-frontend.mjs";
-import { withSourceSnapshot } from "./negus-reviewed-source.mjs";
+import { copyInstalledModules, withSourceSnapshot } from "./negus-reviewed-source.mjs";
 const exec = promisify(execFile);
 export const releaseStateFile = path.join(runtime, "negus-release-state.json");
 export const releasesRoot = path.join(runtime, "releases");
@@ -80,23 +81,25 @@ export const smokeRelease = async (release, inputRoot = sourceRoot) => {
     child.once("exit", () => { exited = true; });
     child.once("error", () => { exited = true; });
     const cfg = { port, token };
+    const expected = await validateBuild(path.join(release.directory, "ui-feishu/dist"));
     let healthy = false;
     for (let i = 0; i < 40; i++) {
       if (exited) throw new Error("Release preflight process exited; inspect " + path.basename(logPath));
-      const api = await http(cfg, "/api/project", { timeout: 1000 });
-      const ui = await http(cfg, "/", { timeout: 1000 });
-      const version = await http(cfg, "/api/version", { timeout: 1000 });
-      const expected = await validateBuild(path.join(release.directory, "ui-feishu/dist"));
+      const [api, ui, version] = await Promise.all(["/api/project", "/", "/api/version"]
+        .map(url => http(cfg, url, { timeout: 1000 })));
       if (api.status === 200 && api.body?.root === directory && ui.status === 200 && version.body?.buildId === expected.buildId) { healthy = true; break; }
       await delay(250);
     }
     if (!healthy) throw new Error("Release preflight did not become healthy; production was not stopped.");
   } finally {
     if (child && !exited) {
-      child.kill("SIGTERM");
-      for (let i = 0; i < 40 && !exited; i++) await delay(250);
-      // This is only the isolated preflight child, never a production PID.
-      if (!exited) { child.kill("SIGKILL"); for (let i = 0; i < 20 && !exited; i++) await delay(100); }
+      // Only the isolated preflight child. Timers cap a hung shutdown.
+      for (const [signal, timeout] of [["SIGTERM", 10000], ["SIGKILL", 2000]]) {
+        if (exited) break;
+        const stopped = once(child, "exit", { signal: AbortSignal.timeout(timeout) });
+        child.kill(signal);
+        await stopped.catch(error => { if (error.name !== "AbortError") throw error; });
+      }
     }
     await log.close();
     if (!child || exited) await fs.rm(directory, { recursive: true, force: true });
@@ -142,7 +145,7 @@ async function assembleRelease({ directory, id, revision, inputRoot, build, sour
     for (const relative of codePaths) await fs.cp(path.join(inputRoot, relative), path.join(directory, relative), { recursive: true, verbatimSymlinks: true });
     await fs.copyFile(path.join(inputRoot, "package.json"), path.join(directory, "package.json"));
   }
-  await fs.cp(path.join(inputRoot, "node_modules"), path.join(directory, "node_modules"), { recursive: true, verbatimSymlinks: true });
+  await copyInstalledModules(inputRoot, directory);
   const webRoot = path.join(directory, "ui-feishu/dist");
   if (build) {
     await buildFrontend(inputRoot, webRoot);

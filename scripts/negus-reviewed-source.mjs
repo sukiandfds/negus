@@ -34,10 +34,11 @@ async function installSources() {
 export async function sourceInventory(copyTo) {
   const { head, names } = await installSources();
   const files=Object.create(null);
-  for(const name of sorted(new Set(names))) {
+  const ordered = sorted(new Set(names));
+  const snapshot = async name => {
     let file=path.join(root,name);
     const st=await fs.lstat(file).catch(e=>{if(e.code!=='ENOENT') throw e;});
-    if(!st) continue;
+    if(!st) return;
     if(st.isSymbolicLink() || !st.isFile() || await fs.realpath(file)!==file) throw Error('源码包含链接或特殊文件，需核对：'+name);
     if(copyTo) {
       const dest=path.join(copyTo,name);
@@ -47,7 +48,17 @@ export async function sourceInventory(copyTo) {
     }
     const h=createHash('sha256');
     for await(const bytes of createReadStream(file)) h.update(bytes);
-    files[name]=(st.mode & 0o111 ? 'x:' : 'f:')+h.digest('hex');
+    return (st.mode & 0o111 ? 'x:' : 'f:')+h.digest('hex');
+  };
+  // Keep the manifest deterministic and drain all writes before cleanup on failure.
+  const batchSize = 16;
+  for (let i = 0; i < ordered.length; i += batchSize) {
+    const batch = ordered.slice(i, i + batchSize);
+    const results = await Promise.allSettled(batch.map(snapshot));
+    for (const [index, result] of results.entries()) {
+      if (result.status === 'rejected') throw result.reason;
+      if (result.value) files[batch[index]] = result.value;
+    }
   }
   return { head: head || hash(files), files };
 }
@@ -75,7 +86,7 @@ export async function reviewedScope(copyTo) {
   const live={releaseId:baseline.releaseId,buildId:baseline.buildId};
   return {source,scope:{head:source.head,files,baseline:live,version:sourceVersion(live,source)}};
 }
-export async function withSourceSnapshot(build, review) {
+export async function withSourceSnapshot(build, review, deferCleanup = false) {
   await fs.mkdir(runtime, { recursive: true });
   const dir = await fs.mkdtemp(path.join(runtime, 'reviewed-src-'));
   try {
@@ -85,14 +96,29 @@ export async function withSourceSnapshot(build, review) {
     }
     await copyDependencies(dir);
     return await build(dir, source, scope?.baseline);
-  } finally {await fs.rm(dir,{recursive:true,force:true});}
+  } finally {
+    // Only a detached frontend worker can outlive the receipt. Its private copy is no longer in use.
+    const cleanup = fs.rm(dir, { recursive: true, force: true });
+    if (deferCleanup) void cleanup.catch(error => console.warn("临时构建目录清理失败", error.message));
+    else await cleanup;
+  }
 }
 export function withReviewedSource(version, build) {
   return withSourceSnapshot(build, { version });
 }
 async function copyDependencies(dir) {
-  for(const sub of ['node_modules','ui-feishu/node_modules']) {
-    // Dependencies are installed artifacts. Give the build its own copy as Vite writes to its cache.
-    await fs.cp(path.join(root,sub),path.join(dir,sub),{recursive:true,verbatimSymlinks:true,mode:constants.COPYFILE_FICLONE});
+  // Vite writes to the snapshot's own cache. Never link it to the live installation.
+  await copyInstalledModules(root, dir);
+  await copyInstalledModules(path.join(root, 'ui-feishu'), path.join(dir, 'ui-feishu'));
+}
+
+export async function copyInstalledModules(from, to) {
+  const src = path.join(from, 'node_modules'), dest = path.join(to, 'node_modules');
+  if (process.platform === 'darwin') {
+    // Copy-on-write on APFS. -P preserves pnpm's relative symlinks.
+    await fs.mkdir(to, { recursive: true });
+    await exec('/bin/cp', ['-cRP', src, dest]);
+  } else {
+    await fs.cp(src, dest, { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
   }
 }

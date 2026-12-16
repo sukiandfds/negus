@@ -14,13 +14,13 @@
 | 包含后端的发布或重启（同时发布快照前端） | `node scripts/negus-supervisor.mjs restart` |
 | 后台自动发布 | `node scripts/negus-release-request.mjs request <任务编号> <核对文件>` |
 | 查看任务与最终结果 | `node scripts/negus-supervisor.mjs status` |
-| 只有前端更新时发布 | `node scripts/negus.mjs rebuild` |
+| 只有前端更新时发布 | `node scripts/negus.mjs rebuild --follow` |
 | 前端静态文件回退 | `node scripts/negus-frontend.mjs rollback` |
 | 定时检查状态 | `node scripts/negus-watchdog-macos.mjs status` |
 
 `pnpm negus:restart`、`pnpm negus:backend:restart`、旧 `node scripts/negus-backend.mjs restart` 统一转入独立管理器。另有 `negus:release:prepare`、`negus:restart:status`、`negus:rebuild`。没有准备版本时，restart 会先准备；没有首个回退版本时拒绝停止服务。
 
-发布从安装目录执行，显式设置 `NEGUS_SOURCE_ROOT="$PWD"` 指向当前 develop 完整工作区。前后端一起更新只走 restart，不先 rebuild。若已有预备快照且准备后工作区又有变化，先重新 prepare。
+从安装目录执行，显式设置 `NEGUS_SOURCE_ROOT="$PWD"` 指向当前 develop 完整工作区。前后端一起更新只走 restart。预备快照过期时 restart 会重新准备。
 
 ## 后台自动发布
 
@@ -40,19 +40,19 @@
 
 当前新版同样生成独立快照并构建前端、启动预检。任一准备失败，原服务不停止。
 
-用户明确要求重启时，使用 restart，直接中断交接，不重复确认；restart --handoff 保持兼容。独立进程有15秒交接时间；命令返回 scheduled 后应及时完成回复，不在当前对话等待自身重启。此模式可以中断任务，并允许从没有维护接口的旧后端切换；仍核验 PID、进程归属和端口，不直接强杀未知进程。默认不等待任务收口。
+明确重启用 `restart`。命令写入作业和独立进程 PID 后立即交接。收到 `scheduled` 只报已安排，结束本轮。独立进程核对作业、进程归属和端口，停机前保存运行中的可恢复后台任务。服务健康后按原作业续办。恢复后用 `status` 核对同一作业的结果和实际版本。前台对话可能中断。
 
 ## 三次失败与恢复
 
 - 源码、Node依赖及前端产物保存在 runtime/releases/，有内容校验和隔离预检记录；工作区后续编辑不改这些快照。
 - 独立管理进程也从候选快照运行。停止旧服务前，先持久化已验证的回退指针。
 - 停止先使用 SIGTERM；30秒未退出则重新核对进程归属和启动时间，对同一旧进程发送 SIGKILL，再用5秒确认退出与端口释放后继续启动。身份不符或端口仍占用时拒绝启动竞争服务。强制结束可能中断未完成工作。
-- 新版启动后检查 API、页面、前端版本及连续5次健康探测；失败先停止本管理器启动的进程，确认退出后重试。
+- 新版就绪后核对项目、页面和实际前端版本。失败先停止本管理器启动的进程，确认退出后重试。
 - 新版连续失败3次后恢复回退快照的前端文件和后端代码，并再次验证。回退失败记录 failed，不能承诺一定恢复。
 - 成功后保存当前运行快照；管理进程结束。若后端之后退出，定时检查/start 使用已确认的后端运行快照，保留当前已发布的前端，不重新发布快照中的旧页面。定时恢复周期仍为3小时，不是实时可用性保证。
 - 对话、附件、访问令牌和供应商配置保持原数据目录，不自动回滚业务数据。此机制不适用于不兼容数据迁移；该类更新必须另行制定迁移与恢复方案。
 
-前端独立 rebuild 继续使用现有构建、备份、资源优先发布与失败恢复，不重启后端。后端版本回退恢复的是快照中的前端，可能撤回此后单独发布的前端更新。旧哈希静态资源保留，页面重连后可按原版本提示刷新。
+前端 `rebuild --follow` 一次输出安排回执和同一作业的最终结果。只有 `published` 表示线上版本已核对。省略 `--follow` 只返回安排回执。调用断开时用回执的 `jobId` 对照 `runtime/negus-frontend-result.json`，编号不同须查本次作业日志。构建使用独立依赖，类型检查和打包都通过后才备份、发布和回查。后端回退可能撤回后续单独发布的前端更新。
 
 ## 状态与排错
 

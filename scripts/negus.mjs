@@ -106,7 +106,8 @@ const status = async () => {
 
 try {
   if (command === "build") build();
-  else if (command === "rebuild") await (await import("./negus-frontend.mjs")).main(["restart"]);
+  else if (command === "rebuild") await (await import("./negus-frontend.mjs")).main(
+    process.argv.includes("--follow") ? ["restart", "--follow"] : ["restart"]);
   else if (command === "init") await initialize();
   else if (command === "start") console.log(JSON.stringify(await startManaged({ initialize })));
   else if (command === "stop") await (await import("./negus-backend.mjs")).main(["stop"]);

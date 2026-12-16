@@ -6,9 +6,8 @@ export function tasksWithDelivery(service, room) {
   return withTaskDetails(service.tasks(), service.deliveries(), room);
 }
 
-// Employee dispatches keep the public source thread across turns. Only that
-// thread can read a colleague's legacy handoff; a work project takes priority.
-function visibleFrom(source, task) {
+// Only the default list is scoped to the current conversation.
+function relatedTo(source, task) {
   if (source.id && task.parentTaskId === source.id) return true;
   const sameThread = source.runtime.threadId && task.source?.threadId === source.runtime.threadId;
   if (source.source?.kind === 'conversation') return sameThread;
@@ -19,8 +18,10 @@ function visibleFrom(source, task) {
 }
 
 export function sourceTaskRows(kernel, input, source, room) {
-  const rows = input.taskIds ? [...new Set(input.taskIds)].map(id => kernel.get(id)).filter(Boolean) : kernel.list();
-  return withTaskDetails(room ? rows : rows.filter(task => visibleFrom(source, task)), kernel.deliveries(), room);
+  const rows = input.taskIds
+    ? [...new Set(input.taskIds)].map(id => kernel.get(id)).filter(task => task && task.kind !== 'external')
+    : kernel.list().filter(task => room || relatedTo(source, task));
+  return withTaskDetails(rows, kernel.deliveries(), room);
 }
 
 function withTaskDetails(tasks, receipts, room) {

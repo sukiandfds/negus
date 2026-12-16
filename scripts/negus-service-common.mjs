@@ -138,18 +138,19 @@ export const run = (program, args, options = {}) => new Promise((resolve, reject
   child.once("error", reject);
   child.once("exit", (code, signal) => code === 0 ? resolve() : reject(new Error("Command failed: " + path.basename(program) + " (" + (signal || code) + ")")));
 });
-export const detached = async (script, args, logName, env = {}, nodeArgs = []) => {
+export const spawnDetached = async (script, args, logName, env = {}, nodeArgs = [], ipc = false) => {
   await fs.mkdir(runtime, { recursive: true });
   const log = await fs.open(path.join(runtime, logName), "a", 0o600);
   try {
     const child = spawn(process.execPath, [...nodeArgs, script, ...args], {
-      cwd: root, detached: true, stdio: ["ignore", log.fd, log.fd], env: { ...process.env, ...env },
+      cwd: root, detached: true, stdio: ["ignore", log.fd, log.fd, ...(ipc ? ["ipc"] : [])], env: { ...process.env, ...env },
     });
     await new Promise((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
     child.unref();
-    return child.pid;
+    return child;
   } finally { await log.close(); }
 };
+export const detached = async (...args) => (await spawnDetached(...args)).pid;
 export const report = async (name, data) => {
   const record = { ...data, at: new Date().toISOString() };
   await writeJson(path.join(runtime, name + "-result.json"), record);

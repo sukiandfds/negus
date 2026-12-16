@@ -3,6 +3,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { profileForContext } from "../settings/profile-service.mjs";
 
 const profileRevision = content => createHash("sha256").update(content).digest("hex");
 const changesHistory = new Set([
@@ -97,7 +98,7 @@ export function conversationContext(root) {
       try {
         const profile = await fs.readFile(path.join(root, "USER_PROFILE.md"), "utf8")
           .catch(error => { if (error.code === "ENOENT") return ""; throw error; });
-        const content = profile.trim().slice(0, 12000);
+        const content = profileForContext(profile);
         if (latestProfile.content !== content) latestProfile = { content, revision: profileRevision(content) };
         const version = latestProfile.revision;
         const previous = revisions.get(id) === pending && last?.developerInstructions === developerInstructions

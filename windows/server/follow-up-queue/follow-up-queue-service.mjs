@@ -2,6 +2,7 @@ import { assertTurnReady, deliverInput } from "../conversations/conversation-inp
 import { assertSameRequest } from "../http/request-fingerprint.mjs";
 import { createFollowUpQueueStore } from "./follow-up-queue-store.mjs";
 import { verifySteer } from "../conversations/submission-recovery.mjs";
+import { canContinue } from "../execution/state.mjs";
 
 export const createFollowUpQueueService = ({
   stateFile, latency, identifyLatencyThread = () => ({}),
@@ -19,7 +20,7 @@ export const createFollowUpQueueService = ({
   const delivery = {execution, conversations, museMessages, publishThreadEvent, latency, submissionStore, modelProviders};
   const actorFor = item => sourceActorFor(item.threadId, item.submissionId)
     || (item.stableDispatchId ? sourceActorFor(item.threadId, item.stableDispatchId) : null);
-  const publicItem = ({ fingerprint, resumeStopped, receipt, modelPolicy, steerTurnId, ...item }) => ({ ...item,
+  const publicItem = ({ fingerprint, resumeStopped, receipt, modelPolicy, steerTurnId, restartTurnId, ...item }) => ({ ...item,
     attachments: (item.attachments || []).map(attachment => ({ ...attachment })),
     ...(actorFor(item) || {}),
   });
@@ -59,6 +60,12 @@ export const createFollowUpQueueService = ({
       status = execution.getStatus(threadId);
       if (isCompacting(threadId)) throw Error("当前轮次已更换，请重试");
       if (!item.modelPolicy || !item.modelSettings?.continueCurrent) await conversations.assertQueuedModel?.(threadId, item.modelSettings);
+      if (item.restartTurnId && !canContinue(execution.getStatus(threadId), item.restartTurnId)) {
+        store.complete(threadId, item.id);
+        await store.flush();
+        broadcastQueue(threadId, "removed");
+        return { ...item, state: "cancelled" };
+      }
       receipt = await deliverInput(delivery, status, {
         threadId, submissionId, text:item.text, attachments, publicFiles:item.attachments,
         createdAt:item.sentAt, queueSubmissionId:item.submissionId, actor:actorFor(item),
@@ -145,7 +152,8 @@ export const createFollowUpQueueService = ({
 
   const enqueue = async (input) => {
     const { threadId, modelSettings, held, explicit, fingerprint, submissionId } = input;
-    await conversations.assertSendAvailable?.(threadId, { modelSettings });
+    // Persist a restart continuation first. Dispatch runs the same checks and retains any failure for retry.
+    if (!input.restartTurnId) await conversations.assertSendAvailable?.(threadId, { modelSettings });
     const existing = store.findBySubmissionId(threadId, submissionId);
     if (fingerprint) {
       const prior = existing || submissionStore?.get(submissionId);
@@ -153,7 +161,8 @@ export const createFollowUpQueueService = ({
       if (existing) return { ...publicItem(existing), replayed: true };
       if (prior?.state === "accepted") return null;
     }
-    if (!input.modelPolicy || !modelSettings?.continueCurrent) await conversations.assertQueuedModel?.(threadId, modelSettings);
+    if (!input.restartTurnId && (!input.modelPolicy || !modelSettings?.continueCurrent)) await conversations.assertQueuedModel?.(threadId, modelSettings);
+    if (input.restartTurnId && !canContinue(execution.getStatus(threadId), input.restartTurnId)) return null;
     const resumeStopped = explicit && !held && isStopped(execution.getStatus(threadId));
     const item = store.enqueue({ ...input, resumeStopped });
     try { await store.flush(); }

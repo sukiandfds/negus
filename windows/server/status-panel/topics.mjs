@@ -12,22 +12,12 @@ export async function readStoredTopics(root,id){return readJsonFile(index(root,i
 export async function readTopics(root,id,now){return projectTopics(await readStoredTopics(root,id),now);}
 
 const topicGuidance = [
-  "有新结论、决定或进展时，及时用工具把总结写到本轮草稿路径；这是对话记录的一部分，无需用户另行要求。",
-  "无有用内容就跳过；回到旧话题即使摘要不变也写原 id。",
-  "已确认的关键进展立即写入并标记 confirmed:true，工具完成后同步，勿等待轮末。",
-  "每个独立事项分别记录助手总结，即使在同一轮提出。",
-  "单项用 {id,title,mainline,summary}，多项用这些对象组成的 JSON 数组。",
-  "同话题沿用已有 id 并更新累计摘要，新话题留空 id；mainline 写整段对话的主线。",
-  "可附 stage（阶段）、requirement（需求条目路径及锚点）和 dailyCategory（product、longTerm 或 other）；讨论、查表和测试合入 summary，只写关键操作和实际结果，不抄命令、步骤流水或完整输出。",
-  "可附 highlights:{decisions:[本地当天新决定],results:[本地当天新结果],pending:[截至本条更新本事项仍待办的事项]}，用于周结和月结。",
-  "当天续写补充当天新增决定和结果；已无待办时明确写 pending:[]。",
-  "不要把以前的结果写入今天的新增结果。",
-  "实际代码改动和提交分别追加 actions:[{kind:change 或 commit,text:说明,ref:文件及函数或真实提交号}]；同轮新话题后续写入沿用原 id 或相同标题。",
-  "只写脱敏内容，不写真实账号、密码、密钥等隐私；不在聊天里重复这份记录。",
-  "用户明确要求记住偏好时，草稿写入成功后，在最终回复中保留用户原意并说明落点为「对话详情→话题记录」；写入失败就说明失败。",
-  "不要提前在过程消息中确认，也不要声称已写入长期画像。",
-  "画像候选仍在成功结束后处理，请保留到最终草稿。",
-  "本轮若发生用户纠正或愤怒事件，在对应话题条目上附加 profileCandidate 字段：{rule, ref, anger}，仅记录长期规则，跳过临时偏好，rule 为蒸馏后的一行祈使句，ref 为吐血表条目编号，anger 为布尔值；没有纠正或愤怒事件就不要附加。",
+  "有新结论、决定或进展就用工具写本轮草稿，能与业务操作合并就同次写。关键进展确认后立即写 confirmed:true，工具完成即同步。无内容跳过。",
+  "新话题写 {title,mainline:对话主线,summary:累计摘要}，同轮沿用标题。同话题沿用已有 id，只写变动字段，内容不变只写 {id}。多事项分条写成数组。",
+  "只记脱敏要点和实际结果，不抄流水或在聊天复述。可附 stage、requirement（路径和锚点）、dailyCategory（product/longTerm/other）、highlights:{decisions:[],results:[],pending:[]}，只补本地当天新增决定和结果，待办写当前全量，办完填 []。",
+  "改动和提交分别追加 actions:[{kind:change或commit,text:说明,ref:文件与函数或提交号}]。",
+  "仅遇纠正或愤怒时，把长期规则写入对应项 profileCandidate:{rule:一句祈使句,ref:吐血表编号,anger:布尔值}，画像候选保留到最终草稿，成功轮末处理。",
+  "用户要求记住偏好时，写入成功后仅在最终回复保留原意并说明落点「对话详情→话题记录」，失败直说，勿声称已入长期画像。",
 ].join('');
 
 // Ordinary drafts publish on success. Explicit checkpoints also survive interruption.
@@ -44,7 +34,7 @@ export function topicWriter(root,onChange){
       };
     })) };
     return {draft,handoff,context:{kind:'application',value:JSON.stringify({本轮话题草稿路径:draft,记录要求:topicGuidance})},
-      recall:{kind:'application',value:JSON.stringify({已有话题路径:index(root,id),查找要求:'需要回到旧话题时读取记录，沿用已有话题 id。'})}};
+      recall:{kind:'application',value:JSON.stringify({已有话题路径:index(root,id),查找要求:'续谈已知 id 直接复用，缺信息时只查所需条目。'})}};
   }
   function bind(id,turn,draft){if(turn)turns.set(JSON.stringify([id,turn]),draft);}
   function save(id,turn,status,live=false){
@@ -61,7 +51,7 @@ export function topicWriter(root,onChange){
         const previous=item.id ? rows.find(row=>row.id===item.id && row.kind!=='daily') :
           rows.find(row=>row.turnIds?.includes(turn) && row.title===item.title);
         if(item.id && !previous)throw Error('更新的话题不存在');
-        const {title,summary,mainline}=item;
+        const {title=previous?.title,summary=previous?.summary,mainline=previous?.mainline}=item;
         if(![title,summary,mainline].every(s=>typeof s==='string'&&s.trim()))throw Error('话题缺少标题、摘要或主线');
         const key=previous?.id || (!updates.length && !rows.some(row=>row.id===turn)?turn:randomUUID());
         const candidate=item.profileCandidate;

@@ -2,8 +2,8 @@ import { containsSubmittedInput } from "../conversations/message-identity.mjs";
 import { createHash } from 'node:crypto';
 
 export async function followupTask({ kernel, source, target, input, queue, execution, clientFor, providerForThread, actor, attachments = [] }) {
-  if (!target?.runtime.threadId || !input.requestId || !input.instructions?.trim())
-    throw Object.assign(Error('不能继续此后台任务'), { statusCode: 403 });
+  if (!target?.runtime.threadId || target.kind === 'external' || !input.requestId || !input.instructions?.trim())
+    throw Object.assign(Error('请指定已有执行对话的任务和追加内容'), { statusCode: 400 });
   const threadId = target.runtime.threadId;
   const attachmentIds = attachments.map(file => file.id);
   const submissionId = `handoff:${createHash('sha256').update(`${target.id}:${input.requestId}`).digest('hex').slice(0, 32)}`;

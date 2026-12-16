@@ -45,16 +45,11 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     };
   };
   const ordinaryScope = threadId => `ordinary:${threadId}`;
+  const handoffSource = source => source.source?.kind === 'conversation' ? source.source
+    : { threadId: source.runtime.threadId, agentId: source.agentId, conversationId: source.conversationId,
+      actor: { id: source.agentId, name: registry.require(source.agentId).name } };
   const instructions = (employee, task) => conversationPrompt(employee.instructions, task?.background ? backgroundInstructions
     : task?.kind === 'delegation' ? `你是任务 ${task.id} 的受派执行人，已接单。直接在本单执行；要求本人完成或禁止转派时，不另建任务、不转给同事。完成后直接在本单回复，结果由系统回传。` : '');
-  const followup = async (source, input) => {
-    const target = kernel.get(input.taskId);
-    const sameSource = target?.source?.threadId === source.runtime.threadId;
-    if (!target || !sameSource || !target.runtime.threadId || !input.requestId || !input.instructions?.trim())
-      throw Object.assign(Error('不能继续此后台任务'), { statusCode: 403 });
-    return followupTask({ kernel, source, target, input, queue, execution, clientFor, providerForThread,
-      actor: source.source?.actor || (source.agentId ? { id: source.agentId, name: registry.require(source.agentId).name } : null) });
-  };
   const checks = new Map();
   const { sourceActor, projectAt, employeeProject, backgroundGrant } = createEmployeeTaskAccess({ projectRoot, projectIdentity, modelProviders });
   const backgroundMcp = (task, employee, modelExecution, panelTask, reportProgress) => {
@@ -145,7 +140,8 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     }
     if (source.background) throw Object.assign(Error('后台执行者不能再次派工'), { statusCode: 409 });
     if (input.action === 'followup') {
-      return followup(source, input);
+      return followupTask({ kernel, source, target: kernel.get(input.taskId), input, queue, execution, clientFor, providerForThread,
+        actor: handoffSource(source).actor });
     }
     const background = input.action === 'background';
     if (!background && input.action !== 'delegate') throw Object.assign(Error('不支持的任务操作'), { statusCode: 400 });
@@ -158,9 +154,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     const handoff = { requestId: input.requestId, agentId, background, title: input.title, instructions: input.instructions,
       ...selection,
       conversationId, lane: conversationId, suppressContinuation: true,
-      source: source.source?.kind === 'conversation' ? source.source
-        : { threadId: source.runtime.threadId, agentId: source.agentId, conversationId: source.conversationId,
-          actor: { id: source.agentId, name: registry.require(source.agentId).name } } };
+      source: handoffSource(source) };
     let task;
     if (source.source?.kind === 'conversation') {
       const requestKey = `handoff:${source.runtime.threadId}:${input.requestId}`;
@@ -349,6 +343,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       if (task.kind === 'dot') return { internal: true }; // The owning matter verifies and publishes the result.
       if (task.kind === 'external' || (task.kind === 'followup' && !task.assistantFollowup)) return { nativeTurnId: task.runtime.turnId };
       if (task.kind === 'followup' && task.cancelRequested) return { nativeTurnId: task.runtime.turnId };
+      if (task.assistantFollowup) task.source = handoffSource(kernel.get(task.assistantFollowup.sourceTaskId));
       tools.release(task.id);
       if (task.source?.kind === 'assistant') {
         const event = await deliverAssistantResult(modelProviders.modelEvents.events, task, attempts);

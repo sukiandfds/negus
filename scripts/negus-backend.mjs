@@ -125,7 +125,6 @@ export const stopWhenIdle = async (cfg, { stop = stopOwnedBackend, releaseId, ha
   }
   try {
     if (!handoff) {
-      await delay(1000);
       await beforeStop();
       const confirm = await http(cfg, "/api/maintenance", { key });
       if (confirm.status !== 200 || (pause && confirm.body?.release !== releaseId) || confirm.body?.busy || !confirm.body?.draining || confirm.body.pid !== cfg.state.pid) throw new Error("Activity changed while draining; backend left running.");
@@ -169,7 +168,6 @@ export const main = async (args = process.argv.slice(2)) => {
     return;
   }
   try {
-    if (args.includes("--worker")) await delay(3000);
     const result = await backendAction(action);
     await report("negus-backend", { action, ...result });
     if (!["healthy", "started", "stopped"].includes(result.state)) process.exitCode = 1;

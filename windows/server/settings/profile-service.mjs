@@ -3,14 +3,12 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { readJsonFile, writeJsonFileAtomic, writeTextFileAtomic } from "../persistence/json-file.mjs";
 
-// USER_PROFILE.md is injected into every turn by conversation-context.mjs, which
-// trims the file and truncates it at 12000 characters. This service is the
-// writing side of that channel: it appends distilled correction rules to the
+// Profile storage and projection share the same 12000-character source limit.
+// The writer appends distilled correction rules to the
 // 纠正沉淀 section and refuses writes that would push the injected content past
 // the limit. Per the user's decision (2026-11-24), profile candidates are
 // written through immediately without approval; only a candidate that would
 // overflow the limit stays queued for manual handling.
-// Nothing here touches the injection path, its keys, or its revision logic.
 export const PROFILE_LIMIT = 12000;
 const SECTION_TITLE = "## 纠正沉淀";
 const SECTION_COMMENT = "<!-- 助手被纠正或用户愤怒后，把教训蒸馏成一行祈使句追加到这里，格式：- 规则（日期，吐血表条目编号）。已有同义规则时不重复添加，只在原规则后补记新条目编号。本区由系统每轮自动注入，写在这里的规则对所有新对话立即生效。 -->";
@@ -56,6 +54,21 @@ const sectionRange = (lines) => {
   }
   return { start, end };
 };
+
+// Keep audit citations on disk. Only strip a dated review reference at the
+// end of a correction, never a date or parentheses in the rule itself.
+export function profileForContext(source) {
+  const content = source.trim().slice(0, PROFILE_LIMIT);
+  const lines = content.split("\n");
+  const range = sectionRange(lines);
+  if (!range) return content;
+  for (let i = range.start + 1; i < range.end; i++) {
+    if (/^\s*-\s+/.test(lines[i])) {
+      lines[i] = lines[i].replace(/(?:（\d{4}-\d{2}-\d{2}(?:[，、,]\s*[A-Z][A-Z0-9]*-[A-Z0-9-]+)+）)+(?=\s*$)/u, "");
+    }
+  }
+  return lines.join("\n");
+}
 
 // Lock-free core; exported functions and candidate operations wrap it in
 // withLock, and candidate flows call it directly while already holding it.
