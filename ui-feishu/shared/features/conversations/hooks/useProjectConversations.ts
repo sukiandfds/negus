@@ -11,7 +11,8 @@ import type { ProjectEvent } from "../../execution/model/types";
 import { conversationApi } from "../data/conversationApi";
 import { useConversationEvents } from "../realtime/useConversationEvents";
 import { readInitialConversationState } from "../state/initialConversation";
-import { useConversationCatalog } from "./useConversationCatalog";
+import type { ConversationStore } from "../state/conversationStore";
+import { useConversationCatalog, type SharedCatalog } from "./useConversationCatalog";
 import { presentConversationError, useConversationSession } from "./useConversationSession";
 import { useFollowUpQueue } from "./useFollowUpQueue";
 import { useThreadGoal } from "../../goals/hooks/useThreadGoal";
@@ -22,10 +23,10 @@ import { useConversationDrafts } from "./useConversationDrafts";
 import { useConversationDelivery } from "./useConversationDelivery";
 import { useConversationLocationSync } from "./useConversationLocationSync";
 
-export function useProjectConversations() {
+export function useProjectConversations(shared?: SharedCatalog & { store: ConversationStore; connected: boolean }) {
   const conversationScope = currentConversationId();
   const [initial] = useState(readInitialConversationState);
-  const selection = useConversationSession(initial);
+  const selection = useConversationSession(initial, shared?.store);
   const serverThreadId = isPendingThread(selection.selectedId) ? "" : selection.selectedId;
 
   const execution = useCodexExecution(serverThreadId, selection.store);
@@ -40,7 +41,7 @@ export function useProjectConversations() {
   const [userInputError, setUserInputError] = useState("");
   const realtimeRecoveryRef = useRef<{ threadId: string; task: Promise<boolean> } | null>(null);
   const contextManagement = useContextManagement(serverThreadId, selection.store);
-  const catalog = useConversationCatalog(initial, selection, contextManagement.status.model);
+  const catalog = useConversationCatalog(initial, selection, contextManagement.status.model, shared);
   const model = useConversationModel(selection, catalog, contextManagement, execution.status, editingMessageRef, conversationScope);
   const { stageUnrecordedModel, prepareSend, visibleModel, visibleEffort, controls } = model;
 
@@ -94,7 +95,7 @@ export function useProjectConversations() {
     [selection.loadSession, selection.selectedIdRef, resolveUserInput, userInputBusy, userInputRequest]
   );
 
-  useConversationLocationSync(selection, catalog);
+  useConversationLocationSync(selection, catalog, !shared);
 
   const setGoal = async (objective: string, attachments: MediaFile[] = [], appendTranscript = true) => {
     const requestedId = selection.selectedIdRef.current;
@@ -292,7 +293,8 @@ export function useProjectConversations() {
     recoverRealtime,
     selection.selectedId,
     execution.status.active,
-    execution.status.phase === "submitted"
+    execution.status.phase === "submitted",
+    !shared
   );
 
   return {
@@ -310,7 +312,7 @@ export function useProjectConversations() {
     loadingOlder: selection.loadingOlder,
     syncing: selection.syncing,
     contentSyncState: selection.contentSyncState,
-    connected,
+    connected: shared?.connected ?? connected,
     listError: catalog.listError,
     sessionError: selection.sessionError,
     selectSession: selection.selectSession,

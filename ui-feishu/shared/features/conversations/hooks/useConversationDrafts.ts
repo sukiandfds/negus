@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { HttpError } from "../../../shared/api/http";
 import { createClientId } from "../../../shared/id/clientId";
 import { readLocalCache, writeLocalCache } from "../../../shared/state/localCache";
 import { readModelCatalog } from "../../models/data/modelCatalogCache";
@@ -178,11 +177,11 @@ export function useConversationDrafts(
         const saved = readLocalCache(key, (value): value is string => typeof value === "string");
         if (saved) {
           // A partial/stale list must not create a replacement conversation.
-          const existing = await conversationApi.session(saved).catch((error: unknown) => {
-            if (error instanceof HttpError && error.status === 404) return null;
-            throw error;
-          });
-          if (existing && !("messages" in existing)) return false;
+          selection.selectSession(saved, false);
+          const loaded = await selection.loadSession(saved);
+          if (!loaded && selection.store.readErrorStatus.get(saved) !== 404) return false;
+          const existing = loaded ? selection.store.committed.get(saved)?.session : null;
+          if (loaded && !existing) return false;
           if (existing && existing.cwd?.replace(/\\/g, "/") !== projectRoot.replace(/\\/g, "/")) return false;
           if (existing && !existing.archived && !existing.readOnly) {
             selection.selectSession(existing.threadId);
@@ -201,7 +200,7 @@ export function useConversationDrafts(
       });
       return task;
     },
-    [openNewSession, selection.selectSession, cancelEditMessage]
+    [openNewSession, selection.selectSession, selection.loadSession, selection.store, cancelEditMessage]
   );
 
   return { waitForThread, openNewSession, prepareDesktopConversation, renameSession, renaming };

@@ -34,7 +34,8 @@ export const migrationTargets = [
 
 export async function modelWorkflow(t, serve = () => false, configureProviders, { firstEmployeeSend = false } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'negus-model-workflow-'));
-  t.after(()=>rm(root,{recursive:true,force:true}));
+  let cleanup;
+  t.after(async()=>{try {await cleanup?.();} finally {await rm(root,{recursive:true,force:true,maxRetries:3});}});
   const runtimeRoot = path.join(root, 'runtime', 'model-providers');
   const currentHome = path.join(root, 'fixture-native');
   const workers = migrationTargets.map(({name},i)=>({ id:'fixture-'+i, name, projectKey:'worker-'+i, model:firstEmployeeSend?'':'fixture-a', modelProviderId:'current' }));
@@ -168,8 +169,10 @@ export async function modelWorkflow(t, serve = () => false, configureProviders, 
     {name:'范围外',projectId:'outside',conversations:[{threadId:'outside-thread'}]}];
   const museMessages=externalMessages(root,{directory:()=>({list:async()=>({projects:projects()})}),
     get submissions(){return submissions;},get modelProviders(){return providers;}});
-  const media={resolveMany:ids=>ids?.includes('fixture-file') ? [{id:'fixture-file',name:'fixture.txt',
-    mimeType:'text/plain',url:'/api/media/fixture-file',path:path.join(root,'private-fixture.txt')}] : []};
+  const {createMediaService}=await import('../server/media/media-service.mjs');
+  const uploads=createMediaService({uploadRoot:path.join(root,'runtime','uploads')});
+  const media={...uploads,resolveMany:ids=>ids?.includes('fixture-file') ? [{id:'fixture-file',name:'fixture.txt',
+    mimeType:'text/plain',url:'/api/media/fixture-file',path:path.join(root,'private-fixture.txt')}] : uploads.resolveMany(ids)};
   let endpoints;
   const initialize=async()=>{
     providers=createModelProviderService(providerOptions);
@@ -211,7 +214,7 @@ export async function modelWorkflow(t, serve = () => false, configureProviders, 
       agentConversationStore:bindings,employeeRuntime:runtime,modelProviders:providers,submissionStore:submissions});
     const queueRoutes=createFollowUpQueueRoutes({queue,media,museMessages});
     const channelRoutes=createSystemRoutes({projectRoot:root,modelProviders:providers,modelDefaults:defaults,fushengUsage:{readChannelRatios:async()=>({})}});
-    const ex=externalRoutes({conversationRoutes,queueRoutes,channelRoutes,agentConversationStore:bindings,contextManagement,projectRoot:root,directory:{list:async()=>({projects:projects()})},conversations,media,modelProviders:providers,modelDefaults:defaults,
+    const ex=externalRoutes({topicRecords:topics,conversationRoutes,queueRoutes,channelRoutes,agentConversationStore:bindings,contextManagement,projectRoot:root,directory:{list:async()=>({projects:projects()})},conversations,media,modelProviders:providers,modelDefaults:defaults,
       employeeRuntime:runtime,events:providers.modelEvents.events,followUpQueue:queue,execution,museMessages,
       ownerOptions:{configured:'fixture-owner',request:async()=>Response.json({user:{id:'fixture-owner',email:'fixture@example.invalid',emailVerified:true}})}});
     endpoints={...ex,routes:[ex.admin,conversationRoutes,queueRoutes,channelRoutes]};
@@ -228,7 +231,7 @@ export async function modelWorkflow(t, serve = () => false, configureProviders, 
     } catch(e){sendJson(res,{error:e.message},e.statusCode||500);}
   });
   await new Promise(r=>host.listen(0,'127.0.0.1',r));
-  t.after(async()=>{host.closeAllConnections();await new Promise(r=>host.close(r));await stop();for(const s of stores.values())s.close();});
+  cleanup=async()=>{host.closeAllConnections();await new Promise(r=>host.close(r));await stop();museMessages.close();for(const s of stores.values())s.close();};
   const origin='http://127.0.0.1:'+host.address().port;
   const access=externalAccess(root);
   const {secret}=await access.issue(0);

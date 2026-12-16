@@ -16,7 +16,7 @@
         },
         {
           "name": "message_file_get",
-          "tool": "message_file_get"
+          "tool": "message_file_get", "tip": "消息附件从 message_list 取完整消息 id，再按 message_get 返回的附件编号导出。"
         },
         { "name": "message_markdown_get", "tool": "message_markdown_get" },
         { "name": "message_playback_get", "tool": "message_playback_get" },

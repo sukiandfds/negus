@@ -38,13 +38,14 @@ for (const nativeTools of [false, true]) {
     await client.connect(right);
     t.after(() => client.close());
 
-    const hint = '此操作需要 Negus 会话运行身份。外部助手可用 connection_status 加个人主项目编号查看共享账号状态。';
+    const status=await client.callTool(toolCall('cloudflare_status',{}));
+    const discover=await client.callTool(toolCall('cloudflare_discover',{}));
+    assert.equal(JSON.parse(status.content[0].text).connected,true);
+    assert.equal(JSON.parse(discover.content[0].text).toolCount,1);
     const reason = '此操作仅限 Negus 会话运行身份。';
     const cases = [
-      ['cloudflare_status', {}, hint],
-      ['cloudflare_discover', {}, hint],
-      ['cloudflare_call', toolCall('search', {}), reason],
-      ['request_secret_input', { thread: 'thread', kind: 'google', label: 'test', instruction: 'test' }, reason],
+      ['cloudflare_call', toolCall('search', {}), '读取资源请用 cfg_connection:cloud_resource_list；变更云资源请由本人确认。'],
+      ['request_secret_input', { thread: 'thread', kind: 'google', label: 'test', instruction: 'test' }, '请从有指定对话的 Negus 会话请求私密输入。'],
       ['computer_permissions', {}, reason],
       ['computer_open_url', { url: 'https://example.org' }, reason],
     ];
@@ -60,6 +61,6 @@ for (const nativeTools of [false, true]) {
       assert.equal(result.isError, nativeTools ? undefined : true, name);
       if (!nativeTools) assert.equal(JSON.parse(result.content[0].text).error, expected, name);
     }
-    assert.deepEqual(calls, nativeTools ? ['status', 'tools', 'tools', 'search', 'thread', 'permissions', 'open-url'] : []);
+    assert.deepEqual(calls, nativeTools ? ['status', 'status', 'tools', 'tools', 'search', 'thread', 'permissions', 'open-url'] : ['status','status','tools']);
   });
 }

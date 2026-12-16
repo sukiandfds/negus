@@ -1,6 +1,7 @@
 import { executionOrder, newerExecution, terminalExecution, withStreamingStatus } from "./executionOrder";
 export { newerExecution, terminalExecution, withStreamingStatus } from "./executionOrder";
 import { isOptimisticId } from "../../../../../windows/server/conversations/message-identity.mjs";
+import { PREVIEW_SIZE } from "../data/conversationSnapshot";
 import { historyReadIsStale } from "./historyMerge.ts";
 import { goalCompletionKey } from '../../goals/model/types';
 import type { ConversationPresentation, SessionDetail, SessionMessage } from '../model/types';
@@ -89,6 +90,7 @@ export class ConversationStore {
   synced = new Set<string>();
   dirty = new Set<string>();
   errors = new Map<string, string>();
+  readErrorStatus = new Map<string, number>();
   dismissedGoals = new Map<string, string>();
   freshBodies = new Set<string>();
   previewOnly = new Set<string>();
@@ -108,7 +110,8 @@ export class ConversationStore {
   private listeners = new Set<() => void>();
   private version = 0;
   private persistVersion = 0;
-  private reads = new Map<string, { signal: AbortSignal; promise: Promise<ThreadSnapshot> }>();
+  private reads = new Map<string, { signal: AbortSignal; promise: Promise<ThreadSnapshot>; limit?: number }>();
+  private readBodies = new WeakMap<ThreadSnapshot, SessionDetail>();
   private waiters = new Map<string, ((success: boolean) => void)[]>();
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   getSnapshot = () => this.version;
@@ -240,23 +243,40 @@ export class ConversationStore {
     this.invalidate(id);
     return promise;
   };
-  finish = (id: string, error = '') => {
+  finish = (id: string, error = '', status?: number) => {
+    if (status) this.readErrorStatus.set(id, status); else this.readErrorStatus.delete(id);
     if (error) this.errors.set(id, error); else this.errors.delete(id);
     for (const resolve of this.waiters.get(id) || []) resolve(!error);
     this.waiters.delete(id);
   };
-  restoreHistory = (id: string, history: SessionDetail) => {
-    const current = this.committed.get(id);
-    if (!current?.session) return;
-    const session = refreshSession(history, current.session);
-    if (session.messages.length <= current.session.messages.length) return;
+  restoreHistory = (id: string, history: SessionDetail, partial: boolean, revision: number) => {
+    if (history.threadId !== id || historyReadIsStale(this.bodyRevisions.get(id) || 0, revision)) return;
+    const current = this.committed.get(id) || this.empty(id);
+    const body = current.session;
+    const matches = Boolean(history.sourceRevision && body?.sourceRevision === history.sourceRevision);
+    if (body && (partial || !matches
+      || (body.contentVersion && history.contentVersion && historyReadIsStale(body.contentVersion, history.contentVersion)))) return;
+    const messages = history.messages.filter(message => !isOptimisticId(message.id));
+    if (!body && !this.synced.has(id)) {
+      const pending = history.messages.filter(message => isOptimisticId(message.id)
+        && !this.acceptedSubmissions.has(JSON.stringify([id, message.submissionId])));
+      const local = this.localPending.get(id) || [];
+      if (pending.length) this.localPending.set(id, mergeMessageList(pending, local));
+    }
+    const merged = body ? refreshSession({ ...history, messages }, body) : { ...history, messages };
+    const expands = body && merged.messages.length > body.messages.length;
+    if (body && !expands && !this.previewOnly.has(id)) return;
+    if (matches && !partial) this.previewOnly.delete(id);
+    if (!body && partial) this.previewOnly.add(id);
+    const session = expands || (body && matches) ? { ...merged, hasMore: history.hasMore,
+      nextBefore: history.nextBefore, nextCursor: history.nextCursor } : merged;
     this.committed.set(id, { ...current, session });
-    if (history.sourceRevision && current.session.sourceRevision === history.sourceRevision) this.previewOnly.delete(id);
+    ++this.persistVersion;
     this.notify();
   };
   read = (id: string, sourceRevision: string, signal: AbortSignal, conversationId?: string, limit?: number) => {
     const pending = this.reads.get(id);
-    if (pending && !pending.signal.aborted) return pending.promise;
+    if (pending && !pending.signal.aborted && (pending.limit ?? 0) >= (limit ?? 0)) return pending.promise;
     const revision = this.revisions.get(id) || 0;
     const restoreDeliveries = ({ deliveryMessages = [], session }: ConversationRead) => {
       let changed = false;
@@ -300,15 +320,18 @@ export class ConversationStore {
       if (result.detailErrors) console.error('[negus:conversation-details]', { threadId: id, errors: result.detailErrors });
       if (!signal.aborted) restoreDeliveries(result);
       const value = snapshot(result);
+      if (result.session) this.readBodies.set(value, { ...result.session, sourceRevision: result.sourceRevision || result.session.sourceRevision });
       if (result.refreshBody) this.invalidate(id);
       return value;
     });
-    const entry = { signal, promise };
+    const entry = { signal, promise, limit };
     this.reads.set(id, entry);
     void promise.finally(() => { if (this.reads.get(id) === entry) this.reads.delete(id); }).catch(() => {});
     return promise;
   };
-  commit = (id: string, snapshot: ThreadSnapshot, revision: number) => {
+  commit = (id: string, snapshot: ThreadSnapshot, revision: number, limit?: number) => {
+    const incoming = this.readBodies.get(snapshot);
+    const wasPreview = this.previewOnly.has(id);
     const previousCommitted = this.committed.get(id);
     const previousPending = this.localPending.get(id);
     const previousLive = signature(this.live.get(id), true);
@@ -363,6 +386,11 @@ export class ConversationStore {
       const remaining = merged.messages.filter(message => isOptimisticId(message.id));
       if (remaining.length) this.localPending.set(id, remaining); else this.localPending.delete(id);
     }
+    if (!staleBody && incoming && limit && snapshot.session?.sourceRevision === incoming.sourceRevision
+      && !(current?.contentVersion && incoming.contentVersion && historyReadIsStale(current.contentVersion, incoming.contentVersion))) {
+      if (limit > PREVIEW_SIZE || !incoming.hasMore) this.previewOnly.delete(id);
+      else if (!current || this.previewOnly.has(id)) this.previewOnly.add(id);
+    }
     this.committed.set(id, snapshot);
     if (live?.contextStatus) live.contextStatus = { ...live.contextStatus,
       usageSourceRevision: snapshot.contextStatus.usageSourceRevision,
@@ -382,17 +410,17 @@ export class ConversationStore {
     if (live && !Object.keys(live).length) this.live.delete(id);
     if (!staleBody) {
       this.dirty.delete(id); this.freshBodies.delete(id);
+      this.finish(id);
     }
-    this.finish(id);
     const dataChanged = signature(previousCommitted, true) !== signature(this.committed.get(id), true)
       || signature(previousPending, true) !== signature(this.localPending.get(id), true);
     if (!dataChanged && previousCommitted) {
       previousCommitted.executionStatus = snapshot.executionStatus;
       this.committed.set(id, previousCommitted);
     }
-    const stateChanged = hadError !== this.errors.has(id) || wasDirty !== this.dirty.has(id)
+    const stateChanged = wasPreview !== this.previewOnly.has(id) || hadError !== this.errors.has(id) || wasDirty !== this.dirty.has(id)
       || wasSynced !== this.synced.has(id) || previousLive !== signature(this.live.get(id), true);
-    if (dataChanged) ++this.persistVersion;
+    if (dataChanged || wasPreview !== this.previewOnly.has(id)) ++this.persistVersion;
     return dataChanged || stateChanged;
   };
   addMessage = (id: string, message: SessionMessage) => {

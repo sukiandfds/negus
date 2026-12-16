@@ -3,11 +3,15 @@
     {
       "name": "cfg_channel",
       "web": "设置→模型渠道",
-      "description": "刷新渠道目录，发现、探测和测试渠道，设置渠道标签、模型及默认值",
+      "description": "新建渠道、刷新渠道目录，发现、探测和测试渠道，设置渠道标签、模型及默认值",
       "actions": [
         {
           "name": "channel_catalog_refresh",
           "tool": "channel_catalog_refresh"
+        },
+        {
+          "name": "channel_create",
+          "tool": "channel_create"
         },
         {
           "name": "channel_discover",

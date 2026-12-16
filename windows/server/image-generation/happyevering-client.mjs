@@ -70,7 +70,7 @@ export const createHappyEveringImageClient = ({
         signal,
       });
     } catch (error) {
-      throw new Error(`HappyEvering image request could not be completed: ${error.message}`);
+      throw new Error(`HappyEvering image request could not be completed: ${error.message}`, {cause:error});
     }
     const body = await readImageResponse(response, "HappyEvering");
     return { response, body };

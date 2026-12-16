@@ -108,6 +108,20 @@ export function registerFileTools({ deps, register, id, media, protectedValues, 
   });
 }
 
+export function messageFiles(row) {
+  // Never resolve an arbitrary media id copied into Markdown by a sender.
+  const files = new Map();
+  const add = file => { if (file?.id && !files.has(file.id)) files.set(file.id,file); };
+  for (const file of row.attachments || []) add(file);
+  for (const block of row.blocks || []) {
+    add(block.file);
+    for (const file of block.inlineFiles || []) {
+      if (file.url && block.text?.includes(file.url)) add(file);
+    }
+  }
+  return files;
+}
+
 export function registerMessageExports({deps,register,id,getMessage,workError}) {
   const source = {thread:id.optional(),room:id.optional(),message:id};
   async function message(a,p) {
@@ -131,10 +145,9 @@ export function registerMessageExports({deps,register,id,getMessage,workError}) 
     format:z.enum(['webp','original']).optional(),
   },async(a,p,_,ctx)=>{
     const row = await message(a,p);
-    const files = [...(row.attachments || []),...(row.blocks || []).map(b=>b.file)].filter(file=>file?.id);
-    const byId = new Map(files.map(file=>[file.id,file]));
+    const byId = messageFiles(row);
     const file = a.file ? byId.get(a.file) : [...byId.values()][a.index];
-    if (!file) throw denied();
+    if (!file) throw workError('当前消息没有该附件，请按 message_get 返回的附件编号或顺序选择');
     const [entry] = deps.media.resolveMany([file.id]);
     if (!entry) throw workError('原消息文件已失效');
     const isImage = entry.mimeType.startsWith('image/');

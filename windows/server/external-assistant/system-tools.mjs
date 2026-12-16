@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { readIntelligenceEfficiency } from '../../../ui-feishu/shared/features/intelligence-efficiency/data/intelligenceEfficiencyApi.mjs';
+import { nativeCommand } from '../computer-control/computer-tools.mjs';
 import { helperPath } from '../computer-control/runtime.mjs';
 import { readJsonFile } from '../persistence/json-file.mjs';
 import { saveModelDefaults } from '../models/model-channels.mjs';
@@ -102,6 +103,14 @@ export function registerSystemTools({ deps, register, id, select, workError }) {
         return invoke(channelRoutes,channel,{body:{action,id:entry.id,baseUrl:entry.baseUrl,keyMode:'keep',model:a.model}});
       },true);
   }
+  admin('channel_create','新建共享模型渠道，凭据由调用端安全传入，禁止在聊天中粘贴密钥',{
+    name:z.string().trim().min(1).max(160),baseUrl:z.string().trim().url(),model:id,
+    apiKey:z.string().trim().min(1).max(4096).optional(),effort:z.string().refine(isReasoningEffort).optional(),
+  },async a=>{
+    const result=await invoke(channelRoutes,channel,{body:{action:'save',name:a.name,baseUrl:a.baseUrl,
+      model:a.model,reasoningEffort:a.effort,apiKey:a.apiKey,keyMode:a.apiKey?'replace':'clear'}});
+    return {...select(result,['id','version','syncFailed']),modelProviderId:'ccswitch_'+result.id};
+  },true);
   admin('channel_model_set','按 channel_list 中的版本修改渠道默认模型',
     {modelProviderId:sharedId,version:id,model:id,effort:z.string().refine(isReasoningEffort).optional()},a=>invoke(channelRoutes,channel,{
       body:{action:'saveDefaultModel',id:a.modelProviderId.slice(9),model:a.model,reasoningEffort:a.effort,expectedVersion:a.version},
@@ -169,8 +178,7 @@ export function registerSystemTools({ deps, register, id, select, workError }) {
   });
   admin('computer_capabilities','检查本机自动化组件与权限，按需读取',{},async()=>{
     if (!existsSync(helperPath)) return {installed:false};
-    const {stdout}=await exec(helperPath,['permissions'],{timeout:4000});
-    return {installed:true,permissions:JSON.parse(stdout)};
+    return {installed:true, permissions:await (deps.computerCommand ?? nativeCommand)(['permissions'])};
   });
   admin('ingress_status','读取本实例公网入口和连接进程状态',{},async()=>{
     const state=await readJsonFile(path.join(projectRoot,'runtime/negus-tunnel.json'),{});

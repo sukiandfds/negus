@@ -53,7 +53,7 @@ export function externalTools(deps) {
       && !row.nativeSubagent && !deps.agentConversationStore?.findByRuntimeSession('codex',row.threadId)).map(row => ({...row,role:'standard'})));
   }
   const historyReads = new Set(['message_list','message_get','message_markdown_get','message_playback_get',
-    'message_link_file_read','message_copy','message_file_get','turn_outputs','conversation_details','topic_list','topic_get','share_link']);
+    'queue_list','message_link_file_read','message_copy','message_file_get','turn_outputs','conversation_details','topic_list','topic_get','share_link']);
   const groups = createToolGroups(expose);
   function expose(name, desc, schema, write, execute, invalidFeature = () => name) {
     // The SDK rejects malformed arguments before calling execute. Keep those
@@ -94,7 +94,7 @@ export function externalTools(deps) {
       let p, projects = [];
       let stage = 'project_scope';
       try {
-        projects = await projectsFor(directory);
+        if (!options.skipDirectory && !(options.nativeAttachment && args.project === undefined)) projects = await projectsFor(directory);
         p = projects.find(p=>p.projectId===args.project);
         if (p) auditProject = p.projectId;
         await events.append(auditProject,{actor:original.actor,tool:name,callId,state:'started'});
@@ -102,6 +102,8 @@ export function externalTools(deps) {
           deps.chatPluginAttachments && args.project === undefined);
         if (!catalog && !p && !nativeAttachment) throw denied();
         if (p && args.thread && historyReads.has(name) && !p.conversations.some(c=>c.threadId===args.thread)) {
+          if (projects.some(other => other !== p && other.conversations.some(c => c.threadId === args.thread
+            && (!c.targetProjectId || c.targetProjectId === other.projectId)))) throw missingProjectThread(args.thread);
           const row = (await archived(p)).find(c=>c.threadId===args.thread);
           if (!row) throw missingProjectThread(args.thread);
           p.conversations.push(row);
@@ -113,7 +115,11 @@ export function externalTools(deps) {
           if (protectedValues.some(s => JSON.stringify(args).includes(s))) throw denied();
         }
         const signals = [transport?.signal,deps.requestSignal].filter(Boolean);
-        const ctx = { callId, actor:original.actor, credentialId:original.id, signal:signals.length ? AbortSignal.any(signals) : undefined,
+        const checkIdentity = async () => {
+          const current = await access.identify(secret);
+          if (current.revision !== original.revision) throw denied();
+        };
+        const ctx = { checkIdentity, callId, actor:original.actor, credentialId:original.id, signal:signals.length ? AbortSignal.any(signals) : undefined,
           taskId: original.taskId, nativeTools: original.nativeTools === true, threadIds: original.threadIds || [], dotOrigin: original.dotOrigin, dotAgent: original.dotAgent, pluginActor: nativeAttachment ? original.pluginActor : undefined, requestId:args.requestId };
         stage = 'business_action';
         mcpStage('mcp_action_start');
@@ -123,8 +129,7 @@ export function externalTools(deps) {
         };
         const result = write && deps.receipts && !options.ownReceipt && !nativeAttachment && name !== 'queue_add' ? await deps.receipts(name,args,ctx,invoke) : await invoke();
         stage = 'access_after_action';
-        const current = await access.identify(secret);
-        if (current.revision !== original.revision) throw denied();
+        await checkIdentity();
         const asyncState = write && ['pending','accepted','running','queued','failed','interrupted'].includes(result?.state);
         const state = result?.isError ? 'failed' : result?.replayed ? 'replayed' : result?.startup?.state || (asyncState ? result.state : 'completed');
         if (name !== 'conversation_model_set' || result?.replayed) {
@@ -189,7 +194,7 @@ export function externalTools(deps) {
   register('project_list','列出项目',{},async (a,p,projects)=>({projects:projects.map(v=>select(v,projectFields))}),true);
   register('feature_use','记录一次实际执行的客户端功能；业务调用的结果由原工具自动记录',
     {feature:id},a=>{
-      if (!isClientFeature(a.feature)) throw workError('请选择客户端支持上报的功能名称');
+      if (!isClientFeature(a.feature)) throw workError('请按实际操作填写功能名，例如展开话题用 topic_get、预览图片用 image_view');
       if (!deps.usage) throw workError('当前实例未配置功能使用台账');
       return {feature:a.feature};
     });

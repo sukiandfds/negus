@@ -29,7 +29,11 @@ export function useGroupChats() {
     try {
       const data = await groupApi.rooms(signal);
       if (signal?.aborted || version !== requestVersion.current) return;
-      setRooms(data.rooms.map(room => {
+      setRooms(previous => data.rooms.map(next => {
+        const cached = previous.find(room => room.id === next.id);
+        const room = { ...next, name: next.name?.trim() ? next.name : cached?.name || next.name,
+          lastActivityAt: next.lastActivityAt || cached?.lastActivityAt,
+          latestMessage: next.latestMessage?.text?.trim() ? next.latestMessage : cached?.latestMessage };
         const observed = observedActivity.current.get(room.id);
         if (!observed) return room;
         const order = compareActivity(observed.activity, room);

@@ -68,8 +68,10 @@ function actionSchema({ name, tool, fields = {}, schema, description }) {
   return z.strictObject(shape).describe(description);
 }
 
+// Only the static map is shared. Handlers close over the current MCP connection.
+const definitions = loadGroups();
 export function createToolGroups(expose) {
-  const groups = loadGroups();
+  const groups = structuredClone(definitions);
   const mapped = new Map(groups.flatMap(group => group.actions.map(action => [action.tool, action])));
 
   function register(name, description, schema, write, execute) {

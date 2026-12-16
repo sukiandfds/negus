@@ -421,7 +421,14 @@
         }
       ],
       "interaction": "先加载元数据，使用浏览器播放、暂停和定位控件。",
-      "mcp": [],
+      "mcp": [
+        {
+          "tool": "media_file",
+          "action": "message_playback_get",
+          "file": "windows/server/external-assistant/history-tools.mjs",
+          "params": "project、thread、message"
+        }
+      ],
       "business": [
         {
           "function": "Block",
@@ -458,7 +465,14 @@
         }
       ],
       "interaction": "核对原消息确实引用该文件且实际路径位于会话项目内。文本和 HTML 源码按文本打开，PDF 可内嵌显示。",
-      "mcp": [],
+      "mcp": [
+        {
+          "tool": "media_file",
+          "action": "message_link_file_read",
+          "file": "windows/server/external-assistant/history-tools.mjs",
+          "params": "project、thread、message、href、offset、size"
+        }
+      ],
       "business": [
         {
           "function": "resolveConversationFile",
@@ -476,9 +490,7 @@
         "CAP-MEDIA-007",
         "CAP-MEDIA-015"
       ],
-      "gaps": [
-        "message_file_get 只选取附件和带 file 的内容块，未提供按正文 href 打开项目文件的工具。"
-      ]
+      "gaps": []
     },
     {
       "id": "CAP-MEDIA-010",

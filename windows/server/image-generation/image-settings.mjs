@@ -10,7 +10,7 @@ export const defaultFastModel = "gpt-image-2.5-flare";
 export const unconfiguredFastModel = "gpt-image-2.6-flare";
 export const defaultOutputDirectory = path.join(imageInstallationRoot, "runtime/generated-images");
 export const imageSettingsFile = path.join(imageInstallationRoot, "runtime/image-settings.json");
-const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
+const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode, publicWorkError: statusCode < 500 });
 const fields = ["name", "website", "baseUrl", "userId", "model"];
 const secretFields = ["userKey", "groupKey"];
 const empty = () => ({ revision: "", defaultId: "", configurations: [] });

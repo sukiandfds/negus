@@ -105,7 +105,7 @@ export async function createAcceptanceWorkspace() {
       saveThread(sessionRoot,ids.target,projectRoot),saveThread(sessionRoot,ids.taskThread,projectRoot),
       saveThread(sessionRoot,ids.employeeThread,employeeRoot),
     ]);
-    const history = createJsonlConversationStore({sessionRoot,projectRoot,projectRoots:[projectRoot,employeeRoot],registerMedia:media.register});
+    const history = createJsonlConversationStore({onChange:()=>{},sessionRoot,projectRoot,projectRoots:[projectRoot,employeeRoot],registerMedia:media.register});
     cleanup.push(history.close);
     const conversations = {...history,
       getPanelHistoryInfo:thread=>history.getSessionResumeInfo(thread),
@@ -161,18 +161,18 @@ export async function createAcceptanceWorkspace() {
     await publish('report-v2.html',first.id);
     const pdfArtifact = await publish('report.pdf');
     const draft = await createProjectPageDraft({projectRoot,request:'隔离工作样本：展示记录列表',creatorName:actor.name});
-    const source = {kind:'assistant',projectId,actor,threadId:ids.thread,action:'repair_task_create',apply:false};
+    const source = {kind:'assistant',projectId,actor,credentialId:'test-client',threadId:ids.thread,action:'repair_task_create',apply:false};
     const taskFile = path.join(runtime,'background-tasks.json');
     const task = {id:ids.task,kind:'delegation',background:true,agentId:employeeId,workProjectId:projectId,
       title:'隔离历史：修复建议',state:'completed',result:'隔离历史样本，仅供查看差异：\n- old\n+ new',source,
-      runtime:{threadId:ids.taskThread,turnId:ids.turn},createdAt:at,updatedAt:at,
+      runtime:{threadId:ids.taskThread,turnId:ids.turn,modelProviderId:'fixture-provider'},createdAt:at,updatedAt:at,
       progress:[{id:randomUUID(),phase:'external',text:'隔离历史阶段样本',actor,createdAt:at,artifactIds:[first.id]}]};
     await writeFile(taskFile,JSON.stringify({version:1,tasks:[task,{...task,id:ids.failedTask,state:'failed',error:'隔离历史失败样本',runtime:{},progress:[]}],
       deliveries:[{id:'result:'+ids.task,taskId:ids.task,state:'delivered',attempts:1},
         {id:'result:'+ids.failedTask,taskId:ids.failedTask,state:'failed',attempts:1,error:'隔离历史回传失败样本'}]}));
     const kernel = await createTaskKernel({stateFile:taskFile,runtime:{execute:offline,observe:offline},deliver:offline,deferStart:true});
     cleanup.push(kernel.close);
-    const tasks = {tasks:kernel.list,taskById:kernel.get,deliveries:kernel.deliveries,cancelTask:kernel.cancel,reconcileTask:kernel.reconcile,retryDelivery:kernel.retryDelivery};
+    const tasks = {tasks:kernel.list,recordAssistantProgress:kernel.recordProgress,taskById:kernel.get,deliveries:kernel.deliveries,cancelTask:kernel.cancel,reconcileTask:kernel.reconcile,retryDelivery:kernel.retryDelivery};
     await events.append(projectId,{tool:'fixture_history',state:'recorded',actor:actor.id,objectId:ids.task});
     const execution = {getStatus:()=>({active:false,phase:'idle'})};
     const authorizeAgentThread = async () => null;

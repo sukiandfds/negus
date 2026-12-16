@@ -101,7 +101,8 @@ export function registerWorkspaceTools({deps, register, thread, id, select, work
     {thread:id,turn:id,topic:id.optional(),title:id,mainline:text,summary:text},async(a,p,_,ctx)=>{
       thread(p,a.thread);
       const status=deps.execution.getStatus(a.thread);
-      if (!status.active || status.turnId!==a.turn || !deps.museMessages.ownsTurn(a.thread,a.turn,ctx.actor)) throw denied();
+      if (!status?.active || status.turnId!==a.turn) throw workError('仅可写入正在执行的轮次，请用 execution_get 核对当前 turnId');
+      if (!deps.museMessages.ownsTurn(a.thread,a.turn,ctx.actor)) throw workError('请使用本助手发起的当前轮次记录话题');
       await topicRecords.put(a.thread,a.turn,{id:a.topic,title:a.title,mainline:a.mainline,summary:a.summary});
       return {threadId:a.thread,turnId:a.turn,state:'draft'};
     },false,true);
@@ -120,7 +121,8 @@ export function registerWorkspaceTools({deps, register, thread, id, select, work
   register('profile_propose','按已发布话题提交长期规则，临时偏好以“临时偏好：”开头，跳过永久写入',{thread:id,turn:id,topic:id,rule:text,reference:id.optional()},async(a,p,_,ctx)=>{
     thread(p,a.thread);
     const topic=(await readStoredTopics(projectRoot,a.thread)).find(t=>t.id===a.topic);
-    if (!deps.museMessages.ownsTurn(a.thread,a.turn,ctx.actor) || !topic || (topic.turnId!==a.turn && !topic.turnIds?.includes(a.turn))) throw denied();
+    if (!topic || (topic.turnId!==a.turn && !topic.turnIds?.includes(a.turn))) throw workError('请在轮次完成后用 topic_list 核对已发布话题和轮次编号');
+    if (!deps.museMessages.ownsTurn(a.thread,a.turn,ctx.actor)) throw workError('请使用本助手发起的轮次提交画像候选');
     const {candidate}=await addProfileCandidate(projectRoot,{topicId:a.topic,turnId:a.turn,rule:a.rule,ref:a.reference});
     return {candidate};
   },false,true);

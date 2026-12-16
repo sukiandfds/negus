@@ -24,7 +24,6 @@
 | [CAP-TASK-020](#cap-task-020) | 添加规则或提议新规则 |  | 员工对话详情 · 成长 / 添加规则 → 保存规则 | employee · employee\_rule\_propose |
 | [CAP-TASK-021](#cap-task-021) | 批准或拒绝成长提案 |  | 员工对话详情 · 成长 / 批准<br>员工对话详情 · 成长 / 拒绝 |  |
 | [CAP-TASK-022](#cap-task-022) | 停用已批准的员工规则 |  | 员工对话详情 · 成长 / 停用 | approval · disable\_rule\_request |
-| [CAP-TASK-023](#cap-task-023) | 确认员工执行修改 |  | 员工对话详情 / 修改权限 → 确认执行修改 | approval · employee\_confirm\_request |
 | [CAP-TASK-024](#cap-task-024) | 删除员工规则 |  | 员工对话详情 · 成长 / 删除 | approval · employee\_rule\_remove\_request |
 | [CAP-TASK-027](#cap-task-027) | 进入项目群聊 |  | 消息 / 群聊行 | room\_list |
 
@@ -54,7 +53,7 @@
 - 网页 员工对话详情 / 员工能力面板 · useEmployeeCapability · GET /api/employee/status?employeeId=… [ui-feishu/shared/features/employee-capabilities/components/EmployeeCapabilityPanel.tsx#L7](<../../../ui-feishu/shared/features/employee-capabilities/components/EmployeeCapabilityPanel.tsx#L7>)
 - MCP employee · employee\_status · employee [windows/server/external-assistant/workspace-tools.mjs#L21](<../../../windows/server/external-assistant/workspace-tools.mjs#L21>)
 - 业务 getStatus · 员工绑定及执行状态 [windows/server/employees/employee-runtime-service.mjs#L254](<../../../windows/server/employees/employee-runtime-service.mjs#L254>)
-- 相关能力 [CAP-TASK-003](TASK.md#cap-task-003)、[CAP-TASK-023](TASK.md#cap-task-023)
+- 相关能力 [CAP-TASK-003](TASK.md#cap-task-003)
 
 ## CAP-TASK-003
 
@@ -334,22 +333,6 @@ retryDelivery 按 result:任务编号 重投，读取投递状态和次数，不
 - 业务 executeApproved · 批准后复核员工、目标和版本 [windows/server/external-assistant/approval-tools.mjs#L50](<../../../windows/server/external-assistant/approval-tools.mjs#L50>)
 - 业务 changeRule · 规则提案编号、请求编号与目标状态 [windows/server/employee-growth/employee-growth-service.mjs#L142](<../../../windows/server/employee-growth/employee-growth-service.mjs#L142>)
 - 相关能力 [CAP-TASK-019](TASK.md#cap-task-019)、[CAP-TASK-024](TASK.md#cap-task-024)、[CAP-SYS-015](SYS.md#cap-sys-015)、[CAP-SYS-017](SYS.md#cap-sys-017)
-
-## CAP-TASK-023
-
-### 确认员工执行修改
-
-业务操作 · 助手只提交申请，本人决定。
-
-未确认时显示按钮，执行中禁用。助手针对已有员工主线程提出确认申请。
-
-- 需求 [docs/project-management/对外助手接口-功能清单.md#L68](<../../../docs/project-management/%E5%AF%B9%E5%A4%96%E5%8A%A9%E6%89%8B%E6%8E%A5%E5%8F%A3-%E5%8A%9F%E8%83%BD%E6%B8%85%E5%8D%95.md#L68>)、[docs/project-management/items/FEAT-002/item.md](<../../../docs/project-management/items/FEAT-002/item.md>)、[docs/project-management/items/FEAT-025/item.md#ai-parity](<../../../docs/project-management/items/FEAT-025/item.md#ai-parity>)
-- 网页 员工对话详情 / 修改权限 → 确认执行修改 · capability.confirmModification · POST /api/employee/confirm [ui-feishu/shared/features/employee-capabilities/components/EmployeeCapabilityPanel.tsx#L50](<../../../ui-feishu/shared/features/employee-capabilities/components/EmployeeCapabilityPanel.tsx#L50>)
-- MCP approval · employee\_confirm\_request · employee、reason [windows/server/external-assistant/approval-tools.mjs#L123](<../../../windows/server/external-assistant/approval-tools.mjs#L123>)
-- 业务 executeApproved · 批准后复核员工、目标和版本 [windows/server/external-assistant/approval-tools.mjs#L50](<../../../windows/server/external-assistant/approval-tools.mjs#L50>)
-- 业务 confirmModification · 主线程和 modificationConfirmed 标记 [windows/server/employees/employee-runtime-service.mjs#L241](<../../../windows/server/employees/employee-runtime-service.mjs#L241>)
-- 相关能力 [CAP-TASK-002](TASK.md#cap-task-002)、[CAP-SYS-015](SYS.md#cap-sys-015)、[CAP-SYS-017](SYS.md#cap-sys-017)
-- 差异 面板显示“只读／可执行”，运行服务只更新兼容标记，执行策略不随标记切换。
 
 ## CAP-TASK-024
 

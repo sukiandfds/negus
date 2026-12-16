@@ -19,15 +19,21 @@ export async function saveModelDefaults(modelProviders, defaults, body, selectio
   return defaults.save(body, { selectionOnly });
 }
 
+export function channelProtection(entry, modelProviders) {
+  if (entry.owner !== 'shared') return '此配置由 Negus 或原生 Codex 管理';
+  const providerId = 'ccswitch_' + entry.id;
+  if (entry.codexInUse || entry.isCurrent || modelProviders.usesDefaultHome?.(providerId))
+    return 'Codex 正在使用此配置';
+  return modelProviders.isInUse?.(providerId) ? '配置仍有运行环境在使用' : '';
+}
+
 export const createModelChannelRoutes = ({ modelProviders, fushengUsage, projectRoot, fetchImpl = fetch,
   modelDefaults: defaults = createModelDefaultsStore(path.join(projectRoot, "runtime/model-defaults.json")) }) => {
   const probe = modelProviders?.sharedConfig?.resolveDraft
     ? createProviderProbe({ resolveDraft: modelProviders.sharedConfig.resolveDraft, fetchImpl }) : null;
   const emptyTickets = new Map();
   const providerIdOf = entry => entry.owner === "shared" ? "ccswitch_" + entry.id : entry.id;
-  const protection = entry => entry.owner !== "shared" ? "此配置由 Negus 或原生 Codex 管理"
-    : entry.codexInUse || entry.isCurrent ? "Codex 正在使用此配置"
-    : modelProviders.isInUse?.(providerIdOf(entry)) ? "配置仍有运行环境在使用" : "";
+  const protection = entry => channelProtection(entry, modelProviders);
   const listChannels = async (force = false, includePricing = true) => {
     await modelProviders.refreshShared?.({ force });
     const shared = await modelProviders.sharedConfig.list(includePricing ? entries => fushengUsage?.readChannelRatios(entries, { force }) || {} : undefined, { force });
@@ -40,11 +46,7 @@ export const createModelChannelRoutes = ({ modelProviders, fushengUsage, project
         model: provider.defaultModel, owner: "builtin", editable: false,
         configured: Boolean(configured), switchable: Boolean(configured) });
     }));
-    return rows.map(entry => {
-      const health = modelProviders.channelAvailability?.(providerIdOf(entry));
-      return health?.available === false
-        ? { ...entry, switchable: false, availability: health } : entry;
-    });
+    return rows;
   };
   const refreshChannelCatalog = async (providerId) => {
     const entries = await listChannels(true, false);

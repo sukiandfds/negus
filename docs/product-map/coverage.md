@@ -1,5 +1,7 @@
 # MCP 覆盖复核
 
+2026-12-16 更新：员工修改权限确认已按 12 月 15 日有效决定退役，当前入口以生成的 [MCP 对照表](mcp-map.tsv) 为准。下方保留历史快照统计，已移除失效链接。
+
 ## 2026-12-15 代码分组结果
 
 按[分组定义](../../windows/server/external-assistant/mcp-groups/)统计，162 个旧工具转为 25 个分组工具下的 162 个动作。另有 25 个工具保持独立，包括 19 个 Dot/群聊工具、4 个项目入口（`project_list`、`project_draft_create`、`project_pin`、`public_source_read`）、`request_secret_input` 和 `image_border`。代码中的工具总数为 50 个，排除 Dot、群聊和插件后，核心活跃工具数从 167 个降至 30 个。
@@ -193,6 +195,5 @@
 | [CAP-TASK-019](pages/TASK.md#cap-task-019) | `employee_growth_get` |
 | [CAP-TASK-020](pages/TASK.md#cap-task-020) | `employee_rule_propose` |
 | [CAP-TASK-022](pages/TASK.md#cap-task-022) | `disable_rule_request` |
-| [CAP-TASK-023](pages/TASK.md#cap-task-023) | `employee_confirm_request` |
 | [CAP-TASK-024](pages/TASK.md#cap-task-024) | `employee_rule_remove_request` |
 | [CAP-TASK-027](pages/TASK.md#cap-task-027) | `room_list` |

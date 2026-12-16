@@ -115,8 +115,15 @@ const cleanText = (value) => {
 export const blocksFromContent = (value, registerMedia, depth = 0) => {
   if (depth > 6 || value === null || value === undefined) return [];
   if (typeof value === "string") {
-    const text = registerMarkdownMedia(cleanText(value), registerMedia);
-    const blocks = text ? [{ id: blockId("markdown", text), type: "markdown", text }] : [];
+    // Keep only files resolved by the same local registration that produced the rendered URL.
+    const inlineFiles = new Map();
+    const text = registerMarkdownMedia(cleanText(value), source => {
+      const file = registerMedia(source);
+      if (file?.id) inlineFiles.set(file.id, file);
+      return file;
+    });
+    const blocks = text ? [{ id: blockId("markdown", text), type: "markdown", text,
+      ...(inlineFiles.size && {inlineFiles:[...inlineFiles.values()]}) }] : [];
     return [...blocks, ...optionBlocksFrom(value)];
   }
   if (Array.isArray(value)) return value.flatMap((item) => blocksFromContent(item, registerMedia, depth + 1));

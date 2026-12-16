@@ -12,9 +12,8 @@ export function registerHandoffTools(register, operations) {
           throw Object.assign(Error('list_tasks 只查询当前来源对话的派工；请用 task_list 加项目编号查项目任务。'), { statusCode: 400, publicWorkError: true });
         throw denied();
       }
-      const result = await run(args);
-      return result;
-    }, true, !annotations?.readOnlyHint, { ownReceipt: true, requestId });
+      return run(args);
+    }, true, !annotations?.readOnlyHint, { ownReceipt: true, requestId, skipDirectory: true });
   };
   define('delegate_task', {
     description: '将用户已授权的工作异步交给现有员工。工具会短暂等待真实启动事件并返回 startup；只有 startup.confirmed=true 才能告诉用户任务已开始。false 时按 startup.state 和 startup.error 报告任务已创建但未启动、启动失败或仍在等待。群内请求意见、验收或等待结果继续处理时保持 notifySource 为 true（默认），纯告知且无需后续处理时可设为 false。重试同一次交接必须沿用 requestId；新的工作使用新的 requestId。普通提到同事名字不会派发任务。',

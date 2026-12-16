@@ -192,6 +192,9 @@ related: [FEAT-001, FEAT-002, PM-004]
 
 ## 2026-12-14 · 已知问题：DeepSeek 余额耗尽后整组配置消失
 
+- 2026-12-16 用户要求“删掉傻逼代码快点！一分钟之内！”。删除 402 导致的持久停用和配置隐藏，失败原因留在原提交。原渠道重试以新请求为准。共用 model-execution-records、model-provider-service、model-channels。网页配置接口与 MCP channel_list、message_list 隔离回归已通过，待在手机原配置弹窗核对 DeepSeek 可见并用原对话实际收发。复盘 MODEL-20261214-03。
+
+
 - **用户原话：** “记录已知问题。刚才 DeepSeek 余额用完，结果 DeepSeek 整个配置都消失了，导致我无法继续，气死我了，这是 sss 级的傻逼问题！！”
 - **原话日期：** 2026-12-14。
 - **现状（用户看到）：** 余额耗尽后 DeepSeek 整个配置从界面消失，用户被卡住，继续不了。
@@ -199,3 +202,8 @@ related: [FEAT-001, FEAT-002, PM-004]
 - **待确认预期：** 余额耗尽时保留 DeepSeek 配置并标明停用原因，让用户能继续使用其他配置；余额恢复后原配置恢复可用。具体交互待用户确认。
 - **助手检查代码评价：** 2026-12-14，按用户要求先登记，未查代码。
 - **用户体验评价：** 2026-12-14，用户反馈为 sss 级阻断问题。
+
+
+## 2026-12-16 OpenKodo DeepSeek V4.1 Flash 1214
+新对话选该模型发 hi，原生目录缺项时回退到 258400。仅补该模型元数据，按供应商 /v1/models 设置 1000000 上下文、工具调用和 none/low/high/max。用 conversation_model_get、message_submit、message_list 和 context_get 对照回复与窗口。渠道表仅有一个已配置项。
+校正后实测 hi 收到回复耗时 57.959 秒，context_get 返回有效窗口 950000。

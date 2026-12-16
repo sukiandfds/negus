@@ -138,6 +138,8 @@ test('ordinary explicit queue checks the configured route at enqueue and before 
   const queuedWeb = (await web(A,'queued-web')).body.item;
   const queuedMcp = await mcp(A,'queued-mcp');
   assert.ok(queuedMcp.itemId,JSON.stringify(queuedMcp));
+  const listed = await f.call('queue_list',{project,thread:threadId});
+  assert.deepEqual(listed.items.map(item=>item.id),[queuedWeb.id,queuedMcp.itemId]);
   const switched = await f.api('/api/session/message',{threadId,text:'switch in original',submissionId:'confirmed',
     modelSettings:{...B,continueCurrent:true}});
   assert.equal(switched.status,202,JSON.stringify(switched.body));

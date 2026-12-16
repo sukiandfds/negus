@@ -4,7 +4,7 @@ import { modelWorkflow, migrationTargets, vip } from './model-workflow.fixture.m
 import { selectTaskRoute } from '../server/tasks/model-policy.mjs';
 import { createNativeTaskRuntime } from '../server/tasks/native-task-runtime.mjs';
 
-test('A–D: live submission 402 without turn, durable read, alias rejection at submission and task fallback', async t => {
+test('A–D: live submission 402 without turn, durable read, same-channel retry after restart', async t => {
   const f=await modelWorkflow(t), id=f.ids['fixture-1'], project='worker-1', other=f.ids['fixture-0'];
   const identity=f.registry.require('fixture-1').conversationId;
   const args={project,thread:id}, pick={...args,model:'fixture-b',modelProviderId:'ccswitch_b'};
@@ -27,7 +27,7 @@ test('A–D: live submission 402 without turn, durable read, alias rejection at 
   const first=(await getMessages()).find(m=>m.submissionId==='first-402');
   assert.equal(first.state,'failed');
   assert.equal(first.failure.turnId,'');
-  assert.equal(first.failure.billingChannelId,'ccswitch_a');
+  assert.equal(first.failure.billingChannelId,f.providers.channelContext(first.failure.modelProviderId).billingChannelId);
   assert.equal(first.systemNotice,'计费渠道余额不足（402）');
   assert.match(first.text,/分配轮次前失败/);
   const body=await f.api('/api/session?threadId='+id+'&conversationId='+identity);
@@ -38,28 +38,21 @@ test('A–D: live submission 402 without turn, durable read, alias rejection at 
   await f.restart();
   assert.deepEqual((await getMessages()).find(m=>m.submissionId==='first-402'),first);
   const channels=(await f.call('channel_list',{project})).channels;
-  for(const alias of ['current','ccswitch_a','ccswitch_alias'])
-    assert.equal(channels.find(c=>c.modelProviderId===alias).available,false);
-  assert.equal((await f.api('/api/model-channels')).body.some?.(c=>c.id==='alias'&&c.switchable===false) ??
-    (await f.api('/api/model-channels')).body.channels.some(c=>c.id==='alias'&&c.switchable===false),true);
-  assert.equal((await ordinary('second-reject','同配置请拒绝')).status,409);
-  const muse=await f.call('message_submit',{...args,submissionId:'muse-reject',text:'不要入队'});
-  assert.equal(muse.isError,true);
-  assert.match(muse.error,/余额不足/);
-  assert.equal((await f.api('/api/session/queue',{threadId:id,submissionId:'queue-reject',text:'不要入队'})).status,409);
-  assert.deepEqual(f.queue.list(id),[]);
-  assert.equal(f.controls.starts.length,1);
-  const route=await selectTaskRoute(f.providers,{model:'fixture-a',modelProviderId:'ccswitch_a'},{policy});
-  assert.equal(route.modelProviderId,'ccswitch_b');
-  assert.equal(route.model,'fixture-a');
-  const stale=createNativeTaskRuntime({modelProviders:f.providers,resolve:async()=>({
-    client:{subscribe:()=>()=>{},request:async()=>assert.fail('stale route must never call generation')},
-    threadId:'queued-task-thread',input:[],modelExecution:{modelProviderId:'ccswitch_alias',model:'fixture-a'},
-  })});
-  const stopped=await stale.execute({id:'old-task',modelProviderId:'ccswitch_alias',runtime:{}},
-    {signal:new AbortController().signal,checkpoint:async()=>{}});
-  assert.equal(stopped.status,'failed');
-  assert.equal(f.providers.executionRecords.task('old-task').code,'channel_unavailable');
+  for(const alias of ['ccswitch_a','ccswitch_alias'])
+    assert.equal(channels.find(c=>c.modelProviderId===alias).available,true);
+  const catalog=(await f.api('/api/model-channels')).body;
+  assert.ok((catalog.channels ?? catalog).some(c=>c.id==='alias' && c.switchable));
+  f.controls.failStart=Object.assign(Error('insufficient balance'),{httpStatus:402,statusCode:502});
+  const retry=await ordinary('retry-402','同配置再次发送');
+  assert.equal(retry.status,502);
+  assert.match(retry.body.error,/402/);
+  f.controls.failStart=null;
+  const recovered=await ordinary('recovered-402','原配置恢复后重试');
+  assert.equal(recovered.status,202);
+  const last=f.controls.starts.at(-1);
+  assert.equal(last.provider,f.controls.starts[0].provider);
+  await f.clients.get(last.provider).finish(last.threadId,null,'原渠道已回复');
+  assert.equal((await getMessages()).find(m=>m.submissionId==='first-402').state,'failed');
   assert.equal((await f.call('conversation_model_set',pick)).state,'pending_application');
   f.controls.failStart=null;
   const sent=await ordinary('later-send','切换后继续处理原文');
@@ -81,7 +74,7 @@ test('A–D: live submission 402 without turn, durable read, alias rejection at 
   assert.deepEqual((await f.call('model_defaults_get',{project})).configured,defaults.configured);
   await f.replaceChannelList('ccswitch_a','ccswitch_second_alias');
   await f.restart();
-  for(const id of ['current','ccswitch_alias','ccswitch_second_alias']) assert.equal(f.providers.channelAvailability(id).available,false);
+  for(const id of ['current','ccswitch_alias','ccswitch_second_alias']) assert.equal(f.providers.channelAvailability(id).available,true);
   assert.doesNotMatch(JSON.stringify(await f.call('channel_list',{project})),/billingAccountId|fake-a/);
 });
 

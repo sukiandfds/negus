@@ -12,6 +12,7 @@ import { SystemPanel } from '../device/SystemPanel';
 import type { CodexModel } from '../models/model/types';
 import type { DeviceInfo } from '../device/model/types';
 import type { DirectoryProject } from '../project-directory/model/types';
+import type { ComponentProps } from "react";
 import type { GroupRoom } from '../group-chat/model/types';
 import { recordUse } from '../../shared/api/recordUse';
 import styles from './SettingsPage.module.css';
@@ -24,11 +25,12 @@ interface SettingsProps {
   projectRoot: string;
   projects: DirectoryProject[];
   rooms: GroupRoom[];
+  workspace: Omit<ComponentProps<typeof WorkspacePanel>, "onClose">;
   models: CodexModel[];
   currentModel: string;
 }
 
-export function SettingsPage({ models, currentModel, projects, rooms, ...system }: SettingsProps) {
+export function SettingsPage({ models, currentModel, projects, rooms, workspace, ...system }: SettingsProps) {
   const { onClose } = system;
   const [category, setCategory] = useState(() => new URLSearchParams(location.search).get('settings'));
   const [selection, setSelection] = useState(() => new URLSearchParams(location.search).get('settingsProject'));
@@ -41,7 +43,7 @@ export function SettingsPage({ models, currentModel, projects, rooms, ...system 
     { id: 'connections', label: '账号连接', icon: Link, panel: <ConnectionsSettings /> },
     { id: 'image', label: '图片生成', icon: Image, panel: <ImageSettings onDirty={setDirty} /> },
     { id: 'model', label: '模型设置', icon: Settings2, panel: <ChannelManager models={models} currentModel={currentModel} onClose={onClose} /> },
-    { id: 'workspace', label: '工作台', icon: LayoutDashboard, panel: <WorkspacePanel onClose={onClose} rooms={rooms} /> },
+    { id: 'workspace', label: '工作台', icon: LayoutDashboard, panel: <WorkspacePanel onClose={onClose} {...workspace} /> },
     { id: 'progress', label: '项目进度', feature: 'project_progress', icon: BarChart3, panel: <div className={styles.featurePanel}><ProjectProgressApp key={projectId} projectId={projectId} /></div> },
     { id: 'management', label: '项目管理', feature: 'project_entries', icon: ClipboardList, panel: <div className={styles.featurePanel}>
       <ProjectManagementApp key={projectId} projectId={projectId} room={rooms.find(room => room.projectId === projectId && !room.archived)} />

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { useConversationSession } from "./useConversationSession";
+import { mergeListRow } from "../data/conversationSnapshot";
 import { conversationApi } from "../data/conversationApi";
 import type { ProjectInfo, SessionDetail, SessionSummary } from "../model/types";
 import type { InitialConversationState } from "../state/initialConversation";
@@ -21,10 +22,21 @@ const sameSessionList = (left: SessionSummary[], right: SessionSummary[]) =>
   left.length === right.length && left.every((item, i) => item === right[i]
     || summaryFields.every(field => item[field] === right[i][field]));
 
+export type SharedCatalog = {
+  project: ProjectInfo | null;
+  sessions: SessionSummary[];
+  archivedView: boolean;
+  loadingList: boolean;
+  initialSyncReady: boolean;
+  listError: string;
+  refresh: () => Promise<void>;
+};
+
 export function useConversationCatalog(
   initial: InitialConversationState,
   selection: ReturnType<typeof useConversationSession>,
   currentModel: string,
+  shared?: SharedCatalog,
 ) {
   const initialArchivedView = new URLSearchParams(window.location.search).get("archived") === "1";
   const [project, setProject] = useState<ProjectInfo | null>(null);
@@ -58,11 +70,12 @@ export function useConversationCatalog(
     if (initialLoad) setLoadingList(true);
     setListError("");
     try {
+      const previous = new Map(sessionsRef.current.map(row => [row.threadId, row]));
       const serverSessions = (await conversationApi.sessions(requestedArchivedView, controller.signal))
         .filter(item => !archiveBusyIdsRef.current.has(item.threadId))
         .map(item => {
           const edit = listEdits.current.get(item.threadId);
-          return edit && (!edit.updatedAt || edit.updatedAt > item.updatedAt) ? { ...item, ...edit } : item;
+          return mergeListRow(edit && (!edit.updatedAt || edit.updatedAt > item.updatedAt) ? { ...item, ...edit } : item, previous.get(item.threadId));
         });
       if (controller.signal.aborted) return;
 
@@ -105,6 +118,7 @@ export function useConversationCatalog(
   }, [selection.adoptSelection, selection.clearSelection, selection.selectedIdRef]);
 
   const refreshSessions = useCallback((initialLoad = false) => {
+    if (shared) return shared.refresh();
     if (initialLoad) return readSessions(true);
     const archived = archivedViewRef.current;
     const current = backgroundListRead.current;
@@ -124,7 +138,7 @@ export function useConversationCatalog(
     });
     backgroundListRead.current = entry;
     return entry.promise;
-  }, [readSessions]);
+  }, [readSessions, shared?.refresh]);
 
   const updateArchiveQuery = useCallback((archived: boolean) => {
     const params = new URLSearchParams(window.location.search);
@@ -156,6 +170,7 @@ export function useConversationCatalog(
   }, [refreshSessions, selection.clearSelection, updateArchiveQuery]);
 
   useEffect(() => {
+    if (shared) return;
     const controller = new AbortController();
     void Promise.allSettled([
       conversationApi.project(controller.signal).then(setProject),
@@ -171,7 +186,7 @@ export function useConversationCatalog(
       setInitialSyncReady(true);
     });
     return () => controller.abort();
-  }, [initial, refreshSessions]);
+  }, [initial, refreshSessions, Boolean(shared)]);
 
   const createSession = useCallback(async (projectRoot = "", requestedModel = "", pendingId = "", requestedProviderId = "", preserveComposer = false, reasoningEffort?: string, projectId?: string) => {
     const createKey = pendingId || "new";
@@ -342,15 +357,15 @@ export function useConversationCatalog(
 
   return {
     updateSessionSummary,
-    project,
-    sessions,
+    project: shared ? shared.project : project,
+    sessions: shared ? shared.sessions : sessions,
     archivedView,
-    loadingList,
-    initialSyncReady,
+    loadingList: shared ? shared.loadingList : loadingList,
+    initialSyncReady: shared ? shared.initialSyncReady : initialSyncReady,
     creating,
     archiveBusyIds,
     archivedByThread,
-    listError,
+    listError: listError || shared?.listError || "",
     refreshSessions,
     setArchiveViewMode,
     createSession,

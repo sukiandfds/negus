@@ -6,7 +6,7 @@
       "description": "查看系统状态、版本、诊断、事件、外部活动、仓库、计划、分享链接、线程驻留和工作区任务",
       "actions": [
         { "name": "assistant_latency_list", "tool": "assistant_latency_list" },
-        { "name": "feature_use", "tool": "feature_use" },
+        { "name": "feature_use", "tool": "feature_use", "tip": "展开话题使用 topic_get，预览图片使用 image_view，只记录已实际执行的动作。" },
         {
           "name": "diagnostics_list",
           "tool": "diagnostics_list"

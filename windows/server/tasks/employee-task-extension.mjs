@@ -137,6 +137,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     }
     if (!source || terminalStates.has(source.state) || source.cancelRequested) throw Object.assign(Error('来源任务已经结束'), { statusCode: 409 });
     if (input.action === 'list') {
+      if (input.taskIds && !input.delegatesOnly) return { tasks: sourceTaskRows(kernel, input, source) };
       const delegates = !source.background && (source.agentId || source.source?.kind === 'conversation')
         ? registry.list().filter(employee => employee.id !== source.agentId).map(({ id, name, responsibility }) => ({ id, name, responsibility })) : [];
       if (input.delegatesOnly) return { delegates };
@@ -347,6 +348,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     deliver: async ({ id, task, retryRequested, attempts }) => {
       if (task.kind === 'dot') return { internal: true }; // The owning matter verifies and publishes the result.
       if (task.kind === 'external' || (task.kind === 'followup' && !task.assistantFollowup)) return { nativeTurnId: task.runtime.turnId };
+      if (task.kind === 'followup' && task.cancelRequested) return { nativeTurnId: task.runtime.turnId };
       tools.release(task.id);
       if (task.source?.kind === 'assistant') {
         const event = await deliverAssistantResult(modelProviders.modelEvents.events, task, attempts);
@@ -400,32 +402,36 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       const tracked = kernel.tasksForThread(threadId);
       const known = tracked.find(task => task.kind !== 'external');
       if (known?.kind === 'assistant' || !turnId || (binding?.conversationKind !== 'task' && !known) || (original.ownsThread(threadId) && !known)) return;
-      const candidates = tracked.filter(task => task.kind !== 'followup');
+      const existing = tracked.find(task => task.kind === 'followup' && task.runtime.turnId === turnId);
+      if (existing?.assistantFollowup || existing?.cancelRequested) return;
+      const candidates = tracked.filter(task => task.kind !== 'followup').flatMap(task =>
+        (task.inputs || []).filter(input => input.accepted && !input.cancelled && input.sourceTaskId)
+          .map(input => ({ parentTaskId: task.id, submissionId: input.submissionId, sourceTaskId: input.sourceTaskId })));
       const directItems = [...(event.params?.turn?.items || []), event.params?.item].filter(Boolean);
-      let userItems = directItems.filter(item => item.type === 'userMessage');
-      if (!userItems.length && event.method === 'turn/completed') {
+      const match = items => {
+        const messages = items.filter(item => item.type === 'userMessage');
+        return candidates.find(input => containsSubmittedInput(messages, input.submissionId));
+      };
+      let matched = match(directItems);
+      if (!matched && candidates.length && event.method === 'turn/completed') {
         const providerId = await providerForThread(threadId) || known?.runtime.modelProviderId;
         const client = await clientFor({ modelProviderId: providerId });
         const history = await client.request('thread/read', { threadId, includeTurns: true });
-        userItems = history.thread?.turns?.find(turn => turn.id === turnId)?.items?.filter(item => item.type === 'userMessage') || [];
+        matched = match(history.thread?.turns?.find(turn => turn.id === turnId)?.items || []);
       }
-      const matched = candidates.flatMap(task => (task.inputs || []).flatMap(input => containsSubmittedInput(userItems, input.submissionId) ? [{ task, input }] : []))[0];
-      const existing = tracked.find(task => task.kind === 'followup' && task.runtime.turnId === turnId);
       if (existing) {
-        if (matched && !existing.assistantFollowup) {
-          await kernel.attributeFollowup(existing.id, matched.task.id, matched.input.submissionId, matched.input.sourceTaskId);
-        }
+        if (matched) await kernel.attributeFollowup(existing.id, matched);
         return;
       }
       if (tracked.some(task => !terminalStates.has(task.state))) return;
-      if (!userItems.length && !['turn/started', 'turn/completed'].includes(event.method)) return;
+      if (!directItems.some(item => item.type === 'userMessage') && !['turn/started', 'turn/completed'].includes(event.method)) return;
       if (!known) return;
       const routeProviderId = known.modelProviderId || known.runtime.modelProviderId;
       const routeModel = known.model || known.runtime.model;
       const routeEffort = known.reasoningEffort || known.runtime.reasoningEffort;
       await kernel.enqueue({ kind: 'followup', requestKey: `followup:${threadId}:${turnId}`,
         conversationId: binding?.conversationId || known.conversationId, lane: threadId, agentId: binding?.agentId || known.agentId,
-        source: known.source, parentTaskId: known.parentTaskId, ...(matched ? { assistantFollowup: { parentTaskId: matched.task.id, submissionId: matched.input.submissionId, sourceTaskId: matched.input.sourceTaskId } } : {}),
+        source: known.source, parentTaskId: known.parentTaskId, ...(matched && { assistantFollowup: matched }),
         ...(routeProviderId ? { modelProviderId: routeProviderId } : {}), ...(routeModel ? { model: routeModel } : {}),
         ...(routeEffort ? { reasoningEffort: routeEffort } : {}), ...(known.taskRouting ? { taskRouting: known.taskRouting } : {}),
         title: binding?.title || known.title || '任务对话', instructions: '', runtime: { threadId, turnId,

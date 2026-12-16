@@ -157,12 +157,29 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
     emit({ event: 'task_progress', taskId: id });
     return progress;
   });
-  const attributeFollowup = (id, parentTaskId, submissionId, sourceTaskId) => mutate(data => {
-    const task = requireTask(data, id);
+  // The source can be identified before or after the native receipt commits.
+  const resumeFollowup = (task, delivery) => {
+    if (!task.assistantFollowup || task.cancelRequested || !delivery?.nativeOnlyFollowup) return false;
+    delivery.state = 'pending';
+    delete delivery.receipt;
+    delete delivery.nativeOnlyFollowup;
+    return true;
+  };
+  const attribute = (data, task, association) => {
     if (task.kind !== 'followup') throw fail('不是续派任务');
-    task.assistantFollowup = { parentTaskId, submissionId, sourceTaskId };
-    return task;
-  });
+    if (task.assistantFollowup || task.cancelRequested) return;
+    const parent = requireTask(data, association.parentTaskId);
+    const input = parent.inputs?.find(item => item.submissionId === association.submissionId);
+    if (!input?.accepted || input.cancelled || input.sourceTaskId !== association.sourceTaskId) return;
+    task.assistantFollowup = association;
+    const delivery = data.deliveries.find(item => item.taskId === task.id);
+    // Only reopen a native receipt written by this path, never backfill legacy deliveries.
+    if (delivery?.state === 'delivered') resumeFollowup(task, delivery);
+  };
+  const attributeFollowup = async (id, association) => {
+    await mutate(data => attribute(data, requireTask(data, id), association));
+    schedule();
+  };
   const execute = async (id, recovering) => {
     const controller = new AbortController();
     const entry = { controller, promise: null };
@@ -230,23 +247,29 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
     delivering.add(deliveryId);
     let task;
     try {
-      const delivery = await mutate(data => {
+      const { delivery, snapshot } = await mutate(data => {
         const item = data.deliveries.find(item => item.id === deliveryId);
         item.state = 'delivering'; item.attempts += 1;
         const attempt = copy(item);
         delete item.retryRequested;
-        return attempt;
+        return { delivery: attempt, snapshot: copy(requireTask(data, item.taskId)) };
       });
-      task = copy(find(delivery.taskId));
+      task = snapshot;
       onDeliveryState(task,'delivery_start');
       const receipt = await deliver({ ...delivery, task });
+      const nativeOnlyFollowup = task.kind === 'followup' && !task.assistantFollowup && task.runtime.turnId
+        && receipt?.nativeTurnId === task.runtime.turnId;
       // close() drains in-flight deliveries. Acknowledge them before detaching.
-      await writer.update(data => {
+      const acknowledged = await writer.update(data => {
         const item = data.deliveries.find(item => item.id === deliveryId);
+        const current = requireTask(data, task.id);
+        if (nativeOnlyFollowup) {
+          item.nativeOnlyFollowup = true;
+          if (resumeFollowup(current, item)) return false;
+        }
         item.state = 'delivered'; item.receipt = receipt ?? null; item.error = '';
         // Result continuation is committed with delivery acknowledgment, with no parent/child lock held.
         const sourceStopped = data.tasks.find(candidate => candidate.id === task.parentTaskId)?.cancelRequested;
-        const current = requireTask(data, task.id);
         if (task.replyTo && !current.cancelRequested && !current.suppressContinuation && !sourceStopped) {
           const key = `continuation:${task.id}`;
           if (!data.tasks.some(candidate => candidate.requestKey === key)) {
@@ -255,7 +278,9 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
               attachments: [], kind: 'continuation' }, key));
           }
         }
+        return true;
       });
+      if (!acknowledged) return;
       onDeliveryState(task,'delivery_complete');
       emit({ event: 'task_result_delivered', taskId: task.id, deliveryId });
     } catch (error) {
@@ -300,6 +325,7 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
         if (input.source?.kind === 'conversation' && (existing.title !== input.title || existing.instructions !== input.instructions
           || existing.modelProviderId !== input.modelProviderId || existing.model !== input.model
           || (existing.reasoningEffort || '') !== (input.reasoningEffort || ''))) throw fail('交接标识已用于其他任务', 409);
+        if (input.kind === 'followup' && input.assistantFollowup) attribute(data, existing, input.assistantFollowup);
         return existing;
       }
       if (input.source?.kind === 'assistant' && input.parentTaskId) {
@@ -321,6 +347,10 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
         }
       }
       const task = newTask(input, input.requestKey);
+      if (task.kind === 'followup' && input.assistantFollowup) {
+        delete task.assistantFollowup;
+        attribute(data, task, input.assistantFollowup);
+      }
       await prepareTask?.(task, task.parentTaskId && requireTask(data, task.parentTaskId));
       data.tasks.push(task);
       return task;

@@ -1,3 +1,4 @@
+import type { ConversationState, DirectoryState } from "../project-directory/model/workspaceTypes";
 import { useEffect, useRef, useState } from "react";
 import { tileLabel, tileMessage } from "../../../../windows/server/desktop/layout.mjs";
 import { MessageInput } from "../conversations/components/MessageInput";
@@ -6,16 +7,17 @@ import { navigateChat } from "../conversations/model/chatRoute";
 import { EditableDesktop } from "../desktop/EditableDesktop";
 import { useDesktopWorkspace } from "../desktop/useDesktopWorkspace";
 import { useProjectConversations } from "../conversations/hooks/useProjectConversations";
-import type { GroupRoom } from "../group-chat/model/types";
-import { usePageSnapshot } from "../project-directory/hooks/usePageSnapshot";
-import { useProjectDirectory } from "../project-directory/hooks/useProjectDirectory";
 import dialogStyles from "../conversations/components/ConversationActions.module.css";
 import styles from "../settings/SettingsPage.module.css";
 
-export function WorkspacePanel({ onClose, rooms }: { onClose: () => void; rooms: GroupRoom[] }) {
-  const source = useProjectConversations();
-  const page = usePageSnapshot(source, useProjectDirectory(source.store), rooms);
-  const conversations = page.conversations, directory = page.directory;
+export function WorkspacePanel({ onClose, source, directory, onThread }: {
+  onClose: () => void; source: ConversationState; directory: DirectoryState; onThread: (id: string) => void;
+}) {
+  const conversations = useProjectConversations(source);
+  useEffect(() => {
+    onThread(conversations.selectedId);
+    return () => onThread('');
+  }, [conversations.selectedId, onThread]);
   const workspace = useDesktopWorkspace(conversations.session, conversations.executionStatus);
   const [editing, setEditing] = useState(false);
   const [ready, setReady] = useState(false);
@@ -91,6 +93,7 @@ export function WorkspacePanel({ onClose, rooms }: { onClose: () => void; rooms:
         active={ready}
         connected={conversations.connected}
         directory={directory}
+        cachedSessions={source.cachedSessions}
         onSelect={open}
         onDiscuss={() => setDiscussing(true)}
       />

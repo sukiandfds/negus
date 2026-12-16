@@ -12,12 +12,14 @@ export const presentConversationError = (reason: unknown) => {
   if (/thread not loaded|no rollout found|session not found|rollout path missing/i.test(detail)) return '会话记录暂时无法读取，请稍后重试';
   return detail.includes('同步超时') ? '同步较慢，正在重试' : detail;
 };
-export function useConversationSession(initial: InitialConversationState) {
-  const [store] = useState(() => new ConversationStore(initial));
-  useSyncExternalStore(store.subscribe, store.getSnapshot);
-  const [selectedId, setSelectedId] = useState(initial.selectedId);
-  const selectedIdRef = useRef(initial.selectedId);
-  const [composerKey, setComposerKey] = useState(initial.selectedId);
+const noopSubscribe = () => () => {};
+
+export function useConversationSession(initial: InitialConversationState, sharedStore?: ConversationStore) {
+  const [store] = useState(() => sharedStore || new ConversationStore(initial));
+  useSyncExternalStore(sharedStore ? noopSubscribe : store.subscribe, store.getSnapshot);
+  const [selectedId, setSelectedId] = useState(sharedStore ? "" : initial.selectedId);
+  const selectedIdRef = useRef(sharedStore ? "" : initial.selectedId);
+  const [composerKey, setComposerKey] = useState(sharedStore ? "" : initial.selectedId);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const olderRequests = useRef(new Map<string, AbortController>());
   const [sessionError, setSessionError] = useState('');

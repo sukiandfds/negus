@@ -137,10 +137,11 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   register('question_answer','回答本助手发起轮次中的业务选项或自填问题',{thread:id,question:z.union([id,z.int()]),choices:z.record(id,z.string().trim().min(1).max(32000))},
     async(a,p,_,ctx)=>{
       const current = await question(p,a.thread);
-      if (!current || current.requestId !== a.question || !museMessages.ownsTurn(a.thread,current.turnId,ctx.actor)) throw denied();
+      if (!current || String(current.requestId) !== String(a.question)) throw workError('该问题已结束或编号不匹配，请重新读取 question_get');
+      if (!museMessages.ownsTurn(a.thread,current.turnId,ctx.actor)) throw workError('请在本助手发起的轮次回答问题');
       const answers = Object.fromEntries(Object.entries(a.choices).map(([id,value]) => [id,{answers:[value]}]));
       return invoke(conversationRoutes,'/api/session/user-input',{body:{...binding(p,thread(p,a.thread)),
-        requestId:a.question,turnId:current.turnId,answers}});
+        requestId:current.requestId,turnId:current.turnId,answers}});
     },false,true);
 
   const status = (p,t) => {
@@ -167,10 +168,10 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   const queueItem = item => ({authorName:'我',...select(item,['id','text','submissionId','state','createdAt','updatedAt',
     'authorName','authorId','held','error','dispatchSubmissionId','modelSettings']),
     attachments:(item.attachments || []).map(file=>select(file,['id','name','mimeType','size']))});
-  const visibleQueue = threadId => followUpQueue.list(threadId).filter(item=>!isInternalTaskResult(item.text));
+  const visibleQueue = items => items.filter(item=>!isInternalTaskResult(item.text));
   register('queue_list','读取等待发送的指令',{thread:id},(a,p)=>{
     thread(p,a.thread);
-    return {items:visibleQueue(a.thread).map(queueItem)};
+    return {items:visibleQueue(followUpQueue.list(a.thread)).map(queueItem)};
   });
   const message = {text:z.string().trim().max(32000).default(''),attachment:attachmentInput.optional(),
     files:z.array(id).max(maxFiles).optional()};
@@ -208,7 +209,7 @@ export function registerConversationTools({ deps, register, thread, select, id, 
       const result = await invoke(deps.queueRoutes,'/api/session/queue',{
         externalActor:ctx.actor,body:{threadId:a.thread,itemId:a.item,action:a.mode==='retry'?'retry':action,text:a.text,direction:a.direction},
       });
-      return {item:queueItem(result.item),order:visibleQueue(a.thread).map(q=>q.id)};
+      return {item:queueItem(result.item),order:visibleQueue(result.items).map(q=>q.id)};
     },false,true);
   }
   queueAction('queue_edit','编辑等待中的指令',{text},'edit');
@@ -225,6 +226,6 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   register('conversation_summarize','生成独立摘要，消耗模型额度',{thread:id},async(a,p)=>{
     thread(p,a.thread);
     const result=await conversationForward.summarize(a.thread);
-    return typeof result==='string'?{summary:result}:select(result,['summary','text','title','createdAt']);
+    return typeof result==='string'?{summary:result}:select(result,['summary','text','title','createdAt','generatedAt','messageCount','firstMessageId','lastMessageId']);
   },false,true);
 }

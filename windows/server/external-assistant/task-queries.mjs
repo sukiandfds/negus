@@ -12,6 +12,7 @@ export function registerTaskQueries({ deps, register, select, id, threadFields, 
     for (const { service, allows, roomId } of services(project, true)) {
       const room = roomId ? deps.roomDirectory.require(roomId) : undefined;
       for (const task of tasksWithDelivery(service, room)) {
+        if (detailId && task.id !== detailId && task.parentTaskId !== detailId) continue;
         if (!allows(task)) continue;
         const row = select(task, taskFields);
         const receipt = task.delivery;
@@ -19,6 +20,7 @@ export function registerTaskQueries({ deps, register, select, id, threadFields, 
         const source = task.source || {};
         row.threadId = task.runtime?.threadId || task.threadId;
         row.turnId = task.runtime?.turnId;
+        if (task.id === detailId) row.providerRef = task.runtime?.modelProviderId;
         if (source.threadId) row.sourceThreadId = source.threadId;
         if (source.actor) row.actor = select(source.actor, ['id','name']);
         if (source.messageId) row.messageId = source.messageId;
@@ -63,6 +65,8 @@ export function registerTaskQueries({ deps, register, select, id, threadFields, 
     const rows = [...taskRows(p, a.task)];
     const task = rows.find(t => t.id === a.task);
     if (!task) throw denied();
+    if (task.threadId && task.providerRef && deps.conversations?.getRecordedProviderForThread)
+      task.expectedProviderId = await deps.conversations.getRecordedProviderForThread(task.threadId);
     const status = task.turnId && task.threadId && deps.execution?.getStatus(task.threadId);
     const children = rows.filter(t => t.parentTaskId === task.id).map(t => select(t, ['id','title','state']));
     const nativeSubagents = task.threadId ? p.conversations

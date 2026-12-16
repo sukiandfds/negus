@@ -78,9 +78,10 @@ export function useChannelCatalog(models: CodexModel[], currentModel: string, mo
     });
     const all = managed ? configured : [...builtInChannels(groups, currentModel, channels), ...configured];
     const archived = new Set(defaults.archivedProviderIds);
-    const managementChannels = all.filter(entry => entry.switchable !== false && !archived.has(channelProviderId(entry))
-      && (entry.availableModel || entry.configured));
-    return { channels, managed, managementChannels, channelOptions: managementChannels.filter(entry => entry.availableModel) };
+    const managementChannels = all.filter(entry => !archived.has(channelProviderId(entry))
+      && (entry.owner === 'shared' || (entry.switchable !== false && (entry.availableModel || entry.configured))));
+    const channelOptions = managementChannels.filter(entry => entry.switchable !== false && entry.availableModel);
+    return { channels, managed, managementChannels, channelOptions };
   }, [models, currentModel, data, defaults.archivedProviderIds]);
   return { ...catalog, defaults, load: readChannels };
 }

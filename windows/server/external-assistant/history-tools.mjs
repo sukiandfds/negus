@@ -1,6 +1,6 @@
 import { invoke } from './invoke.mjs';
 import { transferTarget } from './room-transfer.mjs';
-import { registerMessageExports } from './file-tools.mjs';
+import { messageFiles, registerMessageExports } from './file-tools.mjs';
 import { assistantSource, conversationBinding, projectsFor } from './project-data.mjs';
 import { groupService, postGroupMessage } from '../group-chat/sharing.mjs';
 import { assistantRequestId } from '../tasks/assistant-work.mjs';
@@ -56,7 +56,7 @@ async function forward(deps,a,p,projects,ctx,approvedRevision) {
     const session = await readHistory(deps,p,a.thread);
     const ids = new Set(a.messages);
     const selected = (session?.messages || []).filter(message=>ids.has(message.id));
-    if (selected.length !== ids.size) throw denied();
+    if (selected.length !== ids.size) throw workError('请从来源对话的 message_list 选择原消息编号，副本和原对话的编号不同');
     const title = source.main && p.employeeId ? p.name : source.title || p.name;
     const label = `${p.name || '对话'} / ${title} (${a.thread})`;
     const items = selected.map(message => ({ id:message.id, message }));
@@ -129,7 +129,7 @@ export function registerHistoryTools({ deps, register, select, id, thread, prote
       return media ? [{...select(block,['id','type','alt','title']),file:media}] : [];
     });
     return {...select(m,[...messageFields,'phase','state','submissionId']), blocks,
-      attachments:(m.attachments || []).map(file).filter(Boolean)};
+      attachments:[...messageFiles(m).values()].map(file).filter(Boolean)};
   };
   const getMessage = async (p,a) => {
     let row = (await read(p,a.thread))?.messages?.find(m=>m.id===a.message);

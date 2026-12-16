@@ -10,7 +10,7 @@
 | [CAP-SYS-004](#cap-sys-004) | 刷新会话驻留状态 |  | 消息列表 / 刷新会话 | system\_view · thread\_residency |
 | [CAP-SYS-005](#cap-sys-005) | 按项目续读外部助手活动 |  | 设置 · 外部助手活动 / 查看范围 → 活动时间线 | system\_view · events\_read<br>system\_view · external\_activity\_list |
 | [CAP-SYS-006](#cap-sys-006) | 查看调用异常与拒绝记录 |  | 外部助手活动 / 活动时间线 → 项目或接入与目录查询 | system\_view · diagnostics\_list |
-| [CAP-SYS-007](#cap-sys-007) | 记录功能使用和操作结果 |  | 对话详情 · 活动 / 展开话题 |  |
+| [CAP-SYS-007](#cap-sys-007) | 记录功能使用和操作结果 |  | 对话详情 · 活动 / 展开话题 | system\_view · feature\_use |
 | [CAP-SYS-008](#cap-sys-008) | 查看当前任务与目标进度 |  | 工作台 / 当前任务 → 任务列表／刷新当前任务 | system\_view · workspace\_current\_tasks<br>system\_view · workspace\_get |
 | [CAP-SYS-009](#cap-sys-009) | 查看自动化任务和执行记录 |  | 工作台 / 自动化任务 → 查看全部与执行记录<br>对话详情 / 查看全部日程 | system\_view · schedule\_list |
 | [CAP-SYS-010](#cap-sys-010) | 查看与编辑工作台布局 |  | 工作台 / 编辑布局／完成编辑<br>工作台 · 编辑布局 / 框选、移动、缩放、固定、移除组件 | workspace\_personal · workspace\_layout\_get<br>workspace\_personal · workspace\_tile\_set |
@@ -144,6 +144,7 @@
 
 - 需求 [docs/project-management/items/FEAT-026/item.md](<../../../docs/project-management/items/FEAT-026/item.md>)
 - 网页 对话详情 · 活动 / 展开话题 · recordUse · POST /api/feature-use [ui-feishu/shared/features/status-panel/StatusPanel.tsx](<../../../ui-feishu/shared/features/status-panel/StatusPanel.tsx>)
+- MCP system\_view · feature\_use · project、feature（展开话题用 topic\_get） [windows/server/external-assistant/tools.mjs](<../../../windows/server/external-assistant/tools.mjs>)
 - 业务 featureUsage · 客户端动作、请求及完成状态 [windows/server/http/feature-usage.mjs](<../../../windows/server/http/feature-usage.mjs>)
 - 相关能力 [CAP-SYS-005](SYS.md#cap-sys-005)、[CAP-SYS-006](SYS.md#cap-sys-006)
 - 差异 网页没有全量使用记录浏览控件，注册工具也没有全量查询入口。项目活动只覆盖部分操作。
@@ -244,7 +245,7 @@
 - 业务 registerSystemTools · 本机辅助程序是否存在及 permissions 返回值 [windows/server/external-assistant/system-tools.mjs](<../../../windows/server/external-assistant/system-tools.mjs>)
 - 业务 nativeCommand · macOS 辅助程序权限状态 [windows/server/computer-control/computer-tools.mjs](<../../../windows/server/computer-control/computer-tools.mjs>)
 - 相关能力 [CAP-SYS-014](SYS.md#cap-sys-014)
-- 差异 网页设备连接面板没有电脑权限检查控件。两工具分别直接调用辅助程序和通过 nativeCommand 查询。
+- 差异 网页设备连接面板没有电脑权限检查控件。两入口均通过 nativeCommand 调用同一组件。
 
 ## CAP-SYS-014
 

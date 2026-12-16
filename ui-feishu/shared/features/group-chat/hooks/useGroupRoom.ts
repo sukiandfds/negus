@@ -6,7 +6,7 @@ import type { MediaFile } from "../../../shared/model/media";
 import { getOrCreateMember } from "../data/groupMemberStorage";
 import { mergeGroupPage } from "../data/groupReads";
 import { groupApi } from "../data/groupApi";
-import { restoreGroupHistory, readGroupSnapshot, reconcileGroupSnapshot, writeGroupSnapshot } from "../data/groupSnapshot";
+import { restoreGroupHistory, restoreGroupPreview, readGroupSnapshot, reconcileGroupSnapshot, writeGroupSnapshot } from "../data/groupSnapshot";
 import { mentionedAgentIds } from "../../../../../windows/server/group-chat/mentions.mjs";
 import type { GroupMessage, GroupSnapshot, StoredMember } from "../model/types";
 import { useGroupEvents } from "../realtime/useGroupEvents";
@@ -144,11 +144,17 @@ export function useGroupRoom(initialRoomId = "current-project") {
   useEffect(() => {
     const controller = new AbortController();
     const generation = roomGenerationRef.current;
-    void restoreGroupHistory(roomId).then(saved => {
-      if (!saved || controller.signal.aborted || generation !== roomGenerationRef.current) return;
-      setSnapshot(current => current ? reconcileGroupSnapshot(current, saved) : saved);
+    let restoredHistory = false;
+    const restore = (saved: GroupSnapshot | undefined, full: boolean) => {
+      if (saved?.room.id !== roomId || controller.signal.aborted || generation !== roomGenerationRef.current
+        || (!full && restoredHistory)) return;
+      if (full) restoredHistory = true;
+      setSnapshot(current => current ? reconcileGroupSnapshot(current, saved, [...pendingMessagesRef.current.values()])
+        : reconcileGroupSnapshot(saved, null, [...pendingMessagesRef.current.values()]));
       setLoading(false);
-    });
+    };
+    void restoreGroupPreview(roomId).then(saved => restore(saved, false));
+    void restoreGroupHistory(roomId).then(saved => restore(saved, true));
     void refresh(controller.signal).finally(() => {
       if (!controller.signal.aborted && generation === roomGenerationRef.current) setInitialSyncReady(true);
     });

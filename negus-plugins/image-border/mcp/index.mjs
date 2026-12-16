@@ -15,7 +15,7 @@ export default function registerTools({ register, id, deps, workError }) {
     try { output = await borderOutput(input.bytes, a, input.name); }
     catch (error) { if (error.imageBorderError) throw workError(error.message); throw error; }
     const { bytes, name, mimeType, ...dimensions } = output;
-    await ctx.checkGrant();
+    await ctx.checkIdentity();
     if (chat) chat.checkAttachment(a.file, ctx.pluginActor);
     return {...await (chat || deps).saveFile(p,bytes,name,mimeType),...dimensions};
   },false,true,{nativeAttachment:true});

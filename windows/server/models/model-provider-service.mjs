@@ -100,21 +100,13 @@ export const createModelProviderService = ({
   const channelContext = id => {
     const channel = billingChannelId(id);
     const account = billingAccounts.get(id) || billingAccounts.get(channel);
-    const unavailable = executionRecords.disabled(id, account) || executionRecords.disabled(channel);
-    return { billingChannelId: channel, available: !unavailable,
-      ...(account ? { billingAccountId: account } : {}),
-      ...(unavailable ? { reason: '所选计费渠道因余额不足已停用', since: unavailable.at } : {}) };
+    return { billingChannelId: channel, available: true, ...(account ? { billingAccountId: account } : {}) };
   };
   const channelAvailability = id => {
     const { billingAccountId: _internal, ...status } = channelContext(id);
     return status;
   };
-  const assertChannelAvailable = id => {
-    const status = channelContext(id);
-    if (!status.available) throw Object.assign(statusError(status.reason + '，请选择其他渠道', 409),
-      { code: 'MODEL_CHANNEL_BALANCE', publicWorkError: true });
-    return status;
-  };
+  const assertChannelAvailable = channelContext;
   const applyCatalog = (provider) => {
     const cached = catalogs?.[provider.id];
     if (cached?.baseUrl !== provider.baseUrl || !Array.isArray(cached.models)) return;
@@ -355,9 +347,6 @@ export const createModelProviderService = ({
       if (!baseUrl || !credential) throw Object.assign(statusError('选定渠道缺少可用的 Responses API 配置', 503), { safeModelError: true });
       const account = billingAccountId(baseUrl, credential);
       channel = { ...assertChannelAvailable(route.modelProviderId), billingAccountId: account };
-      if (executionRecords.disabled(route.modelProviderId, account)) {
-        throw Object.assign(statusError('所选计费渠道因余额不足已停用，请选择其他渠道', 409), { code: 'MODEL_CHANNEL_BALANCE' });
-      }
       const response = await fetchResponse(`${baseUrl}/responses`, {
         method: 'POST',
         redirect: 'error',

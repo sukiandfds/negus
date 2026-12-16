@@ -7,7 +7,7 @@ import { checkDispatchSource } from '../tasks/assistant-work.mjs';
 import { taskChatUrl } from '../conversations/links.mjs';
 
 export function registerTaskCommands({
-  deps, register, records, select, id, employees, write, request, resolveTask, ownedTasks,
+  deps, register, records, select, id, employees, write, request, resolveTask, services, workError,
 }) {
   const { tasks } = deps;
   const settings = {
@@ -19,7 +19,7 @@ export function registerTaskCommands({
     acceptance: z.string().trim().min(1).max(4000).optional() };
   function mine(p, taskId, ctx) {
     const { task, service } = resolveTask(p, taskId);
-    if (service !== tasks || !startedBy(task, ctx)) throw denied();
+    if (service !== tasks || !startedBy(task, ctx)) throw workError('请选择由本接入委托的任务，请先用 task_get 核对来源和署名');
     return task;
   }
   const assign = action => async (a, p, projects, ctx) => {
@@ -87,7 +87,7 @@ export function registerTaskCommands({
       const task = mine(p, a.task, ctx);
       if (a.artifacts?.length) {
         const available = new Set(records(p).map(record => record.id));
-        if (a.artifacts.some(id => !available.has(id))) throw denied();
+        if (a.artifacts.some(id => !available.has(id))) throw workError('请传 artifact_list 中的成果编号，文件编号请先通过 artifact_record 登记');
       }
       const report = await tasks.recordAssistantProgress(task.id, {
         id: request(p, ctx, 'task_report'), text: a.text, phase: 'external', actor: assistantSource(p, ctx).actor,
@@ -105,8 +105,12 @@ export function registerTaskCommands({
   });
   write('task_register', '按任务账本核对并补登记已有的助手后台线程。',
     { thread: id, providerRef: id, expectedProviderId: id.nullable().default(null) }, async (a, p, _, ctx) => {
-      if (!ownedTasks(p).some(t => t.kind === 'delegation' && t.background && t.runtime?.threadId === a.thread
-        && t.runtime.modelProviderId === a.providerRef)) throw denied();
+      const ledger = services(p).find(row => row.service === tasks);
+      const matching = ledger ? tasks.tasks().filter(t => t.background && t.runtime?.threadId === a.thread
+        && (t.kind === 'delegation' || (t.kind === 'assistant' && startedBy(t,ctx))) && ledger.allows(t)) : [];
+      if (!matching.length) throw workError('请用 task_get 读取本项目后台委派任务的执行线程编号');
+      if (!matching.some(t => t.runtime.modelProviderId && t.runtime.modelProviderId === a.providerRef))
+        throw workError('providerRef 须与 task_get 返回的执行渠道 providerRef 一致');
       const result = await tasks.registerExistingBackground({
         threadId: a.thread, providerId: a.providerRef, expectedProviderId: a.expectedProviderId,
       });

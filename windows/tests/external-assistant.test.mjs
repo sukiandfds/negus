@@ -54,7 +54,7 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  });
  const deps={projectRoot:root,directory,museMessages,followUpQueue, tasks:{cancelTask:id=>({id,state:'interrupted'}),tasks:()=>[{id:'task',source:{kind:'conversation',threadId:'threadA'}},{id:'child',parentTaskId:'task',agentId:'worker',workProjectId:'A',progress:[{text:'核查完成'}]},{id:'private',workProjectId:'B'}],deliveries:()=>[{taskId:'child',state:'failed',error:'来源对话已停止'}]},
   artifacts:{list:()=>docs,review:async(id,decision)=>{docs[0].versions[0].reviewDecision=decision;}},
-  conversations:{listModels:async()=>[{model:'channel::m',modelProviderId:'channel',available:true}],
+  conversations:{listSessions:async()=>[],listModels:async()=>[{model:'channel::m',modelProviderId:'channel',available:true}],
     createSession:async(model,cwd,provider,options)=>{assert.equal(model,'channel::m');assert.equal(provider,'channel');assert.equal(cwd,fileURLToPath(new URL('../../',import.meta.url)));assert.equal(options.createdBy,'assistant');return {threadId:'created'};},
     findSession:async threadId=>emptyHistory?null:({threadId,messages:[{id:'m1',role:'assistant',text:'project message'},...(delivered?sent:[]).filter(i=>i.threadId===threadId).flatMap(i=>[{role:'user',turnId:'turn',text:i.text,submissionId:i.submissionId},{role:'assistant',turnId:'turn',id:'answer',text:'ok',phase:'final_answer'}])],hasMore:false})},
  schedules:async()=>({items:[{id:'s1',name:'schedule',threadId:'threadA',runs:[]},{id:'s2',threadId:'threadB',runs:[]}]}),
@@ -98,8 +98,8 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  assert.ok(actionSchema(tools, 'approval_list'));assert.ok(!names.some(n=>/approve|issue|revoke|credential/.test(n)));
  const call=(name,args)=>rpc('tools/call',toolCall(name, args));
  const data=r=>JSON.parse(r.body.result.content[0].text);
- assert.deepEqual(data(await call('project_list',{})).projects.map(p=>p.name),['A']);
- assert.ok((await call('conversation_list',{project:'B'})).body.result.isError);
+ assert.deepEqual(data(await call('project_list',{})).projects.map(p=>p.name),['A','B']);
+ assert.deepEqual(data(await call('conversation_list',{project:'B'})).threads.map(t=>t.threadId),['threadB']);
  assert.ok((await call('topic_list',{project:'A',thread:'threadB'})).body.result.isError);
  assert.equal(data(await call('approval_list',{project:'A'})).items[0].id,'art');
  assert.equal((await admin({action:'review',project:'A',id:'art',version:2,decision:'approve'},cookie)).status,403);
@@ -110,7 +110,7 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  assert.ok(!(await readFile(path.join(root,'runtime/external-assistant-access.json'),'utf8')).includes(new URL(issued.link).searchParams.get('access')));
  // Exercise each advertised read tool. The requirements reader uses the current
  // repository's actual, read-only FEAT-017 record; nothing is filed as Muse work.
- assert.ok((await call('conversation_create',{project:'B',model:'channel::m',modelProviderId:'channel'})).body.result.isError);
+ assert.equal(data(await call('conversation_create',{project:'B',model:'channel::m',modelProviderId:'channel'})).threadId,'created');
  assert.ok((await call('conversation_create',{project:'A',model:'other',modelProviderId:'channel'})).body.result.isError);
  const settings = { room: 'roomA', employee: 'worker', model: 'after', modelProviderId: 'current', effort: 'high', requestId: 'room-model-1' };
  assert.ok((await call('room_model_set', { ...settings, project: 'B' })).body.result.isError);
@@ -161,12 +161,12 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
   version_get:[{},v=>v.buildId==='build']};
  for (const name of [...Object.keys(cases), 'project_list', 'message_submit', 'task_stop']) assert.ok(actionSchema(tools, name), name);
  for (const [name,[args,check]] of Object.entries(cases)){const r=await call(name,{project:'A',...args});assert.ok(!r.body.result.isError && check(data(r)),name);}
- assert.ok((await call('usage_get',{project:'A'})).body.result.isError);
+ assert.equal(data(await call('usage_get',{project:'A'})).usage.requests,12);
  await writeFile(localFile,Buffer.alloc(payload.length));assert.ok((await call('file_read',{project:'A',file:'f1'})).body.result.isError);
  // Attachment-only submission through the real HTTP transport and media store.
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
  const upload={project:'A',thread:'threadA',submissionId:'ref-1',attachment:{name:'参考.png',mimeType:'image/png',base64:png.toString('base64')}};
- for(const wrong of [{project:'B',thread:'threadB'},{thread:'threadB'}]){
+ for(const wrong of [{project:'B',thread:'threadA'},{thread:'threadB'}]){
    assert.match(data(await call('message_submit',{...upload,...wrong})).error,/未授权|另一个项目|不匹配|不存在/);
  }
  await assert.rejects(readdir(uploadRoot),{code:'ENOENT'});

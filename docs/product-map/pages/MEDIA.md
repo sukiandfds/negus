@@ -11,8 +11,8 @@
 | [CAP-MEDIA-005](#cap-media-005) | 查看附件读取状态和下载文件 |  | 消息正文 / 附件卡 → 悬停状态或点击下载<br>群聊消息 / 已发送附件卡 | conv\_delivery · message\_get<br>media\_file · message\_file\_get<br>media\_file · file\_read |
 | [CAP-MEDIA-006](#cap-media-006) | 查看大图、保存 WebP 和下载原图 |  | 对话正文 / 图片缩略图<br>大图查看器 / 保存图片、下载原图 | media\_file · message\_file\_get<br>media\_file · file\_read |
 | [CAP-MEDIA-007](#cap-media-007) | 阅读 Markdown、表格和折叠代码块 |  | 对话正文 / 富文本、表格、代码块 |  |
-| [CAP-MEDIA-008](#cap-media-008) | 播放消息中的音频和视频 |  | 消息正文 / 音频或视频播放器 |  |
-| [CAP-MEDIA-009](#cap-media-009) | 打开消息正文引用的项目文件 |  | 对话正文 / 点击 Markdown 本地文件链接 |  |
+| [CAP-MEDIA-008](#cap-media-008) | 播放消息中的音频和视频 |  | 消息正文 / 音频或视频播放器 | media\_file · message\_playback\_get |
+| [CAP-MEDIA-009](#cap-media-009) | 打开消息正文引用的项目文件 |  | 对话正文 / 点击 Markdown 本地文件链接 | media\_file · message\_link\_file\_read |
 | [CAP-MEDIA-010](#cap-media-010) | 查看指定轮次的回复、图片与文件 |  | 对话历史 / 滚动至该轮助手回复 | conv\_delivery · turn\_outputs |
 | [CAP-MEDIA-011](#cap-media-011) | 登记项目文件为成果 |  |  | media\_artifact · artifact\_record |
 | [CAP-MEDIA-012](#cap-media-012) | 提交成果新版本 |  |  | media\_artifact · artifact\_record |
@@ -159,6 +159,7 @@
 
 - 需求 [docs/project-management/items/FEAT-003/item.md](<../../../docs/project-management/items/FEAT-003/item.md>)
 - 网页 消息正文 / 音频或视频播放器 · controls · 本地媒体 GET /api/media/:id [ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L122-L123](<../../../ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L122-L123>)
+- MCP media\_file · message\_playback\_get · project、thread、message [windows/server/external-assistant/history-tools.mjs](<../../../windows/server/external-assistant/history-tools.mjs>)
 - 业务 Block · audio 或 video 内容块的 source [ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L115](<../../../ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L115>)
 - 业务 serve · 媒体编号、预览规格与下载标记 [windows/server/media/media-service.mjs#L235](<../../../windows/server/media/media-service.mjs#L235>)
 - 相关能力 [CAP-MEDIA-005](MEDIA.md#cap-media-005)、[CAP-MEDIA-007](MEDIA.md#cap-media-007)、[CAP-MEDIA-010](MEDIA.md#cap-media-010)
@@ -173,10 +174,10 @@
 
 - 需求 [docs/project-management/items/FEAT-003/item.md#content-preview](<../../../docs/project-management/items/FEAT-003/item.md#content-preview>)
 - 网页 对话正文 / 点击 Markdown 本地文件链接 · urlTransform、href · GET /api/session/file?threadId=…&messageId=…&href=… [ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L39-L46](<../../../ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L39-L46>)
+- MCP media\_file · message\_link\_file\_read · project、thread、message、href、offset、size [windows/server/external-assistant/history-tools.mjs](<../../../windows/server/external-assistant/history-tools.mjs>)
 - 业务 resolveConversationFile · 原消息链接、项目根目录与实际文件路径 [windows/server/conversations/conversation-file.mjs#L9](<../../../windows/server/conversations/conversation-file.mjs#L9>)
 - 业务 serve · 媒体编号、预览规格与下载标记 [windows/server/media/media-service.mjs#L235](<../../../windows/server/media/media-service.mjs#L235>)
 - 相关能力 [CAP-MEDIA-005](MEDIA.md#cap-media-005)、[CAP-MEDIA-007](MEDIA.md#cap-media-007)、[CAP-MEDIA-015](MEDIA.md#cap-media-015)
-- 差异 message\_file\_get 只选取附件和带 file 的内容块，未提供按正文 href 打开项目文件的工具。
 
 ## CAP-MEDIA-010
 

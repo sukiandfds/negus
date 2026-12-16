@@ -5,11 +5,12 @@ import { Archive, CheckSquare, Square, ListFilter, Menu, Plus, RefreshCw, Search
 import syncStyles from '../../conversations/components/MessageActions.module.css';
 import { ConversationRows } from './ConversationRows';
 import { DropdownMenu } from '../../../components/DropdownMenu';
-import { useThreadResidency } from '../../conversations/hooks/useThreadResidency';
+import type { useThreadResidency } from '../../conversations/hooks/useThreadResidency';
 import type { Conversation, ConversationFilter, ConversationState, Section } from '../model/workspaceTypes';
 
 type Props = {
   c: ConversationState;
+  residency: ReturnType<typeof useThreadResidency>;
   section: Section;
   query: string;
   filter: ConversationFilter;
@@ -34,10 +35,9 @@ type Props = {
   onOpenNavigation: () => void;
 };
 
-export function ConversationList({ c, section, query, filter, origins, onOriginsChange, opening, openError, hasRoster, initialReady, visibleRoster, onQueryChange, onFilterChange, onRefresh, onCreate, onCreateGroup, pinned, onTogglePin, onRenameRoom, onArchiveRoom, selectedRoomId, onOpen, onOpenNavigation }: Props) {
+export function ConversationList({ c, residency, section, query, filter, origins, onOriginsChange, opening, openError, hasRoster, initialReady, visibleRoster, onQueryChange, onFilterChange, onRefresh, onCreate, onCreateGroup, pinned, onTogglePin, onRenameRoom, onArchiveRoom, selectedRoomId, onOpen, onOpenNavigation }: Props) {
   const [refreshing, setRefreshing] = useState(false);
   const [archiveRange, setArchiveRange] = useState(false);
-  const residency = useThreadResidency();
   const edgeBounce = useEdgeBounce();
   return <aside className="message-list" aria-label="员工、项目和任务对话列表">
       <header className="list-heading"><button className="icon-button mobile-navigation" aria-label="打开功能菜单" onClick={onOpenNavigation}><Menu size={21} /></button><h2>{section === 'employees' ? '工作伙伴' : section === 'tasks' ? '任务' : '消息'}</h2><div>

@@ -37,7 +37,7 @@ export const nativeCommand = async args => {
   return action;
 };
 export function registerComputerTools(registerCommon, run = nativeCommand) {
- const options = { ownReceipt: true, rawMcpResult: true, requestRequired: false };
+ const options = { skipDirectory: true, ownReceipt: true, rawMcpResult: true, requestRequired: false };
  const register = (name, description, fields, fn, readOnly = false) =>
    registerCommon('computer_' + name, description, fields, async (args, _, __, ctx) => {
      if (!ctx.nativeTools) throw Object.assign(Error('此操作仅限 Negus 会话运行身份。'), {

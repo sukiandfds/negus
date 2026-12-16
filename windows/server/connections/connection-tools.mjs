@@ -4,7 +4,7 @@ import { denied } from '../external-assistant/access.mjs';
 import { requestSecret } from './secret-requests.mjs';
 
 export function registerConnectionTools(register, connection, openSecret = requestSecret) {
-  const options = { ownReceipt: true, requestRequired: false };
+  const options = { skipDirectory: true, ownReceipt: true, requestRequired: false };
   const native = (name, description, fields, op, write = false) =>
     register(name, description, fields, async (args, _, __, ctx) => {
       if (!ctx.nativeTools) {
@@ -15,9 +15,7 @@ export function registerConnectionTools(register, connection, openSecret = reque
       }
       return op(args, ctx);
     }, true, write, options);
-  const read = (name,description,run) => register(name,description,{},async(_,p,projects,ctx)=>{
-    return run();
-  },true);
+  const read = (name,description,run) => register(name,description,{},run,true,false,{skipDirectory:true});
   read('cloudflare_status', '查看实例共享 Cloudflare 账号状态。', () => connection.status());
   read('cloudflare_discover', '读取已连接的 Cloudflare 工具及输入格式。', async () => {
     const status = await connection.status();

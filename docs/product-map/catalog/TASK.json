@@ -76,8 +76,7 @@
         }
       ],
       "related": [
-        "CAP-TASK-003",
-        "CAP-TASK-023"
+        "CAP-TASK-003"
       ],
       "gaps": []
     },
@@ -883,54 +882,6 @@
         "CAP-SYS-017"
       ],
       "gaps": [],
-      "authority": "助手只提交申请，本人决定。"
-    },
-    {
-      "id": "CAP-TASK-023",
-      "title": "确认员工执行修改",
-      "requirements": [
-        "docs/project-management/对外助手接口-功能清单.md#L68",
-        "docs/project-management/items/FEAT-002/item.md",
-        "docs/project-management/items/FEAT-025/item.md#ai-parity"
-      ],
-      "entries": [
-        {
-          "page": "员工对话详情",
-          "control": "修改权限 → 确认执行修改",
-          "event": "capability.confirmModification",
-          "file": "ui-feishu/shared/features/employee-capabilities/components/EmployeeCapabilityPanel.tsx#L50",
-          "api": "POST /api/employee/confirm"
-        }
-      ],
-      "interaction": "未确认时显示按钮，执行中禁用。助手针对已有员工主线程提出确认申请。",
-      "mcp": [
-        {
-          "tool": "approval",
-          "action": "employee_confirm_request",
-          "file": "windows/server/external-assistant/approval-tools.mjs#L123",
-          "params": "employee、reason"
-        }
-      ],
-      "business": [
-        {
-          "function": "executeApproved",
-          "file": "windows/server/external-assistant/approval-tools.mjs#L50",
-          "data": "批准后复核员工、目标和版本"
-        },
-        {
-          "function": "confirmModification",
-          "file": "windows/server/employees/employee-runtime-service.mjs#L241",
-          "data": "主线程和 modificationConfirmed 标记"
-        }
-      ],
-      "related": [
-        "CAP-TASK-002",
-        "CAP-SYS-015",
-        "CAP-SYS-017"
-      ],
-      "gaps": [
-        "面板显示“只读／可执行”，运行服务只更新兼容标记，执行策略不随标记切换。"
-      ],
       "authority": "助手只提交申请，本人决定。"
     },
     {

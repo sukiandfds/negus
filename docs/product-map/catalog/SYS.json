@@ -275,7 +275,14 @@
         }
       ],
       "interaction": "展开话题等客户端操作按功能名上报，服务端同时记录请求和执行结果。",
-      "mcp": [],
+      "mcp": [
+        {
+          "tool": "system_view",
+          "action": "feature_use",
+          "file": "windows/server/external-assistant/tools.mjs",
+          "params": "project、feature（展开话题用 topic_get）"
+        }
+      ],
       "business": [
         {
           "function": "featureUsage",
@@ -580,7 +587,7 @@
         "CAP-SYS-014"
       ],
       "gaps": [
-        "网页设备连接面板没有电脑权限检查控件。两工具分别直接调用辅助程序和通过 nativeCommand 查询。"
+        "网页设备连接面板没有电脑权限检查控件。两入口均通过 nativeCommand 调用同一组件。"
       ],
       "authority": "computer_capabilities 限个人主项目，computer_permissions 要求 Negus 会话运行身份。"
     },

@@ -1,3 +1,4 @@
+import { channelProtection } from '../models/model-channels.mjs';
 import { conversationBinding, projectsFor } from './project-data.mjs';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
@@ -12,7 +13,14 @@ async function checkRemoval(deps,operation,id,revision) {
   if (operation==='channel_delete') {
     const entries=await deps.modelProviders.sharedConfig.list(undefined,{force:true});
     const row=entries.find(entry=>entry.id===id);
-    if (!row || row.version!==revision || row.hasCredential!==false || row.configured || row.isCurrent) throw denied();
+    const reject = (reason, message) => { throw Object.assign(Error(message), {
+      statusCode: 400, publicWorkError: true, auditReason: reason,
+    }); };
+    if (!row) reject('channel_missing','未找到共享渠道，请从 channel_list 读取共享渠道编号');
+    if (row.version!==revision) reject('channel_version','渠道已变化，请重新读取渠道版本后再申请');
+    const reason = channelProtection({...row,owner:'shared'},deps.modelProviders);
+    if (reason) reject('channel_current',reason);
+    if (row.hasCredential!==false || row.configured) reject('channel_configured','仅可申请删除无凭证且未配置的渠道');
     return row.name;
   }
   const data=await invoke(deps.imageRoutes,'/api/settings/image-generation');

@@ -137,7 +137,7 @@ test("真实原生匹配和已获得的原生客户端受保护，受控关闭�
   assert.equal((await f.remove("native")).status, 409);
 });
 
-test("直连模型的 402 留下原提交与计费配置，下一次调用在请求前拒绝", async t => {
+test("直连模型的 402 留下原提交与计费配置，下一次调用仍请求原渠道", async t => {
   let requests = 0;
   const f = await fixture(t, { providers: { fetchResponse: async () => {
     requests++;
@@ -153,8 +153,8 @@ test("直连模型的 402 留下原提交与计费配置，下一次调用在请
   assert.equal(record.billingChannelId, modelProviderId);
   assert.equal(record.turnId, "");
   assert.doesNotMatch(JSON.stringify(record), /private-upstream-body/);
-  await assert.rejects(f.providers.complete(route), error => error.code === "MODEL_CHANNEL_BALANCE");
-  assert.equal(requests, 1);
+  await assert.rejects(f.providers.complete(route), /余额不足/);
+  assert.equal(requests, 2);
 });
 
 test("删除成功后迟到的共享配置读不能把行复活", async t => {

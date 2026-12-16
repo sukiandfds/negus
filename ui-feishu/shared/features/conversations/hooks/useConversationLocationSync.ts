@@ -15,7 +15,8 @@ const conversationLocationKey = () => {
 
 export function useConversationLocationSync(
   selection: ReturnType<typeof useConversationSession>,
-  catalog: ReturnType<typeof useConversationCatalog>
+  catalog: ReturnType<typeof useConversationCatalog>,
+  enabled: boolean
 ) {
   const syncLocation = useCallback(async () => {
     const params = new URLSearchParams(window.location.search);
@@ -50,6 +51,7 @@ export function useConversationLocationSync(
   locationKeyRef.current = conversationLocationKey();
 
   useEffect(() => {
+    if (!enabled) return;
     const handleNavigation = () => {
       const nextLocationKey = conversationLocationKey();
       if (nextLocationKey === locationKeyRef.current) return;
@@ -62,5 +64,5 @@ export function useConversationLocationSync(
       window.removeEventListener("popstate", handleNavigation);
       window.removeEventListener("negus:navigate", handleNavigation);
     };
-  }, []);
+  }, [enabled]);
 }

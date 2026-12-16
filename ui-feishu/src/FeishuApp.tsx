@@ -3,6 +3,7 @@ import { onFeatureChange } from '../shared/shared/api/projectEvents';
 import { refreshModelDefaults } from '../shared/features/models/model/modelDefaults';
 import { navigateChat, readRoute } from '../shared/features/conversations/model/chatRoute';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useThreadResidency } from '../shared/features/conversations/hooks/useThreadResidency';
 import { useProjectConversations } from '../shared/features/conversations/hooks/useProjectConversations';
 import { useProjectDirectory } from '../shared/features/project-directory/hooks/useProjectDirectory';
 import { SecretInputDialog } from '../shared/features/conversations/components/SecretInputDialog';
@@ -56,9 +57,12 @@ export function FeishuApp() {
   const c = useProjectConversations();
   const directory = useProjectDirectory(c.store);
   const groups = useGroupChats();
-  const page = usePageSnapshot(c, directory, groups.rooms);
+  const [roomId, setRoomId] = useState(initialRoute.roomId);
+  const [desktopId, setDesktopId] = useState('');
+  const page = usePageSnapshot(c, directory, groups.rooms, roomId, desktopId);
   const viewC = page.conversations;
   const viewDirectory = page.directory;
+  const residency = useThreadResidency();
   const usage = useUsageMonitor();
   const device = useDeviceInfo(c.connected);
   const [section, setSection] = useState<Section>(
@@ -67,7 +71,6 @@ export function FeishuApp() {
   useEffect(() => { latencyChatActive(section === 'messages'); },[section]);
   const pins = usePinnedConversations();
   const [creatingGroup, setCreatingGroup] = useState(false);
-  const [roomId, setRoomId] = useState(initialRoute.roomId);
   const [agentId, setAgentId] = useState(initialRoute.agentId);
   const [legacyGroup, setLegacyGroup] = useState(initialView === 'group');
   const singleChat = useRef(viewC);
@@ -189,7 +192,7 @@ export function FeishuApp() {
   }, [changeSection]);
   const showTasks = filter === 'background' || section === 'tasks';
   const { visibleRoster, selected, forwardTargets, hasRoster } = useConversationRoster(
-    viewDirectory, viewC, groups.rooms, pins.pinned, filter, origins, showTasks
+    viewDirectory, page.list.conversations, page.list.rooms, pins.pinned, filter, origins, showTasks
   );
   const open = async (item: Conversation) => {
     if (opening) return false;
@@ -295,6 +298,7 @@ export function FeishuApp() {
       />
       <ConversationList
         c={viewC}
+        residency={residency}
         section={section}
         query={query}
         filter={filter}
@@ -305,7 +309,7 @@ export function FeishuApp() {
         openError={pins.error || openError}
         hasRoster={hasRoster}
         initialReady={
-          viewC.initialSyncReady && !viewC.loadingList && !viewC.listError && directory.ready && !directory.error && groups.ready
+          page.list.ready && viewC.initialSyncReady && !viewC.loadingList && !viewC.listError && directory.ready && !directory.error && groups.ready
         }
         visibleRoster={visibleRoster}
         onQueryChange={setQuery}
@@ -390,6 +394,7 @@ export function FeishuApp() {
         <div className="settings-overlay">
           <SettingsPage
             rooms={groups.rooms}
+            workspace={{ source: c, directory: viewDirectory, onThread: setDesktopId }}
             projects={directory.projects}
             models={c.models}
             currentModel={c.visibleModel}

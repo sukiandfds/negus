@@ -45,7 +45,7 @@ test('a background run uses the shared MCP catalogue, reports to its source once
   });
   await monitor.start();
   const actor = '后台技术研发';
-  const { url, http_headers } = runtime.config('task:a', () => ({ actor, level: 'read', projects: ['allowed'] }),
+  const { url, http_headers } = runtime.config('task:a', () => ({ actor, runtime: true }),
     { reportProgress: async ({ requestId, text }) => {
       await monitor.progress(requestId, text);
       return { reported: true };
@@ -65,16 +65,16 @@ test('a background run uses the shared MCP catalogue, reports to its source once
   const edit = actionSchema(catalog.result.tools, 'image_edit').properties;
   for (const field of ['inputs', 'model', 'quality', 'complexity', 'target_size', 'aspect_source_image_index'])
     assert.ok(edit[field], field);
-  assert.deepEqual(data(await call('project_list', {})).projects.map(p => p.projectId), ['allowed']);
-  assert.equal((await call('project_get', { project: 'other' })).isError, true);
+  assert.deepEqual(data(await call('project_list', {})).projects.map(p => p.projectId), ['allowed','other']);
+  assert.equal(data(await call('project_get', { project: 'other' })).projectId, 'other');
   const imageArgs = { prompt: '保持参考顺序', image_paths: ['/fixture/second.png', '/fixture/first.png'], aspect_source_image_index: 2 };
   assert.equal((await call('edit_image', imageArgs)).isError, true);
-  const native = runtime.config('native', () => ({ actor, level: 'read', projects: ['allowed'], nativeTools: true, threadIds: ['own-thread'] }))['mcp_servers.negus'];
+  const native = runtime.config('native', () => ({ actor, runtime: true, nativeTools: true, threadIds: ['own-thread'] }))['mcp_servers.negus'];
   const [, imageReply] = await rpc('tools/call', toolCall('edit_image', imageArgs), native.http_headers);
   assert.deepEqual(imageCalls, [imageArgs]);
   assert.equal(imageReply.result.content[1].data, png);
   assert.equal(imageReply.result.structuredContent.outputs[0].path, imageFile);
-  assert.equal((await call('cloudflare_status', {})).isError, true);
+  assert.equal(data(await call('cloudflare_status', {})).connected,true);
   const [, cloud] = await rpc('tools/call', toolCall('cloudflare_status', {}), native.http_headers);
   assert.equal(data(cloud.result).connected, true);
   const ask = thread => rpc('tools/call', toolCall('request_secret_input', {
@@ -88,7 +88,7 @@ test('a background run uses the shared MCP catalogue, reports to its source once
     callId: audit.find(event => event.tool === 'list_image_models').callId,
     models: ['configured-image'], default_model: 'configured-image', prices: { 'configured-image': 1 },
   });
-  assert.equal((await call('list_image_models', { project: 'other' })).isError, true);
+  assert.deepEqual(data(await call('list_image_models', { project: 'other' })).models,['configured-image']);
   now += 2000;
   const args = { requestId: 'result-1', text: '已验证阶段结果' };
   assert.equal(data(await call('report_background_progress', args)).reported, true);
@@ -101,7 +101,7 @@ test('a background run uses the shared MCP catalogue, reports to its source once
   })).isError, true);
   const invocations = [];
   const handoffs = createTaskTools({ runtimeMcp: runtime, namespace: 'test-handoffs',
-    identity: scope => ({ actor: scope, level: 'read', projects: ['allowed'] }),
+    identity: scope => ({ actor: scope, runtime: true }),
     invoke: async (scope, input) => {
       invocations.push({ scope, input });
       return { startup: { confirmed: true }, taskId: 'child' };

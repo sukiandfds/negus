@@ -99,6 +99,8 @@ media_file	message_file_get	CAP-MEDIA-005	消息正文 / 附件卡 → 悬停状
 media_file	file_read	CAP-MEDIA-005	消息正文 / 附件卡 → 悬停状态或点击下载;群聊消息 / 已发送附件卡
 media_file	message_file_get	CAP-MEDIA-006	对话正文 / 图片缩略图;大图查看器 / 保存图片、下载原图
 media_file	file_read	CAP-MEDIA-006	对话正文 / 图片缩略图;大图查看器 / 保存图片、下载原图
+media_file	message_playback_get	CAP-MEDIA-008	消息正文 / 音频或视频播放器
+media_file	message_link_file_read	CAP-MEDIA-009	对话正文 / 点击 Markdown 本地文件链接
 conv_delivery	turn_outputs	CAP-MEDIA-010	对话历史 / 滚动至该轮助手回复
 media_artifact	artifact_record	CAP-MEDIA-011	
 media_artifact	artifact_record	CAP-MEDIA-012	
@@ -145,6 +147,7 @@ system_view	thread_residency	CAP-SYS-004	消息列表 / 刷新会话
 system_view	events_read	CAP-SYS-005	设置 · 外部助手活动 / 查看范围 → 活动时间线
 system_view	external_activity_list	CAP-SYS-005	设置 · 外部助手活动 / 查看范围 → 活动时间线
 system_view	diagnostics_list	CAP-SYS-006	外部助手活动 / 活动时间线 → 项目或接入与目录查询
+system_view	feature_use	CAP-SYS-007	对话详情 · 活动 / 展开话题
 system_view	workspace_current_tasks	CAP-SYS-008	工作台 / 当前任务 → 任务列表／刷新当前任务
 system_view	workspace_get	CAP-SYS-008	工作台 / 当前任务 → 任务列表／刷新当前任务
 system_view	schedule_list	CAP-SYS-009	工作台 / 自动化任务 → 查看全部与执行记录;对话详情 / 查看全部日程
@@ -209,6 +212,5 @@ project_task	task_redeliver	CAP-TASK-017
 employee	employee_growth_get	CAP-TASK-019	员工对话详情 · 成长 / 成长面板
 employee	employee_rule_propose	CAP-TASK-020	员工对话详情 · 成长 / 添加规则 → 保存规则
 approval	disable_rule_request	CAP-TASK-022	员工对话详情 · 成长 / 停用
-approval	employee_confirm_request	CAP-TASK-023	员工对话详情 / 修改权限 → 确认执行修改
 approval	employee_rule_remove_request	CAP-TASK-024	员工对话详情 · 成长 / 删除
 room_list		CAP-TASK-027	消息 / 群聊行

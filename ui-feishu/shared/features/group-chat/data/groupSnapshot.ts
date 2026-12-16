@@ -59,9 +59,10 @@ export const reconcileGroupSnapshot = (
 
 export const readGroupSnapshot = (roomId = ""): GroupSnapshot | null => {
   const snapshot = groupPreviews.get(roomId) || readValidStorage(storageKeyFor(roomId), validSnapshot);
-  return snapshot ? restoreActiveGroupWorks(snapshot) : null;
+  return snapshot && (roomId === "current-project" || snapshot.room.id === roomId) ? restoreActiveGroupWorks(snapshot) : null;
 };
 
+export const restoreGroupPreview = (roomId: string) => readCachedRecord<GroupSnapshot>(["group", roomId]);
 export const restoreGroupHistory = (roomId: string) => readCachedRecord<GroupSnapshot>(["group-history", roomId]);
 
 export async function writeGroupSnapshot(snapshot: GroupSnapshot, full = true) {

@@ -63,7 +63,6 @@ export function createModelExecutionRecords(file) {
     chmodSync(file, 0o600);
     db.exec(`
       PRAGMA busy_timeout=3000;
-      CREATE TABLE IF NOT EXISTS unavailable (channel TEXT PRIMARY KEY, at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS successful (thread TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS attempts (
         thread TEXT NOT NULL, submission TEXT NOT NULL, task TEXT NOT NULL, turn TEXT NOT NULL,
@@ -75,8 +74,6 @@ export function createModelExecutionRecords(file) {
     return db;
   };
   const hasStore = () => Boolean(db) || existsSync(file);
-  const disabled = (channel, account = '') => channel && hasStore()
-    ? store().prepare('SELECT at FROM unavailable WHERE channel IN (?,?) ORDER BY at LIMIT 1').get(channel, account) : null;
   const upsert = row => store().prepare(`INSERT INTO attempts VALUES(?,?,?,?,?,?)
     ON CONFLICT(thread,submission,task) DO UPDATE SET turn=excluded.turn,state=excluded.state,data=excluded.data`)
     .run(row.threadId, row.submissionId, row.taskId, row.turnId, row.state, JSON.stringify(row));
@@ -91,18 +88,7 @@ export function createModelExecutionRecords(file) {
   });
   const fail = (input, error) => {
     const row = { ...normalize(input), state: 'failed', ...modelFailure(error) };
-    const data = store();
-    data.exec('BEGIN IMMEDIATE');
-    try {
-      if (row.code === 'balance' && row.billingChannelId) {
-        const disable = data.prepare('INSERT OR IGNORE INTO unavailable VALUES(?,?)');
-        const at = new Date().toISOString();
-        for (const identity of new Set([row.billingChannelId, row.modelProviderId, row.billingAccountId]))
-          if (identity && (identity !== 'current' || !row.billingAccountId)) disable.run(identity, at);
-      }
-      if (row.submissionId || row.taskId) upsert(row);
-      data.exec('COMMIT');
-    } catch (failure) { data.exec('ROLLBACK'); throw failure; }
+    if (row.submissionId || row.taskId) upsert(row);
     return row;
   };
   const active = input => { if (input.submissionId || input.taskId) upsert({ ...normalize(input), state: 'running' }); };
@@ -164,7 +150,7 @@ export function createModelExecutionRecords(file) {
       else if (turn.status === 'failed' || turn.error && turn.status !== 'interrupted') fail({ ...input, turnId }, turn.error);
     }, close: () => unsubscribe?.() };
   };
-  return { disabled, fail, active, terminal, list, submission, failedSubmission, task, revision, observe, recordOutput, rememberSuccess, lastSuccess,
+  return { fail, active, terminal, list, submission, failedSubmission, task, revision, observe, recordOutput, rememberSuccess, lastSuccess,
     close: () => { if (db) { db.close(); db = null; } } };
 }
 

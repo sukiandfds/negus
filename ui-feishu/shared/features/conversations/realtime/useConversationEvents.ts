@@ -34,6 +34,7 @@ export function useConversationEvents(
   threadId: string,
   active: boolean,
   awaitingFirstEvent: boolean,
+  enabled = true,
 ) {
   const [connected, setConnected] = useState(true);
   const onSessionsChangedRef = useRef(onSessionsChanged);
@@ -49,9 +50,9 @@ export function useConversationEvents(
   useEffect(() => { onRecoverRef.current = onRecover; }, [onRecover]);
   useEffect(() => {
     threadIdRef.current = threadId;
-    latencySelected(threadId);
+    if (enabled) latencySelected(threadId);
     if (activeRef.current) activeSinceRef.current = Date.now();
-  }, [threadId]);
+  }, [threadId, enabled]);
   useEffect(() => {
     activeRef.current = active;
     if (active) activeSinceRef.current = Date.now();
@@ -60,7 +61,7 @@ export function useConversationEvents(
   useEffect(() => { awaitingFirstEventRef.current = awaitingFirstEvent; }, [awaitingFirstEvent]);
 
   useEffect(() => {
-    if (!hasAccessToken) return;
+    if (!enabled || !hasAccessToken) return;
     let eventTimer = 0;
     const pendingSessionIds = new Set<string>();
     let pendingAllSessions = false;
@@ -232,7 +233,7 @@ export function useConversationEvents(
       events?.close();
       latencyConnection(false);
     };
-  }, []);
+  }, [enabled]);
 
   return connected;
 }
