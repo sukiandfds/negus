@@ -26,7 +26,7 @@ export function registerHandoffTools(register, operations) {
       modelProviderId: z.string().min(1).optional(), model: z.string().min(1).optional(), reasoningEffort: z.string().min(1).optional() }),
   }, args => call('background', args));
   define('followup_background_task', {
-    description: '在指定后台对话中追加要求。沿用原 taskId、线程和供应商。同一次调用重试须使用相同 requestId。未确认发送时只核对，不重复发送。',
+    description: '按任务编号追加要求，可指定其他员工、对话或群中的任务。沿用原 taskId、线程和供应商。同一次调用重试须使用相同 requestId。未确认发送时只核对，不重复发送。',
     fields: ({ taskId: z.string().min(1), requestId: z.string().min(1), instructions: z.string().min(1) }),
   }, args => call('followup', args));
   define('publish_group_notice', {
@@ -35,7 +35,7 @@ export function registerHandoffTools(register, operations) {
       kind: z.enum(['risk', 'decision', 'blocker']), text: z.string().trim().min(1).max(240) }),
   }, args => call('groupNotice', args));
   define('list_tasks', {
-    description: '员工对话可跨员工查任务进度，直接传 taskIds（原编号数组），一次读取 tasks 的 state、result、error 和原任务 url。delivery 单列回传状态。仅查可委派的在册员工时传 delegatesOnly: true，只返回 delegates（编号、姓名、职责）。外部助手使用项目任务查询。',
-    fields: { taskIds: z.array(z.string().trim().min(1).max(240)).min(1).max(100).optional(), delegatesOnly: z.boolean().optional() }, annotations: { readOnlyHint: true },
+    description: '来源对话可按编号跨员工查任务进度，直接传 taskIds（原编号数组），一次读取 tasks 的 state、result、error 和原任务 url。无来源对话的本机 MCP 可传 project 按项目查询，或传 taskIds 按编号查询。delivery 单列回传状态。仅查可委派的在册员工时传 delegatesOnly: true，只返回 delegates（编号、姓名、职责）。项目任务也可从 task_list 查看。',
+    fields: { project: z.string().trim().min(1).max(240).optional(), taskIds: z.array(z.string().trim().min(1).max(240)).min(1).max(100).optional(), delegatesOnly: z.boolean().optional() }, annotations: { readOnlyHint: true },
   }, args => call('list', args));
 }

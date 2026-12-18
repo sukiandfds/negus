@@ -25,7 +25,7 @@ export async function registerGroupRooms({ stateRoot, roomDirectory, services, p
   const start = async (identity, room) => {
     const id = room.info().id;
     services.set(id, await createGroupTaskService({
-      ...createServiceOptions(identity, room), room, stateRoot: path.join(stateRoot, 'tasks', id),
+      ...createServiceOptions(identity, room), employeeProfiles: employees, room, stateRoot: path.join(stateRoot, 'tasks', id),
       changingMembers: () => changingMembers.has(id),
     }));
   };

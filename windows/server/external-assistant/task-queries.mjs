@@ -1,12 +1,11 @@
 import { tasksWithDelivery } from '../tasks/task-routes.mjs';
 import { taskThreadIds } from '../status-panel/resources.mjs';
 import { z } from 'zod';
-import { denied } from './access.mjs';
 
 const taskFields = ['id','title','state','agentId','agentName','employeeId','createdAt','updatedAt',
-  'startedAt','completedAt','parentTaskId','result','error','artifactIds'];
+  'startedAt','completedAt','parentTaskId','result','error','artifactIds','stoppedBy'];
 
-export function registerTaskQueries({ deps, register, select, id, threadFields, services }) {
+export function registerTaskQueries({ deps, register, select, id, threadFields, services, workError }) {
   function* taskRows(project, detailId) {
     for (const { service, allows, roomId } of services(project)) {
       const room = roomId ? deps.roomDirectory.require(roomId) : undefined;
@@ -20,6 +19,7 @@ export function registerTaskQueries({ deps, register, select, id, threadFields, 
         row.threadId = task.runtime?.threadId || task.threadId;
         row.turnId = task.runtime?.turnId;
         if (task.id === detailId) row.providerRef = task.runtime?.modelProviderId;
+        if (task.id === detailId && source.apply) row.applyRequested = true;
         if (source.threadId) row.sourceThreadId = source.threadId;
         if (source.actor) row.actor = select(source.actor, ['id','name']);
         if (source.messageId) row.messageId = source.messageId;
@@ -60,10 +60,20 @@ export function registerTaskQueries({ deps, register, select, id, threadFields, 
     }
     return { tasks, next: null };
   });
+  function taskDetail(project, taskId) {
+    const rows = [...taskRows(project, taskId)];
+    const row = rows.find(item => item.id === taskId);
+    if (!row) throw workError('当前项目中找不到该任务，请用 task_list 核对任务编号。');
+    const { applyRequested = false, ...task } = row;
+    return { task, rows, applyRequested };
+  }
+
+  register('repair_diff', '读取项目任务的结果、执行状态、错误和是否请求实际修改。', { task: id }, async (a, p) => {
+    const { task, applyRequested } = taskDetail(p, a.task);
+    return { task: task.id, state: task.state, proposal: task.result || '', applyRequested, error: task.error };
+  });
   register('task_get', '已知所属项目和任务编号时，按 project、task 一次读取状态、结果、错误、原链接、投递与进度', { task: id }, async (a, p) => {
-    const rows = [...taskRows(p, a.task)];
-    const task = rows.find(t => t.id === a.task);
-    if (!task) throw denied();
+    const { task, rows } = taskDetail(p, a.task);
     if (task.threadId && task.providerRef && deps.conversations?.getRecordedProviderForThread)
       task.expectedProviderId = await deps.conversations.getRecordedProviderForThread(task.threadId);
     const status = task.turnId && task.threadId && deps.execution?.getStatus(task.threadId);
@@ -74,4 +84,5 @@ export function registerTaskQueries({ deps, register, select, id, threadFields, 
     return { task, children, nativeSubagents, ...(status && status.turnId === task.turnId
       && { progress: select(status, ['phase','label','detail','activities','startedAt','updatedAt']) }) };
   });
+  return { taskRows };
 }

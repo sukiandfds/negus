@@ -36,43 +36,21 @@ const isSessionDetail = (value: unknown): value is SessionDetail => Boolean(
   && Array.isArray((value as SessionDetail).messages),
 );
 
-const validSnapshot = (value: ConversationSnapshot | null): ConversationSnapshot | null => {
-  if (!value || value.version !== 1 || !Array.isArray(value.sessions)) return null;
-  if (value.session && !isSessionDetail(value.session)) return null;
-  if (value.session && value.session.threadId !== value.selectedId) return null;
-  const recentSessions = Array.isArray(value.recentSessions)
-    ? value.recentSessions.filter((entry) => Boolean(
-      entry
-      && typeof entry.savedAt === "string"
-      && isSessionDetail(entry.session)
-      && entry.session.threadId !== value.selectedId,
-    ))
-    : [];
+const cleanRecord = (threadId: string, entry: CachedConversation, view?: ConversationPresentation) => {
+  const { session } = entry;
+  if (!isSessionDetail(session) || session.threadId !== threadId) return;
   // Cached model-input bubbles have no native item identity. Reread the old body once.
-  const needsHistoryReread = (session: SessionDetail) => session.historyFormatVersion !== undefined && session.historyFormatVersion < 5;
-  const sanitized = new Set<string>();
-  const cleanSession = (session: SessionDetail) => {
-    const messages = session.messages.map(cleanStoredUserAttachments).filter(message => !message.id.startsWith("stream-")
-      && (!isOptimisticId(message.id) || message.deliveryState === "failed" || message.deliveryState === "occupied" || message.deliveryState === "pending"));
-    if (messages.length === session.messages.length && !messages.some(message => isOptimisticId(message.id))) return messages.some((m, i) => m !== session.messages[i]) ? { ...session, messages } : session;
-    sanitized.add(session.threadId);
-    return { ...session, messages, sourceSignature: undefined };
-  };
-  const session = value.session && !needsHistoryReread(value.session) ? cleanSession(value.session) : null;
-  const recent = recentSessions.filter((entry) => !needsHistoryReread(entry.session)).map(entry => {
-    const session = cleanSession(entry.session);
-    return { ...entry, session, isPartial: Boolean(entry.isPartial || sanitized.has(session.threadId)) };
-  });
+  if (session.historyFormatVersion !== undefined && session.historyFormatVersion < 5) return;
+  const messages = session.messages.map(cleanStoredUserAttachments).filter(message => !message.id.startsWith("stream-")
+    && (!isOptimisticId(message.id) || message.deliveryState === "failed" || message.deliveryState === "occupied" || message.deliveryState === "pending"));
+  const sanitized = messages.length !== session.messages.length || messages.some(message => isOptimisticId(message.id));
   return {
-    ...value,
-    sessions: value.sessions.map(({ messages: _messages, ...summary }: SessionSummary & { messages?: unknown }) => summary),
-    session,
-    isPartial: Boolean(value.isPartial || (session && sanitized.has(session.threadId))),
-    recentSessions: recent,
-    presentation: value.presentation && Object.fromEntries(Object.entries(value.presentation).map(([id, view]) => [id, {
-      ...view, ...(sanitized.has(id) ? { syncSignature: undefined } : {}), streamingText: "", commentaryText: "",
+    session: { ...session, messages, ...(sanitized && { sourceSignature: undefined }) },
+    isPartial: Boolean(entry.isPartial || sanitized),
+    view: view && {
+      ...view, ...(sanitized && { syncSignature: undefined }), streamingText: "", commentaryText: "",
       executionStatus: { ...view.executionStatus, streamingText: "", streamingItemId: "", commentary: "" },
-    }])),
+    },
   };
 };
 
@@ -122,10 +100,8 @@ export async function readCachedRecord<T>(key: IDBValidKey, table = "metadata") 
 export async function readHistoryCache(threadId: string, preview = false) {
   const record = await readCachedRecord<RecordEntry>(preview ? ['first', threadId] : threadId,
     preview ? 'metadata' : 'threads');
-  if (record?.entry.session.threadId !== threadId) return;
-  const clean = validSnapshot({ version: 1, selectedId: threadId, sessions: [],
-    savedAt: record.entry.savedAt, session: record.entry.session, isPartial: preview || record.entry.isPartial });
-  if (clean?.session) return { session: clean.session, partial: Boolean(clean.isPartial) };
+  const clean = record?.entry && cleanRecord(threadId, record.entry);
+  if (clean) return { session: clean.session, partial: preview || clean.isPartial };
 }
 
 export async function restoreConversationCache() {
@@ -153,17 +129,19 @@ export function mergeListRow(next: SessionSummary, old?: SessionSummary): Sessio
 }
 
 type SnapshotInput = Pick<ConversationSnapshot, 'selectedId' | 'sessions' | 'projects' | 'pins' | 'rooms'> & {
+  saveList?: boolean;
   session?: SessionDetail | null;
   cachedSessions?: ReadonlyMap<string, SessionDetail>;
   presentation?: Record<string, ConversationPresentation>;
   partial?: ReadonlySet<string>;
 };
 
-export function writeConversationSnapshot({ session, cachedSessions = new Map(), presentation = {}, partial, ...directory }: SnapshotInput) {
+export function writeConversationSnapshot({ saveList = true, session, cachedSessions = new Map(), presentation = {}, partial, ...directory }: SnapshotInput) {
   const savedAt = new Date().toISOString();
-  const header = { ...directory, version: 1 as const, savedAt, session: null };
-  restored = header;
-  writeStorage(storageKey, header);
+  if (saveList) {
+    restored = { ...directory, version: 1, savedAt, session: null };
+    writeStorage(storageKey, restored);
+  }
   const changes: RecordEntry[] = [];
   const entries = session && !cachedSessions.has(session.threadId)
     ? new Map(cachedSessions).set(session.threadId, session) : cachedSessions;
@@ -184,14 +162,13 @@ export function writeConversationSnapshot({ session, cachedSessions = new Map(),
   writes = writes.then(async () => {
     const db = await openConversationCache();
     const rows = changes.map(({ entry, threadId, view }) => {
-      const clean = validSnapshot({ version: 1, savedAt, selectedId: threadId, sessions: [],
-        session: entry.session, isPartial: entry.isPartial, presentation: view ? { [threadId]: view } : {} });
-      if (!clean?.session) return;
+      const clean = cleanRecord(threadId, entry, view);
+      if (!clean) return;
       const session = clean.session;
       const short = session.messages.length > PREVIEW_SIZE;
       const first = short ? { ...session, messages: session.messages.slice(-PREVIEW_SIZE), hasMore: true } : session;
       const head = { threadId, entry: { session: first, savedAt, isPartial: short || clean.isPartial },
-        view: clean.presentation?.[threadId] };
+        view: clean.view };
       return { head, full: entry.isPartial ? undefined : { threadId, entry: { ...entry, session }, view: head.view } };
     });
     const commit = (includeHistory: boolean) => new Promise<void>((resolve, reject) => {
@@ -210,7 +187,7 @@ export function writeConversationSnapshot({ session, cachedSessions = new Map(),
       if (!(error instanceof DOMException && error.name === 'QuotaExceededError')) throw error;
       // Evict one old history at a time, retaining its five-message preview.
       const oldest = [...directory.sessions].reverse().find(row =>
-        row.threadId !== header.selectedId && !directory.pins?.times[row.threadId] && !row.archived);
+        row.threadId !== directory.selectedId && !directory.pins?.times[row.threadId] && !row.archived);
       if (oldest) db.transaction("threads", "readwrite").objectStore("threads").delete(oldest.threadId);
       await commit(false);
     }

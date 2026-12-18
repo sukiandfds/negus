@@ -1,4 +1,4 @@
-import { readJsonFile, writeJsonFileAtomic } from "../persistence/json-file.mjs";
+import { readStateFile, isRecord, writeJsonFileAtomic } from "../persistence/json-file.mjs";
 import { verifiedContextWindow } from '../models/model-catalog.mjs';
 
 const DEFAULT_THRESHOLD = 80;
@@ -26,17 +26,11 @@ export const createContextManagementService = async ({
   stateFile, broadcast, getExecutionStatus, getRuntimeContext, compactContext, onCompacted = () => {}, onError = () => {},
 }) => {
   const states = new Map();
-  let settings = { version: 1, defaultThreshold: DEFAULT_THRESHOLD, threads: {} };
+  const validThreshold = value => Number.isInteger(value) && value >= MIN_THRESHOLD && value <= MAX_THRESHOLD;
+  let settings = await readStateFile(stateFile, { version: 1, defaultThreshold: DEFAULT_THRESHOLD, threads: {} },
+    state => validThreshold(state.defaultThreshold) && isRecord(state.threads)
+      && Object.values(state.threads).every(value => value === null || validThreshold(value)));
   let writeChain = Promise.resolve();
-
-  try {
-    const stored = await readJsonFile(stateFile, {});
-    settings = {
-      version: 1,
-      defaultThreshold: Number.isInteger(stored.defaultThreshold) ? stored.defaultThreshold : DEFAULT_THRESHOLD,
-      threads: stored.threads && typeof stored.threads === "object" ? stored.threads : {},
-    };
-  } catch {}
 
   const thresholdFor = (threadId) => Object.prototype.hasOwnProperty.call(settings.threads, threadId)
     ? settings.threads[threadId]
@@ -61,7 +55,7 @@ export const createContextManagementService = async ({
     }
     states.set(threadId, next);
     broadcast(publicStatus(next));
-    if (current.phase === "compacting" && patch.phase === "completed") onCompacted(threadId);
+    if (current.phase === "compacting" && ["completed", "failed"].includes(patch.phase)) onCompacted(threadId);
     return next;
   };
 
@@ -168,7 +162,7 @@ export const createContextManagementService = async ({
   };
 
   const setThreshold = async (threadId, threshold) => {
-    if (threshold !== null && (!Number.isInteger(threshold) || threshold < MIN_THRESHOLD || threshold > MAX_THRESHOLD)) {
+    if (threshold !== null && !validThreshold(threshold)) {
       const error = new Error(`Auto compact threshold must be null or an integer from ${MIN_THRESHOLD} to ${MAX_THRESHOLD}.`);
       error.statusCode = 400;
       throw error;

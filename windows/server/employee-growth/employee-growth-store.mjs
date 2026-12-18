@@ -1,25 +1,20 @@
 import { randomUUID } from "node:crypto";
-import { cloneJson, readJsonFile, createJsonWriter } from "../persistence/json-file.mjs";
+import { cloneJson, readStateFile, isRecord, createJsonWriter } from "../persistence/json-file.mjs";
 
 const clean = (value, max = 300) => String(value || "").trim().slice(0, max);
 const now = () => new Date().toISOString();
 
-const readState = async (stateFile) => {
-  try {
-    const value = await readJsonFile(stateFile, {});
-    return value && typeof value === "object" ? value : {};
-  } catch { return {}; }
-};
-
 export const createEmployeeGrowthStore = async ({ stateFile, registry }) => {
-  const stored = await readState(stateFile);
+  const stored = await readStateFile(stateFile, { employees: {} },
+    state => isRecord(state.employees) && Object.values(state.employees).every(entry =>
+      isRecord(entry) && ["facts", "proposals", "logs"].every(key => !(key in entry) || Array.isArray(entry[key]))));
   const entries = new Map();
   for (const employee of registry.list()) {
-    const value = stored.employees?.[employee.id] || {};
+    const value = stored.employees[employee.id] || {};
     entries.set(employee.id, {
-      facts: Array.isArray(value.facts) ? value.facts : [],
-      proposals: Array.isArray(value.proposals) ? value.proposals : [],
-      logs: Array.isArray(value.logs) ? value.logs : [],
+      facts: value.facts ?? [],
+      proposals: value.proposals ?? [],
+      logs: value.logs ?? [],
     });
   }
   let ruleStatusQueue = Promise.resolve();

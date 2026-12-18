@@ -9,6 +9,8 @@ import { createCloudflareConnection } from '../connections/cloudflare.mjs';
 import { createConnectionRoutes } from '../connections/routes.mjs';
 import { createImageSettingsRoutes } from "../image-generation/routes.mjs";
 import { createLynnWorkbenchRoutes } from "../image-generation/lynn-workbench-routes.mjs";
+import { createImageSettingsStore } from "../image-generation/image-settings.mjs";
+import { createImageService } from "../image-generation/image-service.mjs";
 import { createConversationForwardRoutes } from "../conversation-forward/routes.mjs";
 import { createMaintenanceGate, serviceBlockers } from "./maintenance-gate.mjs";
 import { authorized, rememberAuthorizedDevice } from "./access-control.mjs";
@@ -40,9 +42,11 @@ export const createRequestHandler = ({
   topicRecords, chatPluginAttachments, museMessages, token, project, projectRoot, device, observerPort, conversations, execution, media, realtime, submissions,
   conversationForward, followUpQueue, contextManagement, groupRoom, roomDirectory, multiAgentDirectory, artifacts, webOutputs, fushengUsage, readWebVersion, serveStatic,
   agentConversationStore, agentPublicationService,
-  employeeRuntime, employeeProjectDirectory, employeeGrowth, modelProviders, projectActivityIndex, projectStatus, agentTasks,
+  employeeRuntime, employeeRegistry, employeeProjectDirectory, employeeGrowth, modelProviders, projectActivityIndex, projectStatus, agentTasks,
   ownerOptions, latency, latencyRegistry, readAutomations = createDesktopAutomationReader({ projectRoot }),
   usage = featureUsage(projectRoot),
+  imageSettings: suppliedImageSettings, imageService: suppliedImageService,
+  lynnWorkbench: suppliedLynnWorkbench, lynnRoot, lynnDataDir,
 }) => {
   const connectPanel=panelSignals({readAutomations,agentTasks});
   const externalEvents = modelProviders?.modelEvents?.events || projectEvents(projectRoot, usage);
@@ -65,8 +69,19 @@ export const createRequestHandler = ({
       modelProviders,
     });
   const directoryRoutes = createEmployeeProjectDirectoryRoutes({ directory: employeeProjectDirectory, projectRoot });
-  const imageRoutes = createImageSettingsRoutes({ projectRoot });
-  const lynnRoutes = createLynnWorkbenchRoutes();
+  const imageSettings = suppliedImageSettings || createImageSettingsStore(path.join(projectRoot, "runtime/image-settings.json"));
+  const imageService = suppliedImageService || createImageService({
+    store: imageSettings,
+    stateFile: path.join(projectRoot, "runtime/image-runs.json"),
+  });
+  const imageRoutes = createImageSettingsRoutes({ projectRoot, store: imageSettings, imageService });
+  const lynnWorkbench = suppliedLynnWorkbench || createLynnWorkbenchRoutes({
+    imageService,
+    projectId: project || "negus",
+    root: lynnRoot,
+    dataDir: lynnDataDir,
+  });
+  const lynnRoutes = lynnWorkbench.route;
   const workspaceRoutes = createWorkspaceRoutes(projectRoot);
   const channelRoutes = createModelChannelRoutes({ modelProviders, modelDefaults, projectRoot, fushengUsage });
   const queueRoutes = createFollowUpQueueRoutes({ queue: followUpQueue, media, museMessages });
@@ -83,10 +98,10 @@ export const createRequestHandler = ({
     agentRoutes, latency, latencyRegistry, connection, readLoadedThreads, ownerOptions,
     queueRoutes,
     channelRoutes, workspaceRoutes, usage, broadcast: realtime.broadcast,
-    lynnRoutes, webOutputs,
-    conversationRoutes, directoryRoutes, imageRoutes, chatPluginAttachments,
+    lynnRoutes, lynnTasks: lynnWorkbench.tasks, webOutputs,
+    conversationRoutes, directoryRoutes, imageRoutes, imageService, imageSettings, chatPluginAttachments,
     device, topicRecords, conversationForward, projectStatus, projectActivityIndex,
-    employeeGrowth, agentPublicationService, contextManagement, projectRoot, execution, employeeRuntime, museMessages, followUpQueue, legacyTaskLedger, events:externalEvents, workspaceToken:token, directory:employeeProjectDirectory, roomDirectory, agentConversationStore, multiAgentDirectory, tasks:agentTasks, artifacts, schedules:readAutomations, conversations, media, fushengUsage, readWebVersion, modelProviders, modelDefaults});
+    employeeGrowth, employeeRegistry, agentPublicationService, contextManagement, projectRoot, execution, employeeRuntime, museMessages, followUpQueue, legacyTaskLedger, events:externalEvents, workspaceToken:token, directory:employeeProjectDirectory, roomDirectory, agentConversationStore, multiAgentDirectory, tasks:agentTasks, artifacts, schedules:readAutomations, conversations, media, fushengUsage, readWebVersion, modelProviders, modelDefaults});
   const routes = [
     usage.clientAction,
     ...(latency ? [latencyRoutes(latency, latencyRegistry)] : []),

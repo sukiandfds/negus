@@ -344,6 +344,7 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
             && ancestor.instructions.trim() === input.instructions.trim()) throw fail('这项工作已在当前交接链中派发，请读取已有结果或补充新的要求');
           ancestors.push(ancestor.parentTaskId, ancestor.resultOf);
         }
+        if (seen.size >= 24) throw fail('交接链已达到轮次上限');
       }
       const task = newTask(input, input.requestKey);
       if (task.kind === 'followup' && input.assistantFollowup) {
@@ -391,7 +392,7 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
     delete target.requestId;
     return enqueue(target);
   }
-  const cancel = async (id, { suppressContinuation = false, skipNativeInterrupt = false } = {}) => {
+  const cancel = async (id, { suppressContinuation = false, skipNativeInterrupt = false, actor } = {}) => {
     const task = await mutate(data => {
       const task = requireTask(data, id);
       if (terminalStates.has(task.state)) {
@@ -399,6 +400,7 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
         return task;
       }
       if (suppressContinuation) task.suppressContinuation = true;
+      if (!task.cancelRequested && actor?.id) task.stoppedBy = copy(actor);
       task.cancelRequested = true; task.updatedAt = now();
       if (['queued', 'paused'].includes(task.state)) {
         task.state = 'interrupted'; task.result = ''; task.error = '';

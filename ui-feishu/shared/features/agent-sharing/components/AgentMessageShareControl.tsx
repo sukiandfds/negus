@@ -67,7 +67,7 @@ export function AgentMessageShareControl({ className, threadId = "", messageId, 
 
   return (
     <>
-      <button className={className} type="button" aria-label={publishingRoomId ? "处理中" : "带到群聊"} title={publishingRoomId ? "处理中" : "带到群聊"} disabled={Boolean(publishingRoomId) || loadingTargets} aria-busy={Boolean(publishingRoomId)} onClick={() => void openPicker()}>
+      <button className={className} type="button" data-group-share={groupSource ? "" : undefined} aria-label={publishingRoomId ? "处理中" : "带到群聊"} title={publishingRoomId ? "处理中" : "带到群聊"} disabled={Boolean(publishingRoomId) || loadingTargets} aria-busy={Boolean(publishingRoomId)} onClick={() => void openPicker()}>
         {publishingRoomId ? <LoaderCircle className={styles.spinning} aria-hidden="true" /> : <Share2 aria-hidden="true" />}
       </button>
       {status ? <span className={styles.status} data-state={status} role="status">{status === "success" ? "已发送" : "发送失败"}</span> : null}

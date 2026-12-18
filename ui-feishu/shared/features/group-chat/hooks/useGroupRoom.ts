@@ -340,14 +340,14 @@ export function useGroupRoom(initialRoomId = "current-project") {
 
   const edit = useCallback(async (message: GroupMessage, text: string) => {
     const content = text.trim();
-    if (!member || message.type !== "human" || message.authorId !== member.id
-      || message.pending || !message.clientMessageId || !content || sendingRef.current) return false;
+    if (!member || message.type !== "human"
+      || message.pending || message.failure || !content || sendingRef.current) return false;
     sendingRef.current = true;
     setSending(true);
     setError("");
     const generation = ++sendGenerationRef.current;
     try {
-      const result = await groupApi.edit(member, roomId, message.id, message.clientMessageId, content);
+      const result = await groupApi.edit(member, roomId, message.id, message.clientMessageId || "", content, message.text);
       if (generation !== sendGenerationRef.current) return false;
       publishMessage(result.message);
       setNotice("消息已更新");

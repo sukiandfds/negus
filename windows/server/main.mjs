@@ -318,6 +318,7 @@ employeeRuntime = createEmployeeRuntimeService({
   projectRoot,
   broadcast: realtime.broadcast,
   onTurnCompleted: onTurnTerminal,
+  onContextProtocolMessage: message => contextManagement.handleProtocolMessage(message),
   growthService: employeeGrowth,
   client: appServerClient,
   modelProviders,
@@ -422,7 +423,7 @@ const requestHandler = createRequestHandler({usage, latency, latencyRegistry:emp
   conversationForward, agentTasks,
   token, project, projectRoot, device, observerPort, conversations, execution, media, realtime, submissions,
   followUpQueue, contextManagement, groupRoom, roomDirectory: groupRoomDirectory, multiAgentDirectory, artifacts, webOutputs, fushengUsage, readWebVersion, serveStatic,
-  agentConversationStore: employeeConversationStore, agentPublicationService, employeeRuntime,
+  agentConversationStore: employeeConversationStore, agentPublicationService, employeeRuntime, employeeRegistry,
   employeeProjectDirectory, employeeGrowth,
   modelProviders, projectActivityIndex, projectStatus,
 });

@@ -1,16 +1,11 @@
-import { readJsonFile, createJsonWriter } from "../persistence/json-file.mjs";
+import { readStateFile, createJsonWriter } from "../persistence/json-file.mjs";
 
 const clean = (value, maxLength = 160) => String(value || "").trim().slice(0, maxLength);
 
 export const createPublicationStore = async ({ stateFile, maxRecords = 2000 }) => {
-  let records = new Map();
-  try {
-    const stored = await readJsonFile(stateFile, {});
-    for (const record of Array.isArray(stored?.publications) ? stored.publications : []) {
-      const requestId = clean(record?.requestId, 120);
-      if (requestId) records.set(requestId, record);
-    }
-  } catch {}
+  const stored = await readStateFile(stateFile, { publications: [] },
+    state => Array.isArray(state.publications) && state.publications.every(record => clean(record?.requestId, 120)));
+  let records = new Map(stored.publications.map(record => [clean(record.requestId, 120), record]));
 
   const writer = createJsonWriter(stateFile, null, { trailingNewline: false });
   const persist = () => writer.persist({ version: 1, publications: [...records.values()].slice(-maxRecords) });

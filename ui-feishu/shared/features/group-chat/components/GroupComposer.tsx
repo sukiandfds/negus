@@ -107,7 +107,7 @@ export function GroupComposer({ disabled, busy = false, error, notice = "", quot
           id={inputId}
           ref={textareaRef}
           value={text}
-          placeholder={editingMessage ? "修改自己的消息" : copy.placeholder}
+          placeholder={editingMessage ? "修改群消息" : copy.placeholder}
           onChange={(event) => setText(event.target.value)}
           submit={submit} onFiles={editingMessage ? undefined : draft.addFiles}
           disabled={disabled}

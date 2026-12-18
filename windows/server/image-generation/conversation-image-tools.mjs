@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import { defaultOutputDirectory } from "./image-settings.mjs";
 import { denied } from "../external-assistant/access.mjs";
 import { z } from "zod";
-import { createConfiguredImageClient } from "./configured-image-client.mjs";
+import { createImageService } from "./image-service.mjs";
 import { imageProviderOptions, imageReferenceIndex } from "./image-tool-inputs.mjs";
 
 const commonInput = {
@@ -24,6 +24,8 @@ const toolResult = async (operation, successVerb) => {
       try {
         return { type: "image", data: (await fs.readFile(output.path)).toString("base64"), mimeType: output.mimeType || "image/png" };
       } catch {
+        const inline = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/isu.exec(output.url || "");
+        if (inline) return { type: "image", data: inline[2], mimeType: inline[1] };
         return { type: "text", text: output.url || output.path || "图片已生成，等待本地保存" };
       }
     }));
@@ -34,19 +36,28 @@ const toolResult = async (operation, successVerb) => {
     };
   } catch (error) {
     process.stderr.write(`[negus-image] timing mcp_failed duration_ms=${Date.now() - startedAt}\n`);
+    const details = error?.publicError ? {
+      ...error.publicError,
+      ...(error.runId ? { runId: error.runId } : {}),
+    } : null;
     return {
       isError: true,
       content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
+      ...(details ? { structuredContent: { error: details } } : {}),
     };
   }
 };
 
-export function registerConversationImageTools(register, client = createConfiguredImageClient({
+export function registerConversationImageTools(register, client = createImageService({
   outputDirectory: defaultOutputDirectory,
 })) {
   const execute = (action, label) => async (args, _, __, ctx) => {
     if (!ctx.nativeTools) throw denied();
-    return toolResult(() => client[action](args), label);
+    return toolResult(() => client[action](args, {
+      idempotencyKey: ctx.callId || ctx.requestId,
+      scope: `conversation:${ctx.credentialId || ctx.actor?.id || "native"}`,
+      metadata: { source: "chat_image", actor: ctx.actor?.id || "" },
+    }), label);
   };
   const options = { ownReceipt: true, rawMcpResult: true, requestRequired: false };
   register("generate_image", "按用户要求生成图片并直接显示在当前对话。", commonInput,

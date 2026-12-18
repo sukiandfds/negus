@@ -1,6 +1,5 @@
 import { optimisticMessageId } from "./message-identity.mjs";
-import fs from "node:fs";
-import { cloneJson, createJsonWriter } from "../persistence/json-file.mjs";
+import { cloneJson, createJsonWriter, readStateFileSync } from "../persistence/json-file.mjs";
 
 const maxEntries = 500;
 const defaultTtlMs = 24 * 60 * 60 * 1000;
@@ -17,19 +16,15 @@ export const createSubmissionStore = ({ stateFile = "", ttlMs = defaultTtlMs } =
     }
   };
 
-  try {
-    if (stateFile && fs.existsSync(stateFile)) {
-      const stored = JSON.parse(fs.readFileSync(stateFile, "utf8"));
-      const entries = Array.isArray(stored?.submissions) ? stored.submissions : [];
-      for (const entry of entries) {
-        if (!entry?.submissionId || !entry?.fingerprint || !entry?.threadId) continue;
-        submissions.set(String(entry.submissionId), entry);
-        if (entry.state === "pending") restored.add(entry);
-      }
-      removeExpired();
+  if (stateFile) {
+    const stored = readStateFileSync(stateFile, { submissions: [] },
+      state => Array.isArray(state.submissions) && state.submissions.every(entry =>
+        entry?.submissionId && entry.fingerprint && entry.threadId));
+    for (const entry of stored.submissions) {
+      submissions.set(String(entry.submissionId), entry);
+      if (entry.state === "pending") restored.add(entry);
     }
-  } catch {
-    // A malformed submission snapshot must not prevent the project service from starting.
+    removeExpired();
   }
 
   const snapshot = () => ({

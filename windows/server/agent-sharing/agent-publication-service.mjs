@@ -27,7 +27,7 @@ export const createAgentPublicationService = ({ conversationStore, conversations
     return message;
   };
 
-  const publish = async ({ requestId, conversationId, messageId, roomId, beforePublish }) => {
+  const publish = async ({ requestId, conversationId, messageId, roomId, beforePublish, actor = { id: "user", name: "我" } }) => {
     const cleanRequestId = clean(requestId, 120);
     if (!cleanRequestId || !clean(conversationId, 120) || !clean(messageId, 160) || !clean(roomId, 120)) {
       throw statusError("分享参数不完整", 400);
@@ -62,11 +62,11 @@ export const createAgentPublicationService = ({ conversationStore, conversations
       if (targetRoom.info().archived) throw statusError("目标群聊已归档", 409);
       const agent = groupRoom.getAgent(binding.agentId);
       if (!agent) throw statusError("Agent 不存在", 404);
-      if (!targetRoom.getAgent(binding.agentId)) throw statusError("Agent 无权在目标群聊发言", 403);
       const result = await targetRoom.addMessageWithStatus({
         type: "agent",
         authorId: agent.id,
         authorName: agent.name,
+        sharedBy: actor,
         agentId: agent.id,
         targetAgentIds: [],
         mode: "discussion",

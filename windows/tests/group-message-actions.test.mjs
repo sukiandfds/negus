@@ -36,7 +36,7 @@ async function serve(route) {
   return { server, origin: `http://127.0.0.1:${server.address().port}` };
 }
 
-test("edits only the caller's human message in place and preserves prior revisions", async t => {
+test("edits a different author's message and preserves author and editor", async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "negus-group-edit-"));
   const stateFile = path.join(directory, "source.json");
   const room = await createGroupRoomStore({
@@ -89,9 +89,10 @@ test("edits only the caller's human message in place and preserves prior revisio
   assert.equal(room.getMessage(other.id).text, "他人消息");
   assert.equal(room.getMessage(agent.id).text, "员工回复");
 
-  const forbidden = await edit({ roomId: "source", memberId: "member-1", authorName: "我", messageId: other.id, text: "越权修改" });
-  assert.equal(forbidden.status, 403);
-  assert.equal(room.getMessage(other.id).text, "他人消息");
+  const crossAuthor = await edit({ roomId: "source", memberId: "member-1", authorName: "我", messageId: other.id, text: "越权修改" });
+  assert.equal(crossAuthor.status, 200);
+  assert.equal(room.getMessage(other.id).authorId, "member-2");
+  assert.equal(room.getMessage(other.id).editedBy.id, "member-1");
 
   const agentEdit = await edit({ roomId: "source", memberId: "member-1", authorName: "我", messageId: agent.id, text: "修改员工消息" });
   assert.equal(agentEdit.status, 404);
@@ -171,7 +172,7 @@ test("forwards selected source messages to another permitted group without delet
   assert.equal(archivedTarget.status, 409);
 });
 
-test("shares an employee reply only with groups where that employee is a member", async t => {
+test("shares an employee reply into a group without the employee", async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "negus-group-share-"));
   const source = await roomIn(directory, "source");
   const target = await roomIn(directory, "target");
@@ -179,7 +180,7 @@ test("shares an employee reply only with groups where that employee is a member"
   const human = await source.addMessage({ authorId: "member-1", authorName: "我", text: "用户消息" });
   const agent = await source.addMessage({ type: "agent", authorId: "manager", authorName: "运营管理", agentId: "manager", text: "员工回复" });
   const roomDirectory = {
-    listForAgent: id => [source, target, unrelated].filter(room => room.getAgent(id)).map(room => room.info()),
+    list: () => [source, target, unrelated].map(room => room.info()),
     require: id => ({ source, target, unrelated })[id],
   };
   const route = createGroupRoutes({
@@ -199,7 +200,7 @@ test("shares an employee reply only with groups where that employee is a member"
   });
 
   const targets = await (await fetch(`${origin}/api/group/share-targets?sourceRoomId=source&agentId=manager`)).json();
-  assert.deepEqual(targets.rooms, [{ id: "target", name: "fixture 项目群" }]);
+  assert.deepEqual(targets.rooms, [{ id: "target", name: "fixture 项目群" }, { id: "unrelated", name: "fixture 项目群" }]);
   const share = (body) => fetch(`${origin}/api/group/share`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -217,7 +218,10 @@ test("shares an employee reply only with groups where that employee is a member"
   assert.equal(duplicate.status, 200);
   assert.equal((await duplicate.json()).message.id, sharedMessage.id);
   const humanShare = await share({ sourceRoomId: "source", targetRoomId: "target", messageId: human.id, requestId: "share-request-2" });
-  assert.equal(humanShare.status, 403);
+  assert.equal(humanShare.status, 409);
   const unrelatedTarget = await share({ sourceRoomId: "source", targetRoomId: "unrelated", messageId: agent.id, requestId: "share-request-3" });
-  assert.equal(unrelatedTarget.status, 403);
+  assert.equal(unrelatedTarget.status, 201);
+  const copied = (await unrelatedTarget.json()).message;
+  assert.equal(copied.authorId, "manager");
+  assert.equal(copied.sharedBy.id, "user");
 });

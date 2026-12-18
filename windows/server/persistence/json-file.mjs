@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -12,6 +13,35 @@ export const readJsonFile = async (file, fallback = null) => {
     throw error;
   }
 };
+
+export const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
+
+function validateState(file, state, valid) {
+  if (!isRecord(state) || !valid(state)) throw new Error(`状态文件格式错误，请检查 ${file}`);
+  return state;
+}
+
+function stateReadError(file, error) {
+  if (error instanceof SyntaxError) return new SyntaxError(`JSON 格式错误，请检查 ${file}`, { cause: error });
+  return error;
+}
+
+export async function readStateFile(file, initial, valid) {
+  try {
+    return validateState(file, await readJsonFile(file, initial), valid);
+  } catch (error) {
+    throw stateReadError(file, error);
+  }
+}
+
+export function readStateFileSync(file, initial, valid) {
+  try {
+    return validateState(file, JSON.parse(readFileSync(file, "utf8")), valid);
+  } catch (error) {
+    if (error.code === "ENOENT") return initial;
+    throw stateReadError(file, error);
+  }
+}
 
 export const writeTextFileAtomic = async (file, payload, { mode, flush = false } = {}) => {
   await fs.mkdir(path.dirname(file), { recursive: true });

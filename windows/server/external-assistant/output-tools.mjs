@@ -3,12 +3,11 @@ import fs from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import { invoke } from './invoke.mjs';
 import { maxUploadBytes } from '../media/attachment-limits.mjs';
 import { imageSize } from 'image-size';
 import { denied } from './access.mjs';
 import { assistantSource, projectData } from './project-data.mjs';
-import { createConfiguredImageClient } from '../image-generation/configured-image-client.mjs';
+import { createImageService } from '../image-generation/image-service.mjs';
 import { createImageSettingsStore, requireImageConnection } from '../image-generation/image-settings.mjs';
 import { imageProviderArgs, imageProviderOptions, imageReferenceIndex } from '../image-generation/image-tool-inputs.mjs';
 import { normalizeProviderImageSize } from '../image-generation/image-contract.mjs';
@@ -94,9 +93,10 @@ export function registerOutputTools({ deps, register, id, records, workError, re
 
   register('list_image_models', '读取当前可用的图片模型和默认候选，可选查询价格，不生成图片。',
     { pricing: z.boolean().optional() }, async ({ pricing }) => {
-      const client = deps.imageCatalog || createConfiguredImageClient({ store: deps.imageSettings });
+      const client = deps.imageCatalog || deps.imageService || createImageService({ store: deps.imageSettings });
       const models = await client.listModels();
-      return { models, default_model: models[0] || null, ...(pricing ? await client.listPrices(models) : {}) };
+      const defaultModel = client.defaultModel ? await client.defaultModel() : models[0] || null;
+      return { models, default_model: defaultModel, ...(pricing ? await client.listPrices(models) : {}) };
     });
 
   const prompt = z.string().trim().min(1).max(24000);
@@ -111,6 +111,8 @@ export function registerOutputTools({ deps, register, id, records, workError, re
       catch { throw workError('尺寸请填写宽高比或像素尺寸，如 3:4 或 1024x1024'); }
     }
     if (params.aspect_source_image_index > files.length) throw workError('参考图序号超过本次附图数量');
+    if (operation === 'photo_job' && params.outfit_anchor && files.length === 3)
+      throw workError('已有服装人设图和第三张项目图片只能选择一种');
     const { target, revision } = await prepareImages(deps, p, operation, params);
     const kind = { image_generate: '生成图片', image_edit: '编辑图片', photo_job: '照片工作台' }[operation];
     const summary = `${kind} · 任务 ${task} · 发送 ${files.length} 张原图，输出 ${count} 张 ${params.resolution} ${params.ratio || params.size || params.target_size || ''}${params.model ? ' · 模型 ' + params.model : ''} · ${params.prompt.slice(0, 500)}`;
@@ -120,39 +122,67 @@ export function registerOutputTools({ deps, register, id, records, workError, re
     { ...image, count: z.int().min(1).max(4).default(1) }, request('image_generate'));
   write('image_edit', '申请以项目图片为素材改图，须本人批准。',
     { ...image, inputs: z.array(id).min(1).max(6), aspect_source_image_index: imageReferenceIndex(6) }, request('image_edit'));
-  write('photo_job_create', '申请在 Lynn 照片工作台处理 2 至 4 张项目照片，须本人批准。', {
-    task: id, files: z.array(id).min(2).max(4),
-    options: z.strictObject({ prompt, ratio: z.enum(['1:1','3:4','4:3','9:16','16:9','2.35:1']), resolution }),
+  write('photo_job_create', '申请在 Lynn 仿拍工作台处理人设图、原片及可选已有服装人设图，须本人批准。', {
+    task: id, files: z.array(id).min(2).max(3),
+    options: z.strictObject({
+      prompt, ratio: z.enum(['1:1','3:4','4:3','9:16','16:9','2.35:1']), resolution,
+      quality: z.enum(['auto','low','medium','high','xhigh','max']).optional(),
+      outfit_anchor: z.string().trim().min(1).max(240).optional().describe('已有服装人设图编号，可取自 photo_outfit_list；指定后直接复用来生成成片。'),
+      outfit_group: z.string().trim().min(1).max(120).optional().describe('同一项目、同一人物、同一套服装使用相同分组名；组内首次生成服装人设图，后续复用。'),
+      outfit_evidence: z.string().trim().min(1).max(2000).optional().describe('说明哪些照片属于同一套服装，记录在任务中供复核。'),
+      outfit_prompt: z.string().trim().min(1).max(12000).optional().describe('需要新建服装人设图时使用的补充要求。'),
+    }),
   }, request('photo_job'));
-  const photoJobs = async p => (await deps.approvals.list(p.projectId)).filter(row =>
-    row.operation === 'photo_job' && row.execution?.state === 'completed' && row.execution.result?.job);
-  register('photo_job_list','按本项目已获本人确认的工作台任务列出编号和实际状态',{
+  register('photo_job_list','按当前项目列出网页和 MCP 创建的仿拍任务及实际状态',{
     task:id.optional(),offset:z.int().nonnegative().default(0),limit:z.int().min(1).max(30).default(10),
   },async(a,p)=>{
     if (a.task) resolveTask(p,a.task);
-    const rows = (await photoJobs(p)).filter(row=>!a.task || row.execution.result.task===a.task);
-    const jobs = [];
-    for (const row of rows.slice(a.offset,a.offset+a.limit)) {
-      const {job,task} = row.execution.result;
-      resolveTask(p,task);
-      const {state,saveState} = await lynn(deps,'jobs/'+job);
-      jobs.push({job,task,state,saveState});
-    }
+    if (!deps.lynnTasks) throw workError('共享仿拍任务服务尚未接入');
+    const rows=(await deps.lynnTasks.list({projectId:p.projectId})).filter(job=>!a.task || job.taskId===a.task);
+    const jobs=rows.slice(a.offset,a.offset+a.limit).map(job=>({
+      job:job.id, task:job.taskId || null, state:job.state, saveState:job.saveState,
+      ratio:job.ratio, resolution:job.resolution, model:job.model, quality:job.quality,
+      outfit:job.outfit || null, runId:job.finalRunId || null, source:job.source, createdAt:job.createdAt,
+    }));
     return {jobs,next:a.offset+a.limit<rows.length?a.offset+a.limit:null};
   });
-  register('photo_job_get', '查询本项目工作台任务，保存完成后返回可用 file_read 读取的文件。', {
+  register('photo_job_get', '查询本项目仿拍任务，保存完成后返回成片及比例、分辨率、模型、质量。', {
     job: z.uuid(),
   }, async ({ job }, p) => {
-    const approval = (await photoJobs(p)).find(row => row.execution.result.job === job);
-    if (!approval) throw denied();
-    resolveTask(p, approval.execution.result.task);
-    const { state, saveState } = await lynn(deps, 'jobs/' + job);
+    if (!deps.lynnTasks) throw workError('共享仿拍任务服务尚未接入');
+    const taskJob = await deps.lynnTasks.get(job);
+    if (!taskJob || taskJob.projectId !== p.projectId) throw denied();
+    if (taskJob.taskId) resolveTask(p, taskJob.taskId);
     const files = [];
-    if (state === 'ready' && saveState === 'saved') {
-      const bytes = await lynn(deps, 'assets/' + job + '.png');
+    if (taskJob.state === 'ready' && taskJob.saveState === 'saved' && taskJob.outputId) {
+      const bytes = await deps.lynnTasks.readAsset(taskJob.outputId, p.projectId);
       files.push(await saveImage(deps, p, bytes, 'lynn-' + job));
     }
-    return { job, state, saveState, files };
+    let outfitFile = null;
+    if (taskJob.outfit?.anchorId) {
+      try {
+        const bytes = await deps.lynnTasks.readAsset(taskJob.outfit.anchorId, p.projectId);
+        outfitFile = await saveImage(deps, p, bytes, 'lynn-outfit-' + taskJob.outfit.anchorId.split('.')[0]);
+      } catch {}
+    }
+    return {
+      job, state: taskJob.state, saveState: taskJob.saveState, files,
+      ratio: taskJob.ratio, resolution: taskJob.resolution, model: taskJob.model, quality: taskJob.quality,
+      outfit: taskJob.outfit || null, outfitFile, runId: taskJob.finalRunId || null,
+      error: taskJob.errorDetail || null,
+    };
+  });
+  register('photo_outfit_list', '列出当前项目可复用的服装人设图分组、来源和 runId；编号可传给 photo_job_create.outfit_anchor。', {
+    offset:z.int().nonnegative().default(0),limit:z.int().min(1).max(30).default(10),
+  }, async ({offset,limit},p)=>{
+    if (!deps.lynnTasks) throw workError('共享仿拍任务服务尚未接入');
+    const rows=await deps.lynnTasks.listOutfits({projectId:p.projectId});
+    const page=rows.slice(offset,offset+limit).map(row=>({
+      group:row.groupKey, anchor:row.anchorId, job:row.jobId || null, runId:row.runId || null,
+      decision:row.decision, source:row.source, evidence:row.evidence, model:row.model || null,
+      quality:row.quality || null, references:row.references || [], updatedAt:row.updatedAt,
+    }));
+    return {outfits:page,next:offset+limit<rows.length?offset+limit:null};
   });
 }
 
@@ -167,8 +197,10 @@ function saveImage(deps, p, bytes, stem) {
   return deps.saveFile(p, bytes, stem + '.' + type, formats[type]);
 }
 
-async function prepareImages(deps, p, operation, params) {
-  const settings = await (deps.imageSettings || createImageSettingsStore()).read();
+export async function prepareImages(deps, p, operation, params) {
+  const settings = deps.imageService
+    ? (await deps.imageService.snapshot()).settings
+    : await (deps.imageSettings || createImageSettingsStore()).read();
   const entry = settings.configurations.find(v => v.id === settings.defaultId);
   if (!entry) throw Object.assign(Error('请先选择默认图片供应商'), { publicWorkError: true });
   const { baseUrl } = requireImageConnection(entry);
@@ -178,37 +210,48 @@ async function prepareImages(deps, p, operation, params) {
     if (bytes.length > maxUploadBytes) throw denied();
     inputs.push({ bytes, type: imageType(bytes), hash: digest(bytes) });
   }
+  let outfitHash = "";
+  if (operation === 'photo_job' && params.outfit_anchor) {
+    if (!deps.lynnTasks) throw workError('共享仿拍任务服务尚未接入');
+    const bytes = await deps.lynnTasks.readAsset(params.outfit_anchor, p.projectId);
+    outfitHash = digest(bytes);
+  }
   const target = new URL(baseUrl).origin;
   const revision = digest(JSON.stringify([p.projectId, operation, params, inputs.map(i => i.hash),
-    settings.revision, entry.id, baseUrl, entry.model, process.env.NEGUS_FAST_IMAGE_MODEL, process.env.NEGUS_IMAGE_PROVIDER_MODE]));
-  return { inputs, settings, revision, target };
+    outfitHash, settings.revision, entry.id, baseUrl, entry.model, entry.quality || "", process.env.NEGUS_IMAGE_PROVIDER_MODE]));
+  return { inputs, settings, revision, target, outfitHash };
 }
 
-// The independent workbench owns its queue and files. Only these fixed paths
-// are reached, with UUIDs allocated here after approval.
-function lynn(deps, route, body, snapshot) {
-  const handler = (req, res, url) => deps.lynnRoutes(req, res, url, snapshot);
-  return invoke(handler, '/api/apps/lynn/api/' + route, { body, binary: route.startsWith('assets/') });
-}
-
-export async function executeOutput(deps, { projectId, actor, params, operation, revision, target }) {
+export async function executeOutput(deps, { projectId, actor, params, operation, revision, target, callId }) {
   const p = (await deps.directory.list()).projects.find(v => v.projectId === projectId);
   if (!p || !['image_generate','image_edit','photo_job'].includes(operation)) throw denied();
   projectData(deps).resolveTask(p, params.task);
   const prepared = await prepareImages(deps, p, operation, params);
   if (prepared.revision !== revision || prepared.target !== target) throw denied();
   const { inputs, settings } = prepared;
-  const { prompt, task, resolution, ratio, count, size } = params;
+  const { prompt, task, resolution, ratio, count, size, quality } = params;
   if (operation === 'photo_job') {
-    const images = [];
-    for (const input of inputs) images.push((await lynn(deps, 'uploads', input.bytes)).id);
-    const body = { id: randomUUID(), images, prompt, ratio, resolution };
-    const job = await lynn(deps, 'jobs', body, settings);
-    return { task, job: job.id, state: job.state };
+    if (!deps.lynnTasks) throw workError('共享仿拍任务服务尚未接入');
+    const uploads = [];
+    for (const input of inputs) {
+      uploads.push(await deps.lynnTasks.upload(input.bytes, { projectId, source: 'photo_job', kind: 'upload' }));
+    }
+    if (params.outfit_anchor && uploads[2]) throw workError('已有服装人设图和第三张项目图片只能选择一种');
+    const accepted = await deps.lynnTasks.create({
+      id: randomUUID(),
+      persona: uploads[0].id,
+      reference: uploads[1].id,
+      outfit_anchor: params.outfit_anchor || uploads[2]?.id || '',
+      outfit_group: params.outfit_group || '',
+      outfit_evidence: params.outfit_evidence || '',
+      outfit_prompt: params.outfit_prompt || '',
+      prompt, ratio, resolution, quality,
+    }, { projectId, actor, taskId: task, approvalId: callId || '', source: 'photo_job', settings });
+    return { task, job: accepted.job.id, state: accepted.job.state, outfit: accepted.job.outfit || null };
   }
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-output-'));
   try {
-    const client = createConfiguredImageClient({ store: { read: () => settings }, outputDirectory: dir, awaitOutput: true });
+    const client = deps.imageService || createImageService({ store: { read: () => settings }, awaitOutput: true });
     const paths = [];
     for (const input of inputs) {
       const file = path.join(dir, `input-${paths.length}.${input.type}`);
@@ -216,13 +259,37 @@ export async function executeOutput(deps, { projectId, actor, params, operation,
       paths.push(file);
     }
     const args = { prompt, resolution, size, n: count, ...imageProviderArgs(params) };
-    const result = paths.length ? await client.edit({ ...args, image_paths: paths }) : await client.generate(args);
+    const context = {
+      settings,
+      idempotencyKey: callId || revision,
+      scope: `project:${projectId}`,
+      metadata: { source: 'project_image', projectId, taskId: task, actor, operation, approvalId: callId || '' },
+      outputDirectory: path.join(deps.projectRoot || os.tmpdir(), 'runtime/generated-images'),
+    };
+    const result = paths.length ? await client.edit({ ...args, image_paths: paths }, context) : await client.generate(args, context);
     const files = [];
     for (const output of result.outputs) {
-      const file = await saveImage(deps, p, await fs.readFile(output.path), `image-${files.length + 1}`);
+      let bytes;
+      if (output.path) bytes = await fs.readFile(output.path);
+      else if (/^https?:\/\//u.test(output.url || '')) {
+        const response = await fetch(output.url);
+        if (!response.ok) throw workError(`供应商结果下载失败：HTTP ${response.status}`);
+        bytes = Buffer.from(await response.arrayBuffer());
+      } else throw workError('成片没有保存在本机，也没有可下载的供应商地址');
+      const file = await saveImage(deps, p, bytes, `image-${files.length + 1}`);
       const artifact = await deps.artifacts.publish({ ...author(p, task, actor), mediaId: file.file });
       files.push(resource(artifact));
     }
-    return { task, files };
+    return {
+      task,
+      files,
+      runId: result.runId,
+      model: result.model,
+      requestedModel: result.requestedModel,
+      quality: result.quality,
+      ratio: result.ratio || result.size,
+      resolution: result.resolution,
+      usage: result.usage,
+    };
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 }

@@ -1,6 +1,5 @@
-import fs from "node:fs";
 import { randomUUID } from "node:crypto";
-import { writeJsonFileAtomic } from "../persistence/json-file.mjs";
+import { writeJsonFileAtomic, readStateFileSync, isRecord } from "../persistence/json-file.mjs";
 
 const maxItemsPerThread = 50;
 const queueStates = new Set(["pending", "dispatching", "failed"]);
@@ -40,21 +39,16 @@ export const createFollowUpQueueStore = ({ stateFile = "" } = {}) => {
   let persistTimer;
   let persistChain = Promise.resolve();
 
-  try {
-    if (stateFile && fs.existsSync(stateFile)) {
-      const stored = JSON.parse(fs.readFileSync(stateFile, "utf8"));
-      const entries = Array.isArray(stored?.queues)
-        ? stored.queues
-        : Object.entries(stored?.queues || {});
-      for (const entry of entries) {
-        const threadId = Array.isArray(entry) ? String(entry[0] || "") : String(entry?.threadId || "");
-        const items = Array.isArray(entry) ? entry[1] : entry?.items;
-        if (!threadId || !Array.isArray(items)) continue;
-        queues.set(threadId, items.slice(0, maxItemsPerThread).map((item, index) => normalizeItem(threadId, item, index)));
-      }
+  if (stateFile) {
+    const stored = readStateFileSync(stateFile, { queues: [] },
+      state => Array.isArray(state.queues) || isRecord(state.queues));
+    const entries = Array.isArray(stored.queues) ? stored.queues : Object.entries(stored.queues);
+    for (const entry of entries) {
+      const threadId = Array.isArray(entry) ? String(entry[0] || "") : String(entry?.threadId || "");
+      const items = Array.isArray(entry) ? entry[1] : entry?.items;
+      if (!threadId || !Array.isArray(items)) throw new Error(`待发队列格式错误，请检查 ${stateFile}`);
+      queues.set(threadId, items.slice(0, maxItemsPerThread).map((item, index) => normalizeItem(threadId, item, index)));
     }
-  } catch {
-    // A malformed queue snapshot should not prevent the project service from starting.
   }
 
   const snapshot = () => ({

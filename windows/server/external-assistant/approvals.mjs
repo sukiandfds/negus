@@ -75,8 +75,12 @@ export function approvalInbox(events,deps) {
       deps.usage?.settle(item.requestCallId,'completed');
       deps.broadcast?.({type:'feature_changed',feature:plan.operation});
       return {...item,execution:{state:'completed',result}};
-    } catch {
-      await record('failed');
+    } catch (error) {
+      await record('failed', {
+        error: error?.publicError
+          ? { ...error.publicError, ...(error.runId ? { runId: error.runId } : {}) }
+          : { code: 'operation_failed', message: error instanceof Error ? error.message : String(error) },
+      });
       deps.usage?.settle(item.requestCallId,'failed');
       return {...item,execution:{state:'failed'}};
     }

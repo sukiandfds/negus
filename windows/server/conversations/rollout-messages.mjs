@@ -1,37 +1,7 @@
-import fs from "node:fs";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { codexMessageId, submissionIdOf } from "./message-identity.mjs";
 import { blocksFromContent, messageFromItem } from "./content-blocks.mjs";
-
-function distinctToolPreviews(previews, blocks, paths) {
-  const images = blocks.filter(block => block.type === "file" && block.file?.mimeType?.startsWith("image/"));
-  if (!images.length) return previews;
-  const remaining = new Set(previews);
-  for (const image of images) {
-    const file = paths.get(image.source);
-    let bytes, stat;
-    for (const preview of remaining) {
-      if (preview.type !== "image") continue;
-      if (preview.source === image.source) {
-        remaining.delete(preview);
-        continue;
-      }
-      if (!file || !/^data:image\/[^;,]+;base64,/iu.test(preview.source)) continue;
-      const data = preview.source.slice(preview.source.indexOf(",") + 1);
-      try {
-        stat ??= fs.statSync(file);
-        if (!stat.isFile() || stat.size !== Buffer.byteLength(data, "base64")) continue;
-        bytes ??= fs.readFileSync(file);
-        if (bytes.equals(Buffer.from(data, "base64"))) remaining.delete(preview);
-      } catch {
-        // A missing or unreadable delivery must not hide the tool preview.
-        break;
-      }
-    }
-  }
-  return [...remaining];
-}
 
 export const createSessionState = (header) => ({
   ...header,
@@ -114,23 +84,17 @@ export const processLine = (state, line, registerMedia) => {
     }
     if (item?.type === "response_item" && item.payload?.type === "custom_tool_call_output") {
       const media = blocksFromContent(item.payload.output, registerMedia)
-        .filter((block) => ["image", "audio", "video"].includes(block.type));
+        .filter((block) => ["audio", "video"].includes(block.type));
       state.pendingAssistantMedia = mergeBlocks(state.pendingAssistantMedia, media);
       return;
     }
 
-    const paths = state.pendingAssistantMedia.length ? new Map() : null;
-    const message = messageFromItem(item, paths ? source => {
-      const media = registerMedia(source);
-      if (media?.url) paths.set(media.url, source);
-      return media;
-    } : registerMedia);
+    const message = messageFromItem(item, registerMedia);
     if (!message) return;
     const timestamp = Date.parse(item.timestamp || "");
     if (Number.isFinite(timestamp)) message.createdAt = new Date(timestamp).toISOString();
     if (message.role === "assistant" && (message.phase || "final_answer") === "final_answer" && state.pendingAssistantMedia.length) {
-      const previews = distinctToolPreviews(state.pendingAssistantMedia, message.blocks, paths);
-      message.blocks = mergeBlocks(message.blocks, previews);
+      message.blocks = mergeBlocks(message.blocks, state.pendingAssistantMedia);
       state.pendingAssistantMedia = [];
     }
 

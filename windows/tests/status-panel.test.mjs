@@ -41,11 +41,11 @@ test('actual Codex wrapper emits two child actions, not the generic exec script 
  ...[{type:'McpToolCall',server:'negus_handoffs',tool:'create_background_task',result:{text:'secret'}},{type:'CommandExecution',command:['zsh','-lc','cat "/a b/github/SKILL.md"']}].map((item,i)=>rec('event_msg',{type:'item_completed',turn_id:'t',item:{...item,id:String(i)}}))].join('\n'));
  const [turn]=await panelHistory([file]);assert.deepEqual(turn.steps.map(x=>x.tags.map(t=>t.kind)),[['dispatch'],['command','skill']]);assert.doesNotMatch(JSON.stringify(turn),/secret|sensitive/);
 });
-test('面板停止只作用于本对话派发的那项工作',async()=>{
+test('面板停止按后台任务编号定位，不受来源线程限制',async()=>{
  let stopped='';
  const route=statusPanelRoute({authorizeAgentThread:async()=>null,agentTasks:{tasks:()=>[{id:'work',background:true,source:{threadId:'a',kind:'conversation'}}],cancelTask:async id=>{stopped=id;}}});
  const stop=thread=>route({method:'POST'},{writeHead(){},end(){}},new URL('http://localhost/api/session/status-panel?threadId='+thread+'&section=tasks&stop=work'));
- await assert.rejects(()=>stop('b'),{statusCode:404});assert.equal(stopped,'');await stop('a');assert.equal(stopped,'work');
+ await stop('b');assert.equal(stopped,'work');
 });
 test('展开活动时只返回该轮助手产物，沿用原文件地址',async()=>{
  const file={type:'file',source:'/api/media/out',id:'f',name:'报告.pdf'};

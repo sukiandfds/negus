@@ -16,7 +16,7 @@ export function registerRoomTools({ deps, register, select, id, rooms, workError
     return room;
   };
   const publicMessage = message => ({
-    ...select(message, ['id','type','sequence','text','createdAt','editedAt','agentId','targetAgentIds','authorId',
+    ...select(message, ['id','type','sequence','text','createdAt','editedAt','editedBy','sharedBy','agentId','targetAgentIds','authorId',
       'authorName','failure','phase','replyTo','artifactIds','workId','sourceTaskId']),
     attachments: (message.attachments || []).map(file => select(file, ['id','name','mimeType'])),
   });
@@ -84,9 +84,9 @@ export function registerRoomTools({ deps, register, select, id, rooms, workError
     });
     return { ...result, message: publicMessage(result.message), accepted: true };
   });
-  write('room_message_edit', '只编辑本助手自己的群消息。', { room: id, message: id, text }, async (a, p, _, ctx) => {
+  write('room_message_edit', '编辑指定群里的用户消息，保留原作者并记录编辑者。', { room: id, message: id, text, expectedText: z.string().max(12000).optional() }, async (a, p, _, ctx) => {
     const room = local(p, a.room, true);
-    return { message: publicMessage(await room.editMessage(a.message, { authorId: assistantSource(p, ctx).actor.id, text: a.text })) };
+    return { message: publicMessage(await room.editMessage(a.message, { actor: assistantSource(p, ctx).actor, text: a.text, expectedText: a.expectedText })) };
   });
   write('room_interrupt', '停止本项目指定群内的讨论。', { room: id }, async (a, p) => {
     return groupService(multiAgentDirectory, local(p, a.room)).interruptDiscussion();

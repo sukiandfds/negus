@@ -6,11 +6,6 @@ import { routeForTask } from './model-policy.mjs';
 import { taskStartupReceipt } from './task-startup.mjs';
 
 export const assistantRequestId = (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
-export function checkDispatchSource({ taskId }) {
-  if (taskId) throw Object.assign(Error('后台执行者不得再次派工，请在原对话发起新任务'), {
-    statusCode: 400, publicWorkError: true,
-  });
-}
 const actorId = source => source.actor.id.slice('external:'.length);
 
 export async function prepareAssistantTask(task, parent, { registry, bindings, projectIdentity, conversations }) {
@@ -37,6 +32,21 @@ export function assistantTaskOperations({ kernel, modelProviders, registry }) {
   return {
     async createAssistantTask({ source, agentId, requestId, parentTaskId, title, instructions, ...settings }) {
       const employee = agentId && registry.require(agentId);
+      if (!settings.followup) {
+        const seen = new Set();
+        const ancestors = [source.sourceTaskId, parentTaskId];
+        while (ancestors.length) {
+          const id = ancestors.pop();
+          if (!id || seen.has(id)) continue;
+          seen.add(id);
+          const ancestor = kernel.get(id);
+          if (!ancestor) continue;
+          if (ancestor.kind === 'assistant' && ancestor.agentId === agentId && ancestor.instructions === instructions)
+            throw Object.assign(Error('这项工作已在当前交接链中派发'), { statusCode: 409, publicWorkError: true });
+          ancestors.push(ancestor.source?.sourceTaskId, ancestor.parentTaskId, ancestor.resultOf);
+        }
+        if (seen.size >= 24) throw Object.assign(Error('交接链已达到轮次上限'), { statusCode: 409, publicWorkError: true });
+      }
       if (source.kind !== 'assistant' || !source.actor?.id.startsWith('external:') || !source.credentialId || !source.projectId)
         throw Error('外部委托缺少来源记录');
       const selection = await routeForTask(modelProviders, employee, settings, kernel.summaries());

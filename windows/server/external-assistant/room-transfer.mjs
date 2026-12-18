@@ -1,5 +1,6 @@
 import { assistantRequestId } from '../tasks/assistant-work.mjs';
-import { groupService, forwardMessages, groupForwardText, shareMessage } from '../group-chat/sharing.mjs';
+import { groupService, forwardMessages, shareMessage } from '../group-chat/sharing.mjs';
+import { groupForwardText } from '../conversation-forward/selection.mjs';
 import { assistantSource, missingProjectThread, projectsFor } from './project-data.mjs';
 import { canSend } from './messages.mjs';
 import { denied } from './access.mjs';
@@ -18,9 +19,10 @@ export async function shareOrigin(deps, a, p, projects) {
   if (a.sourceRoom) {
     const room = projectRoom(deps, p.projectId, a.sourceRoom);
     const message = a.message && room.getMessage(a.message);
-    const agent = room.getAgent(a.employee || message?.agentId);
-    if (!agent || (a.message && (message?.type !== 'agent' || message.agentId !== agent.id || message.authorId !== agent.id))) throw denied();
-    return { room, agent: { id: agent.id, name: agent.name } };
+    const id = a.employee || message?.agentId;
+    if (!id || (a.message && (message?.type !== 'agent' || message.agentId !== id || message.authorId !== id
+      || message.failure))) throw denied();
+    return { room, agent: { id, name: message?.authorName || room.getAgent(id)?.name || id } };
   }
   const matches = c => a.thread ? c.threadId === a.thread : c.conversationId === a.conversationId;
   const owner = projects.find(project => project.conversations.some(matches));
@@ -58,7 +60,6 @@ async function prepare(deps, operation, p, projects, params) {
   } else if (operation === 'room_forward') {
     text = groupForwardText(from.room.info().name, selected);
   } else {
-    if (!room.getAgent(from.agent?.id || from.binding.agentId)) throw denied();
     const message = from.room ? from.room.getMessage(params.message)
       : await deps.agentPublicationService.readSourceMessage(from.binding, params.message);
     text = message.text;
@@ -85,6 +86,7 @@ async function deliver(deps, operation, params, prepared, ctx) {
   };
   if (from.binding) return deps.agentPublicationService.publish({
     requestId, roomId: room.info().id, messageId: params.message, conversationId: from.binding.conversationId,
+    actor: assistantSource(project, ctx).actor,
     beforePublish(binding, message) {
       if (binding.agentId !== from.binding.agentId || binding.runtimeSessionId !== from.binding.runtimeSessionId || message.text !== text) throw denied();
       return checkRecipient();
@@ -97,7 +99,7 @@ async function deliver(deps, operation, params, prepared, ctx) {
     return forwardMessages(from.room, room, service, { requestId, messageIds: params.messages,
       actor: assistant.actor, assistant, expectedText: text });
   }
-  return shareMessage(from.room, room, { requestId, messageId: params.message, expectedText: text });
+  return shareMessage(from.room, room, { requestId, messageId: params.message, expectedText: text, actor: assistantSource(project, ctx).actor });
 }
 
 export async function transfer(deps, operation, p, projects, params, ctx) {

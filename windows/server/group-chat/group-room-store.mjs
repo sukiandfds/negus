@@ -71,7 +71,7 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
       failure: message.failure === true,
       editedAt: cleanText(message.editedAt, 40) || null,
       editHistory: (Array.isArray(message.editHistory) ? message.editHistory : [])
-        .map((edit) => ({ text: cleanText(edit?.text, 12000), editedAt: cleanText(edit?.editedAt, 40) }))
+        .map((edit) => ({ text: cleanText(edit?.text, 12000), editedAt: cleanText(edit?.editedAt, 40), ...(edit?.actor && { actor: edit.actor }) }))
         .filter((edit) => edit.text && edit.editedAt)
         .slice(-20),
     }));
@@ -158,6 +158,7 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
     type = "human",
     authorId,
     authorName,
+    sharedBy, shareSource,
     agentId = null,
     targetAgentIds = [],
     text,
@@ -219,6 +220,8 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
       type,
       authorId: cleanAuthorId,
       authorName: cleanText(authorName, 40),
+      ...(sharedBy?.id && { sharedBy }),
+      ...(shareSource && { shareSource }),
       agentId: agentId || targets[0] || null,
       targetAgentIds: targets,
       replyTo: reply,
@@ -273,23 +276,23 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
     return message;
   };
 
-  const editMessage = async (messageId, { authorId, text, clientMessageId = "" }) => {
+  const editMessage = async (messageId, { actor, text, clientMessageId = "", expectedText }) => {
     if (info().archived) throw Object.assign(Error("群聊已归档，请先恢复"), { statusCode: 409 });
     const message = getMessage(cleanText(messageId, 80));
     if (!message || message.type !== "human") throw Object.assign(new Error("群消息不存在或不可编辑"), { statusCode: 404 });
-    if (!cleanText(authorId, 80) || message.authorId !== cleanText(authorId, 80)) {
-      throw Object.assign(new Error("只能编辑自己发送的群消息"), { statusCode: 403 });
-    }
-    if (clientMessageId && message.clientMessageId !== cleanText(clientMessageId, 80)) {
+    if (!actor?.id) throw Object.assign(Error("缺少编辑者身份"), { statusCode: 400 });
+    if ((clientMessageId && message.clientMessageId !== cleanText(clientMessageId, 80))
+      || (expectedText !== undefined && message.text !== expectedText && message.text !== cleanText(text, 12000))) {
       throw Object.assign(new Error("群消息已变化，请刷新后重试"), { statusCode: 409 });
     }
     const content = cleanText(text, 12000);
     if (!content) throw Object.assign(new Error("消息不能为空"), { statusCode: 400 });
     if (content === message.text) return message;
     const editedAt = new Date().toISOString();
-    message.editHistory = [...(message.editHistory || []), { text: message.text, editedAt }].slice(-20);
+    message.editHistory = [...(message.editHistory || []), { text: message.text, editedAt, actor }].slice(-20);
     message.text = content;
     message.editedAt = editedAt;
+    message.editedBy = actor;
     await persist();
     emit({ type: "group_message_updated", message: { ...message } });
     return message;

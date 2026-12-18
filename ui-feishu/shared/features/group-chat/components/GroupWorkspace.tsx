@@ -7,7 +7,7 @@ import { GroupComposer, type GroupComposerCopy } from './GroupComposer';
 import type { GroupAgent, GroupMember, GroupMessage } from '../model/types';
 import { ForwardMessageDialog } from '../../conversations/components/ForwardMessageDialog';
 import { WorkspaceActions, RenameBar, useMessageSelection } from '../../conversations/components/WorkspaceActions';
-import { groupForwardText } from '../../../../../windows/server/group-chat/sharing.mjs';
+import { groupForwardText } from '../../../../../windows/server/conversation-forward/selection.mjs';
 import { postJson } from '../../../shared/api/http';
 import { createClientId } from '../../../shared/id/clientId';
 import { conversationKey } from '../../project-directory/model/conversationDirectory';

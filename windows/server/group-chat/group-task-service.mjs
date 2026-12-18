@@ -1,4 +1,4 @@
-import { sourceTaskRows } from '../tasks/task-routes.mjs';
+import { listSourceTasks } from '../tasks/task-routes.mjs';
 import { createGroupCoordination, publicTaskFailure } from './coordination.mjs';
 import { startFollowupRecovery } from './group-followup-recovery.mjs';
 import { handoffConversationId, registerTaskThread, taskThreadOptions } from "../tasks/task-thread.mjs";
@@ -19,20 +19,22 @@ import { followupTask } from '../tasks/task-followup.mjs';
 import { migrateGroupAgentThread } from './model-handoff.mjs';
 
 const clip = (value, length) => String(value || '').trim().slice(0, length);
-const assignedTo = (plan, id) => !plan || plan.assignments.some(({ agentId }) => agentId === id);
 
 export async function createGroupTaskService({ stateRoot, room, projectRoot, installationRoot = projectRoot, projectFor, employeeWorkRoots = {}, modelProviders,
   changingMembers = () => false, runtimeMcp, latency,
-  appServerClient, broadcast = () => {}, resolveAttachments = () => [], resolveArtifacts = () => [], onContextDelivered = async () => {}, bindings, agentTasks, queue, execution, registerSession, providerForThread = async () => null, transferThread, selectGroupAgent = null }) {
+  appServerClient, broadcast = () => {}, resolveAttachments = () => [], resolveArtifacts = () => [], onContextDelivered = async () => {}, bindings, agentTasks, queue, execution, registerSession, providerForThread = async () => null, transferThread, selectGroupAgent = null, employeeProfiles = () => room.listAgents() }) {
   const roomId = room.info().id;
+  const employeeFor = id => room.getAgent(id) || employeeProfiles().find(row => row.id === id);
   const log = event => console.log(JSON.stringify({ scope: 'negus-tasks', roomId, at: new Date().toISOString(), ...event }));
   let kernel;
   let projection = Promise.resolve();
   let closing = false;
-  const { coordinationFor, rootTaskOf, isDelegatedOwner, writeOwnerStatus, delegationSource, publishWorkStatus,
+  const { rootTaskOf, isDelegatedOwner, writeOwnerStatus, delegationSource, publishWorkStatus,
     scheduleOwnerFinalization, ensureCoordinatedDelegations, coordinationInstructions } = createGroupCoordination({
     room, modelProviders, getKernel: () => kernel, closing: () => closing, log,
   });
+  const sourceForHandoff = task => ({ ...delegationSource(task), threadId: task.runtime.threadId,
+    actor: { id: task.agentId, name: employeeFor(task.agentId).name } });
   const projectStates = () => {
     projection = projection.catch(() => {}).then(async () => {
       if (!kernel) return;
@@ -60,20 +62,14 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
   const tools = createTaskTools({ runtimeMcp, namespace: 'group-handoff:' + roomId, groupNotices: true,
     identity: sourceId => {
       const source = kernel.get(sourceId);
-      const agent = source && room.getAgent(source.agentId);
+      const agent = source && employeeFor(source.agentId);
       if (!agent || source.cancelRequested || terminalStates.has(source.state)) return;
-      return { actor: agent.name, nativeTools: true, ...(source.background && {taskId: source.id}), threadIds: [source.runtime.threadId].filter(Boolean) };
-    }, invoke: async (sourceId, input) => {
+      return { actor: agent.name, nativeTools: true, taskId: source.id, threadIds: [source.runtime.threadId].filter(Boolean) };
+    }, invoke: invokeHandoff });
+  async function invokeHandoff(sourceId, input) {
     const source = kernel.get(sourceId);
     if (!source || terminalStates.has(source.state) || source.cancelRequested) throw Object.assign(Error('来源任务已经结束'), { statusCode: 409 });
-    if (source.background) throw Object.assign(Error('后台执行者不能再次派工'), { statusCode: 403 });
-    if (input.action === 'list') {
-      if (!input.delegatesOnly) return { tasks: sourceTaskRows(kernel, input, source, room) };
-      const plan = coordinationFor(source);
-      return { delegates: room.listAgents()
-        .filter(({ id }) => id !== source.agentId && assignedTo(plan, id))
-        .map(({ id, name, responsibility }) => ({ id, name, responsibility })) };
-    }
+    if (input.action === 'list') return listSourceTasks(kernel, input, source, employeeProfiles, agentTasks?.taskTarget, room);
     if (input.action === 'groupNotice') {
       const owner = rootTaskOf(source);
       const text = typeof input.text === 'string' ? input.text.trim() : '';
@@ -89,13 +85,14 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
       return { messageId: message?.id, published: Boolean(message) };
     }
     if (input.action === 'followup') {
-      const target = kernel.get(input.taskId);
-      if (!target?.background || target.source?.roomId !== roomId || !queue || !execution)
-        throw Object.assign(Error('不能继续此后台任务'), { statusCode: 403 });
+      const local = kernel.get(input.taskId);
+      const { task: target, ledger } = local ? { task: local, ledger: kernel } : agentTasks?.taskTarget?.(input.taskId) || {};
+      if (!queue || !execution) throw Object.assign(Error('后台任务服务未连接'), { statusCode: 503 });
       const attachments = resolveAttachments(source.attachmentIds || []);
       if (attachments.length !== (source.attachmentIds || []).length) throw Object.assign(Error('续派附件不可用'), { statusCode: 400 });
-      return followupTask({ kernel, source, target, input, queue, execution, clientFor, providerForThread,
-        actor: { id: source.agentId, name: room.getAgent(source.agentId).name },
+      return followupTask({ kernel: ledger, source, target, input, queue, execution, clientFor, providerForThread,
+        actor: { id: source.agentId, name: employeeFor(source.agentId).name },
+        sourceOrigin: sourceForHandoff(source),
         attachments: attachments.map(({ id, name, mimeType, url, size }) => ({ id, name, mimeType, url, size })) });
     }
     if (input.action === 'background') {
@@ -106,33 +103,23 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
         title: input.title, instructions: input.instructions, conversationId, lane: `${roomId}:${conversationId}:${source.agentId}`,
         publication: { role: 'internal' }, suppressContinuation: true,
         ...selection,
-        attachmentIds: source.attachmentIds || [], source: { ...delegationSource(source),
-          threadId: source.runtime.threadId } });
+        attachmentIds: source.attachmentIds || [], source: sourceForHandoff(source) });
       return taskStartupReceipt(kernel, task);
     }
     if (input.action !== 'delegate') throw Object.assign(Error('不支持的任务操作'), { statusCode: 400 });
-    if (!room.getAgent(input.agentId) || input.agentId === source.agentId) throw Object.assign(Error('交接对象必须是群内其他员工'), { statusCode: 400 });
-    const coordination = coordinationFor(source);
-    if (!assignedTo(coordination, input.agentId))
-      throw Object.assign(Error('该协作任务只能交给已发布的员工'), { statusCode: 403 });
-    const visited = new Set();
-    const ancestors = [source.id];
-    while (ancestors.length) {
-      const id = ancestors.pop();
-      if (!id || visited.has(id)) continue;
-      visited.add(id);
-      const ancestor = kernel.get(id);
-      if (ancestor) ancestors.push(ancestor.parentTaskId, ancestor.resultOf);
-    }
-    if (visited.size >= 24) throw Object.assign(Error('交接链已达到轮次上限'), { statusCode: 409 });
-    const selection = await routeForTask(modelProviders, room.getAgent(input.agentId), input, kernel.summaries());
+    const employee = employeeFor(input.agentId);
+    if (!employee || input.agentId === source.agentId) throw Object.assign(Error('请选择其他在册员工'), { statusCode: 400 });
+    const selection = await routeForTask(modelProviders, employee, input, kernel.summaries());
+    const independent = !room.getAgent(input.agentId);
+    const conversationId = independent ? handoffConversationId(source.id, input.requestId) : roomId;
     const delegated = await kernel.delegate(sourceId, { requestId: input.requestId, agentId: input.agentId, title: input.title, instructions: input.instructions,
-      conversationId: roomId, lane: `${roomId}:${input.agentId}`, suppressContinuation: true,
+      conversationId, lane: independent ? `${roomId}:${conversationId}:${input.agentId}` : `${roomId}:${input.agentId}`,
+      background: independent, suppressContinuation: true,
       publication: { role: 'internal' },
       ...selection,
-      source: delegationSource(source) });
+      source: sourceForHandoff(source) });
     return taskStartupReceipt(kernel, delegated);
-  } });
+  }
   const replyToFor = task => {
     const current = kernel.get(task.id) || task;
     const latest = current.inputs?.findLast(input => input.accepted && !input.cancelled && input.messageId
@@ -161,7 +148,7 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
     sourceFor: task => rootTaskOf(task)?.source || task.source,
     projectFor: id => room.info().projectId === id ? projectFor(id) : null,
     resolve: async (task, controls, { recovering }) => {
-      let agent = room.getAgent(task.agentId);
+      let agent = employeeFor(task.agentId);
       if (!agent) throw Error('执行员工已不在当前群聊');
       const taskRoute = task.modelProviderId
         ? { modelProviderId: task.modelProviderId, model: task.model,
@@ -298,7 +285,7 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
     },
     validate: input => {
       const lane = input.conversationId === roomId ? `${roomId}:${input.agentId}` : `${roomId}:${input.conversationId}:${input.agentId}`;
-      if (!room.getAgent(input.agentId) || (input.conversationId !== roomId && (!input.conversationId.startsWith('handoff-') || input.source?.roomId !== roomId)) || input.lane !== lane) throw Object.assign(Error('交接员工或对话不属于当前群聊'), { statusCode: 400 });
+      if (!employeeFor(input.agentId) || (input.conversationId !== roomId && (!input.conversationId.startsWith('handoff-') || input.source?.roomId !== roomId)) || input.lane !== lane) throw Object.assign(Error('交接员工或对话不属于当前群聊'), { statusCode: 400 });
     },
     deliver: async ({ id, task }) => {
       const agent = room.getAgent(task.agentId);
@@ -340,6 +327,8 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
       if (changingMembers()) throw Object.assign(Error('群成员正在变更，请稍后重试'), { statusCode: 409 });
       return inbox.accept(`${input.message.authorId}:${input.requestId}`, input);
     },
+    invokeHandoff, taskRoom: room,
+    recordInput: kernel.recordInput, acceptInput: kernel.acceptInput,
     taskById: kernel.get, tasks: kernel.list, summaries: kernel.summaries, tasksForThread: kernel.tasksForThread, deliveries: kernel.deliveries, cancelTask: kernel.cancel,
     reconcileTask: kernel.reconcile, retryDelivery: kernel.retryDelivery,
     onProtocolMessage: async event => {
@@ -347,7 +336,8 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
       const threadId = event.params?.threadId;
       const turnId = event.params?.turn?.id || event.params?.turnId;
       if (!threadId || !turnId) return;
-      const target = kernel.tasksForThread(threadId).find(task => task.background && task.kind !== 'followup');
+      const target = kernel.tasksForThread(threadId).find(task => task.kind !== 'followup'
+        && task.inputs?.some(input => input.requestId !== 'initial' && input.sourceTaskId));
       if (!target || target.cancelRequested) return;
       let items = [...(event.params?.turn?.items || []), event.params?.item].filter(Boolean);
       if (!items.some(item => item.type === 'userMessage')) {
@@ -358,14 +348,14 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
       const matched = (target.inputs || []).find(input => input.requestId !== 'initial' && containsSubmittedInput(items, input.submissionId));
       if (!matched || matched.cancelled) return;
       if (target.runtime.turnId === turnId) { await kernel.linkInput(target.id, matched.requestId, turnId); return; }
-      const source = kernel.get(matched.sourceTaskId);
-      if (!source || source.cancelRequested) return;
+      const source = kernel.get(matched.sourceTaskId) || agentTasks?.taskTarget?.(matched.sourceTaskId)?.task;
+      if (source?.cancelRequested || (!source && !matched.source)) return;
       await kernel.enqueue({ kind: 'followup', requestKey: `followup:${threadId}:${turnId}`, submissionId: matched.submissionId, background: true,
         conversationId: target.conversationId, lane: target.lane, agentId: target.agentId,
         modelProviderId: target.modelProviderId, model: target.model, reasoningEffort: target.reasoningEffort,
         taskRouting: target.taskRouting, source: target.source,
-        parentTaskId: source.id, replyTo: { conversationId: roomId, lane: `${roomId}:${source.agentId}`, agentId: source.agentId,
-          source: source.source, resumeThreadId: source.runtime.threadId }, title: target.title, instructions: '',
+        parentTaskId: matched.sourceTaskId, replyTo: { conversationId: source?.conversationId || roomId, lane: source?.lane || target.lane, agentId: source?.agentId,
+          source: matched.source || source?.source, resumeThreadId: source?.runtime.threadId || matched.source?.threadId }, title: target.title, instructions: '',
         runtime: { threadId, turnId, modelProviderId: target.runtime.modelProviderId, model: target.runtime.model, reasoningEffort: target.runtime.reasoningEffort } });
     },
     hasPendingWork: () => kernel.hasPendingWork() || inbox.hasPendingWork(),

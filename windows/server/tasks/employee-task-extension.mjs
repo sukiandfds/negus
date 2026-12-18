@@ -1,4 +1,4 @@
-import { sourceTaskRows } from './task-routes.mjs';
+import { listSourceTasks } from './task-routes.mjs';
 import { prepareAssistantTask, assistantTaskOperations, deliverAssistantResult } from './assistant-work.mjs';
 import { actorName } from '../external-assistant/access.mjs';
 import { createEmployeeTaskAccess } from './employee-task-access.mjs';
@@ -30,6 +30,19 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     if (threadId === undefined) return provider.summaries?.() ?? provider.tasks();
     return provider.tasksForThread?.(threadId) ?? provider.tasks().filter(task => task.runtime?.threadId === threadId);
   });
+  const taskTarget = id => {
+    const local = kernel.get(id);
+    if (local) return { task: local, ledger: kernel };
+    for (const ledger of taskProviders.values()) {
+      const task = ledger.taskById?.(id);
+      if (task) return { task, ledger };
+    }
+    return {};
+  };
+  const handoffOperations = taskId => ({
+    allowsHandoff: name => name !== 'publish_group_notice',
+    handoff: input => (taskTarget(taskId).ledger?.invokeHandoff || invokeHandoff)(taskId, input),
+  });
   const log = event => console.log(JSON.stringify({ scope: 'negus-tasks', channel: 'employee', at: new Date().toISOString(), ...event }));
   const clientFor = ({ modelProviderId }) => modelProviders ? modelProviders.getClient({ modelProviderId: modelProviderId || 'current' }) : appServerClient;
   // Employee conversations keep their public ID when a provider switch creates a new native thread.
@@ -45,9 +58,16 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     };
   };
   const ordinaryScope = threadId => `ordinary:${threadId}`;
-  const handoffSource = source => source.source?.kind === 'conversation' ? source.source
-    : { threadId: source.runtime.threadId, agentId: source.agentId, conversationId: source.conversationId,
-      actor: { id: source.agentId, name: registry.require(source.agentId).name } };
+  const handoffSource = source => {
+    if (source.kind === 'external' && source.source?.kind === 'conversation') return source.source;
+    const { threadId, modelProviderId, model } = source.runtime;
+    const actor = source.agentId ? { id: source.agentId, name: registry.require(source.agentId).name }
+      : sourceActor(modelProviderId, model, threadId);
+    if (!source.agentId) return { kind: 'conversation', threadId,
+      cwd: source.source?.cwd || projectIdentity.get(source.source?.projectId)?.root,
+      providerId: modelProviderId || source.modelProviderId || source.source?.providerId, actor };
+    return { threadId, agentId: source.agentId, conversationId: source.conversationId, actor };
+  };
   const instructions = (employee, task) => conversationPrompt(employee.instructions, task?.background ? backgroundInstructions
     : task?.kind === 'delegation' ? `你是任务 ${task.id} 的受派执行人，已接单。直接在本单执行；要求本人完成或禁止转派时，不另建任务、不转给同事。完成后直接在本单回复，结果由系统回传。` : '');
   const checks = new Map();
@@ -58,14 +78,14 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       const current = kernel.get(task.id);
       if (!current || terminalStates.has(current.state) || (external && current.source?.kind !== 'assistant')) return;
       return backgroundGrant(current, employee, modelExecution);
-    }, panelTask ? {
+    }, { ...handoffOperations(task.id), ...(panelTask ? {
       reportProgress: async ({ requestId, text }) => {
         const monitor = checks.get(task.id);
         if (!monitor) throw Object.assign(Error('后台任务当前不在运行'), { statusCode: 409 });
         await monitor.progress(requestId, text);
         return { reported: true };
       },
-    } : reportProgress ? { reportProgress } : undefined);
+    } : reportProgress ? { reportProgress } : {}) });
     return external ? allowProjectMcp(config) : config;
   };
   const backgroundConversationMcp = (thread, task, employee) =>
@@ -73,7 +93,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       const current = kernel.get(task.id) || providerTasks(thread.id).find(row => row.id === task.id);
       if (current?.runtime.threadId !== thread.id) return;
       return backgroundGrant(current, employee);
-    });
+    }, handoffOperations(task.id));
   const tools = createTaskTools({ runtimeMcp, namespace: 'employee-handoff', identity: async scope => {
     if (scope.startsWith('ordinary:')) {
       const threadId = scope.slice('ordinary:'.length);
@@ -85,10 +105,11 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     const task = kernel?.get(scope);
     const binding = scope.startsWith('conversation:') && bindings.findByRuntimeSession('codex', scope.slice('conversation:'.length));
     const employeeId = scope.startsWith('employee:') ? scope.slice('employee:'.length) : binding?.agentId || task?.agentId;
-    if (!employeeId || task?.background) return;
+    if (!employeeId) return;
     const employee = registry.require(employeeId);
     return { actor: employee.name, ...(!binding && !task && employee.mainThreadId && { dotOrigin: employee.mainThreadId, dotAgent: employee.id }), pluginActor: employee.id, threadIds: [binding?.conversationId, binding?.runtimeSessionId || task?.runtime?.threadId || employee.mainThreadId].filter(Boolean), nativeTools: task?.source?.kind !== 'assistant' };
-  }, invoke: async (scope, input) => {
+  }, invoke: (scope, input) => invokeHandoff(scope, input) });
+  async function invokeHandoff(scope, input) {
     if (kernel.releaseHold() && input.action !== 'list') throw Object.assign(Error('发布期间暂停派发'), { statusCode: 503 });
     const employeeScope = scope.startsWith('employee:');
     const ordinary = scope.startsWith('ordinary:');
@@ -120,7 +141,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
         agentId: employee.id, conversationId: binding?.conversationId || employee.conversationId || threadId, lane: threadId,
         runtime: { threadId, turnId: status.turnId }, title: binding?.title || '员工对话', instructions: '', suppressContinuation: true });
     } else {
-      source = kernel.get(scope);
+      source = taskTarget(scope).task;
       if (source && terminalStates.has(source.state)) {
         const status = execution.getStatus(source.runtime.threadId);
         if (status.active && status.turnId && status.turnId !== source.runtime.turnId) source = await bindSource({
@@ -131,24 +152,18 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       }
     }
     if (!source || terminalStates.has(source.state) || source.cancelRequested) throw Object.assign(Error('来源任务已经结束'), { statusCode: 409 });
-    if (input.action === 'list') {
-      if (input.taskIds && !input.delegatesOnly) return { tasks: sourceTaskRows(kernel, input, source) };
-      const delegates = !source.background && (source.agentId || source.source?.kind === 'conversation')
-        ? registry.list().filter(employee => employee.id !== source.agentId).map(({ id, name, responsibility }) => ({ id, name, responsibility })) : [];
-      if (input.delegatesOnly) return { delegates };
-      return { delegates, tasks: sourceTaskRows(kernel, input, source) };
-    }
-    if (source.background) throw Object.assign(Error('后台执行者不能再次派工'), { statusCode: 409 });
+    if (input.action === 'list') return listSourceTasks(kernel, input, source, () => registry.list(), taskTarget);
     if (input.action === 'followup') {
-      return followupTask({ kernel, source, target: kernel.get(input.taskId), input, queue, execution, clientFor, providerForThread,
-        actor: handoffSource(source).actor });
+      const { task: target, ledger } = taskTarget(input.taskId);
+      return followupTask({ kernel: ledger, source, target, input, queue, execution, clientFor, providerForThread,
+        actor: handoffSource(source).actor, sourceOrigin: handoffSource(source) });
     }
     const background = input.action === 'background';
     if (!background && input.action !== 'delegate') throw Object.assign(Error('不支持的任务操作'), { statusCode: 400 });
     const agentId = background ? source.agentId : input.agentId;
     if (!background && source.agentId === agentId && agentId) throw Object.assign(Error('不能派给自己'), { statusCode: 400 });
     if (agentId) registry.require(agentId);
-    else if (source.source?.kind !== 'conversation' || !background) throw Object.assign(Error('执行员工不存在'), { statusCode: 400 });
+    else if (!background || source.source?.kind !== 'conversation' && source.source?.kind !== 'assistant') throw Object.assign(Error('执行员工不存在'), { statusCode: 400 });
     const selection = await routeForTask(modelProviders, null, input, kernel.summaries());
     const conversationId = handoffConversationId(source.id, input.requestId);
     const handoff = { requestId: input.requestId, agentId, background, title: input.title, instructions: input.instructions,
@@ -156,14 +171,14 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       conversationId, lane: conversationId, suppressContinuation: true,
       source: handoffSource(source) };
     let task;
-    if (source.source?.kind === 'conversation') {
+    if (handoff.source.kind === 'conversation') {
       const requestKey = `handoff:${source.runtime.threadId}:${input.requestId}`;
       task = await kernel.enqueue({ ...handoff, kind: 'delegation', parentTaskId: source.id, requestKey });
     } else task = await kernel.delegate(source.id, handoff);
     const receipt=await taskStartupReceipt(kernel, task);
     if(ordinary && background && receipt.state==='running') receipt.nextStatusCheckAt=kernel.get(task.id)?.runtime?.panelCheck?.next;
     return receipt;
-  } });
+  }
   const projectFor = id => projectIdentity.get(id)?.root;
   const runtime = createNativeTaskRuntime({ log, modelProviders, latency, installationRoot: projectRoot, projectFor,
     resolve: async (task, controls, { recovering }) => {
@@ -343,7 +358,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       if (task.kind === 'dot') return { internal: true }; // The owning matter verifies and publishes the result.
       if (task.kind === 'external' || (task.kind === 'followup' && !task.assistantFollowup)) return { nativeTurnId: task.runtime.turnId };
       if (task.kind === 'followup' && task.cancelRequested) return { nativeTurnId: task.runtime.turnId };
-      if (task.assistantFollowup) task.source = handoffSource(kernel.get(task.assistantFollowup.sourceTaskId));
+      if (task.assistantFollowup) task.source = task.assistantFollowup.source || handoffSource(taskTarget(task.assistantFollowup.sourceTaskId).task);
       tools.release(task.id);
       if (task.source?.kind === 'assistant') {
         const event = await deliverAssistantResult(modelProviders.modelEvents.events, task, attempts);
@@ -401,7 +416,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       if (existing?.assistantFollowup || existing?.cancelRequested) return;
       const candidates = tracked.filter(task => task.kind !== 'followup').flatMap(task =>
         (task.inputs || []).filter(input => input.accepted && !input.cancelled && input.sourceTaskId)
-          .map(input => ({ parentTaskId: task.id, submissionId: input.submissionId, sourceTaskId: input.sourceTaskId })));
+          .map(input => ({ parentTaskId: task.id, submissionId: input.submissionId, sourceTaskId: input.sourceTaskId, source: input.source })));
       const directItems = [...(event.params?.turn?.items || []), event.params?.item].filter(Boolean);
       const match = items => {
         const messages = items.filter(item => item.type === 'userMessage');
@@ -487,6 +502,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     tasks: publicTasks, onTaskCommit: kernel.onTaskCommit, deliveries: kernel.deliveries, cancelTask: kernel.cancel, reconcileTask: kernel.reconcile, retryDelivery: kernel.retryDelivery,
     ...attribution,
     providerForThread: threadId => (belongs({ id: threadId }) || visibleProviderTasks(threadId)[0])?.runtime.modelProviderId,
+    taskTarget,
     registerTaskProvider: (id, provider) => taskProviders.set(id, provider),
     releaseHold: kernel.releaseHold, releaseTurns: kernel.releaseTurns,
     pauseRelease: kernel.pauseRelease, resumeRelease: kernel.resumeRelease,

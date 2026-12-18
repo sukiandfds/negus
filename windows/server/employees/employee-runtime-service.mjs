@@ -29,6 +29,7 @@ export const createEmployeeRuntimeService = ({
   taskService = null,
   execution = null,
   onTurnCompleted = null,
+  onContextProtocolMessage,
   client = null,
   modelProviders = null,
   registerSession,
@@ -47,7 +48,7 @@ export const createEmployeeRuntimeService = ({
   const records = modelProviders?.executionRecords;
 
   const events = employeeEvents({ latency,
-    registry, conversationStore, execution, topicRecords, broadcast, onTurnCompleted, records,
+    registry, conversationStore, execution, topicRecords, broadcast, onTurnCompleted, onContextProtocolMessage, records,
     defaultClient, threadClients, threadEmployees, nativeThreads, sendLocks, freshThreads,
   });
   const { statusFor, publishStatus, subscribeClient } = events;

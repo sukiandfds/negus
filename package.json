@@ -38,6 +38,7 @@
     "@napi-rs/canvas": "1.2.1",
     "image-size": "2.0.2",
     "sharp": "^0.34.5",
+    "undici": "7.30.5",
     "zod": "4.4.3"
   }
 }

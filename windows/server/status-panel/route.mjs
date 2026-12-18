@@ -36,9 +36,9 @@ export function statusPanelRoute({projectRoot,conversations,employeeRuntime, age
     const scope=url.searchParams.get('section');
     if(scope==='tasks' && req.method==='POST'){
       const id=url.searchParams.get('stop');
-      const task=taskRows(agentTasks.tasks()).find(t=>t.id===id && t.threadId===threadId && t.canStop);
-      if(!task)throw Object.assign(Error('当前对话没有这项后台任务'),{statusCode:404});
-      await runTaskAction(agentTasks,{service:agentTasks},id,'stop');
+      const task=taskRows(agentTasks.tasks()).find(t=>t.id===id);
+      if(!task)throw Object.assign(Error('后台任务不存在'),{statusCode:404});
+      await runTaskAction(agentTasks,{service:agentTasks},id,'stop',{id:'user',name:'我'});
       sendJson(res,{accepted:true},202);return true;
     }
     if(req.method!=='GET')return false;

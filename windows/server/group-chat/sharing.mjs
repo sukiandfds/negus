@@ -1,4 +1,5 @@
-import { formatForwardText } from '../conversation-forward/selection.mjs';
+import { createHash } from 'node:crypto';
+import { groupForwardText } from '../conversation-forward/selection.mjs';
 
 const fail = (message, statusCode = 409) => { throw Object.assign(Error(message), { statusCode }); };
 
@@ -29,36 +30,33 @@ function validateTransfer(source, target, requestId) {
 }
 
 export function shareTargets(directory, room, agentId) {
-  const agent = room.getAgent(agentId);
-  if (!agent) fail('只有本群员工的回复可以带到其他群', 403);
-  const rooms = directory.listForAgent(agentId)
+  const name = room.getAgent(agentId)?.name;
+  const rooms = directory.list()
     .filter(target => target.id !== room.info().id && !target.archived)
     .map(({ id, name }) => ({ id, name }));
-  return { agent: { id: agent.id, name: agent.name }, rooms };
+  return { agent: { id: agentId, name: name || agentId }, rooms };
 }
 
-export async function shareMessage(source, target, { messageId, requestId, expectedText }) {
+export async function shareMessage(source, target, { messageId, requestId, expectedText, actor }) {
   validateTransfer(source, target, requestId);
   const message = source.getMessage(messageId);
   const agentId = message?.agentId;
-  if (!agentId || message.type !== 'agent' || message.authorId !== agentId) fail('只能分享员工本人回复', 403);
-  const employee = target.getAgent(agentId);
-  if (!employee || !source.getAgent(agentId)) fail('该员工无权在目标群聊发言', 403);
+  if (!message) fail('群消息不存在', 404);
+  if (!agentId || message.type !== 'agent' || message.authorId !== agentId || message.failure)
+    fail('请选择已完成的员工回复');
+  if (!actor?.id) fail('缺少分享者身份', 400);
   if (!message.text.trim()) fail('消息没有可分享的文字');
   if (expectedText !== undefined && expectedText !== message.text) fail('原文已变更，请重新申请分享');
   if (message.text.length > 12000) fail('回复内容过长，无法带到其他群', 413);
+  const clientMessageId = 'group-share:' + createHash('sha256').update(JSON.stringify([actor.id, requestId])).digest('hex');
+  const shareSource = { roomId: source.info().id, messageId };
   const result = await target.addMessageWithStatus({
-    type: 'agent', agentId, authorId: agentId, authorName: employee.name,
-    text: message.text, preserveText: true, clientMessageId: `group-share:${requestId}`,
+    type: 'agent', agentId, authorId: agentId, authorName: message.authorName, sharedBy: actor,
+    text: message.text, preserveText: true, clientMessageId, shareSource,
   });
-  if (result.message.text !== message.text || result.message.authorId !== agentId) fail('请求编号已用于其他分享');
+  if (result.message.text !== message.text || result.message.authorId !== agentId
+    || result.message.shareSource?.roomId !== shareSource.roomId || result.message.shareSource?.messageId !== messageId) fail('请求编号已用于其他分享');
   return { message: result.message, deduplicated: !result.created };
-}
-
-export function groupForwardText(name, messages) {
-  if (!messages.length || messages.some(message => !message || message.type === 'system' || !message.text.trim()))
-    fail('选中的消息已变化或没有可转发文字');
-  return formatForwardText(name, messages);
 }
 
 export async function forwardMessages(source, target, service, { messageIds, requestId, actor, assistant, expectedText }) {

@@ -2,16 +2,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { builtInEmployeesRoot, loadEmployeeDefinitions } from "../employees/employee-definitions.mjs";
 import { CURRENT_MODEL_PROVIDER_ID } from "../models/model-provider-service.mjs";
-import { cloneJson, readJsonFile, createJsonWriter } from "../persistence/json-file.mjs";
+import { cloneJson, readStateFile, createJsonWriter } from "../persistence/json-file.mjs";
 
 const clean = (value, maxLength = 200) => String(value || "").trim().slice(0, maxLength);
-
-const readStored = async (stateFile) => {
-  try {
-    const stored = await readJsonFile(stateFile, {});
-    return Array.isArray(stored?.employees) ? stored.employees : [];
-  } catch { return []; }
-};
 
 const normalize = (definition, saved = {}, workspaceRoot, defaultModelSettings = null) => {
   const explicitSelection = saved.modelSelectionSource === 'explicit'
@@ -59,7 +52,9 @@ export const createEmployeeProjectRegistry = async ({ stateFile, workspaceRoot, 
     builtInEmployeesRoot,
     path.join(workspaceRoot, "employees"),
   );
-  const saved = new Map((await readStored(stateFile)).map((entry) => [entry?.id, entry]));
+  const stored = await readStateFile(stateFile, { employees: [] },
+    state => Array.isArray(state.employees) && state.employees.every(entry => entry?.id));
+  const saved = new Map(stored.employees.map(entry => [entry.id, entry]));
   const employees = new Map(employeeDefinitions.map((definition) => [
     definition.id,
     normalize(definition, saved.get(definition.id), workspaceRoot, defaultModelSettings),

@@ -28,3 +28,9 @@ export function composeForwardedMessages(source, items, selected) {
     hasAttachments: messages.some(item => item.hasAttachments),
   };
 }
+
+export function groupForwardText(name, messages) {
+  if (!messages.length || messages.some(message => !message || message.type === 'system' || !message.text.trim()))
+    throw Object.assign(Error('选中的消息已变化或没有可转发文字'), { statusCode: 409 });
+  return formatForwardText(name, messages);
+}

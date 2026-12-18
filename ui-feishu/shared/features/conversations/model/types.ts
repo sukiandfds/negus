@@ -97,7 +97,6 @@ export interface ConversationPresentation {
   contextStatus: import('../../context-management/model/types').ContextStatus;
   visibleModel: string;
   visibleEffort: string;
-  usageModel: string;
   goal: import('../../goals/model/types').ThreadGoal | null;
   queueItems: import('./followUpQueue').FollowUpQueueItem[];
   userInputRequest: import('../../execution/model/types').UserInputRequest | null;

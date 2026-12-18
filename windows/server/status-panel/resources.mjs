@@ -10,7 +10,6 @@ export function taskRows(tasks){
     return taskThreadIds(source.threadId, runtime?.threadId || task.threadId).map(threadId => ({
       threadId, id:task.id, title:task.title, state:task.state, at:task.createdAt,
       result:task.error || task.result || '', check:runtime?.panelCheck,
-      canStop:threadId === (source.threadId || runtime?.threadId || task.threadId),
     }));
   });
 }

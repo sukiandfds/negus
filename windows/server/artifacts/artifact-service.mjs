@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { readJsonFile, createJsonWriter } from "../persistence/json-file.mjs";
+import { readStateFile, createJsonWriter } from "../persistence/json-file.mjs";
 
 const cleanText = (value, maxLength) => String(value || "").trim().slice(0, maxLength);
 
@@ -74,12 +74,10 @@ export const createArtifactService = async ({ stateFile, allowedRoot, projectId,
   await fs.mkdir(root, { recursive: true });
   const realRoot = await fs.realpath(root);
 
-  let stored = {};
-  try {
-    stored = await readJsonFile(stateFile, {});
-  } catch {}
-  for (const artifact of Array.isArray(stored.artifacts) ? stored.artifacts : []) {
-    if (!artifact?.id || !Array.isArray(artifact.versions) || !artifact.versions.length) continue;
+  const stored = await readStateFile(stateFile, { artifacts: [] },
+    state => Array.isArray(state.artifacts) && state.artifacts.every(artifact =>
+      artifact?.id && Array.isArray(artifact.versions) && artifact.versions.length));
+  for (const artifact of stored.artifacts) {
     artifacts.set(artifact.id, artifact);
     for (const version of artifact.versions) {
       if (!version.sourceRelativePath) continue;

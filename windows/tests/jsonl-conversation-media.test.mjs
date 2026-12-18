@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { createJsonlConversationStore } from "../server/conversations/jsonl-conversation-store.mjs";
 
-test("attaches tool preview images to the following final assistant message", async () => {
+test("keeps tool inspection images out of the final assistant message", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "codex-jsonl-media-"));
   const projectRoot = path.join(root, "project");
   const threadId = "00000000-0000-4000-8000-000000000001";
@@ -32,8 +32,7 @@ test("attaches tool preview images to the following final assistant message", as
   try {
     const session = await store.findSession(threadId);
     assert.equal(session.messages.length, 1);
-    assert.deepEqual(session.messages[0].blocks.map((block) => block.type), ["markdown", "image"]);
-    assert.equal(session.messages[0].blocks[1].source, "data:image/png;base64,AAAA");
+    assert.deepEqual(session.messages[0].blocks.map((block) => block.type), ["markdown"]);
     assert.equal(session.messages[0].createdAt, "2026-08-01T09:38:20.165Z");
   } finally {
     store.close();
@@ -41,7 +40,7 @@ test("attaches tool preview images to the following final assistant message", as
   }
 });
 
-test("keeps the delivered image card and only distinct tool previews", async t => {
+test("keeps only the explicitly delivered image card", async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), "negus-preview-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const image = path.join(root, "preview.png");
@@ -63,7 +62,7 @@ test("keeps the delivered image card and only distinct tool previews", async t =
   t.after(() => store.close());
   const { messages } = await store.findSession("preview");
   assert.deepEqual(messages[0].blocks.map(block => [block.type, block.source]), [
-    ["file", "/api/media/preview"], ["image", "data:image/png;base64,AAAB"],
+    ["file", "/api/media/preview"],
   ]);
 });
 

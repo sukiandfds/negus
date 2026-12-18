@@ -178,7 +178,36 @@ export function externalTools(deps) {
   registerModelTools(tools);
   registerRoomTools(tools);
   registerTaskCommands(tools);
-  registerHandoffTools(register, deps.runtimeOperations);
+  const taskQueries = registerTaskQueries(tools);
+  registerHandoffTools(register, deps.runtimeOperations || {
+    allowsHandoff: name => name === 'list_tasks',
+    handoff: async ({ action, ...input }) => {
+      if (action !== 'list') throw denied();
+      const result = {};
+      if (input.delegatesOnly || !input.taskIds) {
+        result.delegates = (deps.employeeRegistry?.list?.() || [])
+          .map(({ id, name, responsibility }) => ({ id, name, responsibility }));
+      }
+      if (input.delegatesOnly) return result;
+      if (!input.project && !input.taskIds) return { ...result, tasks: [] };
+      const projects = directory?.list ? await projectsFor(directory) : [];
+      if (input.project && !projects.some(project => project.projectId === input.project))
+        throw workError('未找到该项目，请用 project_list 核对项目编号。');
+      const scoped = input.project ? projects.filter(project => project.projectId === input.project) : projects;
+      const wanted = input.taskIds ? new Set(input.taskIds) : null;
+      const rows = new Map();
+      for (const project of scoped) {
+        for (const row of taskQueries.taskRows(project)) {
+          if (wanted && !wanted.has(row.id)) continue;
+          if (!rows.has(row.id)) rows.set(row.id, row);
+        }
+      }
+      result.tasks = input.taskIds
+        ? [...new Set(input.taskIds)].map(id => rows.get(id)).filter(Boolean)
+        : [...rows.values()];
+      return result;
+    },
+  });
   register('report_background_progress', '向当前后台任务的原对话报告可独立交付的阶段结果；重复提交沿用同一请求编号。',
     { text: z.string().trim().min(1).max(3000) }, async (args, _, __, ctx) => {
       if (!deps.runtimeOperations?.reportProgress) throw denied();
@@ -206,7 +235,6 @@ export function externalTools(deps) {
     return {...result,pins:[...ids].filter(id=>id && pins.times[id]).sort((a,b)=>pins.times[b]-pins.times[a])};
   });
   registerHistoryTools(tools);
-  registerTaskQueries(tools);
   register('artifact_list','列出项目成果及版本',{},async(a,p)=>({artifacts:records(p).map(v=>({...select(v,['id','taskId','messageId','currentVersion']),versions:v.versions.map(x=>select(x,['version','name','mimeType','size','status','reviewDecision','sourceMediaId']))}))}));
   register('approval_list','查询审批、本人操作和执行结果。指定 id 可查询已结束的请求。',
     {id:id.optional(),pendingOnly:z.boolean().default(true)},async(a,p)=>({
@@ -245,7 +273,7 @@ export function externalTools(deps) {
   register('external_activity_list','按游标追溯外部助手的项目活动',{after:id.optional()},(a,p)=>events.list(p.projectId,a.after));
   registerFileTools(tools);
   registerOutputTools(tools);
-  registerConversationImageTools(register, deps.conversationImageClient);
+  registerConversationImageTools(register, deps.conversationImageClient || deps.imageService);
   register('usage_get','读取本实例用量、余额、倍率与刷新时间',{refresh:z.boolean().optional()},async a=>{
     const s=await fushengUsage.read({force:!!a.refresh});
     return {asOf:s.updatedAt,queryDate:s.queryDate,usage:select(s.today,['amountUsd','requests','tokens']),

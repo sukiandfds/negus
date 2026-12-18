@@ -79,7 +79,7 @@
     {
       "name": "photo_job",
       "web": "仿拍",
-      "description": "创建仿拍任务，查询进度和获取结果",
+      "description": "创建仿拍任务，查询进度、服装人设图分组和结果",
       "actions": [
         {
           "name": "photo_job_create",
@@ -89,7 +89,8 @@
           "name": "photo_job_get",
           "tool": "photo_job_get"
         },
-        { "name": "photo_job_list", "tool": "photo_job_list" }
+        { "name": "photo_job_list", "tool": "photo_job_list" },
+        { "name": "photo_outfit_list", "tool": "photo_outfit_list" }
       ]
     }
   ]

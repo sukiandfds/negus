@@ -37,6 +37,12 @@ export function ProviderFields({ draft, onChange, models, disabled, onDiscover }
         <datalist id={modelList}>{models.map(model => <option key={model} value={model} />)}</datalist>
         <button type="button" disabled={disabled} onClick={onDiscover}>查询模型</button>
       </div></SettingRow>
+      <SettingRow label="默认质量"><select aria-label="默认质量" value={draft.quality}
+        onChange={event => onChange({ ...draft, quality: event.target.value })}>
+        <option value="">自动（保持当前规则）</option>
+        <option value="auto">auto</option><option value="low">low</option><option value="medium">medium</option>
+        <option value="high">high</option><option value="xhigh">xhigh</option><option value="max">max</option>
+      </select></SettingRow>
     </SettingsSection>
   </fieldset>;
 }

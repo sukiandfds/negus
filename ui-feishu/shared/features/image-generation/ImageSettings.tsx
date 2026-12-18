@@ -94,7 +94,7 @@ export function ImageSettings({ onDirty }: { onDirty: (dirty: boolean) => void }
   };
   return <>
     <header className={styles.contentHeader}><div><h1>图片生成</h1>
-      <p>管理图片生成的供应商、凭证与模型</p></div>
+      <p>管理图片生成的供应商、凭证、模型与默认质量</p></div>
       <button className={styles.save} type="button" disabled={!ready || Boolean(busy)} onClick={() => void run('save')}>
         {busy === 'save' ? '保存中…' : '保存配置'}
       </button>

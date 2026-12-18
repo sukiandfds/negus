@@ -56,7 +56,7 @@ export function RenderedImage({
   const media = source.startsWith("/api/media/");
   const preview = sentImage(submissionId, imageIndex);
   useLayoutEffect(() => retainSentImage(preview), [preview]);
-  const thumbnailUrl = preview?.url || withAccessToken(source, media ? { preview: "1" } : undefined);
+  const displayUrl = withAccessToken(source, media ? { preview: "display" } : undefined);
   const [dimensions, setDimensions] = useState<ImageDimensions | null>(() => {
     if (validDimension(width) && validDimension(height)) return { width, height };
     return getSourceDimensions(source) || imageDimensionsCache.get(source) || null;
@@ -114,7 +114,7 @@ export function RenderedImage({
       >
         {!failed ? (
           <img
-            src={thumbnailUrl}
+            src={preview?.url || displayUrl}
             alt={alt}
             loading={preview || source.startsWith("blob:") ? "eager" : "lazy"}
             width={dimensions?.width}
@@ -155,7 +155,7 @@ export function RenderedImage({
             <a href={withAccessToken(source, { preview: "display", save: "1" })}><ImageDown aria-hidden="true" />保存图片</a>
             {!/[?&]webpOnly=1(?:&|$)/u.test(source) && <a href={withAccessToken(source, { download: "1" })}><Download aria-hidden="true" />下载原图</a>}
           </div>}
-          <img src={withAccessToken(source, media ? { preview: "display" } : undefined)} alt={alt} onClick={(event) => event.stopPropagation()} />
+          <img src={displayUrl} alt={alt} onClick={(event) => event.stopPropagation()} />
         </div>,
         document.body,
       )}

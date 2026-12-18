@@ -96,7 +96,7 @@ const TimelineMessage = memo(function TimelineMessage({
     editDisabled={editDisabled}
     editing={editing}
     onEdit={onEdit}
-    shareable={Boolean(shareableRoomId) && groupMessage.type === "agent" && !groupMessage.pending && Boolean(groupMessage.agentId) && Boolean(groupMessage.text.trim())}
+    shareable={Boolean(shareableRoomId) && groupMessage.type === "agent" && !groupMessage.pending && !groupMessage.failure && Boolean(groupMessage.agentId) && Boolean(groupMessage.text.trim())}
     groupShare={shareableRoomId && groupMessage.type === "agent" && groupMessage.agentId ? { roomId: shareableRoomId, agentId: groupMessage.agentId } : undefined}
     retryable={groupMessage.type === "human" && groupMessage.failure === true}
     retrying={retrying}
@@ -276,7 +276,7 @@ export function MessageTimeline({
           const contentAvailable = !message.pending && hasContent;
           const selectActionAvailable = hasContent && message.type !== "system";
           const selectable = contentAvailable && message.type !== "system";
-          const ownMessage = message.type === "human" && message.authorId === currentMemberId;
+          const editableMessage = message.type === "human" && !message.pending && !message.failure;
           return (
             <div
               key={timelineMessageKey(message)}
@@ -290,10 +290,10 @@ export function MessageTimeline({
                 currentMemberId={currentMemberId}
                 liveText={liveStream?.text || message.text}
                 onQuote={onQuote && hasContent ? () => onQuote(message) : undefined}
-                editable={ownMessage && Boolean(onEdit)}
+                editable={editableMessage && Boolean(onEdit)}
                 editDisabled={Boolean(message.pending)}
                 editing={editingMessageId === message.id}
-                onEdit={ownMessage && onEdit ? () => onEdit(message) : undefined}
+                onEdit={editableMessage && onEdit ? () => onEdit(message) : undefined}
                 onSelect={!selectedMessages && selectActionAvailable && onSelectMessage ? () => onSelectMessage(message.id) : undefined}
                 selectDisabled={Boolean(message.pending)}
                 onRetry={onRetry && message.type === "human" && message.failure === true ? () => onRetry(message) : undefined}

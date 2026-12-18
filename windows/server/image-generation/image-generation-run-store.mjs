@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { readJsonFile, writeJsonFileAtomic } from "../persistence/json-file.mjs";
+import { readStateFile, writeJsonFileAtomic } from "../persistence/json-file.mjs";
 
 const fileVersion = 1;
 const unfinishedStatuses = new Set(["queued", "submitting", "generating", "running", "provider_ready", "saving"]);
@@ -107,27 +107,23 @@ export const createImageGenerationRunStore = ({ stateFile = "", media }) => {
   };
 
   const load = async () => {
-    if (loaded) return;
+    if (loaded || !stateFile) return;
+    const stored = await readStateFile(stateFile, { version: fileVersion, runs: [] },
+      state => state.version === fileVersion && Array.isArray(state.runs)
+        && state.runs.every(run => run?.runId && run?.threadId));
+    let normalized = false;
+    records = new Map(stored.runs.map((run) => {
+      if (!unfinishedStatuses.has(run.status)) return [run.runId, run];
+      normalized = true;
+      return [run.runId, {
+        ...run,
+        status: "unknown",
+        error: "项目服务重启后无法确认上游结果；为避免重复计费，没有自动重试。",
+        updatedAt: new Date().toISOString(),
+      }];
+    }));
+    if (normalized) await persist();
     loaded = true;
-    if (!stateFile) return;
-    try {
-      const stored = await readJsonFile(stateFile, {});
-      if (stored?.version !== fileVersion || !Array.isArray(stored.runs)) return;
-      let normalized = false;
-      records = new Map(stored.runs.filter((run) => run?.runId && run?.threadId).map((run) => {
-        if (!unfinishedStatuses.has(run.status)) return [run.runId, run];
-        normalized = true;
-        return [run.runId, {
-          ...run,
-          status: "unknown",
-          error: "项目服务重启后无法确认上游结果；为避免重复计费，没有自动重试。",
-          updatedAt: new Date().toISOString(),
-        }];
-      }));
-      if (normalized) await persist();
-    } catch (error) {
-      if (error?.code !== "ENOENT") console.warn(`[image-generation-run-store] state ignored: ${error.message}`);
-    }
   };
 
   const run = (operation) => {

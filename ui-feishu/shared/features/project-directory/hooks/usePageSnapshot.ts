@@ -61,6 +61,21 @@ export function usePageSnapshot(c: ConversationState, directory: DirectoryState,
     }));
   }, [c.initialSyncReady, directory.loading, directory.projects, c.project]);
 
+  // Opening a thread must restore its body even when a prefetch already owns the request.
+  useEffect(() => {
+    for (const id of prioritized.current) {
+      if (!id || isPendingThread(id)) continue;
+      const cached = store.committed.get(id)?.session;
+      if (cached && !store.previewOnly.has(id)) continue;
+      const revision = store.revisions.get(id) || 0;
+      for (const preview of cached ? [false] : [true, false]) {
+        void readHistoryCache(id, preview).then(entry => {
+          if (entry && prioritized.current.has(id)) store.restoreHistory(id, entry.session, entry.partial, revision);
+        });
+      }
+    }
+  }, [store, c.selectedId, roomId, desktopId]);
+
   useEffect(() => {
     const ready = c.initialSyncReady && !directory.loading;
     const rows: Conversation[] = buildConversationDirectory(directory, c.sessions, c.archivedView, undefined, c.archivedByThread).all
@@ -118,13 +133,6 @@ export function usePageSnapshot(c: ConversationState, directory: DirectoryState,
         const cached = store.committed.get(id)?.session;
         const expand = limit === PAGE_SIZE && store.previewOnly.has(id);
         const version = !expand && !store.freshBodies.has(id) ? cached?.sourceRevision || '' : '';
-        if (selected && (!cached || expand)) {
-          for (const preview of cached ? [false] : [true, false]) {
-            void readHistoryCache(id, preview).then(entry => {
-              if (entry && !signal.aborted) store.restoreHistory(id, entry.session, entry.partial, revision);
-            });
-          }
-        }
         for (let attempt = 0; ; attempt++) {
           try {
             const result = await store.read(id, version, signal, conversationId, limit);
@@ -200,12 +208,12 @@ export function usePageSnapshot(c: ConversationState, directory: DirectoryState,
       return c.refresh();
     } };
   useEffect(() => {
-    if (!c.initialSyncReady || directory.loading || c.archivedView || isPendingThread(c.selectedId)) return;
-    if (!firstBatch || !shown.committed) return;
-    listRows.current = summaries;
-    writeConversationSnapshot({ selectedId: c.selectedId, sessions: summaries, cachedSessions: c.cachedSessions,
+    if (c.archivedView) return;
+    const saveList = firstBatch && shown.committed && c.initialSyncReady && !directory.loading && !isPendingThread(c.selectedId);
+    if (saveList) listRows.current = summaries;
+    writeConversationSnapshot({ saveList, selectedId: c.selectedId, sessions: summaries, cachedSessions: c.cachedSessions,
       projects: shown.projects, pins, rooms, partial: store.previewOnly,
-      presentation: Object.fromEntries(states.map(([id, { session: _session, ...view }]) => [id, { ...view, visibleModel: '', visibleEffort: '', usageModel: '', streamingText: '', commentaryText: '' }])) });
+      presentation: Object.fromEntries(states.map(([id, { session: _session, ...view }]) => [id, { ...view, visibleModel: '', visibleEffort: '', streamingText: '', commentaryText: '' }])) });
   }, [firstBatch, shown, pins, rooms, c.archivedView, c.initialSyncReady, directory.loading, c.sessions, c.selectedId, store.getPersistSnapshot()]);
   return { committed: shown.committed, conversations: { ...display, cachedSessions: c.cachedSessions },
     list: { ready: showBatch, conversations: display, rooms: showBatch ? rooms : initialList.rooms },

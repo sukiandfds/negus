@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { zstdCompressSync } from "node:zlib";
-import { buildAppServerEnvironment, streamRetryArguments } from "../server/execution/app-server-client.mjs";
+import { buildAppServerEnvironment, modelProviderNoProxyHosts, streamRetryArguments } from "../server/execution/app-server-client.mjs";
 import {
   CURRENT_MODEL_PROVIDER_ID,
   GROK_MODEL_ID,
@@ -282,6 +282,15 @@ test("external client is lazy, reused, and configured with command auth", async 
     service.close();
     assert.equal(first.closeCount, 1);
   });
+});
+
+test("only the OpenKodo API follows system routing instead of forced direct access", () => {
+  const providers = {
+    shared: { base_url: "https://api.openkodo.ai/v1" },
+    vip: { base_url: "https://fushengyunsuan.cn/v1" },
+    other: { base_url: "https://api.openkodo.ai.example.com/v1" },
+  };
+  assert.deepEqual(modelProviderNoProxyHosts("", providers), ["fushengyunsuan.cn", "api.openkodo.ai.example.com"]);
 });
 
 test("stream retry overrides preserve dotted and Chinese provider names", async () => {

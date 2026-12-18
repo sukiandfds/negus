@@ -1,4 +1,3 @@
-import { isReasoningEffort } from './reasoning-efforts.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -39,13 +38,6 @@ function catalogEntry(model) {
     // A missing or unreadable catalog must not prevent opening saved conversations.
     return undefined;
   }
-}
-
-export function catalogDefaultEffort(model) {
-  const entry = catalogEntry(model);
-  const value = entry?.default_reasoning_level;
-  return value && isReasoningEffort(value) && Array.isArray(entry.supported_reasoning_levels)
-    && entry.supported_reasoning_levels.some(level => level?.effort === value) ? value : '';
 }
 
 export function catalogReasoningEfforts(model) {

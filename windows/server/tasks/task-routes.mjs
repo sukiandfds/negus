@@ -17,11 +17,32 @@ function relatedTo(source, task) {
     && source.conversationId && task.source.conversationId === source.conversationId;
 }
 
-export function sourceTaskRows(kernel, input, source, room) {
-  const rows = input.taskIds
-    ? [...new Set(input.taskIds)].map(id => kernel.get(id)).filter(task => task && task.kind !== 'external')
-    : kernel.list().filter(task => room || relatedTo(source, task));
-  return withTaskDetails(rows, kernel.deliveries(), room);
+export function sourceTaskRows(kernel, input, source, room, taskTarget) {
+  if (!input.taskIds) {
+    const rows = kernel.list().filter(task => room || relatedTo(source, task));
+    return withTaskDetails(rows, kernel.deliveries(), room);
+  }
+  const targets = [...new Set(input.taskIds)].map(id => {
+    const task = kernel.get(id);
+    return task ? { task, ledger: kernel } : taskTarget?.(id);
+  }).filter(target => target?.task && target.task.kind !== 'external');
+  const rows = new Map();
+  for (const [ledger, group] of Map.groupBy(targets, target => target.ledger)) {
+    const tasks = group.map(target => target.task);
+    const taskRoom = ledger === kernel ? room : ledger.taskRoom;
+    for (const row of withTaskDetails(tasks, ledger.deliveries(), taskRoom)) rows.set(row.id, row);
+  }
+  return targets.map(({ task }) => rows.get(task.id));
+}
+
+export function listSourceTasks(kernel, input, source, profiles, taskTarget, room) {
+  const result = {};
+  if (input.delegatesOnly || (!room && !input.taskIds)) {
+    result.delegates = profiles().filter(employee => employee.id !== source.agentId)
+      .map(({ id, name, responsibility }) => ({ id, name, responsibility }));
+  }
+  if (!input.delegatesOnly) result.tasks = sourceTaskRows(kernel, input, source, room, taskTarget);
+  return result;
 }
 
 function withTaskDetails(tasks, receipts, room) {
@@ -36,11 +57,11 @@ function withTaskDetails(tasks, receipts, room) {
   }));
 }
 
-export async function runTaskAction(agentTasks, { service, roomId }, taskId, action) {
+export async function runTaskAction(agentTasks, { service, roomId }, taskId, action, actor) {
   if (agentTasks?.releaseHold?.() && (action !== 'stop' || roomId))
     throw Object.assign(Error('发布期间只接受后台任务停止请求'), { statusCode: 503 });
   if (!service?.tasks?.().some(task => task.id === taskId)) throw Object.assign(Error('任务不存在'), { statusCode: 404 });
-  if (action === 'stop') return service.cancelTask(taskId);
+  if (action === 'stop') return service.cancelTask(taskId, { actor });
   if (action === 'reconcile') await service.reconcileTask(taskId);
   else if (action === 'retry-delivery') await service.retryDelivery(`result:${taskId}`);
   else throw Object.assign(Error('不支持的任务操作'), { statusCode: 400 });
@@ -78,7 +99,7 @@ export function createTaskRoutes({ roomDirectory, multiAgentDirectory, agentTask
       const body = await readJson(request);
       const roomId = body.roomId;
       const service = roomId ? multiAgentDirectory.get(roomDirectory.require(roomId).info().id) : agentTasks;
-      sendJson(response, await runTaskAction(agentTasks, { service, roomId }, body.taskId, body.action), 202);
+      sendJson(response, await runTaskAction(agentTasks, { service, roomId }, body.taskId, body.action, { id: 'user', name: '我' }), 202);
       return true;
     }
     return false;

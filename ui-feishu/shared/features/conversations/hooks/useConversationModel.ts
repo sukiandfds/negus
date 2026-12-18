@@ -32,7 +32,6 @@ export function useConversationModel(
   const [providerSwitchBusy, setProviderSwitchBusy] = useState(false);
   const [providerSwitchError, setProviderSwitchError] = useState("");
   const [sendPreparationError, setSendPreparationError] = useState<{ threadId: string; message: string } | null>(null);
-  const runningModelRef = useRef(new Map<string, { turnId: string; model: string }>());
   const modelManager = useModels();
   const modelDefaults = useModelDefaults();
   const recordedModel = contextManagement.status.threadId === selection.selectedId ? contextManagement.status.model : "";
@@ -66,11 +65,6 @@ export function useConversationModel(
   const modelDraft = draftSettingsRef.current.get(selection.selectedId);
   const visibleModel = modelDraft?.model || initial?.model || "";
   const visibleEffort = modelDraft?.reasoningEffort ?? initial?.reasoningEffort ?? "";
-  if (status.active && status.threadId === selection.selectedId) {
-    const previous = runningModelRef.current.get(selection.selectedId);
-    if (!previous || !previous.model || previous.turnId !== status.turnId) runningModelRef.current.set(selection.selectedId, { turnId: status.turnId, model: recordedModel || visibleModel });
-  } else runningModelRef.current.delete(selection.selectedId);
-  const usageModel = status.active ? runningModelRef.current.get(selection.selectedId)?.model || '' : persistedModel;
   const modelChoiceRef = useRef({ threadId: "", contextSettled: false });
   modelChoiceRef.current = {
     threadId: selection.selectedId,
@@ -185,7 +179,7 @@ export function useConversationModel(
     controls: {
       providerSwitch, providerSwitchBusy, providerSwitchError,
       confirmProviderSwitch, continueProviderSwitch, cancelProviderSwitch,
-      visibleModel, usageModel, visibleEffort, models: modelManager.models, modelsLoading: modelManager.loading,
+      visibleModel, visibleEffort, models: modelManager.models, modelsLoading: modelManager.loading,
       modelChanging: false, modelError: modelManager.error, changeModel,
       changeReasoningEffort: (reasoningEffort: string) => changeModel(visibleModel, reasoningEffort),
       sendPreparationError: sendPreparationError?.threadId === selection.selectedId ? sendPreparationError.message : "",

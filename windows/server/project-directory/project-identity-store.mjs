@@ -1,4 +1,4 @@
-import { cloneJson, readJsonFile, createJsonWriter } from "../persistence/json-file.mjs";
+import { cloneJson, readStateFile, createJsonWriter } from "../persistence/json-file.mjs";
 import path from "node:path";
 
 const clean = (value, maxLength = 400) => String(value ?? "").trim().slice(0, maxLength);
@@ -9,15 +9,6 @@ const slug = (value) => clean(value, 120)
   .replace(/[^a-z0-9_-]+/g, "-")
   .replace(/^-+|-+$/g, "")
   .slice(0, 80) || "project";
-
-const readState = async (stateFile) => {
-  try {
-    const value = await readJsonFile(stateFile, {});
-    return value && typeof value === "object" ? value : {};
-  } catch {
-    return {};
-  }
-};
 
 const asList = (value) => Array.isArray(value)
   ? [...new Set(value.map((item) => clean(item, 160)).filter(Boolean))]
@@ -241,11 +232,12 @@ export const createProjectIdentityStore = async ({
   businessProjects = [],
 }) => {
   if (!stateFile) throw new Error("Project identity state file is required.");
-  const stored = await readState(stateFile);
+  const stored = await readStateFile(stateFile, { projects: [] },
+    state => Array.isArray(state.projects) && state.projects.every(row => row?.projectId || row?.key || row?.projectKey));
   const projects = new Map();
-  for (const raw of Array.isArray(stored.projects) ? stored.projects : []) {
+  for (const raw of stored.projects) {
     const value = normalizeProject(raw);
-    if (value.projectId) projects.set(value.projectId, value);
+    projects.set(value.projectId, value);
   }
   const { persist, close } = createJsonWriter(stateFile, () => ({ version: 1, projects: [...projects.values()] }));
 

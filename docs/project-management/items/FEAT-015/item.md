@@ -5,7 +5,7 @@ title: 自然语言生图与自动化工作台
 category: development
 priority: P2
 status: in_progress
-updated_at: 2026-11-11
+updated_at: 2026-12-19
 source: docs/negus-knowledge/features/feature-records/FEAT-015-image-generation-and-automation-workbench.md
 related: [FEAT-001, FEAT-002, FEAT-003, FEAT-007, FEAT-008]
 owner: product_and_runtime
@@ -14,7 +14,7 @@ product_commit: f1ac977e4db3b797e636219f1958d704f19a10c8
 docs_commit: f1ac977e4db3b797e636219f1958d704f19a10c8
 audited_product_commit: pending
 sync_status: uncommitted
-next_action: 经用户授权发布正式设置页和图片配置服务，再做浏览器及供应商验收
+next_action: 经用户确认后发布统一生图与仿拍改动，并核对线上网页与 MCP
 last_user_visible_change: 网页生图已进入真实 Codex Thread/Turn；2.35：1 4K、同会话自动引用上一张图编辑及普通后续对话均已真实通过
 ---
 
@@ -137,3 +137,27 @@ last_user_visible_change: 网页生图已进入真实 Codex Thread/Turn；2.35�
 - **涉及文件：** windows/server/image-generation/{configured-image-client,happyevering-client,fast-image-client,image-contract,image-settings,image-output,routes,lynn-workbench-routes}.mjs；windows/server/external-assistant/{tools,output-tools}.mjs；ui-feishu/shared/features/image-generation/ImageSettings.tsx。
 - **共用与差异：** MCP image_generate/edit_image 与网页经同一配置/路由进入图片服务。
 - **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
+
+## 2026-12-19 统一生图与仿拍服装人设图
+
+用户原话：
+
+> 用户已确认按分析报告的方案进入开发。请沿用你刚完成的只读分析，开始实施。先完成开发、定向测试和原入口验收；本轮不发布上线、不重启生产服务，完成后回传改动、测试和验收结果，等用户确认发布。
+>
+> 1. 所有生图入口统一使用“设置 → 图片生成”里保存的模型：对话、项目图片、negus-image 本机生图技能、仿拍都一样。删除仿拍自己 listModels().0 和绕过统一入口的逻辑；需要“自动选最新”时只能作为明确的显式策略，不能偷偷覆盖设置。
+>
+> 2. 保留服装人设图作为仿拍流程的一部分。成片使用三张参考图：人设图（脸、发型、体态）、服装人设图（服装、鞋、配饰）、原片（动作、构图、场景、光线）。提示词必须写清三张图各自的职责。支持用户指定已有服装人设图直接仿拍；没有指定时按一组照片的服装判断，同一套衣服只生成一次服装人设图并供组内复用，换新服装才生成新的。加入明确、可复核的判断与记录逻辑，不要每次都生成服装人设图。服装人设图的生成也必须调用同一套 Negus Image，记录来源与 runId。
+>
+> 3. 质量默认跟 Negus Image 当前设置同步（保持现有自动档位行为），用户指定或修改默认值后按新值执行。仿拍完成后，无论网页还是 MCP 回执都要提供：比例、分辨率、模型、质量四项。
+>
+> 4. 本机生图技能 negus-image 并入统一基础能力：与对话、项目和仿拍共用同一生图服务、配置规则和运行记录，不额外增加确认步骤，不再直接绕过服务。坚持“一套基础能力，各入口按需定制”，减少重复代码。
+>
+> 5. 删除旧版 Lynn 独立服务（server/index.mjs、server:legacy、旧独立配置/供应商调用/服装 Anchor 旧流程）和当前页面未引用的旧组件、客户端、样式和预览文件；旧任务、旧项目、旧服装图原文件原位只读保留，不做导入页面。保留新版手机仿拍 server/mobile-route.mjs、src/App.tsx、src/main.tsx、src/mobile.css、shared/prompts.mjs。旧版 /api/image?path= 任意文件读取入口随旧服务一起移除。
+
+有效定义：
+
+- 生图基础服务统一负责配置、保存的模型或显式模型策略、质量、比例和分辨率、供应商调用、文件保存、幂等键、运行记录、模型与 usage、结构化错误和禁止自动重复提交的规则。各入口只保留身份、审批、参数映射、展示和业务编排。
+- 仿拍固定以人物身份图、服装人设图、原片三张图生成成片。服装分组由仿拍流程负责；用户指定已有服装人设图时直接复用，同一项目、同一人物、同一服装分组的后续任务复用首次生成的服装人设图，换分组才生成新的。未提供分组时按原片内容建立独立分组，禁止把不同照片猜成同一套服装。
+- 每次服装人设图生成都通过统一生图服务，记录本组依据、来源类型、Anchor 编号、生成任务的 `runId`、模型和质量；复用任务记录原 `runId`。
+- 网页与 `photo_job` MCP 共用同一仿拍任务服务和数据；MCP 按项目权限读取网页任务。网页和 MCP 的完成回执都包含比例、分辨率、模型、质量。
+- 旧版独立服务、旧独立配置、旧供应商调用、旧服装 Anchor 入口和无引用前端文件删除；历史任务、项目和服装图原文件原位保留。

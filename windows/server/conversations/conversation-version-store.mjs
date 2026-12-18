@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readJsonFile, writeJsonFileAtomic } from "../persistence/json-file.mjs";
+import { readStateFile, isRecord, writeJsonFileAtomic } from "../persistence/json-file.mjs";
 
 const fileVersion = 2;
 
@@ -85,16 +85,12 @@ export const createConversationVersionStore = ({ stateFile = "" } = {}) => {
   let queue = Promise.resolve();
 
   const load = async () => {
-    if (loaded) return;
+    if (loaded || !stateFile) return;
+    const stored = await readStateFile(stateFile, { version: fileVersion, threads: {} },
+      state => state.version === fileVersion && isRecord(state.threads)
+        && Object.values(state.threads).every(validRecord));
+    records = new Map(Object.entries(stored.threads));
     loaded = true;
-    if (!stateFile) return;
-    try {
-      const stored = await readJsonFile(stateFile, null);
-      if (stored?.version !== fileVersion || !stored.threads || typeof stored.threads !== "object") return;
-      records = new Map(Object.entries(stored.threads).filter(([, record]) => validRecord(record)));
-    } catch (error) {
-      if (error?.code !== "ENOENT") console.warn(`[conversation-version-store] state ignored: ${error.message}`);
-    }
   };
 
   const persist = async () => {

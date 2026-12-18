@@ -13,7 +13,7 @@ export const idleStatus = (updatedAt = null) => ({
 export const isWaiting = phase => phase === "waitingOnApproval" || phase === "waitingOnUserInput";
 
 export function employeeEvents({
-  registry, latency, conversationStore, execution, topicRecords, broadcast, onTurnCompleted, records,
+  registry, latency, conversationStore, execution, topicRecords, broadcast, onTurnCompleted, onContextProtocolMessage, records,
   defaultClient, threadClients, threadEmployees, nativeThreads, sendLocks, freshThreads,
 }) {
   const clientSubscriptions = new Map();
@@ -36,7 +36,20 @@ export function employeeEvents({
 
   const subscribeClient = (runtimeClient) => {
     if (!runtimeClient || clientSubscriptions.has(runtimeClient)) return;
-    const unsubscribeProtocol = runtimeClient.subscribe(handleProtocolMessage);
+    const unsubscribeProtocol = runtimeClient.subscribe(message => {
+      // The default client's bootstrap already forwards context events.
+      if (runtimeClient !== defaultClient) {
+        const publicMessage = publicProtocolMessage(message);
+        const threadId = publicMessage?.params?.threadId;
+        const method = publicMessage?.method;
+        if (threadEmployees.has(threadId) && (method === "thread/compacted"
+            || (method === "item/completed" && publicMessage.params.item?.type === "contextCompaction")
+            || method === "turn/completed" || method === "error")) {
+          onContextProtocolMessage?.(publicMessage);
+        }
+      }
+      handleProtocolMessage(message);
+    });
     const unsubscribeHealth = runtimeClient.subscribeHealth?.((event) => {
       if (event?.phase === "exited") handleClientExit(runtimeClient);
     });

@@ -1,9 +1,7 @@
 import { z } from 'zod';
 import { isReasoningEffort } from '../models/reasoning-efforts.mjs';
-import { denied } from './access.mjs';
 import { assistantSource, projectThread } from './project-data.mjs';
 import { runTaskAction } from '../tasks/task-routes.mjs';
-import { checkDispatchSource } from '../tasks/assistant-work.mjs';
 import { taskChatUrl } from '../conversations/links.mjs';
 
 export function registerTaskCommands({
@@ -23,7 +21,6 @@ export function registerTaskCommands({
     return task;
   }
   const assign = action => async (a, p, projects, ctx) => {
-    checkDispatchSource(ctx);
     const followup = action === 'task_followup';
     const repair = action === 'repair_task_create';
     const parentId = followup ? a.task : a.parent;
@@ -38,15 +35,16 @@ export function registerTaskCommands({
       agentId = matches[0].employeeId;
     }
     const validSource = threadId => {
-      const row = projectThread(p, threadId);
+      const row = projects.map(project => projectThread(project, threadId)).find(Boolean);
       return row && !row.archived;
     };
     if (a.source && !validSource(a.source))
-      throw Object.assign(Error('source 需要本项目有效的对话 threadId。独立派工可省略 source。'), { auditReason: 'source_invalid', publicWorkError: true, statusCode: 400 });
+      throw Object.assign(Error('source 需要有效且未归档的对话 threadId。独立派工可省略 source。'), { auditReason: 'source_invalid', publicWorkError: true, statusCode: 400 });
     const parentThreadId = parent?.source?.threadId;
     const threadId = a.source || ctx.threadIds?.find(validSource)
       || (validSource(parentThreadId) ? parentThreadId : undefined);
     if (threadId) origin.threadId = threadId;
+    if (ctx.taskId) origin.sourceTaskId = ctx.taskId;
     const title = a.title || parent?.title || (a.brief || a.text).slice(0, 120);
     const instructions = [
       a.brief || a.text, a.acceptance && '验收要求：' + a.acceptance,
@@ -70,14 +68,9 @@ export function registerTaskCommands({
     };
   };
   write('task_create', '按项目派发后台任务，可指定员工和来源对话。按 task_get 读取执行过程、结果与回传状态。',
-    { ...assignment, employee: id.optional(), source: id.optional().describe('可省略。仅填写本项目未归档的来源对话 threadId。') }, assign('task_create'));
+    { ...assignment, employee: id.optional(), source: id.optional().describe('可省略。填写未归档的来源对话 threadId。') }, assign('task_create'));
   write('repair_task_create', '委托后台员工修复项目。默认返回建议和待审差异，apply=true 时在项目执行修改。',
     { ...assignment, employee: id.optional(), apply:z.boolean().optional(), sourceText: z.string().max(64000).optional() }, assign('repair_task_create'));
-  register('repair_diff', '读取已生成的修改建议、待审差异和实际检查状态。', { task: id }, async (a, p) => {
-    const { task } = resolveTask(p, a.task);
-    if (task.source?.action !== 'repair_task_create') throw denied();
-    return { task: task.id, state: task.state, proposal: task.result || '', applyRequested:!!task.source.apply, error:task.error };
-  });
   write('task_delegate', '为指定任务委派员工处理子项，保留原任务与执行人。',
     { ...assignment, parent: id, employee: id }, assign('task_delegate'));
   write('task_followup', '在指定任务上追加要求，复用执行人与模型，按原任务顺序执行。',
@@ -128,9 +121,9 @@ export function registerTaskCommands({
     await runTaskAction(tasks, target, a.task, 'retry-delivery');
     return { delivery: select(receipt(), ['id','taskId','state','attempts']) };
   });
-  register('task_stop', '按目标项目和任务编号停止任务。用 task_get 查看最终状态。', { task: id }, async (a, p) => {
+  register('task_stop', '按目标项目和任务编号停止任务。用 task_get 查看最终状态。', { task: id }, async (a, p, _, ctx) => {
     const target = resolveTask(p, a.task);
-    const task = await runTaskAction(tasks, target, a.task, 'stop');
-    return { task: select(task, ['id','state','cancelRequested']) };
+    const task = await runTaskAction(tasks, target, a.task, 'stop', assistantSource(p, ctx).actor);
+    return { task: select(task, ['id','state','cancelRequested','stoppedBy']) };
   }, false, true, {requestId:id.optional()});
 }

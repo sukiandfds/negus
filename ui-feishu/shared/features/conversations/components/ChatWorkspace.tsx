@@ -181,7 +181,6 @@ export function ChatWorkspace({
     }
   };
   const queueActions = {
-    runningModel: c.executionStatus.active ? c.usageModel : undefined,
     busy: c.queueBusy,
     onRemove: c.removeQueueItem,
     onMove: c.moveQueueItem,

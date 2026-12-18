@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 
 const member = body => {
   const id = String(body.memberId || "").trim();
-  if (id.startsWith("external:")) throw Object.assign(Error("外部助手需通过授权接口加入群聊"), { statusCode: 403 });
+  if (id.startsWith("external:")) throw Object.assign(Error("网页成员标识不可使用助手身份"), { statusCode: 403 });
   return { id, name: "我" };
 };
 
@@ -81,7 +81,7 @@ export const createGroupRoutes = ({ groupRoom, roomDirectory, media, multiAgentD
     const target = roomDirectory.require(body.targetRoomId);
     const requestId = String(body.requestId || "").trim();
     if (url.pathname === "/api/group/share") {
-      const result = await shareMessage(source, target, { requestId, messageId: String(body.messageId || "").trim() });
+      const result = await shareMessage(source, target, { requestId, messageId: String(body.messageId || "").trim(), actor: body.memberId ? member(body) : { id: "user", name: "我" } });
       sendJson(response, result, result.deduplicated ? 200 : 201);
     } else {
       const messageIds = [...new Set((Array.isArray(body.messageIds) ? body.messageIds : [])
@@ -106,7 +106,8 @@ export const createGroupRoutes = ({ groupRoom, roomDirectory, media, multiAgentD
     }
     sendJson(response, {
       message: await room.editMessage(messageId, {
-        authorId: actor.id,
+        actor,
+        expectedText: body.expectedText,
         clientMessageId: String(body.clientMessageId || "").trim(),
         text: body.text,
       }),

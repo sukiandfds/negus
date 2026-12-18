@@ -1,9 +1,11 @@
 import { containsSubmittedInput } from "../conversations/message-identity.mjs";
 import { createHash } from 'node:crypto';
 
-export async function followupTask({ kernel, source, target, input, queue, execution, clientFor, providerForThread, actor, attachments = [] }) {
+export async function followupTask({ kernel, source, target, input, queue, execution, clientFor, providerForThread, actor, sourceOrigin, attachments = [] }) {
   if (!target?.runtime.threadId || target.kind === 'external' || !input.requestId || !input.instructions?.trim())
     throw Object.assign(Error('请指定已有执行对话的任务和追加内容'), { statusCode: 400 });
+  if (target.id === source.id || target.runtime.threadId === source.runtime.threadId)
+    throw Object.assign(Error('续派目标与当前执行相同'), { statusCode: 409 });
   const threadId = target.runtime.threadId;
   const attachmentIds = attachments.map(file => file.id);
   const submissionId = `handoff:${createHash('sha256').update(`${target.id}:${input.requestId}`).digest('hex').slice(0, 32)}`;
@@ -21,7 +23,7 @@ export async function followupTask({ kernel, source, target, input, queue, execu
     }
     if (pending && !pending.held) return { taskId: target.id, threadId, submissionId, status: pending.state };
   }
-  if (!prior) await kernel.recordInput(target.id, { requestId: input.requestId, submissionId, text: input.instructions, sourceTaskId: source.id, actor, attachmentIds });
+  if (!prior) await kernel.recordInput(target.id, { requestId: input.requestId, submissionId, text: input.instructions, sourceTaskId: source.id, source: sourceOrigin || source.source, actor, attachmentIds });
   const held = await queue.enqueue({ threadId, submissionId, stableDispatchId: submissionId, text: input.instructions, attachmentIds, attachments, held: true });
   await kernel.acceptInput(target.id, input.requestId);
   let receipt = await queue.release(threadId, held.id);

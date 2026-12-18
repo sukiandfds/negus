@@ -1,3 +1,4 @@
+import { imageModels, imageFetch } from "./image-network.mjs";
 import { defaultBaseUrl, defaultLegacyModel, imageInstallationRoot } from "./image-settings.mjs";
 import { mimeFromPath, readImageResponse } from "./image-client-common.mjs";
 import { execFile } from "node:child_process";
@@ -56,45 +57,30 @@ export const createHappyEveringImageClient = ({
   defaultSize = process.env.NEGUS_IMAGE_DEFAULT_SIZE || process.env.LYNN_IMAGE_DEFAULT_SIZE || "1024x1024",
   outputDirectory = process.env.NEGUS_IMAGE_OUTPUT_DIR || process.env.LYNN_IMAGE_OUTPUT_DIR || "",
   timeoutMs = Number(process.env.NEGUS_IMAGE_TIMEOUT_MS || process.env.LYNN_IMAGE_TIMEOUT_MS || 180_000),
-  fetchImpl = fetch,
+  fetchImpl = imageFetch,
 } = {}) => {
   const normalizedBaseUrl = baseUrl.replace(/\/+$/u, "");
-
-  const request = async (endpoint, init, signal) => {
-    if (!apiKey.trim()) throw new Error("NEGUS_IMAGE_API_KEY is not configured. Set it and restart Codex.");
-    let response;
-    try {
-      response = await fetchImpl(`${normalizedBaseUrl}${endpoint}`, {
-        ...init,
-        headers: { Authorization: `Bearer ${apiKey}`, ...(init.headers || {}) },
-        signal,
-      });
-    } catch (error) {
-      throw new Error(`HappyEvering image request could not be completed: ${error.message}`, {cause:error});
-    }
-    const body = await readImageResponse(response, "HappyEvering");
-    return { response, body };
-  };
 
   const run = async ({ endpoint, requestBody, formData, prefix, outputName, requestOutputDirectory }) => {
     const selectedModel = requestBody.model || model;
     const startedAt = Date.now();
     process.stderr.write(`[negus-image] timing request_started model=${selectedModel}\n`);
     const signal = AbortSignal.timeout(timeoutMs);
-    let submission;
+    if (!apiKey.trim()) throw new Error("NEGUS_IMAGE_API_KEY is not configured");
+    const headers = { Authorization: `Bearer ${apiKey}` };
+    if (!formData) headers["Content-Type"] = "application/json";
+    let completed;
     try {
-      submission = await request(endpoint, formData ? { method: "POST", body: formData } : {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(requestBody),
-      }, signal);
+      const response = await fetchImpl(normalizedBaseUrl + endpoint, {
+        method: "POST", headers, body: formData || JSON.stringify(requestBody), signal,
+      });
+      completed = await readImageResponse(response, "HappyEvering");
     } catch (error) {
       process.stderr.write(`[negus-image] timing request_failed duration_ms=${Date.now() - startedAt}\n`);
       throw error;
     }
     const providerReturnedAt = Date.now();
     process.stderr.write(`[negus-image] timing provider_returned duration_ms=${providerReturnedAt - startedAt}\n`);
-    const completed = submission.body;
     const outputs = await saveImageResponse({
       response: completed,
       outputDirectory: requestOutputDirectory || outputDirectory,
@@ -178,9 +164,8 @@ export const createHappyEveringImageClient = ({
   };
 
   const listModels = async () => {
-    const {body} = await request("/models", {method:"GET"}, AbortSignal.timeout(10000));
-    if (!Array.isArray(body.data)) throw new Error("Provider returned an invalid model catalog");
-    return body.data.map(entry => entry.id)
+    const models = await imageModels({ baseUrl: normalizedBaseUrl, apiKey }, fetchImpl);
+    return models
       .filter(id => /^gpt-image-\d+(?:\.\d+)*(?:-(?:flare|sunburst))?$/.test(id))
       .sort((a,b) => {
         const version = id => id.slice(10).split("-")[0];

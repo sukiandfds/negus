@@ -2,7 +2,7 @@ import { textFromItem } from "../conversations/content-blocks.mjs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { readJsonFile, createJsonWriter } from "../persistence/json-file.mjs";
+import { readStateFile, createJsonWriter } from "../persistence/json-file.mjs";
 
 const clean = (value, maxLength = 160) => String(value || "").trim().slice(0, maxLength);
 
@@ -34,15 +34,6 @@ const normalizeRuntimeSessions = (binding) => {
   }
   add(binding?.runtimeKind, binding?.runtimeSessionId, binding?.updatedAt || binding?.createdAt);
   return sessions;
-};
-
-const readStored = async (stateFile) => {
-  try {
-    const stored = await readJsonFile(stateFile, {});
-    return Array.isArray(stored?.bindings) ? stored.bindings : [];
-  } catch {
-    return [];
-  }
 };
 
 const historyFileName = (conversationId) => `${encodeURIComponent(conversationId)}.jsonl`;
@@ -97,11 +88,12 @@ export const createAgentConversationStore = async ({ stateFile, groupRoom, roomD
   const historyRoot = customHistoryRoot || path.join(path.dirname(stateFile), "agent-conversations");
   const historyQueues = new Map();
   const bindings = new Map();
-  for (const binding of await readStored(stateFile)) {
+  const stored = await readStateFile(stateFile, { bindings: [] }, state => Array.isArray(state.bindings));
+  for (const binding of stored.bindings) {
     const conversationId = clean(binding?.conversationId, 120);
     const agentId = clean(binding?.agentId, 80);
     const runtimeSessionId = clean(binding?.runtimeSessionId, 120);
-    if (!conversationId || !agentId || !runtimeSessionId) continue;
+    if (!conversationId || !agentId || !runtimeSessionId) throw new Error(`会话绑定缺少编号，请检查 ${stateFile}`);
     bindings.set(conversationId, {
       conversationId,
       agentId,
@@ -365,7 +357,7 @@ export const createAgentConversationStore = async ({ stateFile, groupRoom, roomD
     const agent = groupRoom.snapshot().agents.find((entry) => entry.id === binding.agentId);
     if (!agent) throw statusError("Agent 不存在", 404);
     const rooms = roomDirectory
-      ? roomDirectory.listForAgent(binding.agentId)
+      ? roomDirectory.list().filter(room => !room.archived)
       : [groupRoom.snapshot().room].filter(Boolean);
     return {
       conversationId: binding.conversationId,

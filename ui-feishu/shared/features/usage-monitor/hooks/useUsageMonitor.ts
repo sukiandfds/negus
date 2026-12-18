@@ -4,11 +4,9 @@ import type { FushengUsageSnapshot } from "../model/types";
 import { readStorage, writeStorage } from "../../../shared/state/storage";
 
 const CACHE_KEY = "negus:fusheng-usage";
-const LEGACY_CACHE_KEY = "codex-collab:fusheng-usage";
 
 const readCachedSnapshot = (): FushengUsageSnapshot | null => {
-  const value = readStorage<Partial<FushengUsageSnapshot>>(CACHE_KEY)
-    || readStorage<Partial<FushengUsageSnapshot>>(LEGACY_CACHE_KEY);
+  const value = readStorage<Partial<FushengUsageSnapshot>>(CACHE_KEY);
   if (value?.provider !== "fusheng"
     || !value.updatedAt
     || !value.queryDate

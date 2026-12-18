@@ -75,6 +75,10 @@ const providerError = (provider, status, body) => {
   const code = body?.error?.code || body?.code || "";
   const message = body?.error?.message || body?.message || `HTTP ${status}`;
   const error = new Error(`${provider} image request failed (${status}${code ? `, ${code}` : ""}): ${message}`);
+  error.providerStatus = status;
+  error.providerCode = code;
+  error.stage = "provider";
+  error.submissionState = "rejected";
   return markImageModelError(error, code, message);
 };
 

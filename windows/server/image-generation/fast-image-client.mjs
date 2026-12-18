@@ -1,14 +1,15 @@
+import { imageFetch } from "./image-network.mjs";
 import { defaultBaseUrl, defaultFastModel } from "./image-settings.mjs";
 import { outputFromBody, readImageResponse } from "./image-client-common.mjs";
 import { markImageModelError } from "./image-model-error.mjs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { normalizeImageModelSize } from "./image-contract.mjs";
+import { isSunburstOrFlare, normalizeImageModelSize } from "./image-contract.mjs";
 
 const normalizeRequestSize = (value, model) => {
   const text = String(value || "").trim();
   const resolutionRatio = /^(1K|2K|4K):(.+)$/iu.exec(text);
-  if (!resolutionRatio || !/^gpt-image-2\.5-(?:sunburst|flare)$/u.test(model || "")) return value;
+  if (!resolutionRatio || !isSunburstOrFlare(model)) return value;
   return normalizeImageModelSize(resolutionRatio[2], resolutionRatio[1].toUpperCase(), model);
 };
 
@@ -19,7 +20,7 @@ export const createFastImageClient = ({
   timeoutMs = Number(process.env.NEGUS_FAST_IMAGE_TIMEOUT_MS || 300_000),
   awaitOutput = false,
   outputDirectory = process.env.NEGUS_IMAGE_OUTPUT_DIR || "",
-  fetchImpl = fetch,
+  fetchImpl = imageFetch,
 } = {}) => {
   const root = baseUrl.replace(/\/+$/u, "");
   const call = async (endpoint, init) => {
@@ -38,21 +39,39 @@ export const createFastImageClient = ({
     const outputsWithPaths = outputs.map(({ url, mimeType, width, height }, index) => ({
       url,
       mimeType,
-      ...(outputDirectory ? { path: path.join(outputDirectory, `${prefix}-${Date.now()}${outputs.length > 1 ? `-${index + 1}` : ""}.png`) } : {}),
+      saveState: outputDirectory ? "pending" : "failed",
+      ...(outputDirectory ? { pendingPath: path.join(outputDirectory, `${prefix}-${Date.now()}${outputs.length > 1 ? `-${index + 1}` : ""}.png`) } : {}),
       ...(mimeType ? { mimeType } : {}),
       ...(width ? { width } : {}),
       ...(height ? { height } : {}),
     }));
     for (const output of outputsWithPaths) {
-      if (!output.path) continue;
-      const save = materializeWithRetry(output.url, output.path);
-      if (awaitOutput) await save;
+      const outputPath = output.pendingPath;
+      if (!outputPath) continue;
+      const save = materializeWithRetry(output.url, outputPath);
+      if (awaitOutput) {
+        try {
+          await save;
+          output.path = outputPath;
+          output.saveState = "saved";
+        } catch (error) {
+          output.saveState = "failed";
+          output.saveError = error instanceof Error ? error.message : String(error);
+        }
+      }
       else {
-        const background = save.catch((error) => {
-          process.stderr.write(`[negus-image] background_save_failed path=${output.path} error=${error.message}\n`);
+        output.saveState = "saving";
+        const background = save.then(() => {
+          output.path = outputPath;
+          output.saveState = "saved";
+        }).catch((error) => {
+          output.saveState = "failed";
+          output.saveError = error instanceof Error ? error.message : String(error);
+          process.stderr.write(`[negus-image] background_save_failed path=${outputPath} error=${error.message}\n`);
         });
         if (output.url.startsWith("data:")) await background;
       }
+      delete output.pendingPath;
     }
     return {
       model: body.model || model,
@@ -62,22 +81,30 @@ export const createFastImageClient = ({
     };
   };
 
-  const generate = async ({ prompt, size, n = 1, quality, complexity, resolution, targetSize, stream = false, model: selectedModel } = {}) => {
-    const startedAt = Date.now();
+  const fields = ({ model: selectedModel, prompt, size, resolution, targetSize, n = 1, quality, complexity, stream }) => {
     const requestModel = selectedModel || model;
+    const requestedSize = resolution && /^\d+:\d+$/.test(size) ? resolution + ":" + size : size;
+    return {
+      model: requestModel, prompt, size: normalizeRequestSize(requestedSize, requestModel),
+      target_size: targetSize, n, quality, complexity, response_format: "url", ...(stream ? { stream: true } : {}),
+    };
+  };
+
+  const generate = async (args = {}) => {
+    const startedAt = Date.now();
     const body = await call("/images/generations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: requestModel, prompt, size: normalizeRequestSize(resolution && /^\d+:\d+$/.test(size) ? resolution + ":" + size : size, requestModel), target_size: targetSize, n, quality, complexity, response_format: "url", ...(stream ? { stream: true } : {}) }),
+      body: JSON.stringify(fields(args)),
     });
     return finish(body, startedAt, Date.now(), "generated");
   };
 
-  const edit = async ({ prompt, imagePaths, size, n = 1, quality, complexity, resolution, targetSize, maskPath, stream = false, model: selectedModel } = {}) => {
+  const edit = async (args = {}) => {
     const startedAt = Date.now();
-    const requestModel = selectedModel || model;
+    const { imagePaths, maskPath } = args;
     const form = new FormData();
-    for (const [key, value] of Object.entries({ model: requestModel, prompt, size: normalizeRequestSize(resolution && /^\d+:\d+$/.test(size) ? resolution + ":" + size : size, requestModel), target_size: targetSize, n, quality, complexity, response_format: "url", ...(stream ? { stream: true } : {}) })) {
+    for (const [key, value] of Object.entries(fields(args))) {
       if (value !== undefined && value !== "") form.append(key, String(value));
     }
     for (const imagePath of imagePaths || []) form.append("image", new Blob([await fs.readFile(imagePath)]), path.basename(imagePath));

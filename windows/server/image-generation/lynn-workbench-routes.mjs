@@ -1,32 +1,60 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
-import { createHappyEveringImageClient } from './happyevering-client.mjs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { createFastImageClient } from './fast-image-client.mjs';
-import { createImageSettingsStore, requireImageConnection, imageInstallationRoot } from './image-settings.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { imageInstallationRoot } from './image-settings.mjs';
 
-// Only the mount lives in Negus. UI, uploads and jobs belong to the independent repository.
-export const createLynnWorkbenchRoutes = () => {
-  let route;
-  const store = createImageSettingsStore();
-  const approved = new AsyncLocalStorage();
-  return async (request, response, url, snapshot) => {
-    if (!url.pathname.startsWith('/api/apps/lynn/')) return false;
-    if (!route) {
-      const root = process.env.NEGUS_LYNN_ROOT || path.resolve(imageInstallationRoot, '../lynn-photo-workbench');
-      route = import(pathToFileURL(path.join(root, 'server/mobile-route.mjs')).href).then(({ createMobileRoute }) => createMobileRoute({
-        createClient: createFastImageClient,
-        getConnection: async () => {
-          const settings = approved.getStore() || await store.read();
-          const entry = settings.configurations.find(item => item.id === settings.defaultId);
-          if (!entry) throw Object.assign(new Error('请先在 Negus 设置 → 图片生成中选择供应商'), { statusCode: 400 });
-          const connection = requireImageConnection(entry);
-          const models = await createHappyEveringImageClient(connection).listModels();
-          if (!models.length) throw Object.assign(new Error('当前供应商没有可用的 GPT Image 模型'), { statusCode: 422 });
-          return { ...connection, model: models[0] };
-        },
-      })).catch(error => { route = null; throw error; });
+const codeRoot = (() => {
+  let current = path.dirname(fileURLToPath(import.meta.url));
+  while (true) {
+    if (path.basename(current) === 'releases' && path.basename(path.dirname(current)) === 'runtime') {
+      return path.dirname(path.dirname(current));
     }
-    return approved.run(snapshot, await route, request, response, url);
+    const parent = path.dirname(current);
+    if (parent === current) return imageInstallationRoot;
+    current = parent;
+  }
+})();
+
+// Negus owns authentication and the image service. The independent repository
+// owns uploads, clothing grouping, task recovery and its phone UI.
+export const createLynnWorkbenchRoutes = (options = {}) => {
+  const imageService = options.imageService;
+  const projectId = options.projectId || 'negus';
+  const root = options.root || process.env.NEGUS_LYNN_ROOT || path.resolve(codeRoot, '../lynn-photo-workbench');
+  const dataDir = options.dataDir || process.env.NEGUS_LYNN_DATA_DIR || path.join(root, 'data/mobile');
+  let loading;
+  const load = () => {
+    if (!loading) {
+      loading = Promise.all([
+        import(pathToFileURL(path.join(root, 'server/task-service.mjs')).href),
+        import(pathToFileURL(path.join(root, 'server/mobile-route.mjs')).href),
+      ]).then(([taskModule, routeModule]) => {
+        const assetUrl = name => `/api/apps/lynn/api/assets/${name}`;
+        const tasks = taskModule.createPhotoTaskService({ imageService, dataDir, projectId, assetUrl });
+        const mobile = routeModule.createMobileRoute({
+          tasks,
+          projectId,
+          dataDir,
+          distDir: path.join(root, 'dist'),
+        });
+        return { tasks, route: mobile.route };
+      }).catch(error => {
+        loading = null;
+        throw error;
+      });
+    }
+    return loading;
   };
+  const route = async (request, response, url) => {
+    if (!url.pathname.startsWith('/api/apps/lynn/')) return false;
+    return (await load()).route(request, response, url);
+  };
+  const tasks = {
+    upload: (...args) => load().then(service => service.tasks.upload(...args)),
+    create: (...args) => load().then(service => service.tasks.create(...args)),
+    get: (...args) => load().then(service => service.tasks.get(...args)),
+    list: (...args) => load().then(service => service.tasks.list(...args)),
+    listOutfits: (...args) => load().then(service => service.tasks.listOutfits(...args)),
+    readAsset: (...args) => load().then(service => service.tasks.readAsset(...args)),
+  };
+  return { route, tasks };
 };

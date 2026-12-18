@@ -207,3 +207,7 @@ related: [FEAT-001, FEAT-002, PM-004]
 ## 2026-12-16 OpenKodo DeepSeek V4.1 Flash 1214
 新对话选该模型发 hi，原生目录缺项时回退到 258400。仅补该模型元数据，按供应商 /v1/models 设置 1000000 上下文、工具调用和 none/low/high/max。用 conversation_model_get、message_submit、message_list 和 context_get 对照回复与窗口。渠道表仅有一个已配置项。
 校正后实测 hi 收到回复耗时 57.959 秒，context_get 返回有效窗口 950000。
+
+## 2026-12-17 OpenKodo Lite 对话首字延迟
+用户反馈「我开了 OpenKodo Lite 但是首字超慢」。对话运行进程原先将全部供应商强制直连，OpenKodo 直连 4 次中有 1 次在 45 秒超时。现由 windows/server/execution/codex-launch.mjs 对 api.openkodo.ai 沿用系统网络设置，fushengyunsuan.cn 等其他供应商继续直连。
+助手验收：网页普通对话与 MCP 使用同一运行进程。新版本通过 conversation_create、message_submit、message_list 和 assistant_latency_list 复测 1214，三次从接收到正文推送分别为 3153、3430、3969 毫秒，均回复 OK。原长对话重启续办后首次正文推送为 9991 毫秒。

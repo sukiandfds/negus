@@ -9,6 +9,8 @@ import { createGroupTaskService } from '../server/group-chat/group-task-service.
 import { createGroupRoutes } from '../server/group-chat/routes.mjs';
 import { externalRoutes } from '../server/external-assistant/routes.mjs';
 import { listenRuntimeMcp } from '../server/external-assistant/runtime-mcp.mjs';
+import { toolCall } from './fixtures/mcp-call.mjs';
+import { createTaskRoutes } from '../server/tasks/task-routes.mjs';
 import { until } from './fixtures/dot-fixture.mjs';
 
 async function groupFixture(t, assignments = [], { recoverChild = false } = {}) {
@@ -17,6 +19,7 @@ async function groupFixture(t, assignments = [], { recoverChild = false } = {}) 
   process.env.NEGUS_INSTALL_ROOT = root;
   const profile = (id, name) => ({ id, name, modelProviderId: 'fixture', model: 'test' });
   const agents = [profile('owner', '负责人'), profile('dev', '研发'), profile('qa', '风控')];
+  const outsider = profile('outside', '群外员工');
   const roomEvents = [], taskEvents = [], audit = [];
   const room = await createGroupRoomStore({ stateFile: path.join(root, 'room.json'), roomId: 'room',
     project: '隔离群', projectId: 'fixture', agentDefinitions: agents, broadcast: e => roomEvents.push(structuredClone(e)) });
@@ -65,6 +68,12 @@ async function groupFixture(t, assignments = [], { recoverChild = false } = {}) 
       }
       const thread = threads.get(params.threadId);
       if (method === 'thread/read' && recoveredTask && params.threadId === recoveredTask.runtime.threadId) await recovery.promise;
+      if (method === 'turn/interrupt') {
+        const turn = thread.turns.find(row => row.id === params.turnId);
+        turn.status = 'interrupted';
+        emit('turn/completed', thread.id, turn);
+        return {};
+      }
       if (['thread/read', 'thread/resume'].includes(method)) return { thread };
       if (['thread/unsubscribe', 'thread/name/set'].includes(method)) return {};
       if (method === 'turn/start') {
@@ -81,12 +90,13 @@ async function groupFixture(t, assignments = [], { recoverChild = false } = {}) 
       throw Error(method);
     },
   };
-  let service, routes;
+  let service, targetService, routes;
   const runtime = await listenRuntimeMcp((...args) => routes.runtimeServer(...args));
   t.after(async () => {
     recovery?.resolve?.();
     for (const gate of gates.values()) gate.resolve();
     await service?.close();
+    await targetService?.close();
     await runtime.close();
     await room.close();
     if (previousRoot === undefined) delete process.env.NEGUS_INSTALL_ROOT;
@@ -94,19 +104,75 @@ async function groupFixture(t, assignments = [], { recoverChild = false } = {}) 
     await rm(root, { recursive: true, force: true });
   });
   const authorization = Promise.withResolvers();
-  const roomDirectory = { get: () => room, require: () => room, list: () => [room.info()] };
-  const web = createGroupRoutes({ groupRoom: room, roomDirectory });
-  routes = externalRoutes({ projectRoot: root, roomDirectory, conversations: {}, events: { append: async (_, e) => audit.push(e) },
+  const byTask = new Map();
+  const target = await createGroupRoomStore({ stateFile: path.join(root, 'target.json'), roomId: 'target',
+    project: '隔离群', projectId: 'fixture', agentDefinitions: [] });
+  t.after(() => target.close());
+  const locate = id => ({ room, target })[id];
+  const roomDirectory = { get: locate, require: locate, list: () => [room.info(), target.info()] };
+  const multiAgentDirectory = new Map();
+  const taskProviders = new Map();
+  const agentTasks = {
+    registerTaskProvider: (id, ledger) => taskProviders.set(id, ledger),
+    taskTarget: id => {
+      for (const ledger of taskProviders.values()) {
+        const task = ledger.taskById(id);
+        if (task) return { task, ledger };
+      }
+    },
+  };
+  const entries = new Map();
+  const queue = { list: id => [...entries.values()].filter(row => row.threadId === id),
+    enqueue: async row => { const saved = { ...row, id: row.submissionId }; entries.set(saved.id, saved); return saved; },
+    release: async (_, id) => { const row = entries.get(id); row.held = false; row.state = 'pending'; return row; },
+  };
+  const taskWeb = createTaskRoutes({ roomDirectory, multiAgentDirectory });
+  const readWebTasks = async (roomId = 'room') => {
+    let data;
+    await taskWeb({ method: 'GET' }, { writeHead() {}, end(body) { data = JSON.parse(body); } },
+      new URL('http://localhost/api/tasks?roomId=' + roomId));
+    return data.tasks;
+  };
+  const web = createGroupRoutes({ groupRoom: room, roomDirectory, multiAgentDirectory });
+  routes = externalRoutes({ projectRoot: root, roomDirectory, multiAgentDirectory, conversations: {}, events: { append: async (_, e) => audit.push(e) },
     directory: { list: async () => ({ projects: [{ projectId: 'fixture', root, conversations: [] }] }) } });
+  const modelProviders = { providers: () => [{ id: 'fixture', defaultModel: 'test', models: [{ model: 'test' }] }],
+    isProviderConfigured: async () => true, resolveRoute: value => value, getClient: async () => native };
   service = await createGroupTaskService({ stateRoot: root, room, projectRoot: root, projectFor: () => root,
-    queue: { list: () => [] }, execution: {}, registerSession: async () => {}, selectGroupAgent: false,
-    modelProviders: { providers: () => [{ id: 'fixture', defaultModel: 'test', models: [{ model: 'test' }] }],
-      isProviderConfigured: async () => true, resolveRoute: value => value, getClient: async () => native },
+    employeeProfiles: () => [...agents, outsider],
+    queue, agentTasks, execution: { getStatus: () => ({ active: false }) }, registerSession: async () => {}, selectGroupAgent: false,
+    modelProviders,
     runtimeMcp: { ...runtime, config(key, ...args) {
       const value = runtime.config(key, ...args);
+      byTask.set(key.split(':').at(-1), value['mcp_servers.negus']);
       if (key.endsWith(':' + origin.id)) authorization.resolve(value['mcp_servers.negus']);
       return value;
     } }, broadcast: e => taskEvents.push(e) });
+  multiAgentDirectory.set('room', service);
+  async function prepareTargetTask() {
+    const targetRoot = path.join(root, 'target-tasks');
+    await mkdir(targetRoot);
+    const task = { ...origin, id: 'target-task', agentId: 'dev', conversationId: 'handoff-target',
+      kind: 'delegation', background: true, state: 'completed', result: '原工作', lane: 'target:handoff-target:dev',
+      source: { roomId: 'target', projectId: 'fixture' }, runtime: { threadId: 'target-thread', turnId: 'old-turn' } };
+    await writeFile(path.join(targetRoot, 'tasks.json'), JSON.stringify({ version: 1, tasks: [task], deliveries: [] }));
+    const thread = { id: 'target-thread', turns: [] };
+    threads.set(thread.id, thread);
+    targetService = await createGroupTaskService({ stateRoot: targetRoot, room: target, projectRoot: root,
+      employeeProfiles: () => [...agents, outsider], appServerClient: native, modelProviders, agentTasks, queue, registerSession: async () => {} });
+    multiAgentDirectory.set('target', targetService);
+    return { task, async finish(submissionId) {
+      const turn = { id: 'new-turn', status: 'completed', items: [
+        { type: 'userMessage', clientUserMessageId: submissionId, content: [{ type: 'text', text: '补充要求' }] },
+        { type: 'agentMessage', text: '追加完成' }] };
+      entries.delete(submissionId);
+      thread.turns.push(turn);
+      await targetService.onProtocolMessage({ method: 'turn/completed', params: { threadId: thread.id, turn } });
+      const item = await until(() => targetService.tasks().find(row => row.kind === 'followup' && ['completed', 'needs-reconciliation', 'failed'].includes(row.state)));
+      assert.equal(item.state, 'completed', item.error);
+      return item;
+    } };
+  }
   const cfg = await authorization.promise;
   const callMcp = async (config, name, args, expectedError = false) => {
     const reply = await fetch(config.url, { method: 'POST', headers: { ...config.http_headers,
@@ -121,10 +187,10 @@ async function groupFixture(t, assignments = [], { recoverChild = false } = {}) 
   const publishNotice = args => callMcp(cfg, 'publish_group_notice', args);
   const readCfg = runtime.config('fixture-room-reader', () => ({ actor: '隔离读者', projects: ['fixture'] }))['mcp_servers.negus'];
   const mcpHistory = () => callMcp(readCfg, 'room_messages', { project: 'fixture', room: 'room' });
-  const webSnapshot = async () => {
+  const webSnapshot = async (roomId = 'room') => {
     let body;
     await web({ method: 'GET' }, { writeHead() {}, end(data) { body = JSON.parse(data); } },
-      new URL('http://localhost/api/group/snapshot?roomId=room'));
+      new URL('http://localhost/api/group/snapshot?roomId=' + roomId));
     return body;
   };
   const startGate = async find => {
@@ -133,7 +199,10 @@ async function groupFixture(t, assignments = [], { recoverChild = false } = {}) 
   };
   const status = () => room.snapshot().messages.find(row => row.workId === origin.id && row.itemId === 'public-status');
   const delivered = id => until(() => service.deliveries().find(row => row.taskId === id && row.state === 'delivered'));
-  return { service, room, origin, request, roomEvents, taskEvents, audit, call, startGate, status, finish, delivered,
+  return { service, room, target, origin, request, readWebTasks, prepareTargetTask,
+    callAs: (id, args) => callMcp(byTask.get(id), 'source_task', args),
+    action: (name, args) => { const wire = toolCall(name, { project: 'fixture', ...args });
+      return callMcp(readCfg, wire.name, wire.arguments); }, roomEvents, taskEvents, audit, call, startGate, status, finish, delivered,
     mcpHistory, webSnapshot, publishNotice, recoveredTask, confirmRecovery: () => recovery.resolve() };
 }
 
@@ -359,4 +428,84 @@ test('an ordinary conversation lists the same employees it can actually delegate
   assert.equal(tasks.taskById(receipt.id).result, '核对完成');
   assert.deepEqual(notices.map(row => row.threadId), [id]);
   assert.ok(notices[0].text.includes(receipt.id));
+});
+
+test('group MCP delegates from background to an employee outside the room and plan', { timeout: 10000 }, async t => {
+  const f = await groupFixture(t);
+  const opening = f.call({ action: 'create_background_task', requestId: 'backend', title: '后台', instructions: '核对' });
+  const backend = await f.startGate(row => row.background);
+  backend.release();
+  assert.equal((await opening).startup.confirmed, true);
+  const { delegates } = await f.callAs(backend.task.id, { action: 'list_tasks', delegatesOnly: true });
+  assert.ok(delegates.some(employee => employee.id === 'outside'));
+  const dispatch = f.callAs(backend.task.id, { action: 'delegate_task', requestId: 'outside', agentId: 'outside', title: '群外', instructions: '复核' });
+  const child = await f.startGate(row => row.agentId === 'outside');
+  child.release();
+  assert.equal((await dispatch).startup.confirmed, true);
+  f.finish(f.service.taskById(child.task.id), '复核通过');
+  await f.delivered(child.task.id);
+  const { task } = await f.action('task_get', { task: child.task.id });
+  const webTask = (await f.readWebTasks()).find(row => row.id === task.id);
+  assert.equal(task.result, '复核通过');
+  assert.equal(task.state, 'completed');
+  assert.equal(task.parentTaskId, backend.task.id);
+  assert.equal(task.actor.id, 'owner');
+  assert.equal(task.result, webTask.result);
+  assert.equal(f.room.getAgent('outside'), null);
+  f.finish(f.service.taskById(backend.task.id), '后台完成');
+  await f.delivered(backend.task.id);
+});
+
+test('group MCP edits across authors and shares outside the roster; web reads the same records', { timeout: 10000 }, async t => {
+  const f = await groupFixture(t);
+  const edited = await f.action('room_message_edit', { room: 'room', message: f.request.id,
+    requestId: 'edit-1', expectedText: f.request.text, text: '修订内容' });
+  const webEdit = (await f.webSnapshot()).messages.find(row => row.id === f.request.id);
+  assert.equal(edited.message.text, '修订内容');
+  assert.equal(webEdit.authorId, 'fixture-user');
+  assert.equal(edited.message.editedBy.id, webEdit.editedBy.id);
+  assert.notEqual(webEdit.authorId, webEdit.editedBy.id);
+  const original = await f.room.addMessage({ type: 'agent', authorId: 'owner', authorName: '负责人', agentId: 'owner', text: '分享原文' });
+  const request = { sourceRoom: 'room', targetRoom: 'target', message: original.id, requestId: 'share-1' };
+  const { rooms } = await f.action('room_share_targets', { sourceRoom: 'room', message: original.id });
+  assert.ok(rooms.some(room => room.id === 'target'));
+  const { message: copied } = await f.action('room_share', request);
+  const webCopy = (await f.webSnapshot('target')).messages.find(row => row.id === copied.id);
+  assert.equal(copied.authorId, 'owner');
+  assert.equal(webCopy.text, original.text);
+  assert.equal(webCopy.sharedBy.id, copied.sharedBy.id);
+  assert.notEqual(copied.sharedBy.id, copied.authorId);
+  assert.equal((await f.action('room_share', request)).message.id, copied.id);
+});
+
+test('group MCP follows up in another room on the existing thread and records the terminal result', { timeout: 10000 }, async t => {
+  const f = await groupFixture(t);
+  const target = await f.prepareTargetTask();
+  const input = { action: 'followup_background_task', taskId: target.task.id, requestId: 'cross-room', instructions: '补充要求' };
+  const receipt = await f.call(input);
+  assert.equal(receipt.threadId, target.task.runtime.threadId);
+  assert.equal((await f.call(input)).submissionId, receipt.submissionId);
+  const followup = await target.finish(receipt.submissionId);
+  const { task } = await f.action('task_get', { task: followup.id });
+  const web = (await f.readWebTasks('target')).find(row => row.id === task.id);
+  assert.equal(task.state, 'completed');
+  assert.equal(task.result, '追加完成');
+  assert.equal(task.result, web.result);
+  const original = (await f.readWebTasks('target')).find(row => row.id === target.task.id);
+  assert.equal(original.inputs.find(row => row.requestId === 'cross-room').actor.id, 'owner');
+});
+
+test('group MCP stops a task from a different connection and reads the terminal task with the web', { timeout: 10000 }, async t => {
+  const f = await groupFixture(t);
+  const opening = f.call({ action: 'create_background_task', requestId: 'stoppable', title: '待停止', instructions: '核对' });
+  const backend = await f.startGate(row => row.background);
+  backend.release();
+  assert.equal((await opening).startup.confirmed, true);
+  await f.action('task_stop', { task: backend.task.id, requestId: 'stop-1' });
+  await until(() => f.service.taskById(backend.task.id).state === 'interrupted');
+  const { task } = await f.action('task_get', { task: backend.task.id });
+  const web = (await f.readWebTasks()).find(row => row.id === task.id);
+  assert.equal(task.state, 'interrupted');
+  assert.deepEqual(task.stoppedBy, web.stoppedBy);
+  assert.notEqual(task.stoppedBy.id, task.actor.id);
 });

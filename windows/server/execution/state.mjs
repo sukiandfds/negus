@@ -1,6 +1,5 @@
-import fs from "node:fs";
 import { randomUUID } from "node:crypto";
-import { createJsonWriter } from "../persistence/json-file.mjs";
+import { createJsonWriter, readStateFileSync } from "../persistence/json-file.mjs";
 
 export const itemKey = (threadId, itemId) => `${threadId}:${itemId}`;
 
@@ -17,30 +16,28 @@ export function createExecutionState(stateFile) {
   let restart;
   let persistTimer;
   if (stateFile) {
-    try {
-      const stored = JSON.parse(fs.readFileSync(stateFile, "utf8"));
-      restart = stored.restart;
-      for (const entry of stored.messageTimes || []) messageTimes.set(...entry);
-      for (const entry of stored.completedMessages || []) { completedMessages.set(...entry); historyChanged(entry[1].threadId); }
-      for (const status of stored.statuses || []) {
-        if (!status?.threadId) continue;
-        const needsRestartNormalization = status.phase === "systemError"
-          && status.label === "Codex 自动恢复失败";
-        const userStopped = status.interruptionReason === "userStop";
-        statuses.set(status.threadId, status.active || needsRestartNormalization ? {
-          ...status,
-          phase: "interrupted",
-          label: userStopped ? "Codex 已中断" : "项目服务已重启，上一任务已中断",
-          interruptionReason: userStopped ? "userStop" : "serviceRestart",
-          notices: userStopped ? status.notices : [...new Set([...(status.notices || []), "项目服务已重启，上一任务已中断"])],
-          active: false,
-          streamingItemId: "",
-          streamingText: "",
-          eventEpoch,
-          eventSeq: 0,
-        } : { ...status, ...(status.phase === "completed" ? { notices: completedNotices(status), retryNotices: [] } : {}), eventEpoch, eventSeq: 0 });
-      }
-    } catch {}
+    const stored = readStateFileSync(stateFile, { statuses: [] },
+      state => Array.isArray(state.statuses) && state.statuses.every(status => status?.threadId));
+    restart = stored.restart;
+    for (const entry of stored.messageTimes || []) messageTimes.set(...entry);
+    for (const entry of stored.completedMessages || []) { completedMessages.set(...entry); historyChanged(entry[1].threadId); }
+    for (const status of stored.statuses) {
+      const needsRestartNormalization = status.phase === "systemError"
+        && status.label === "Codex 自动恢复失败";
+      const userStopped = status.interruptionReason === "userStop";
+      statuses.set(status.threadId, status.active || needsRestartNormalization ? {
+        ...status,
+        phase: "interrupted",
+        label: userStopped ? "Codex 已中断" : "项目服务已重启，上一任务已中断",
+        interruptionReason: userStopped ? "userStop" : "serviceRestart",
+        notices: userStopped ? status.notices : [...new Set([...(status.notices || []), "项目服务已重启，上一任务已中断"])],
+        active: false,
+        streamingItemId: "",
+        streamingText: "",
+        eventEpoch,
+        eventSeq: 0,
+      } : { ...status, ...(status.phase === "completed" ? { notices: completedNotices(status), retryNotices: [] } : {}), eventEpoch, eventSeq: 0 });
+    }
   }
 
   const writer = createJsonWriter(stateFile, () => ({

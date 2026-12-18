@@ -1,3 +1,4 @@
+import { employeeEvents } from '../server/employees/events.mjs';
 import { readFile } from 'node:fs/promises';
 import { createExecutionTracker } from '../server/execution/execution-tracker.mjs';
 import assert from "node:assert/strict";
@@ -343,4 +344,46 @@ test('production compaction error adapter preserves execution for stale requests
     }
     await service.close();
   }
+});
+
+
+test("employee channel compaction releases the public conversation queue", async () => {
+  const handlers = new Map();
+  const client = () => ({ subscribe(fn) { handlers.set(this, fn); } });
+  const defaultClient = client();
+  const providerClient = client();
+  const settled = [];
+  const service = await createContextManagementService({
+    stateFile: path.join(os.tmpdir(), `employee-compaction-${process.pid}.json`),
+    broadcast: () => {},
+    getExecutionStatus: () => ({ active: false }),
+    getRuntimeContext: async () => ({ model: "fixture" }),
+    compactContext: async () => {},
+    onCompacted: id => settled.push(id),
+  });
+  const employee = { id: "employee", mainThreadId: "public", runtimeThreadIds: ["previous", "native"] };
+  const events = employeeEvents({
+    registry: { list: () => [employee], get: () => employee },
+    broadcast: () => {},
+    defaultClient, topicRecords: { finish() {} },
+    threadClients: new Map(), threadEmployees: new Map(), nativeThreads: new Map(),
+    sendLocks: new Map(), freshThreads: new Map(),
+    onContextProtocolMessage: service.handleProtocolMessage,
+  });
+  events.subscribeClient(providerClient);
+  const notify = (id, runtime = providerClient) => handlers.get(runtime)({
+    method: "item/completed", params: { threadId: id, item: { type: "contextCompaction" } },
+  });
+  await service.requestCompaction("public");
+  notify("previous");
+  notify("native", defaultClient);
+  assert.equal(service.getStatus("public").phase, "compacting");
+  notify("native");
+  notify("native");
+  assert.equal(service.getStatus("public").phase, "completed");
+  assert.deepEqual(settled, ["public"]);
+  await service.requestCompaction("public");
+  handlers.get(providerClient)({ method: "turn/completed", params: { threadId: "native", turn: { status: "failed" } } });
+  assert.equal(service.getStatus("public").phase, "failed");
+  assert.deepEqual(settled, ["public", "public"]);
 });

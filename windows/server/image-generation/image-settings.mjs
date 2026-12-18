@@ -11,7 +11,8 @@ export const unconfiguredFastModel = "gpt-image-2.6-flare";
 export const defaultOutputDirectory = path.join(imageInstallationRoot, "runtime/generated-images");
 export const imageSettingsFile = path.join(imageInstallationRoot, "runtime/image-settings.json");
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode, publicWorkError: statusCode < 500 });
-const fields = ["name", "website", "baseUrl", "userId", "model"];
+const fields = ["name", "website", "baseUrl", "userId", "model", "quality"];
+const imageQualities = new Set(["", "auto", "low", "medium", "high", "xhigh", "max"]);
 const secretFields = ["userKey", "groupKey"];
 const empty = () => ({ revision: "", defaultId: "", configurations: [] });
 const text = (value, limit = 2000) => {
@@ -41,7 +42,13 @@ export const createImageSettingsStore = (file = imageSettingsFile) => {
     try {
       const data = JSON.parse(await fs.readFile(file, "utf8"));
       if (!Array.isArray(data.configurations) || typeof data.revision !== "string") throw Error();
-      return data;
+      return {
+        ...data,
+        configurations: data.configurations.map(entry => ({
+          ...entry,
+          quality: imageQualities.has(entry.quality) ? entry.quality : "",
+        })),
+      };
     } catch (error) {
       if (error.code === "ENOENT") return empty();
       throw fail("图片配置读取失败，原文件未改动", 500);
@@ -54,6 +61,7 @@ export const createImageSettingsStore = (file = imageSettingsFile) => {
     if ((id || sourceId) && !source) throw fail("配置已不存在，请刷新", 409);
     const next = { id: id || randomUUID() };
     for (const field of fields) next[field] = text(input[field] ?? source?.[field]);
+    if (!imageQualities.has(next.quality)) throw fail("默认质量档位无效");
     for (const field of secretFields) {
       const mode = input[field + "Mode"] || (source ? "keep" : "clear");
       if (!["keep", "replace", "clear"].includes(mode)) throw fail("Key 操作无效");

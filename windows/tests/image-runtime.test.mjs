@@ -22,13 +22,15 @@ test("image client reads secrets and resolves output from installation root outs
     import path from "node:path";
     import { createConfiguredImageClient } from "${moduleUrl}";
     assert.equal(process.env.NEGUS_IMAGE_TEST_MARKER, "loaded");
-    const entry = { id: "test", baseUrl: "https://example.test/v1", groupKey: "test" };
+    const entry = { id: "test", baseUrl: "https://example.test/v1", groupKey: "test", model: "gpt-image-2.5-flare" };
     const store = { read: () => ({ configurations: [entry], defaultId: entry.id }) };
-    const client = createConfiguredImageClient({ store, createClient: options => ({ generate: () => options.outputDirectory }) });
+    const client = createConfiguredImageClient({ store, createClient: options => ({
+      generate: request => ({ model: request.model, quality: request.quality, outputs: [{ path: options.outputDirectory, saveState: "saved" }] })
+    }) });
     const root = process.env.NEGUS_INSTALL_ROOT;
     assert.notEqual(process.cwd(), root);
-    assert.equal(await client.generate({ prompt: "test" }), path.join(root, "runtime/generated-images"));
+    assert.equal((await client.generate({ prompt: "test" })).outputs[0].path, path.join(root, "runtime/generated-images"));
     process.env.NEGUS_IMAGE_OUTPUT_DIR = "custom";
-    assert.equal(await client.generate({ prompt: "test" }), path.join(root, "custom"));
+    assert.equal((await client.generate({ prompt: "test" })).outputs[0].path, path.join(root, "custom"));
   `], { cwd: os.tmpdir(), env: { NEGUS_INSTALL_ROOT: root } });
 });

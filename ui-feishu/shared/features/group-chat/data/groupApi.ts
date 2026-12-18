@@ -38,9 +38,9 @@ export const groupApi = {
     { memberId: member.id, authorName: member.name, roomId, text, attachmentIds, clientMessageId, replyTo },
     signal,
   ),
-  edit: (member: StoredMember, roomId: string, messageId: string, clientMessageId: string, text: string, signal?: AbortSignal) => patchJson<{ message: GroupMessage }>(
+  edit: (member: StoredMember, roomId: string, messageId: string, clientMessageId: string, text: string, expectedText: string, signal?: AbortSignal) => patchJson<{ message: GroupMessage }>(
     "/api/group/message",
-    { memberId: member.id, authorName: member.name, roomId, messageId, clientMessageId, text },
+    { memberId: member.id, authorName: member.name, roomId, messageId, clientMessageId, text, expectedText },
     signal,
   ),
   forward: (member: StoredMember, sourceRoomId: string, targetRoomId: string, messageIds: string[], requestId: string) => postJson<GroupSendResponse>(

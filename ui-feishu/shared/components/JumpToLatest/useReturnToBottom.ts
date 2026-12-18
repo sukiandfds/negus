@@ -9,10 +9,6 @@ const distanceFromBottom = (root: HTMLElement) => Math.max(
   root.scrollHeight - root.scrollTop - root.clientHeight,
 );
 
-export const isNearBottom = (root: HTMLElement, trailingContentHeight = 0) => (
-  Math.max(0, distanceFromBottom(root) - Math.max(0, trailingContentHeight)) < AUTO_FOLLOW_DISTANCE
-);
-
 export function useReturnToBottom({
   active = true,
   isStreaming,

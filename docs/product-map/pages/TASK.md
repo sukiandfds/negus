@@ -193,7 +193,7 @@
 - 需求 [docs/project-management/对外助手接口-功能清单.md#L86](<../../../docs/project-management/%E5%AF%B9%E5%A4%96%E5%8A%A9%E6%89%8B%E6%8E%A5%E5%8F%A3-%E5%8A%9F%E8%83%BD%E6%B8%85%E5%8D%95.md#L86>)、[docs/project-management/items/FEAT-002/员工派工与回传.md](<../../../docs/project-management/items/FEAT-002/%E5%91%98%E5%B7%A5%E6%B4%BE%E5%B7%A5%E4%B8%8E%E5%9B%9E%E4%BC%A0.md>)、[docs/project-management/items/FEAT-025/item.md#ai-parity](<../../../docs/project-management/items/FEAT-025/item.md#ai-parity>)
 - 网页 消息 / 后台 → 任务对话 · onFilterChange [ui-feishu/shared/features/project-directory/components/ConversationList.tsx#L48](<../../../ui-feishu/shared/features/project-directory/components/ConversationList.tsx#L48>)
 - 网页 消息 / 后台对话行 · onOpen(item) [ui-feishu/shared/features/project-directory/components/ConversationRows.tsx#L112](<../../../ui-feishu/shared/features/project-directory/components/ConversationRows.tsx#L112>)
-- MCP source\_task · list\_tasks · 仅当前来源对话 [windows/server/external-assistant/handoff-tools.mjs#L39](<../../../windows/server/external-assistant/handoff-tools.mjs#L39>)
+- MCP source\_task · list\_tasks · 来源对话仅当前对话；本机 MCP 可按 project 或 taskIds 查询 [windows/server/external-assistant/handoff-tools.mjs#L39](<../../../windows/server/external-assistant/handoff-tools.mjs#L39>)
 - MCP project\_task · task\_list · thread、room、message、task、cursor、limit [windows/server/external-assistant/task-queries.mjs#L50](<../../../windows/server/external-assistant/task-queries.mjs#L50>)
 - MCP project\_task · task\_get · task [windows/server/external-assistant/task-queries.mjs#L67](<../../../windows/server/external-assistant/task-queries.mjs#L67>)
 - 业务 tasksWithDelivery · 任务账本和按任务关联的投递记录 [windows/server/tasks/task-routes.mjs#L3](<../../../windows/server/tasks/task-routes.mjs#L3>)
