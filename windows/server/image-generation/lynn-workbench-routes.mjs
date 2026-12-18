@@ -14,6 +14,18 @@ const codeRoot = (() => {
   }
 })();
 
+export const resolveLynnProjectId = async ({ directory, projectRoot, fallback = 'negus' }) => {
+  let projects = [];
+  try { projects = (await directory?.list?.())?.projects || []; } catch {}
+  const sameRoot = projects.find(project => project.kind === 'personal'
+    && project.root && path.resolve(project.root) === path.resolve(projectRoot));
+  if (sameRoot?.projectId) return sameRoot.projectId;
+  const named = projects.find(project => project.projectId === fallback || project.id === fallback);
+  if (named?.projectId) return named.projectId;
+  const personal = projects.filter(project => project.kind === 'personal');
+  return personal.length === 1 ? personal[0].projectId : fallback;
+};
+
 // Negus owns authentication and the image service. The independent repository
 // owns uploads, clothing grouping, task recovery and its phone UI.
 export const createLynnWorkbenchRoutes = (options = {}) => {

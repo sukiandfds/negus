@@ -46,7 +46,7 @@ export const createRequestHandler = ({
   ownerOptions, latency, latencyRegistry, readAutomations = createDesktopAutomationReader({ projectRoot }),
   usage = featureUsage(projectRoot),
   imageSettings: suppliedImageSettings, imageService: suppliedImageService,
-  lynnWorkbench: suppliedLynnWorkbench, lynnRoot, lynnDataDir,
+  lynnWorkbench: suppliedLynnWorkbench, lynnProjectId, lynnRoot, lynnDataDir,
 }) => {
   const connectPanel=panelSignals({readAutomations,agentTasks});
   const externalEvents = modelProviders?.modelEvents?.events || projectEvents(projectRoot, usage);
@@ -77,7 +77,7 @@ export const createRequestHandler = ({
   const imageRoutes = createImageSettingsRoutes({ projectRoot, store: imageSettings, imageService });
   const lynnWorkbench = suppliedLynnWorkbench || createLynnWorkbenchRoutes({
     imageService,
-    projectId: project || "negus",
+    projectId: lynnProjectId || project || "negus",
     root: lynnRoot,
     dataDir: lynnDataDir,
   });

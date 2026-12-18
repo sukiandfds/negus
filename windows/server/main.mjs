@@ -43,6 +43,7 @@ import { createArtifactService } from "./artifacts/artifact-service.mjs";
 import { createWebOutputService } from "./artifacts/web-output-service.mjs";
 import { createFushengUsageService } from "./usage-monitor/fusheng-usage-service.mjs";
 import { createImageGenerationRunStore } from "./image-generation/image-generation-run-store.mjs";
+import { resolveLynnProjectId } from "./image-generation/lynn-workbench-routes.mjs";
 import { createPublicationStore } from "./agent-sharing/publication-store.mjs";
 import { createAgentPublicationService } from "./agent-sharing/agent-publication-service.mjs";
 import { createEmployeeRuntimeService } from "./employees/employee-runtime-service.mjs";
@@ -337,6 +338,11 @@ const employeeProjectDirectory = createEmployeeProjectDirectory({
   employeeConversations: employeeConversationStore,
   roomDirectory: groupRoomDirectory,
 });
+const lynnProjectId = await resolveLynnProjectId({
+  directory: employeeProjectDirectory,
+  projectRoot,
+  fallback: project,
+});
 const publicationStore = await createPublicationStore({
   stateFile: path.join(projectRoot, "runtime", "agent-publications.json"),
 });
@@ -425,7 +431,7 @@ const requestHandler = createRequestHandler({usage, latency, latencyRegistry:emp
   followUpQueue, contextManagement, groupRoom, roomDirectory: groupRoomDirectory, multiAgentDirectory, artifacts, webOutputs, fushengUsage, readWebVersion, serveStatic,
   agentConversationStore: employeeConversationStore, agentPublicationService, employeeRuntime, employeeRegistry,
   employeeProjectDirectory, employeeGrowth,
-  modelProviders, projectActivityIndex, projectStatus,
+  modelProviders, projectActivityIndex, projectStatus, lynnProjectId,
 });
 runtimeMcpReady.resolve(requestHandler.runtimeMcp);
 const server = http.createServer(requestHandler);

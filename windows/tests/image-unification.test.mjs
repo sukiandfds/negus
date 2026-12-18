@@ -6,7 +6,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { createImageService } from '../server/image-generation/image-service.mjs';
-import { createLynnWorkbenchRoutes } from '../server/image-generation/lynn-workbench-routes.mjs';
+import { createLynnWorkbenchRoutes, resolveLynnProjectId } from '../server/image-generation/lynn-workbench-routes.mjs';
 import { externalRoutes } from '../server/external-assistant/routes.mjs';
 import { listenRuntimeMcp } from '../server/external-assistant/runtime-mcp.mjs';
 import { executeOutput, prepareImages } from '../server/external-assistant/output-tools.mjs';
@@ -18,6 +18,18 @@ test('non-Lynn routes do not load or depend on the external workbench repository
   const workbench = createLynnWorkbenchRoutes({ imageService: {}, root: '/missing-lynn-root' });
   assert.equal(await workbench.route({}, {}, new URL('http://localhost/api/project')), false);
   assert.equal(await workbench.route({}, {}, new URL('http://localhost/api/version')), false);
+});
+
+test('web tasks use the canonical personal project id that MCP can query', async () => {
+  const id = await resolveLynnProjectId({
+    directory: { list: async () => ({ projects: [
+      { projectId: 'project:personal:negus', kind: 'personal', root: '/srv/negus' },
+      { projectId: 'project:business:other', kind: 'business', root: '/srv/other' },
+    ] }) },
+    projectRoot: '/srv/negus',
+    fallback: 'negus',
+  });
+  assert.equal(id, 'project:personal:negus');
 });
 
 test('web and MCP share one photo task, and chat/project/skill all use the configured image service', async t => {
