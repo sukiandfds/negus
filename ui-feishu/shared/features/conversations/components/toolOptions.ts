@@ -17,9 +17,9 @@ export function useNativeSkills(open: boolean, provider = 'current') {
     if (!open) return;
     const abort = new AbortController();
     const url = '/api/codex/skills?' + new URLSearchParams({ provider });
-    type Skill = { name: string; description: string; enabled: boolean; path: string };
+    type Skill = { name: string; description: string; enabled: boolean; panelVisible: boolean; path: string };
     fetchJson<{ items: Skill[] }>(url, abort.signal).then(({ items }) => {
-      if (!abort.signal.aborted) setOptions(items.filter(skill => skill.enabled).map(skill => ({
+      if (!abort.signal.aborted) setOptions(items.filter(skill => skill.enabled && skill.panelVisible).map(skill => ({
         id: 'skill:' + skill.path, command: '$' + skill.name, group: 'Skills',
         label: skill.name, detail: skill.description,
       })));

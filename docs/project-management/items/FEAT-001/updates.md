@@ -1255,3 +1255,10 @@ context-management-service.mjs增加8行，补原生轮次完成/中断终态收
 ### 2026-12-18 · 删除等候队列的模型对比提示
 
 改前排队消息下方会显示“直接发送用 X，等候发送用 Y”，发送按钮提示也带运行或排队模型；正在运行的模型由前端按轮次缓存。改后排队消息只保留发送、提前、重试、删除等操作，不再比较或显示模型；同步删除运行模型缓存和快照字段。模型选择、切换及队列按所选模型派发保持不变。组件定向测试和 TypeScript 检查通过，前端重建并发布 `feishu-mxrs7wf0`，未重启后端。
+
+### 2026-12-19 · CODEX-SKILL-PANEL-01 技能面板显示与助手可用分开
+
+- 改前：`/api/codex/skills` 只返回 Codex 的 `enabled`，输入框与设置页共用这一状态；关掉技能会在隐藏面板项的同时让助手失去技能，31 个技能默认全部出现在输入框技能面板。
+- 改后：新增按 provider 持久化的 Negus 偏好 `runtime/codex-skill-panel-preferences.json`，默认只让 social-link-notes、negus-image、idle-process-cleanup、skill-creator、skill-installer 在面板显示；其余技能默认隐藏但保持 Codex `enabled=true`。设置页列出全部技能，分别控制“助手可用”和“技能面板显示”；网页与 MCP 共用 `/api/codex/skills`，`panelVisible` 与旧 `enabled` 参数兼容。
+- 验证：`node --test windows/tests/native-codex-skills.test.mjs` 2/2 通过；真实 Codex 环境 31 个技能全部 enabled，默认面板恰为 5 个，MCP 打开 cloudflare 面板后重建路由保持且未写入 Codex 启用状态；系统注入目录包含 cloudflare 等隐藏技能，只读 Codex 会话识别到其技能路径。隔离 Chrome 桌面与 390px 手机验证双开关、环境切换、刷新、错误提示及技能面板过滤；TypeScript `--noEmit` 通过。
+- 状态：develop 工作区增量修改，保留上一单改动，未发布、未重启、未提交、未推送。

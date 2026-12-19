@@ -123,17 +123,22 @@ export function registerSystemTools({ deps, register, id, select, workError }) {
   for (const [kind,resource] of [['skill','skills'],['experiment','experiments']]) {
     const route='/api/codex/'+resource;
     const schema={provider:id.optional()};
+    const isSkill = kind === 'skill';
     const list=a=>invoke(conversationRoutes,route,{query:{provider:a.provider,refresh:a.refresh?'1':undefined}});
-    const visible=rows=>rows.items.map(row=>select(row,['name','description','displayName','enabled','stage']));
-    admin('codex_'+kind+'_list',kind==='skill'?'列出原生技能':'列出原生 Beta 功能',{...schema,refresh:z.boolean().optional()},async a=>{
+    const visible=rows=>rows.items.map(row=>select(row,['name','description','displayName','enabled','panelVisible','stage']));
+    admin('codex_'+kind+'_list',isSkill?'列出原生技能及技能面板显示状态':'列出原生 Beta 功能',{...schema,refresh:z.boolean().optional()},async a=>{
       const rows=await list(a);
       return {items:visible(rows),errors:rows.errors};
     });
-    admin('codex_'+kind+'_set',kind==='skill'?'按唯一名称启停技能':'启停原生 Beta 功能',
-      {...schema,name:id,enabled:z.boolean()},async a=>{
+    admin('codex_'+kind+'_set',isSkill?'按唯一名称设置助手可用或技能面板显示':'启停原生 Beta 功能',
+      {...schema,name:id,...(isSkill?{enabled:z.boolean().optional(),panelVisible:z.boolean().optional()}:{enabled:z.boolean()})},async a=>{
+        if (isSkill && a.enabled === undefined && a.panelVisible === undefined)
+          throw workError('请指定助手可用或技能面板显示');
         const matches=(await list(a)).items.filter(r=>r.name===a.name);
         if (matches.length!==1) throw workError('请指定目录内唯一名称');
-        const body={name:a.name,enabled:a.enabled,...(kind==='skill' && {path:matches[0].path})};
+        const body={name:a.name,...(isSkill && {path:matches[0].path}),
+          ...(a.enabled !== undefined && {enabled:a.enabled}),
+          ...(isSkill && a.panelVisible !== undefined && {panelVisible:a.panelVisible})};
         const rows=await invoke(conversationRoutes,route,{query:{provider:a.provider},body});
         return {item:visible(rows).find(r=>r.name===a.name)};
       },true);

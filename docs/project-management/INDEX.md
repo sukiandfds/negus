@@ -64,6 +64,7 @@ last_updated: "2026-12-14"
 | 配置管理 → 刷新配置、部分分组缺失 | [FEAT-022 · 全部配置刷新](items/FEAT-022/item.md#refresh-configurations) |
 | 编辑配置 → 选择测试模型、修改在用配置的默认模型 | [FEAT-022 · 测试与保存](items/FEAT-022/item.md#edit-active-model) |
 | 模型配置与共享渠道 | [FEAT-022](items/FEAT-022/item.md) |
+| 设置 → Codex → 技能、输入框技能面板 | “助手可用”与“技能面板显示”分开；默认只显示指定 5 个，按环境持久化，网页与 MCP 共用。 | [FEAT-001 · 技能面板](items/FEAT-001/item.md#f001-技能面板) |
 | 模型配置 → 余额耗尽后 DeepSeek 整组配置消失（已知问题） | [FEAT-022 · 余额耗尽配置消失](items/FEAT-022/item.md#balance-config-disappear) |
 | 消息 → 从当前位置分支看不到前文（已知问题） | [FEAT-013 · 分支缺前文](items/FEAT-013/item.md#fork-missing-history) |
 | 小改自动发布、多个任务互等上线、后台长任务暂停与续办 | [FEAT-009 · 自动发布协调](items/FEAT-009/item.md#auto-release-coordination) |

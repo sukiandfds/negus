@@ -65,7 +65,7 @@
     {
       "name": "cfg_codex",
       "web": "设置→Codex",
-      "description": "查看和设置 Codex 实验功能与技能",
+      "description": "查看和设置 Codex 实验功能、技能助手可用状态与技能面板显示",
       "actions": [
         {
           "name": "codex_experiment_list",
