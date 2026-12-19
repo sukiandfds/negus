@@ -2041,9 +2041,9 @@ B2 定向测试修正：总监核对受保护的 `ConversationView.tsx` 本就�
 - **产品预期体验：** 技能面板默认只显示 social-link-notes、negus-image、idle-process-cleanup、skill-creator、skill-installer；其余技能默认不在面板出现，但仍由助手按任务自动发现和调用。设置页仍列出全部技能，可分别切换“助手可用”和“技能面板显示”；刷新、重开、重启后保持，按 Codex 环境区分。
 - **产品逻辑流程／开发规则：** Codex `enabled` 只表示助手可用；“技能面板显示”保存为 Negus 自己的按 provider 持久化偏好，输入框只展示 `enabled=true` 且面板可见的技能。面板隐藏不得调用 `skills/config/write`，不改技能文件、注册位置或系统提示词中的技能目录。网页与 MCP 共用 `/api/codex/skills` 业务路由和同一偏好文件；MCP 保留旧 `enabled` 参数并新增 `panelVisible`。
 - **涉及文件：** [native-codex.mjs](../../../../windows/server/execution/native-codex.mjs)、[codex-skill-preferences.mjs](../../../../windows/server/execution/codex-skill-preferences.mjs)、[system-tools.mjs](../../../../windows/server/external-assistant/system-tools.mjs)、[toolOptions.ts](../../../../ui-feishu/shared/features/conversations/components/toolOptions.ts)、[NativeCodexSettings.tsx](../../../../ui-feishu/shared/features/native-codex/NativeCodexSettings.tsx)、[SettingsPage.module.css](../../../../ui-feishu/shared/features/settings/SettingsPage.module.css)、[native-codex-skills.test.mjs](../../../../windows/tests/native-codex-skills.test.mjs)、[codex-skill-panel-browser.test.mjs](../../../../ui-feishu/validation/codex-skill-panel-browser.test.mjs)。偏好写入 `runtime/codex-skill-panel-preferences.json`。
-- **最后代码更新日期：** 2026-12-19，develop 工作区增量修改，未发布、未重启、未提交。
-- **助手检查代码评价：** 2026-12-19。共用路由与 MCP 测试 2/2 通过；真实 Codex 环境读取 31 个技能，全部 `enabled=true`，默认面板恰为上述 5 个，social-link-notes 仍在 `/Users/hans/.agents/skills/social-link-notes`；通过 MCP 打开 cloudflare 面板后重建路由仍保持，且未写入 Codex 启用状态；系统注入目录仍含 cloudflare 等隐藏技能，只读 Codex 会话可识别并返回其技能路径。隔离 Chrome 桌面与 390px 手机验证设置页全部技能双开关、环境切换、刷新、错误提示和技能面板随偏好变化。未发布。
-- **用户体验评价：** 2026-12-19 用户确认需求；修改后的线上体验待发布后核验。
+- **最后代码更新日期：** 2026-12-19，提交 d8753b7，已上线（release 1797650851650-28f19dc6，前端 feishu-mxtuwjjp）。
+- **助手检查代码评价：** 2026-12-19。共用路由与 MCP 测试 2/2 通过；真实 Codex 环境读取 31 个技能，全部 `enabled=true`，默认面板恰为上述 5 个，social-link-notes 仍在 `/Users/hans/.agents/skills/social-link-notes`；通过 MCP 打开 cloudflare 面板后重建路由仍保持，且未写入 Codex 启用状态；系统注入目录仍含 cloudflare 等隐藏技能，只读 Codex 会话可识别并返回其技能路径。隔离 Chrome 桌面与 390px 手机验证设置页全部技能双开关、环境切换、刷新、错误提示和技能面板随偏好变化。已上线；线上 MCP 读回 31 个技能全部 `enabled=true`，仅 social-link-notes、negus-image、idle-process-cleanup、skill-creator、skill-installer 5 个 `panelVisible=true`，其余 26 个为 false，服务健康。
+- **用户体验评价：** 2026-12-19 用户确认需求；版本已上线，前端 feishu-mxtuwjjp 与线上 MCP 结果核对通过，刷新页面即可使用。
 
 
 <a id="chat-title"></a>
