@@ -41,3 +41,10 @@
 - 本次更新：将助手规则、项目事实和错误案例收敛为 `AI_ASSISTANT_WORK_RULES.md`、根目录 `PROJECT.md` 和 `docs/negus-knowledge/features/DEVELOPMENT_COMMON_MISTAKES.md` 三份；删除重复的工作流文件并补充 `PROC-021`。
 - 用户影响：AI 先读助手规则；需要了解项目时读 `PROJECT.md`；遇到相关问题时再读对应案例。
 - 证据：上述三份文档、`docs/project-management/README.md`、`docs/project-management/PROJECT.md`。
+
+## 2026-12-14 20:15 +08:00 · 质量审查（MCP 实测）
+
+- 状态：pending_review
+- 本次更新：2026-12-14 MCP 实测 project_entries、project_entry_get、project_progress、project_status 读取成功；项目管理目录、详情与更新历史共用 windows/server/project-management/store.mjs。
+- 用户影响：项目管理读取在网页与 MCP 同源可用；页面体验未复测。
+- 证据：work/quality-review-20261214/report.md

@@ -9,7 +9,7 @@ export function JumpToLatest({ visible, className = "", label = "回到底部", 
 }) {
   if (!visible) return null;
   return (
-    <button className={`${styles.button} ${className}`} type="button" onClick={onClick}>
+    <button data-reading-history className={`${styles.button} ${className}`} type="button" onClick={onClick}>
       <ChevronDown aria-hidden="true" />
       <span>{label}</span>
     </button>

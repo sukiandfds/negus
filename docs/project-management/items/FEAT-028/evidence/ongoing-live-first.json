@@ -1,0 +1,82 @@
+{
+  "liveModel": true,
+  "fixture": true,
+  "modelInputs": [
+    {
+      "evidence": 1,
+      "memoryPresent": false
+    },
+    {
+      "evidence": 2,
+      "memoryPresent": true
+    }
+  ],
+  "events": [
+    {
+      "type": "new-evidence",
+      "id": "f54449d5-5239-4995-81ee-176b9e2ab243",
+      "value": "本次共 18 本书，图书介绍全部已齐，其中 13 本已有封面。"
+    },
+    {
+      "type": "MCP disconnected"
+    },
+    {
+      "type": "sessions_changed",
+      "thread": "library-home"
+    },
+    {
+      "type": "service restart"
+    },
+    {
+      "type": "new-evidence",
+      "id": "6da31e07-a007-4c71-a378-c4e4ecac5ca1",
+      "value": "已经补交此前缺少的 5 份封面，验收无误。"
+    },
+    {
+      "type": "sessions_changed",
+      "thread": "library-home"
+    }
+  ],
+  "runs": [
+    {
+      "keys": [
+        "next",
+        "reason",
+        "memory",
+        "result",
+        "evidence",
+        "revisitMinutes"
+      ],
+      "next": "watch",
+      "reason": "仍缺 5 本书的封面，继续关注项目变化，无需用户补充；全部资料齐备后再交付短稿并结束。",
+      "evidence": [
+        "f54449d5-5239-4995-81ee-176b9e2ab243"
+      ],
+      "result": "本批共 18 本书，介绍已全部备齐；13 本已有封面，另有 5 本缺封面。"
+    },
+    {
+      "keys": [
+        "next",
+        "reason",
+        "memory",
+        "result",
+        "evidence",
+        "verifiedTask"
+      ],
+      "next": "complete",
+      "reason": "登记记录与补交验收结果一致：原缺的 5 份封面均已补齐，全部资料齐备，无需继续跟踪。",
+      "evidence": [
+        "f54449d5-5239-4995-81ee-176b9e2ab243",
+        "6da31e07-a007-4c71-a378-c4e4ecac5ca1"
+      ],
+      "result": "本批共 18 本图书，每本的介绍和封面均已备齐。此前缺少的 5 份封面已补交并验收无误，入库资料准备完成。"
+    }
+  ],
+  "model": "gpt-6.2-sol",
+  "expected": {
+    "n": 18,
+    "k": 5
+  },
+  "webMcpHistoryEqual": true,
+  "passed": true
+}

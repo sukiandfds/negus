@@ -49,8 +49,8 @@
 | --- | --- | --- |
 | `windows/scripts/start-*.ps1`、`restart-*.ps1` | Web 服务启动、重启和就绪检查 | 作为运行时边界记录，不混入业务清理 |
 | `windows/scripts/remote-room-demo.mjs` | 当前 Web 服务组合根 | 纳入系统级组装审查 |
-| `windows/assets/`、`windows/scripts/*dream-skin*` | Windows 历史换肤产品 | 保留，不能因 Web 整理删除 |
-| `macos/` | macOS 历史换肤产品 | 保留，按项目指南与 Web 主系统隔离 |
+| `windows/SKILL.md` | Windows 历史换肤流程 | 旧版换肤资产已删除，不再随仓库提供。 |
+| `macos/` | macOS 历史换肤产品 | 旧版资产目录已删除，保留预设和历史资料 |
 | `runtime/` | 用户本机运行数据 | 不读取内容、不删除、不提交审查结论以外的数据变更 |
 
 ## 总体判断

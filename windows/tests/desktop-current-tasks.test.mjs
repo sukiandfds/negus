@@ -1,11 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs/promises";
-import ts from "../../ui-feishu/node_modules/typescript/lib/typescript.js";
-
-const source = await fs.readFile(new URL("../../ui-feishu/shared/features/desktop/currentTasks.ts", import.meta.url), "utf8");
-const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
-const { collectCurrentTasks, taskPreview } = await import(`data:text/javascript;base64,${Buffer.from(output).toString("base64")}`);
+import { collectCurrentTasks, taskPreview } from "../server/desktop/currentTasks.mjs";
 const project = (entries) => [{ id: "p", name: "业务项目", conversations: entries.map(([id, phase, active = false]) => ({ id, threadId: id, title: id, status: { phase, active, updatedAt: "2026-09-20T04:00:00Z" } })) }];
 const goal = (status) => ({ status, objective: "长期目标", updatedAt: 1789876800 });
 

@@ -4,6 +4,9 @@ export type EditableGoalStatus = "active" | "paused";
 export interface ThreadGoal {
   threadId: string;
   objective: string;
+  completionTurnId?: string;
+  completionMessageId?: string;
+  cleared?: boolean;
   displayObjective?: string;
   status: GoalStatus;
   tokenBudget: number | null;

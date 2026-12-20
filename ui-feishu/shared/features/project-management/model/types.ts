@@ -1,40 +1,7 @@
-export interface ProjectManagementUpdate {
-  at: string | null;
-  status: string;
-  statusLabel: string;
-  change: string;
-  userImpact: string;
-  evidence: string;
-  entryId?: string;
-  title?: string;
-  category?: string;
-  priority?: string | null;
-}
+import type { ProjectEntry, EntryUpdate } from "../../project-entries/types";
+export type { ProjectEntry as ProjectManagementEntry, EntryUpdate as ProjectManagementUpdate } from "../../project-entries/types";
 
-export interface ProjectManagementEntry {
-  id: string;
-  type: string;
-  typeLabel: string;
-  category: string;
-  title: string;
-  summary: string;
-  priority: string | null;
-  status: string;
-  statusLabel: string;
-  updatedAt: string | null;
-  updateSummary: string;
-  userQuote?: string;
-  initialAnalysis?: string;
-  concreteContent?: string;
-  expectedEffect?: string;
-  relatedItems?: string[];
-  sourcePath?: string;
-  updatesPath?: string;
-  updates?: ProjectManagementUpdate[];
-  evidence?: string[];
-}
-
-export interface ProjectManagementEntryDetail extends ProjectManagementEntry {
+export interface ProjectManagementEntryDetail extends ProjectEntry {
   userQuote: string;
   initialAnalysis: string;
   concreteContent: string;
@@ -42,7 +9,7 @@ export interface ProjectManagementEntryDetail extends ProjectManagementEntry {
   relatedItems: string[];
   sourcePath: string;
   updatesPath: string;
-  updates: ProjectManagementUpdate[];
+  updates: EntryUpdate[];
   evidence: string[];
 }
 
@@ -55,6 +22,7 @@ export interface ProjectPageDraftComponent {
 
 export interface ProjectPageDraft {
   id: string;
+  creatorName?: string;
   type: "page_draft";
   title: string;
   request: string;
@@ -71,7 +39,7 @@ export interface ProjectPageDraft {
 
 export interface ProjectManagementCategory {
   name: string;
-  entries: ProjectManagementEntry[];
+  entries: ProjectEntry[];
 }
 
 export interface ProjectManagementProject {
@@ -89,11 +57,11 @@ export interface ProjectManagementProject {
 
 export interface ProjectManagementDocument {
   project: ProjectManagementProject;
-  plan: ProjectManagementEntry[];
-  inProgress: ProjectManagementEntry[];
+  plan: ProjectEntry[];
+  inProgress: ProjectEntry[];
   categories: ProjectManagementCategory[];
-  entries: ProjectManagementEntry[];
-  recentUpdates: ProjectManagementUpdate[];
+  entries: ProjectEntry[];
+  recentUpdates: EntryUpdate[];
   pageDrafts?: ProjectPageDraft[];
   stats: {
     total: number;

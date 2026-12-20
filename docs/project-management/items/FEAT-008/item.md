@@ -47,3 +47,13 @@ related: [FEAT-007]
 ## 当前证据
 
 - `docs/negus-knowledge/features/feature-records/FEAT-008-html-page-pdf-generation.md`
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 读取现有成果确认 index.html 与 result.pdf 均存在且 ready；web_output_create 已注册，未触发新生成。
+- **后续代码审核：** M10 浏览器路径配置已通过代码审核，生产原入口待复验。
+- **涉及文件：** windows/server/artifacts/{web-output-service,routes}.mjs；windows/server/external-assistant/output-tools.mjs；ui-feishu/shared/features/conversations/components/ExternalWorkResult.tsx。
+- **共用与差异：** MCP 与网页共用成果存储；生成动作由同一服务执行。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

@@ -3,9 +3,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createAppServerConversationStore } from '../server/app-server-conversation-store.mjs';
-import { createJsonlConversationStore } from '../server/jsonl-conversation-store.mjs';
-import { createConversationService } from '../server/conversation-service.mjs';
+import { createAppServerConversationStore } from '../server/conversations/app-server-conversation-store.mjs';
+import { createJsonlConversationStore } from '../server/conversations/jsonl-conversation-store.mjs';
+import { createConversationService } from '../server/conversations/conversation-service.mjs';
 
 test('native list asks for all subagent sources and labels only native source, not fork parent', async () => {
   const root = process.cwd();
@@ -79,4 +79,45 @@ test('unchanged list reuses preview; Desktop writes invalidate revision without 
     store.close(); history.close();
     await fs.rm(root, { recursive: true, force: true });
   }
+});
+
+
+test('imageGenerationRuns supplies one revision for the list, five-message body and conditional read', async t => {
+  const {createImageGenerationRunStore}=await import('../server/image-generation/image-generation-run-store.mjs');
+  const {createConversationRoutes}=await import('../server/conversations/routes/conversation-routes.mjs');
+  const {createServer}=await import('node:http');
+  const runs=createImageGenerationRunStore({media:{reference:()=>assert.fail('no media needed')}});
+  const threadId='t1';
+  const history={threadId,sourceRevision:'r1',updatedAt:'2026-01-01T00:00:00Z',messages:Array.from({length:8},(_,i)=>({
+    id:'m'+i,role:'assistant',text:'row'+i,createdAt:new Date(i*1000).toISOString()}))};
+  let bodyReads=0, imageReads=0;
+  const service=createConversationService({primary:{getSourceRevision:async()=>'r1',listSessions:async()=>[history],
+    findSession:async()=>{bodyReads++;return history},getGoal:async()=>({goal:null}),getPendingUserInput:async()=>null},
+    fallback:{listSessions:async()=>[]},supplementalMessages:{...runs,list:id=>{imageReads++;return runs.list(id)}}});
+  assert.equal(await service.getSourceRevision(threadId),'r1');
+  await runs.create({threadId,runId:'one',text:'example',intent:{resolution:'1K',size:'1:1',n:1}});
+  const revision=await service.getSourceRevision(threadId);
+  assert.match(revision,/^r1\|images:/);
+  assert.equal((await service.listSessions('all',false))[0].sourceRevision, revision);
+  const route=createConversationRoutes({projectRoot:process.cwd(),conversations:service,execution:{getStatus:()=>({active:false})},
+    followUpQueue:{list:()=>[]},contextManagement:{load:async()=>({})}});
+  const server=createServer((req,res)=>route(req,res,new URL(req.url,'http://localhost')).catch(e=>res.writeHead(500).end(JSON.stringify({error:e.message}))));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  const read=async version=>{
+    const result=await fetch(`http://127.0.0.1:${server.address().port}/api/session?threadId=t1&view=1&limit=5&sourceRevision=${encodeURIComponent(version)}`).then(r=>r.json());
+    assert.equal(result.error,undefined);
+    return result;
+  };
+  const first=await read('r1');
+  assert.equal(first.session.messages.length,5);
+  assert.equal(first.sourceRevision,revision);
+  assert.equal((await read(revision)).session,null);
+  assert.deepEqual([bodyReads,imageReads],[1,1]);
+  await runs.fail('one','changed');
+  const next=await read(revision);
+  assert.notEqual(next.sourceRevision,revision);
+  assert.equal(next.sourceRevision,(await service.listSessions('all',false))[0].sourceRevision);
+  assert.match(next.session.messages.at(-1).text,/changed/);
+  assert.deepEqual([bodyReads,imageReads],[2,2]);
 });

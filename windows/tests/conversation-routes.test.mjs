@@ -1,8 +1,10 @@
+import { createSubmissionStore } from "../server/conversations/submission-store.mjs";
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import test from "node:test";
-import { createConversationService } from "../server/conversation-service.mjs";
-import { createConversationRoutes } from "../server/routes/conversation-routes.mjs";
+import { createConversationService } from "../server/conversations/conversation-service.mjs";
+import { createConversationRoutes } from "../server/conversations/routes/conversation-routes.mjs";
 
 const invoke = (route, body) => {
   const request = Readable.from([Buffer.from(JSON.stringify(body))]);
@@ -68,7 +70,7 @@ test("combined session view reuses ordinary/employee readers and can skip unchan
     await full.promise;
     assert.equal(full.response.status, 200);
     assert.deepEqual(JSON.parse(full.response.body), { session, context: { model: "model-a", reasoningEffort: "high" },
-      status: { phase: "working", active: true }, goal: null, queue: [{ id: "queued" }], input: null, sourceRevision: "r1", historyFormatVersion: 3 });
+      status: { phase: "working", active: true }, goal: null, queue: [{ id: "queued" }], input: null, sourceRevision: "r1", historyFormatVersion: 5 });
     const reused = invokeGet(route, `${path}&sourceRevision=r1`);
     await reused.promise;
     assert.equal(JSON.parse(reused.response.body).session, null);
@@ -88,17 +90,20 @@ test("combined session view reuses ordinary/employee readers and can skip unchan
   }
 });
 
-test("combined session view propagates a component failure instead of returning partial success", async () => {
+test("combined session view preserves ready body and reports the failed component", async () => {
   const route = createConversationRoutes({
     conversations: { findSession: async () => ({ messages: [] }), getGoal: async () => { throw new Error("goal failed"); }, getPendingUserInput: async () => null },
     contextManagement: { load: async () => ({}) }, execution: { getStatus: () => ({}) }, followUpQueue: { list: () => [] },
   });
   const call = invokeGet(route, "/api/session?threadId=t1&view=1");
-  await assert.rejects(call.promise, /goal failed/);
-  assert.equal(call.response.body, "");
+  await call.promise;
+  const result = JSON.parse(call.response.body);
+  assert.deepEqual(result.session, { messages: [] });
+  assert.equal(result.detailErrors.goal.message, "goal failed");
+  assert.equal(Object.hasOwn(result, "goal"), false);
 });
 
-test("combined session view rejects a revision change during the read", async () => {
+test("combined session view keeps independent fields and requests body refresh after a version change", async () => {
   let revision = "r1";
   const route = createConversationRoutes({
     conversations: { getSourceRevision: async () => revision, findSession: async () => ({ messages: [] }),
@@ -107,8 +112,11 @@ test("combined session view rejects a revision change during the read", async ()
     execution: { getStatus: () => ({}) }, followUpQueue: { list: () => [] },
   });
   const call = invokeGet(route, "/api/session?threadId=t1&view=1&sourceRevision=r1");
-  await assert.rejects(call.promise, /对话更新中/);
-  assert.equal(call.response.body, "");
+  await call.promise;
+  const result = JSON.parse(call.response.body);
+  assert.equal(result.refreshBody, true);
+  assert.equal(Object.hasOwn(result, 'session'), false);
+  assert.equal(result.goal, null);
 });
 
 test("combined ordinary and employee views check revision after slow context completes", async () => {
@@ -135,10 +143,15 @@ test("combined ordinary and employee views check revision after slow context com
     await new Promise(resolve => setImmediate(resolve));
     revision = "r2";
     releaseContext();
-    await assert.rejects(call.promise, error => error.statusCode === 409 && /对话更新中/.test(error.message));
+    await call.promise;
+    const result = JSON.parse(call.response.body);
+    assert.equal(result.refreshBody, true);
+    assert.deepEqual(result.session, session);
+    assert.equal(result.sourceRevision, 'r1');
+    assert.equal(Object.hasOwn(result, 'context'), false);
+    assert.equal(result.goal, null);
     assert.equal(revisionReads, 2);
-    assert.equal(call.response.body, "");
-    assert.equal(call.response.status, 0);
+    assert.equal(call.response.status, 200);
   }
 });
 
@@ -249,7 +262,9 @@ test("shows the real Runtime thread for a group employee conversation while keep
   assert.equal(session.readOnly, true);
 });
 
-test("reuses the in-flight result for a repeated submission id", async () => {
+test("reuses the in-flight result for a repeated submission id", async t => {
+  const submissionStore = createSubmissionStore();
+  t.after(() => submissionStore.close());
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
   let sendCalls = 0;
@@ -265,6 +280,7 @@ test("reuses the in-flight result for a repeated submission id", async () => {
     },
     execution: { getStatus: () => ({ active: false, turnId: "" }) },
     contextManagement: {},
+    submissionStore,
     media: { resolveMany: () => [] },
     broadcast: (event) => events.push(event),
   });
@@ -277,12 +293,14 @@ test("reuses the in-flight result for a repeated submission id", async () => {
     type: "user_message_submitted",
     threadId: "thread-1",
     submissionId: "submission-1",
+    queueSubmissionId: undefined,
     messageId: "optimistic-submission-1",
     text: "same message",
     attachments: [],
     createdAt: events[0].createdAt,
   });
   const second = invoke(route, body);
+  await new Promise(resolve => setImmediate(resolve));
   release();
   await Promise.all([first.promise, second.promise]);
 
@@ -290,12 +308,12 @@ test("reuses the in-flight result for a repeated submission id", async () => {
   assert.equal(events.length, 1);
   assert.equal(first.response.status, 202);
   assert.equal(second.response.status, 202);
-  assert.deepEqual(JSON.parse(first.response.body), JSON.parse(second.response.body));
+  assert.deepEqual(JSON.parse(second.response.body), { ...JSON.parse(first.response.body), replayed: true });
   const third = invoke(route, body);
   await third.promise;
   assert.equal(sendCalls, 1);
   assert.equal(events.length, 1);
-  assert.deepEqual(JSON.parse(first.response.body), JSON.parse(third.response.body));
+  assert.deepEqual(JSON.parse(third.response.body), JSON.parse(second.response.body));
 });
 
 test("routes image requests through the real Codex turn without a web-side bypass", async () => {
@@ -474,40 +492,34 @@ test("reads an external-provider employee session through employee runtime", asy
   assert.equal(JSON.parse(call.response.body).messages[0].text, "grok reply");
 });
 
-test("adds external models only for an owned employee conversation", async () => {
-  const binding = {
-    conversationId: "employee-conversation",
-    agentId: "developer",
-    runtimeSessionId: "employee-thread",
-    conversationKind: "direct",
-  };
+test("ordinary and employee model menus return the same already merged catalog", async () => {
+  const models = [{ model: "vip::gpt-6.2-sol", supportedReasoningEfforts: [{ reasoningEffort: "ultra" }] }];
   const route = createConversationRoutes({
-    conversations: {
-      listModels: async () => [{ id: "gpt", model: "gpt-5.6-terra" }],
-    },
-    execution: { getStatus: () => ({ active: false, turnId: "" }) },
-    contextManagement: {},
-    media: { resolveMany: () => [] },
-    agentConversationStore: { resolve: async () => binding },
-    employeeRuntime: {
-      supportsEmployee: () => true,
-      ownsConversation: (value) => value === binding,
-    },
-    modelProviders: {
-      listModels: async (current) => [...current, {
-        id: "grok",
-        model: "grok-4.6",
-        modelProviderId: "fusheng-grok",
-        available: true,
-      }],
-    },
+    conversations: { listModels: async () => models },
+    modelProviders: { listModels: () => { throw Error("catalog merged twice"); } },
   });
+  for (const suffix of ["", "?conversationId=employee-conversation"]) {
+    const call = invokeGet(route, "/api/models" + suffix);
+    await call.promise;
+    assert.equal(call.response.status, 200);
+    assert.deepEqual(JSON.parse(call.response.body), models);
+  }
+});
 
-  const call = invokeGet(route, "/api/models?conversationId=employee-conversation");
+test("employee model switch preserves an explicitly cleared effort", async () => {
+  const binding = { conversationId: "employee", runtimeSessionId: "thread", conversationKind: "direct", agentId: "developer" };
+  let selected;
+  const route = createConversationRoutes({
+    conversations: {}, execution: { getStatus: () => ({ active: false }) },
+    followUpQueue: { withThreadLock: async (_id, run) => run() },
+    agentConversationStore: { resolve: async () => binding },
+    employeeRuntime: { ownsConversation: () => true, supportsEmployee: () => true,
+      updateModelSettings: async (_id, settings) => ({ employee: selected = settings }) },
+  });
+  const call = invokePost(route, "/api/session/model", { threadId: "thread", conversationId: "employee", model: "vip::compact", reasoningEffort: "" });
   await call.promise;
-
   assert.equal(call.response.status, 200);
-  assert.deepEqual(JSON.parse(call.response.body).map((model) => model.model), ["gpt-5.6-terra", "grok-4.6"]);
+  assert.deepEqual(selected, { model: "vip::compact", modelProviderId: undefined, reasoningEffort: "" });
 });
 
 test("routes employee attachments through employee runtime", async () => {
@@ -594,29 +606,62 @@ test("keeps an older direct binding on the generic conversation path", async () 
   assert.equal(JSON.parse(call.response.body).turnId, "legacy-turn");
 });
 
-test("copy latest delegates to the same native fork and retains explicit message branching", async () => {
- let active=false;const calls=[];
- const route=createConversationRoutes({conversations:{
-  findSession:async()=>({messages:[{turnId:"last-turn"}]}),
-  forkSession:async(...args)=>{calls.push(args);return {threadId:"branch"};}
- },execution:{getStatus:()=>({active,turnId:"last-turn"})}});
- for(const body of [{threadId:"source",latest:true},{threadId:"source",lastTurnId:"older-turn"}]){
-  const run=invokePost(route,"/api/session/fork",body);await run.promise;assert.equal(run.response.status,201);
- }
- assert.deepEqual(calls,[["source","last-turn"],["source","older-turn"]]);
- active=true;
- for(const body of [{threadId:"source",latest:true},{threadId:"source",lastTurnId:"last-turn"}]){
-  const run=invokePost(route,"/api/session/fork",body);await run.promise;assert.equal(run.response.status,409);
- }
- const run=invokePost(route,"/api/session/fork",{threadId:"source",lastTurnId:"older-turn"});
- await run.promise;assert.equal(run.response.status,201);assert.equal(calls.length,3);
+test("copy takes the complete saved history while the source is busy; message branches still enforce their boundary", async () => {
+  const calls = [];
+  const route = createConversationRoutes({ projectRoot: process.cwd(), conversations: {
+    copyHistory: async () => ({ messages: [{ role: "user", text: "first" }, { role: "assistant", text: "last" }] }),
+    createCopy: async (source, id, info) => {
+      const records = (await readFile(info.path, "utf8")).trim().split("\n").map(JSON.parse);
+      assert.equal(records[0].payload.id, id);
+      assert.deepEqual(records.slice(1).map(r => r.payload.content[0].text), ["first", "last"]);
+      calls.push(source); return { session: { threadId: "new", createdBy: "user" } };
+    },
+    forkSession: async (...args) => { calls.push(args); return { threadId: "branch" }; }
+  }, execution: { getStatus: () => ({ active: true, turnId: "last-turn" }) } });
+  const copy = invokePost(route, "/api/session/copy", { threadId: "source" });
+  await copy.promise; assert.equal(copy.response.status, 201);
+  assert.equal(JSON.parse(copy.response.body).session.createdBy, "user");
+  for (const [turn, status] of [["last-turn", 409], ["older-turn", 201]]) {
+    const run = invokePost(route, "/api/session/fork", { threadId: "source", lastTurnId: turn });
+    await run.promise; assert.equal(run.response.status, status);
+  }
+  assert.deepEqual(calls, ["source", ["source", "older-turn"]]);
+});
+
+test("a room and an employee copy use the same user-chat destination, including older room pages", async () => {
+  const binding = { conversationKind: "direct", agentId: "employee", runtimeSessionId: "main" };
+  const room = { snapshot: () => ({ room: { name: "room" } }), getMessagePage: page => ({
+    hasOlder: !page, oldestSequence: page ? 1 : 2,
+    messages: [page ? { id: "first", type: "human", authorName: "user", text: "first" }
+      : { id: "last", type: "agent", authorName: "agent", text: "last", attachments: [{ id: "doc", name: "file", url: "/api/media/doc" }] }],
+  }) };
+  const sources = [];
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
+    roomDirectory: { require: () => room },
+    agentConversationStore: { resolve: () => binding, findByRuntimeSession: () => binding },
+    employeeRuntime: { supportsEmployee: () => true, ownsConversation: () => true,
+      copyHistory: async () => ({ messages: [{ role: "assistant", text: "employee history" }] }) },
+    conversations: { createCopy: async (source, _id, info) => {
+      const rows = (await readFile(info.path, "utf8")).trim().split("\n").slice(1).map(JSON.parse);
+      if (!source) {
+        assert.deepEqual(rows.map(row => row.negusCopy.text), ["first", "last"]);
+        assert.equal(rows[1].negusCopy.blocks[1].file.id, "doc");
+        assert.equal(rows[1].negusCopy.authorName, "agent");
+      } else assert.equal(rows[0].negusCopy.text, "employee history");
+      sources.push(source);
+      return { session: { threadId: "new-user-thread" } };
+    } } });
+  for (const body of [{ roomId: "room" }, { threadId: "main", conversationId: "employee-main" }]) {
+    const run = invokePost(route, "/api/session/copy", body); await run.promise; assert.equal(run.response.status, 201);
+  }
+  assert.deepEqual(sources, ["", "main"]);
 });
 
 test('task binding opens, steers and stops its own thread while leader is busy', async () => {
   const binding = { conversationId: 'task-chat', runtimeSessionId: 'worker', agentId: 'researcher', runtimeKind: 'codex', conversationKind: 'task' };
   const calls = [];
   const route = createConversationRoutes({
-    agentTasks: { ownsThread: id => id === 'worker' },
+    agentTasks: { ownsThread: id => id === 'worker', cancelRelatedTasks: async (...args) => { calls.push(['related', ...args]); } },
     agentConversationStore: { findByRuntimeSession: () => binding, resolve: async () => binding },
     employeeRuntime: { supportsEmployee: () => true, ownsConversation: () => false, sendMessage: () => assert.fail('must not send to leader') },
     conversations: {
@@ -634,7 +679,7 @@ test('task binding opens, steers and stops its own thread while leader is busy',
   const body = { threadId: 'worker', conversationId: 'task-chat', text: '补充资料', submissionId: 'amend-task' };
   await invoke(route, body).promise;
   await invokePost(route, '/api/session/interrupt', body).promise;
-  assert.deepEqual(calls.map(c => c.slice(0, 3)), [['steer', 'worker', 'worker-turn'], ['stop', 'worker', 'worker-turn']]);
+  assert.deepEqual(calls.map(c => c.slice(0, 3)), [['steer', 'worker', 'worker-turn'], ['related', 'worker', 'worker-turn'], ['stop', 'worker', 'worker-turn']]);
   await assert.rejects(invoke(route, { ...body, threadId: 'leader', submissionId: 'wrong-thread' }).promise, /不匹配/);
   await assert.rejects(invoke(route, { ...body, conversationId: '', submissionId: 'missing-binding' }).promise, /conversationId/);
 });
@@ -667,6 +712,7 @@ test('goal submission with attachment records and broadcasts the submitted messa
   const events = [];
   const route = createConversationRoutes({
     conversations: { setGoal: async () => ({ goal: { status: 'active' } }) },
+    followUpQueue: { withThreadLock: async (_id, run) => run() },
     media: { resolveMany: ids => ids?.length ? [{ id: 'file-1', name: 'note.txt', mimeType: 'text/plain', url: '/media/file-1', path: '/tmp/note.txt' }] : [] },
     execution: { recordMessage: () => {} },
     publishThreadEvent: (_threadId, event) => events.push(event),
@@ -677,4 +723,17 @@ test('goal submission with attachment records and broadcasts the submitted messa
   assert.equal(response.status, 200);
   assert.equal(events[0].type, 'user_message_submitted');
   assert.equal(events[0].attachments[0].id, 'file-1');
+});
+
+test('unversioned supplemental content does not trigger an endless body refresh', async () => {
+  const route = createConversationRoutes({
+    conversations: { getSourceRevision: async () => null, findSession: async () => ({ messages: [], sourceRevision: 'disk-only' }),
+      getGoal: async () => ({ goal: null }), getPendingUserInput: async () => null },
+    contextManagement: { load: async () => ({}) }, execution: { getStatus: () => ({}) }, followUpQueue: { list: () => [] },
+  });
+  const call = invokeGet(route, '/api/session?threadId=t1&view=1');
+  await call.promise;
+  const result = JSON.parse(call.response.body);
+  assert.equal(result.refreshBody, undefined); assert.equal(result.sourceRevision, null);
+  assert.equal(result.session.sourceRevision, 'disk-only');
 });

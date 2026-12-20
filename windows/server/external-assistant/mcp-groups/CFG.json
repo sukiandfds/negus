@@ -1,0 +1,154 @@
+{
+  "groups": [
+    {
+      "name": "cfg_channel",
+      "web": "设置→模型渠道",
+      "description": "新建渠道、刷新渠道目录，发现、探测和测试渠道，设置渠道标签、模型及默认值",
+      "actions": [
+        {
+          "name": "channel_catalog_refresh",
+          "tool": "channel_catalog_refresh"
+        },
+        {
+          "name": "channel_create",
+          "tool": "channel_create"
+        },
+        {
+          "name": "channel_discover",
+          "tool": "channel_discover"
+        },
+        {
+          "name": "channel_label_set",
+          "tool": "channel_label_set"
+        },
+        {
+          "name": "channel_model_set",
+          "tool": "channel_model_set"
+        },
+        {
+          "name": "channel_probe",
+          "tool": "channel_probe"
+        },
+        {
+          "name": "channel_test",
+          "tool": "channel_test"
+        },
+        {
+          "name": "model_defaults_set",
+          "tool": "model_defaults_set"
+        }
+      ]
+    },
+    {
+      "name": "cfg_image",
+      "web": "设置→生图",
+      "description": "查看、探测、选择和更新图片生成配置",
+      "actions": [
+        {
+          "name": "image_config_list",
+          "tool": "image_config_list"
+        },
+        {
+          "name": "image_config_probe",
+          "tool": "image_config_probe"
+        },
+        {
+          "name": "image_config_select",
+          "tool": "image_config_select"
+        },
+        {
+          "name": "image_config_update",
+          "tool": "image_config_update"
+        }
+      ]
+    },
+    {
+      "name": "cfg_codex",
+      "web": "设置→Codex",
+      "description": "查看和设置 Codex 实验功能、技能助手可用状态与技能面板显示",
+      "actions": [
+        {
+          "name": "codex_experiment_list",
+          "tool": "codex_experiment_list"
+        },
+        {
+          "name": "codex_experiment_set",
+          "tool": "codex_experiment_set"
+        },
+        {
+          "name": "codex_skill_list",
+          "tool": "codex_skill_list"
+        },
+        {
+          "name": "codex_skill_set",
+          "tool": "codex_skill_set"
+        }
+      ]
+    },
+    {
+      "name": "cfg_connection",
+      "web": "设置→连接",
+      "description": "列出云资源，查看连接状态并测试连接",
+      "actions": [
+        {
+          "name": "cloud_resource_list",
+          "tool": "cloud_resource_list"
+        },
+        {
+          "name": "connection_status",
+          "tool": "connection_status"
+        },
+        {
+          "name": "connection_test",
+          "tool": "connection_test"
+        }
+      ]
+    },
+    {
+      "name": "cfg_cloudflare",
+      "web": "设置→Cloudflare",
+      "description": "查看 Cloudflare 连接状态，发现并调用可用工具",
+      "actions": [
+        {
+          "name": "cloudflare_call",
+          "tool": "cloudflare_call"
+        },
+        {
+          "name": "cloudflare_discover",
+          "tool": "cloudflare_discover"
+        },
+        {
+          "name": "cloudflare_status",
+          "tool": "cloudflare_status"
+        }
+      ]
+    },
+    {
+      "name": "model_catalog",
+      "web": "对话输入框→模型",
+      "description": "查询渠道、模型、图片模型、模型基准测试及默认设置",
+      "actions": [
+        {
+          "name": "channel_list",
+          "tool": "channel_list"
+        },
+        {
+          "name": "list_image_models",
+          "tool": "list_image_models"
+        },
+        {
+          "name": "model_benchmark_list",
+          "tool": "model_benchmark_list"
+        },
+        {
+          "name": "model_defaults_get",
+          "tool": "model_defaults_get"
+        },
+        {
+          "name": "model_list",
+          "tool": "model_list", "tip": "先取项目编号，再按 model_list 的 summary 原样报数量、渠道、型号及默认值。"
+        }
+      ]
+    }
+  ]
+}

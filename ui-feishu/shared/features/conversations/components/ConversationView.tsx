@@ -1,37 +1,50 @@
+import { useMessageLocation } from '../hooks/useMessageLocation';
+import { isPendingThread } from '../model/pendingThread';
+import { isOptimisticId } from '../../../../../windows/server/conversations/message-identity.mjs';
+import { useEdgeBounce } from '../../../shared/hooks/useEdgeBounce';
+import { useLatencyBody } from "../realtime/latencyReceipts";
+import { OccupationNotice } from "./OccupationNotice";
+import { terminalPhases } from "../../../../../windows/server/execution/protocol.mjs";
 import { executionHandoff } from "../state/executionHandoff";
-import { type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import { CalendarClock, Clock3, LoaderCircle, Target } from "lucide-react";
+import { useCallback, Fragment, type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { CircleAlert, CalendarClock, Check, Clock3, LoaderCircle, Target } from "lucide-react";
+import { Avatar } from "../../../components/Avatar";
+import { useReturnToBottom } from "../../../components/JumpToLatest/useReturnToBottom";
 import { JumpToLatest } from "../../../components/JumpToLatest/JumpToLatest";
 import type { ContentSyncState, SessionDetail, SessionMessage } from "../model/types";
 import { MessageActions } from "./MessageActions";
 import { CollapsedMarkdown, ContentRenderer } from "../rendering/ContentRenderer";
 import { presentConversationMessage } from "../rendering/heartbeatMessage";
-import { ExecutionTimeline } from "../../execution/components/ExecutionTimeline";
+import { ExecutionNotice, ExecutionTimeline } from "../../execution/components/ExecutionTimeline";
+import { modelSwitchNotice } from "../model/providerSwitchText";
 import type { ExecutionStatus } from "../../execution/model/types";
 import type { ContextStatus } from "../../context-management/model/types";
 import { formatConversationTimestamp } from "../../../shared/format/dateTime";
 import { projectTranscript } from "../state/liveTranscript";
-import { orderMessageList } from "../state/conversationMerge";
+import { compareMessageTime } from "../state/historyMerge";
 import styles from "./ConversationView.module.css";
 import type { ThreadGoal } from "../../goals/model/types";
 import { completedGoalMessageId } from "../../goals/model/completedGoal";
 import { composeForwardedMessages, forwardableMessage } from "../state/forwardMessages";
 
-const messageListKey = (message: SessionMessage) => (
+const messageListKey = (message: SessionMessage, aliases?: ReadonlyMap<string, string>) => (
   message.role === "user" && message.submissionId
-    ? `submission:${message.submissionId}`
+    ? `submission:${aliases?.get(message.submissionId) || message.submissionId}`
     : message.itemId || message.id
 );
 
 export function Message({
   message,
+  assistantId,
   onQuote,
+  quoteDisabled = false,
   streaming = false,
   forkable = false,
   forkDisabled = false,
   forking = false,
   onFork,
   editable = false,
+  editDisabled = false,
   editing = false,
   onEdit,
   retryable = false,
@@ -39,36 +52,49 @@ export function Message({
   onRetry,
   shareable = false,
   threadId = "",
+  groupShare,
   executionStatus,
   contextStatus,
   executionPlaceholder = false,
+  failureReported = false,
   completedGoal,
+  saved = false,
   queued = false,
+  liveTurnId,
   actions,
   onSelect,
+  selectDisabled = false,
 }: {
   message: SessionMessage;
+  assistantId?: string;
   onQuote?: () => void;
+  quoteDisabled?: boolean;
   streaming?: boolean;
   forkable?: boolean;
   forkDisabled?: boolean;
   forking?: boolean;
-  onFork: () => Promise<boolean>;
+  onFork?: () => Promise<boolean>;
   editable?: boolean;
+  editDisabled?: boolean;
   editing?: boolean;
-  onEdit: () => void;
+  onEdit?: () => void;
   retryable?: boolean;
   retrying?: boolean;
   onRetry?: () => Promise<boolean>;
   shareable?: boolean;
   threadId?: string;
+  groupShare?: { roomId: string; agentId: string };
   executionStatus?: ExecutionStatus;
   contextStatus?: ContextStatus;
   executionPlaceholder?: boolean;
+  failureReported?: boolean;
   completedGoal?: ThreadGoal | null;
+  saved?: boolean;
   queued?: boolean;
+  liveTurnId?: string;
   actions?: ReactNode;
   onSelect?: () => void;
+  selectDisabled?: boolean;
 }) {
   const presentation = presentConversationMessage(message);
   const shown = presentation.message;
@@ -77,10 +103,17 @@ export function Message({
   const copyText = heartbeatUser?.instructions ?? assistantText ?? message.text;
   const richBlocks = message.blocks?.some((block) => block.type !== "markdown") ?? false;
   const formattedTime = queued ? "等候中" : formatConversationTimestamp(message.createdAt);
+  const own = message.role === "user" && !message.displaySourceAgentId;
+  const liveUser = own && !queued && Boolean(liveTurnId) && Boolean(message.submissionId);
+  const accepted = liveUser && !message.deliveryState && (message.protocolTurnId || message.turnId) === liveTurnId;
+  const sender = message.displaySourceAgentId || message.authorId || assistantId || "assistant";
   const reserveTimestamp = !executionPlaceholder && (message.role === "assistant" || Boolean(message.displaySourceAgentId));
+  const bodyRef = useLatencyBody(threadId, message, !executionPlaceholder && !streaming &&
+    message.role === "assistant" && Boolean(shown.text?.trim() || shown.blocks?.some(block => block.type === "markdown" && block.text.trim())));
   if (assistantText === "" && !streaming && !executionStatus && !executionPlaceholder && !richBlocks) return null;
   return (
-    <article className={`${styles.message} ${message.role === "user" && !message.displaySourceAgentId ? styles.user : styles.assistant}`}>
+    <><article className={`${styles.message} ${own ? styles.user : styles.assistant}`}>
+      <Avatar name={own ? "我" : message.authorName || ""} agentId={own ? undefined : sender} />
       {message.authorName ? <span className={styles.authorName}>{message.authorName}</span> : null}
       {formattedTime || reserveTimestamp ? (
         <time className={styles.timestamp} dateTime={queued ? undefined : message.createdAt} aria-hidden={!formattedTime}>
@@ -93,24 +126,27 @@ export function Message({
           <span>由已安排任务发送</span>
         </div>
       ) : null}
-      {!executionPlaceholder ? <div className={`${styles.body} ${message.role === "user" && !message.displaySourceAgentId ? styles.userBubble : styles.assistantBody}`}>
-        {!queued && message.deliveryState === "pending" ? <Clock3 className={styles.waiting} role="status" aria-label="正在确认指令是否已送达" /> : null}
-        {message.deliveryState === "sending" ? <LoaderCircle className={styles.sending} role="status" aria-label="发送中" /> : null}
-        {message.role === "assistant" && message.turnStatus === "interrupted" ? <small>已中断</small> : null}
+      {!executionPlaceholder ? <div ref={bodyRef} className={`${styles.body} ${own ? styles.userBubble : styles.assistantBody}`}>
+        {!queued && message.modelSwitchState !== "switching" && message.deliveryState === "pending" ? <Clock3 className={styles.waiting} role="status" aria-label="正在确认指令是否已送达" /> : null}
+        {message.modelSwitchState !== "switching" && (message.deliveryState === "sending" || (liveUser && message.deliveryState === "preparing")) ? <LoaderCircle className={liveUser ? styles.liveSending : styles.sending} role="status" aria-label="发送中" /> : null}
+        {accepted ? <Check className={styles.waiting} role="img" aria-label="已受理" /> : null}
         {streaming ? <><ContentRenderer message={shown} threadId={threadId} /><i className={styles.cursor} /></> : heartbeatUser ? <CollapsedMarkdown text={heartbeatUser.instructions} /> : <ContentRenderer message={shown} threadId={threadId} />}
-        {message.deliveryState === "occupied" ? <small>Codex 占用中，未发送</small> : message.deliveryState === "failed" ? <small>{message.deliveryError || "发送失败"}</small> : null}
+        {message.deliveryState === "occupied" ? <CircleAlert className={styles.waiting} color="var(--color-danger, #e86262)" role="img" aria-label="未发送" /> : null}
       </div> : null}
       {!executionPlaceholder ? (
         <div className={styles.actionRow}>
           {actions ?? <MessageActions
             onSelect={onSelect}
+            selectDisabled={selectDisabled}
             onQuote={onQuote}
+            quoteDisabled={quoteDisabled}
             text={copyText}
             forkable={forkable}
             forkDisabled={forkDisabled}
             forking={forking}
             onFork={onFork}
             editable={editable}
+            editDisabled={editDisabled}
             editing={editing}
             onEdit={onEdit}
             retryable={retryable}
@@ -118,6 +154,8 @@ export function Message({
             onRetry={onRetry}
             shareable={shareable}
             threadId={threadId}
+            groupShare={groupShare}
+            copyLink={saved && !queued && !streaming && !message.deliveryState && !isOptimisticId(message.id) && !isPendingThread(threadId || "")}
             messageId={message.id}
           />}
           {completedGoal ? <span className={styles.goalAchieved} aria-label="目标达成结果"><Target aria-hidden="true" />已在 {Math.floor(completedGoal.timeUsedSeconds)} 秒内达成目标</span> : null}
@@ -128,7 +166,20 @@ export function Message({
         <ExecutionTimeline status={executionStatus} contextStatus={contextStatus} />
       ) : null}
     </article>
+    {message.deliveryState === "failed" && !failureReported && message.modelSwitchState !== "failed"
+      ? <ExecutionNotice text={message.deliveryError || "发送失败"} /> : null}
+    {message.blocks?.map(block => block.type === "file" && block.file?.readStatus === "failed"
+      ? <ExecutionNotice key={block.id} text={block.file.readError || "读取失败"} /> : null)}</>
   );
+}
+
+function ModelSwitchNotice({ message }: { message: SessionMessage }) {
+  const switching = message.modelSwitchState === "switching";
+  const notice = modelSwitchNotice(message.modelSwitch || "", message.modelSwitchState);
+  return <div role="status" className={styles.modelSwitch}>
+    {switching ? <LoaderCircle aria-hidden="true" /> : null}
+    {notice}
+  </div>;
 }
 
 export interface ConversationViewHandle {
@@ -140,9 +191,11 @@ interface ConversationViewProps {
   selectedMessages?: ReadonlySet<string> | null;
   onSelectMessage?: (id: string) => void;
   assistantName?: string;
+  assistantId?: string;
   onQuoteMessage?: (message: SessionMessage) => void;
   queue?: ReactNode;
-  queuedMessages?: { message: SessionMessage; content: ReactNode }[];
+  queueRowIds?: ReadonlyMap<string, string>;
+  queuedMessages?: { message: SessionMessage; content: ReactNode; waiting: boolean }[];
   completedGoal?: ThreadGoal | null;
   active?: boolean;
   session: SessionDetail | null;
@@ -170,11 +223,7 @@ type ConversationItem = {
   executionPlaceholder?: boolean;
   local?: boolean;
   content?: ReactNode;
-};
-
-const orderVisibleItems = (items: ConversationItem[]) => {
-  const byMessage = new Map(items.map(item => [item.message, item]));
-  return orderMessageList(items.map(item => item.message)).map(message => byMessage.get(message)!);
+  waiting?: boolean;
 };
 
 export function ConversationView({
@@ -182,8 +231,10 @@ export function ConversationView({
   selectedMessages,
   onSelectMessage,
   assistantName,
+  assistantId,
   onQuoteMessage,
   queue,
+  queueRowIds,
   queuedMessages = [],
   completedGoal,
   active = true,
@@ -204,11 +255,27 @@ export function ConversationView({
   retryingMessageId,
   }: ConversationViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const followBottomRef = useRef(true);
-  const previousScrollTopRef = useRef(0);
-  const previousScrollSizeRef = useRef("");
+  const edgeBounce = useEdgeBounce({ hasOlder: loadingOlder || session?.hasMore });
   const openedThreadRef = useRef("");
-  const [returnButtonThread, setReturnButtonThread] = useState("");
+  const getScrollElement = useCallback(() => scrollRef.current, []);
+  const scrollToBottom = useCallback(() => {
+    const root = scrollRef.current;
+    if (root) root.scrollTop = root.scrollHeight;
+  }, []);
+  const { visible, stickToBottomRef: followBottomRef, onScroll, returnToBottom } = useReturnToBottom({
+    active, getScrollElement, scrollToBottom, isStreaming: executionStatus.active, promptDistance: 2,
+  });
+  const returnButtonThread = visible ? session?.threadId || "" : "";
+  const [unreadThread, setUnreadThread] = useState("");
+  const lastMessage = session?.messages.at(-1)?.id;
+  const previousMessage = useRef(lastMessage);
+  useLayoutEffect(() => {
+    if (followBottomRef.current || !active || !returnButtonThread) setUnreadThread("");
+    else if (lastMessage && previousMessage.current !== lastMessage && returnButtonThread === session?.threadId) {
+      setUnreadThread(returnButtonThread);
+    }
+    previousMessage.current = lastMessage;
+  }, [active, lastMessage, returnButtonThread, session?.threadId]);
   const loadingOlderThreadsRef = useRef(new Set<string>());
   const olderLoadTimersRef = useRef(new Map<string, number>());
   const messages = session?.messages || [];
@@ -222,23 +289,28 @@ export function ConversationView({
   const agentScoped = Boolean(locationParams.get("agent"));
   const employeeScoped = Boolean(locationParams.get("employee"));
   const executionMatchesSession = executionStatus.threadId === session?.threadId;
-  const completedExecution = ["completed", "failed", "interrupted", "systemError"].includes(executionStatus.phase);
+  const completedExecution = terminalPhases.has(executionStatus.phase);
   const { showExecution, waitingForReply } = executionHandoff(session?.threadId || "", messages, executionStatus);
+  const liveMain = session?.conversationKind === "direct" && showExecution && executionStatus.active && !completedExecution;
   const transcript = projectTranscript({
     threadId: session?.threadId || "",
     messages,
     turnId: executionMatchesSession ? executionStatus.turnId || "" : "",
     active: showExecution && executionStatus.active && !completedExecution,
+    followLatest: liveMain,
     retainPlaceholder: waitingForReply || (showExecution && (Boolean(executionStatus.notices?.length) || (completedExecution && executionStatus.phase !== "completed"))),
     showExecution,
   });
+  const link = useMessageLocation(active ? session?.threadId || "" : "", transcript.persisted, scrollRef, followBottomRef);
   const executionOn = (message: SessionMessage) => showExecution && message.id === transcript.executionMessageId;
   const executionAnchor = executionMatchesSession && executionStatus.turnId ? messages.filter(message => (
     message.role === "assistant" && message.phase === "commentary"
     && (message.protocolTurnId || message.turnId) === executionStatus.turnId
   )).at(-1) : undefined;
-  const visibleItems = orderVisibleItems([
-    ...transcript.persisted.map((message) => ({
+  const queueRows = queuedMessages
+    .map(({ message, content, waiting }) => ({ local: true, id: `message:${messageListKey(message)}`, message, content, waiting, streaming: false, execution: false }));
+  const visibleItems = ([
+    ...link.rows.map((message) => ({
       id: `message:${messageListKey(message)}`,
       message,
       streaming: false,
@@ -247,19 +319,21 @@ export function ConversationView({
     ...(transcript.placeholder ? [{
       id: "message:execution-placeholder",
       message: { ...transcript.placeholder, authorName: assistantName,
-        createdAt: executionAnchor?.createdAt || (executionMatchesSession ? executionStatus.startedAt || undefined : undefined) },
+        createdAt: liveMain ? undefined : executionAnchor?.createdAt || (executionMatchesSession ? executionStatus.startedAt || undefined : undefined) },
       streaming: false,
       execution: true,
       executionPlaceholder: true,
       local: true,
     }] : []),
-  ]).concat(queuedMessages.filter(({ message }) => !messages.some(current => current.submissionId === message.submissionId)).map(({ message, content }) => ({
-    id: `message:${messageListKey(message)}`, message, content, streaming: false, execution: false,
-  })));
+    ...queueRows.filter(row => !row.waiting),
+  ] as ConversationItem[]).sort((a, b) => {
+    if (liveMain && a.executionPlaceholder !== b.executionPlaceholder) return a.executionPlaceholder ? 1 : -1;
+    return compareMessageTime(a.message, b.message);
+  }).concat(queueRows.filter(row => row.waiting));
   const goalMessageId = completedGoalMessageId(visibleItems.map(item => {
     const message = item.message;
     return message.turnId === executionStatus.turnId && executionStatus.phase === "completed"
-      ? { ...message, turnStatus: "completed", turnStartedAtMs: message.turnStartedAtMs ?? Date.parse(executionStatus.startedAt || "") }
+      ? { ...message, turnStatus: "completed" }
       : message;
   }), completedGoal);
   useImperativeHandle(ref, () => ({
@@ -274,23 +348,9 @@ export function ConversationView({
     const threadId = session?.threadId;
     const root = scrollRef.current;
     if (!threadId || loading || !root || openedThreadRef.current === threadId) return;
-    followBottomRef.current = true;
-    root.scrollTop = root.scrollHeight;
+    if (!link.key) returnToBottom();
     openedThreadRef.current = threadId;
-    setReturnButtonThread("");
-  }, [active, loading, session?.threadId]);
-
-  useLayoutEffect(() => {
-    const root = scrollRef.current;
-    const content = root?.firstElementChild;
-    if (!active || !root || !content) return;
-    const observer = new ResizeObserver(() => {
-      if (followBottomRef.current) root.scrollTop = root.scrollHeight;
-    });
-    observer.observe(content);
-    observer.observe(root);
-    return () => observer.disconnect();
-  }, [active]);
+  }, [active, loading, session?.threadId, returnToBottom]);
 
   useEffect(() => {
     if (!active) return undefined;
@@ -298,6 +358,8 @@ export function ConversationView({
     if (!root) return;
     let disposed = false;
     const onScroll = () => {
+      if (link.positioned.current === root.scrollTop) return;
+      link.positioned.current = null;
       const currentSession = currentSessionRef.current;
       const threadId = currentSession?.threadId || "";
       const pendingTimer = threadId ? olderLoadTimersRef.current.get(threadId) : undefined;
@@ -346,24 +408,23 @@ export function ConversationView({
 
   return (
     <div className={styles.viewport}>
-      <div className={styles.scrollArea} ref={scrollRef} onScroll={(event) => {
-        const root = event.currentTarget;
-        const size = `${root.scrollHeight}:${root.clientHeight}`;
-        if (root.scrollHeight - root.scrollTop - root.clientHeight <= 2) followBottomRef.current = true;
-        else if (size === previousScrollSizeRef.current && root.scrollTop < previousScrollTopRef.current) followBottomRef.current = false;
-        previousScrollTopRef.current = root.scrollTop;
-        previousScrollSizeRef.current = size;
-        setReturnButtonThread(root.scrollHeight - root.scrollTop - root.clientHeight > 120 ? session?.threadId || "" : "");
-      }}>
+      <div className={styles.scrollArea} {...edgeBounce} ref={scrollRef} onScroll={event => onScroll(event.currentTarget)}>
         <section className={styles.conversation} aria-label="真实项目对话" aria-live="off">
         {!loading && !error && !session && listAvailable ? <div className={styles.state}>当前项目暂无可显示对话</div> : null}
         {session ? (
           <>
-            {visibleItems.map((item, index) => (
-                <div data-message-id={item.message.id} key={item.id}>
+            {visibleItems.map((item) => (
+              <Fragment key={item.message.role === "user" ? `message:${messageListKey(item.message, queueRowIds)}` : item.id}>
+                <div data-message-id={item.message.id}>
                   {selectedMessages && !item.executionPlaceholder && forwardableMessage(item.message).text.trim() ? <label className={styles.selectMessage}><input type="checkbox" aria-label={`选择消息 ${item.message.id}`} checked={selectedMessages.has(item.id)} onChange={() => onSelectMessage?.(item.id)} />选择</label> : null}
-                  {item.content ?? <Message
+                  <Message saved={!item.local} queued={item.waiting} actions={item.content}
                         message={item.message}
+                        assistantId={assistantId}
+                        liveTurnId={liveMain ? executionStatus.turnId : undefined}
+                        failureReported={showExecution && Boolean(executionStatus.turnId)
+                          && executionStatus.turnId === (item.message.protocolTurnId || item.message.turnId)
+                          && (executionStatus.phase === "failed" || executionStatus.phase === "systemError")
+                          && Boolean(executionStatus.detail || executionStatus.notices?.length)}
                         onSelect={!selectedMessages && !item.executionPlaceholder && forwardableMessage(item.message).text.trim() ? () => onSelectMessage?.(item.id) : undefined}
                         onQuote={!session.archived && onQuoteMessage ? () => onQuoteMessage(item.message) : undefined}
                         completedGoal={item.message.id === goalMessageId ? completedGoal : null}
@@ -376,7 +437,7 @@ export function ConversationView({
                           && !session?.archived}
                         editing={editingMessageId === item.message.id}
                         onEdit={() => onEditMessage(item.message)}
-                        retryable={item.message.deliveryState === "pending" || item.message.deliveryState === "failed"}
+                        retryable={item.message.deliveryState === "pending" || item.message.deliveryState === "failed" || item.message.modelSwitchState === "failed"}
                         retrying={retryingMessageId === item.message.id}
                         onRetry={() => onRetryMessage(item.message)}
                         shareable={agentScoped
@@ -387,9 +448,12 @@ export function ConversationView({
                         executionStatus={item.execution ? executionStatus : undefined}
                         contextStatus={item.execution ? contextStatus : undefined}
                         executionPlaceholder={item.executionPlaceholder}
-                      />}
+                      />
                 </div>
+                {item.message.modelSwitch ? <ModelSwitchNotice message={item.message} /> : null}
+              </Fragment>
             ))}
+            <OccupationNotice scope={session.threadId} messages={messages} />
             {queue}
           </>
         ) : null}
@@ -397,12 +461,8 @@ export function ConversationView({
         </section>
       </div>
       {loadingOlder ? <div className={styles.older} role="status" aria-label="正在加载更早消息"><LoaderCircle aria-hidden="true" /></div> : null}
-      <JumpToLatest visible={Boolean(session?.threadId && returnButtonThread === session.threadId)} className={styles.jumpToLatest} onClick={() => {
-        const root = scrollRef.current;
-        followBottomRef.current = true;
-        if (root) root.scrollTop = root.scrollHeight;
-        setReturnButtonThread("");
-      }} />
+      {link.error ? <div role="alert" className={styles.linkError}>未找到这条消息，请检查链接和对话访问权限。</div> : null}
+      <JumpToLatest label={unreadThread === session?.threadId ? "有新消息" : "回到底部"} visible={Boolean(session?.threadId && returnButtonThread === session.threadId)} className={styles.jumpToLatest} onClick={returnToBottom} />
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { isOccupied, occupationNotices } from "./occupation";
+
 export class HttpError extends Error {
   constructor(message: string, public readonly status: number) {
     super(message);
@@ -52,6 +54,9 @@ const requestJson = async <T,>(pathname: string, {
   errorMessage = "请求失败",
   requireJsonContentType = method === "GET",
 }: JsonRequestOptions = {}): Promise<T> => {
+  const scope = body as { threadId?: string; roomId?: string } | undefined;
+  const locationParams = new URLSearchParams(window.location.search);
+  const requestScope = scope?.threadId || scope?.roomId || new URL(pathname, window.location.href).searchParams.get("threadId") || locationParams.get("roomId") || locationParams.get("thread") || "";
   const response = await fetch(withAccessToken(pathname), {
     method,
     cache: "no-store",
@@ -62,6 +67,7 @@ const requestJson = async <T,>(pathname: string, {
     signal,
   });
   const payload = await response.json().catch(() => null) as { error?: unknown } | null;
+  if (typeof payload?.error === "string" && isOccupied(payload.error)) occupationNotices.report(requestScope);
   if (!response.ok) {
     if (method === "GET" && response.status === 401) throw new HttpError("访问令牌无效，请使用启动命令输出的完整链接", response.status);
     if (method === "GET" && response.status === 404) throw new HttpError("请求的项目会话不存在", response.status);
@@ -71,7 +77,7 @@ const requestJson = async <T,>(pathname: string, {
     throw method === "GET" ? new HttpError(message, response.status) : new Error(message);
   }
   if (requireJsonContentType && !(response.headers.get("content-type") || "").toLowerCase().includes("application/json")) {
-    throw new Error("当前链接未连接到项目数据服务，请使用 pnpm start:demo 输出的 9360 链接");
+    throw new Error("当前链接未连接到项目数据服务，请核对 Negus 服务地址和端口");
   }
   if (payload === null) {
     if (method === "GET") throw new Error("项目数据返回格式错误");

@@ -2,57 +2,18 @@ import { initializeCredentials, startManaged } from "./negus-deployment.mjs";
 import { spawnSync } from "node:child_process";
 import { constants as fsConstants } from "node:fs";
 import { promises as fs } from "node:fs";
-import http from "node:http";
-import os from "node:os";
+import { checkBackend } from "./negus-backend.mjs";
 import path from "node:path";
-import { createAppServerClient } from "../windows/server/app-server-client.mjs";
-import { sourceRoot } from "./negus-service-common.mjs";
+import { createAppServerClient } from "../windows/server/execution/app-server-client.mjs";
+import { root, runtime as runtimeRoot, sourceRoot as projectRoot, config } from "./negus-service-common.mjs";
 
-const projectRoot = sourceRoot;
-const installRoot = path.resolve(import.meta.dirname, "..");
-const runtimeRoot = path.join(installRoot, "runtime");
-const stateFile = path.join(runtimeRoot, "negus-web-demo.json");
-const serverScript = path.join(installRoot, "windows", "scripts", "remote-room-demo.mjs");
-const webRoot = path.join(installRoot, "ui-feishu", "dist");
-const port = Number(process.env.NEGUS_PORT || "9360");
-const token = process.env.NEGUS_TOKEN || (await fs.readFile(path.join(runtimeRoot, "access-token"), "utf8").catch(() => "")).trim();
-const deviceName = process.env.NEGUS_DEVICE_NAME || os.hostname();
+const serverScript = path.join(root, "windows", "server", "main.mjs");
 const command = process.argv[2] || "status";
 const runtimeDirectories = ["uploads", "group-rooms", "employee-conversations", "agent-artifacts"];
 
 const fail = (message) => {
   console.error(`[ERROR] ${message}`);
   process.exitCode = 1;
-};
-
-const readState = async () => {
-  try { return JSON.parse(await fs.readFile(stateFile, "utf8")); } catch { return null; }
-};
-
-const processIsAlive = (pid) => {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; } catch { return false; }
-};
-
-const localResponse = (pathname, timeoutMs = 1500) => new Promise((resolve, reject) => {
-  const probe = http.get({ hostname: "127.0.0.1", port, path: pathname, timeout: timeoutMs }, (response) => {
-    response.resume();
-    resolve({
-      statusCode: response.statusCode || 0,
-      contentType: String(response.headers["content-type"] || ""),
-    });
-  });
-  probe.once("timeout", () => probe.destroy(new Error(`Timed out after ${timeoutMs}ms`)));
-  probe.once("error", reject);
-});
-
-const request = async () => {
-  try {
-    const response = await localResponse(`/api/project?token=${encodeURIComponent(token)}`);
-    return response.statusCode === 200 && response.contentType.startsWith("application/json");
-  } catch {
-    return false;
-  }
 };
 
 const pnpmCommand = () => process.platform === "win32" ? "pnpm.cmd" : "pnpm";
@@ -97,13 +58,9 @@ const checkRuntimeStorage = async () => {
 };
 
 const checkServer = async () => {
-  const api = await localResponse(`/api/project?token=${encodeURIComponent(token)}`);
-  if (api.statusCode !== 200 || !api.contentType.startsWith("application/json")) {
-    throw new Error(`/api/project returned HTTP ${api.statusCode} (${api.contentType || "no content type"})`);
-  }
-  const page = await localResponse(`/?token=${encodeURIComponent(token)}`);
-  if (page.statusCode !== 200 || !page.contentType.startsWith("text/html")) {
-    throw new Error(`/ returned HTTP ${page.statusCode} (${page.contentType || "no content type"})`);
+  const health = await checkBackend(await config());
+  if (health.state !== "healthy" || health.frontend !== "healthy") {
+    throw new Error("Negus: " + health.state + (health.frontend ? ", frontend: " + health.frontend : ""));
   }
   return "API and UI route are responding";
 };
@@ -121,7 +78,7 @@ const checkAppServer = async () => {
 const diagnose = async () => {
   const results = await Promise.all([
     diagnosticCheck("Frontend build", async () => {
-      const file = path.join(webRoot, "index.html");
+      const file = path.join((await config()).webRoot, "index.html");
       const stats = await fs.stat(file);
       if (!stats.isFile()) throw new Error("ui-feishu/dist/index.html is not a file");
       return `index.html present (${stats.size} bytes)`;
@@ -141,17 +98,16 @@ const build = () => {
 };
 
 const status = async () => {
-  const state = await readState();
-  const ready = await request();
-  if (ready) console.log(`[OK] Web demo is ready on port ${port}.`);
-  else if (state && processIsAlive(state.pid)) console.log(`[WARN] Web demo PID ${state.pid} is running but not ready.`);
-  else console.log("[INFO] Web demo is not running.");
+  const cfg = await config();
+  const health = await checkBackend(cfg);
+  if (health.state === "healthy") console.log(`[OK] Negus is ready on port ${cfg.port}. Frontend: ${health.frontend}.`);
+  else console.log(`[WARN] Negus on port ${cfg.port}: ${health.state}.`);
 };
-
 
 try {
   if (command === "build") build();
-  else if (command === "rebuild") await (await import("./negus-frontend.mjs")).main(["restart"]);
+  else if (command === "rebuild") await (await import("./negus-frontend.mjs")).main(
+    process.argv.includes("--follow") ? ["restart", "--follow"] : ["restart"]);
   else if (command === "init") await initialize();
   else if (command === "start") console.log(JSON.stringify(await startManaged({ initialize })));
   else if (command === "stop") await (await import("./negus-backend.mjs")).main(["stop"]);

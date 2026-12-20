@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createWebVersionReader } from "../server/web-version.mjs";
+import { createWebVersionReader } from "../server/app-update/web-version.mjs";
 
 test("reads the current web build and notices a replaced build without restarting", async (t) => {
   const webRoot = await fs.mkdtemp(path.join(os.tmpdir(), "codex-web-version-"));

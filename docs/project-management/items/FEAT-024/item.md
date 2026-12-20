@@ -38,3 +38,13 @@ related: [FEAT-001, FEAT-002, FEAT-003]
 - `ui-feishu/shared/features/conversations/components/ConversationActions.tsx`
 - `windows/server/routes/conversation-forward-routes.mjs`
 - `windows/server/conversation-forward-service.mjs`
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 本机 forward_targets 已排除来源。隔离 MCP 发送跨项目转发申请，网页确认前目标无正文，确认后同目标读到结果；凭证撤销或超范围拒绝。生产本单仅一员工项目，无受权目标，未生产发送。
+- **涉及文件：** windows/server/conversation-forward/{conversation-forward-service,routes,selection}.mjs；windows/server/conversations/conversation-summary-service.mjs；windows/server/external-assistant/history-tools.mjs；ui-feishu/shared/features/conversations/components/ConversationActions.tsx；网页 ForwardMessageDialog.tsx；MCP external-assistant/history-tools.mjs 的 forward/executeForward；共用 external-assistant/approvals.mjs 与现有 conversationForward 投递。
+- **共用与差异：** MCP 转发/摘要调用同一 conversation-forward 服务。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
+- **底稿：** [隔离-MCP可撤回及确认.log](../../../../work/quality-audit-20261214/隔离-MCP可撤回及确认.log) · [网页-MCP-共用链路.tsv](../../../../work/quality-audit-20261214/网页-MCP-共用链路.tsv)

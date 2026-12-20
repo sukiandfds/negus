@@ -13,3 +13,10 @@
 - 本次更新：确认 Desktop 与 Web 共享持久化 Thread，但不共享实时事件；先研究同任务提示和受控恢复。
 - 用户影响：暂不改变 Desktop 行为，避免双端同时操作互相干扰。
 - 证据：`docs/negus-knowledge/features/feature-records/FEAT-005-desktop-web-continuity.md`
+
+## 2026-12-14 20:15 +08:00 · 质量审查（MCP 实测）
+
+- 状态：discovery
+- 本次更新：2026-12-14 质量审查：调研条目不涉及运行功能与 MCP 入口，本轮未改变结论。
+- 用户影响：无变化。
+- 证据：work/quality-review-20261214/report.md

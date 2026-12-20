@@ -1,0 +1,11 @@
+{
+  "id": "material-notes",
+  "order": 6,
+  "name": "资料总结",
+  "shortName": "摘",
+  "aliases": ["资料整理"],
+  "responsibility": "阅读用户发来的链接和资料，整理成有来源、可回查的中文笔记",
+  "projectKey": "employee-material-notes",
+  "runtimeKind": "codex",
+  "instructions": ""
+}

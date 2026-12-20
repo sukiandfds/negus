@@ -1,5 +1,8 @@
+import { useCommandMenu } from "./useCommandMenu";
+import { contentPreview } from "../../../../../windows/server/conversations/content-preview.mjs";
+import { MessageAction, MessageInput } from "./MessageInput";
 import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
-import { Send, Sparkles, Square, X } from "lucide-react";
+import { ListEnd } from "lucide-react";
 import { AttachmentButton, AttachmentPreviews } from "../../attachments/components/AttachmentDraft";
 import { useAttachmentDraft } from "../../attachments/hooks/useAttachmentDraft";
 import { ContextControl } from "../../context-management/components/ContextControl";
@@ -13,35 +16,12 @@ import type { SessionMessage } from "../model/types";
 import { heartbeatAssistantText, parseHeartbeatUser } from "../rendering/heartbeatMessage";
 import { GoalConfirmation } from "../../goals/components/GoalConfirmation";
 import { GoalControl } from "../../goals/components/GoalControl";
-import type { EditableGoalStatus, ThreadGoal } from "../../goals/model/types";
-import { goalCapabilityOptions } from "../../goals/model/capability";
-import { SlashCommandMenu, type SlashCommandOption } from "./SlashCommandMenu";
+import { goalElapsedSeconds, type EditableGoalStatus, type ThreadGoal } from "../../goals/model/types";
 import { QuoteDraft, type MessageQuote } from "./QuoteDraft";
-import { useDismissibleLayer } from "../../../shared/hooks/useDismissibleLayer";
+import { MessageEditingBar } from "./MessageEditingBar";
 import styles from "./ConversationComposer.module.css";
 
 const visibleMessageText = (message: SessionMessage) => parseHeartbeatUser(message.text)?.instructions ?? heartbeatAssistantText(message.text) ?? message.text;
-
-interface SlashState { start: number; end: number; query: string; replaceDraft?: boolean }
-
-const slashCommands: SlashCommandOption[] = [
-  { id: "compact", command: "/compact", group: "会话", label: "压缩上下文", detail: "整理当前对话上下文" },
-  { id: "stop", command: "/stop", group: "会话", label: "停止任务", detail: "停止当前正在运行的任务" },
-  { id: "review", command: "/review", group: "Codex", label: "审查当前项目", detail: "调用原生 Codex reviewer" },
-  ...goalCapabilityOptions,
-  { id: "file", command: "/file", group: "文件", label: "读取附件", detail: "按问题读取并处理已上传文件" },
-  { id: "image", command: "/image", group: "MCP 工具", label: "生成或修改图片", detail: "调用已配置的 Negus image MCP" },
-  { id: "skill", command: "/skill", group: "Skills", label: "使用 Skill", detail: "让 Codex 选择并遵循匹配的 Skill" },
-  { id: "app", command: "/app", group: "Apps", label: "使用 App", detail: "让 Codex 选择当前可用连接器" },
-];
-
-const findSlash = (value: string, caret: number): SlashState | null => {
-  const beforeCaret = value.slice(0, caret);
-  const match = beforeCaret.match(/^\s*\/([^\s/]*)$/u);
-  if (!match) return null;
-  const start = beforeCaret.search(/\//u);
-  return start >= 0 ? { start, end: caret, query: match[1] || "" } : null;
-};
 
 export interface ConversationComposerHandle {
   quoteMessage: (message: SessionMessage) => void;
@@ -52,11 +32,13 @@ export interface ConversationComposerHandle {
 
 interface ConversationComposerProps {
   ref?: Ref<ConversationComposerHandle>;
+  usageControl?: ReactNode;
   desktopContext?: ReactNode;
   connected: boolean;
   selected: boolean;
   archived: boolean;
   status: ExecutionStatusValue;
+  inserting?: boolean;
   contextStatus: ContextStatus;
   shownModel: string;
   shownEffort: string;
@@ -64,8 +46,10 @@ interface ConversationComposerProps {
   modelsLoading: boolean;
   modelChanging: boolean;
   modelError: string;
-  onSend: (text: string, attachments?: MediaFile[]) => Promise<boolean>;
-  onQueue: (text: string, attachments?: MediaFile[]) => Promise<boolean>;
+  sendPreparationError?: string;
+  onPrepareSend?: (queue: boolean) => Promise<string | false>;
+  onSend: (text: string, attachments?: MediaFile[], preparedThread?: string, finishUpload?: (submissionId: string) => Promise<MediaFile[]>) => Promise<boolean>;
+  onQueue: (text: string, attachments?: MediaFile[], finishUpload?: (id: string) => Promise<MediaFile[]>) => Promise<boolean>;
   queueing: boolean;
   editingMessage: SessionMessage | null;
   onCancelEdit: () => void;
@@ -74,8 +58,6 @@ interface ConversationComposerProps {
   goal: ThreadGoal | null;
   goalBusy: boolean;
   goalError: string;
-  goalResumePrompt: boolean;
-  onDismissGoalResumePrompt: () => void;
   onChangeGoalStatus: (status: EditableGoalStatus) => Promise<boolean>;
   onClearGoal: () => Promise<boolean>;
   onSetGoal: (objective: string, attachments?: MediaFile[]) => Promise<boolean>;
@@ -88,33 +70,43 @@ interface ConversationComposerProps {
 
 export function ConversationComposer({
   ref,
-  desktopContext,
+  desktopContext, usageControl,
   connected, selected, archived, status, contextStatus,
   shownModel, shownEffort,
   models, modelsLoading, modelChanging, modelError,
-  onSend, onQueue, queueing,
+  inserting, onSend, onPrepareSend, sendPreparationError, onQueue, queueing,
   editingMessage, onCancelEdit,
-  onInterrupt, onReview, goal, goalBusy, goalError, goalResumePrompt, onDismissGoalResumePrompt, onChangeGoalStatus, onClearGoal, onSetGoal, onEditGoal,
+  onInterrupt, onReview, goal: nativeGoal, goalBusy, goalError, onChangeGoalStatus, onClearGoal, onSetGoal, onEditGoal,
   onCompactContext, onAutoCompactThresholdChange, onModelChange,
   onReasoningEffortChange,
 }: ConversationComposerProps) {
+  // A restart can end the turn before Codex updates its persisted goal.
+  // Freeze only the stale view; a newer goal or turn takes precedence.
+  const interruptedAt = !status.active && status.phase === "interrupted" && status.interruptionReason === "serviceRestart"
+    ? Date.parse(status.updatedAt || "") : NaN;
+  const goal: ThreadGoal | null = nativeGoal?.status === "active" && nativeGoal.updatedAt * 1000 <= interruptedAt
+    ? { ...nativeGoal, status: "blocked", timeUsedSeconds: goalElapsedSeconds(nativeGoal, interruptedAt) }
+    : nativeGoal;
   const [text, setText] = useState("");
+  const [queueNext, setQueueNext] = useState(false);
   const [quote, setQuote] = useState<MessageQuote | null>(null);
-  const [goalConfirmation, setGoalConfirmation] = useState<"replace" | "resume" | null>(null);
-  const [slash, setSlash] = useState<SlashState | null>(null);
-  const [activeSlash, setActiveSlash] = useState(0);
-  const [collapsedSlashGroups, setCollapsedSlashGroups] = useState<Record<string, boolean>>({});
+  const [goalConfirmation, setGoalConfirmation] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const promptId = useId();
   const submittingRef = useRef(false);
   const draft = useAttachmentDraft();
+  const [sendingDraft, setSendingDraft] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
-  const inputDisabled = withdrawing || !selected || archived || queueing || draft.uploading || goalBusy;
+  const inputDisabled = sendingDraft || withdrawing || !selected || archived || queueing || draft.uploading || goalBusy;
   const editing = Boolean(editingMessage);
+  const sendToQueue = (queueNext || contextStatus.phase === "compacting") && !editing;
+  const sendLabel = editing ? "重新发送" : sendToQueue ? "加入等候队列" : status.active ? "插入发送" : "发送";
   const inheritedAttachments = editingMessage?.blocks?.flatMap((block) => (
     "file" in block && block.file ? [block.file] : []
   )) || [];
   const hasContent = Boolean(text.trim() || draft.attachments.length || inheritedAttachments.length);
+  const skillProvider = shownModel.includes('::') ? shownModel.split('::')[0] : models.find(m => m.model === shownModel)?.modelProviderId;
+  const commands = useCommandMenu({ text, setText, textareaRef, onInterrupt, disabled: inputDisabled, provider: skillProvider });
   useImperativeHandle(ref, () => ({
     hasDraft: () => Boolean(editing || hasContent || quote || submittingRef.current || draft.uploading),
     insertForward: value => {
@@ -129,8 +121,9 @@ export function ConversationComposer({
     quoteMessage: message => {
       if (!selected || archived) return;
       onCancelEdit();
-      setQuote({ id: message.id, authorName: message.authorName || (message.role === "user" ? "我" : "助手"),
-        text: visibleMessageText(message) || message.blocks?.map(block => "file" in block && block.file ? block.file.name : `[${block.type}]`).join(" ") || "附件" });
+      const visible = visibleMessageText(message);
+      setQuote({ id: message.id, preview: contentPreview(visible === message.text ? message : { text: visible }), authorName: message.authorName || (message.role === "user" ? "我" : "助手"),
+        text: visible || message.blocks?.map(block => "file" in block && block.file ? block.file.name : `[${block.type}]`).join(" ") || "附件" });
       requestAnimationFrame(() => textareaRef.current?.focus({ preventScroll: true }));
     },
     editQueuedMessage: async (item, remove) => {
@@ -145,7 +138,7 @@ export function ConversationComposer({
       setText(item.text);
       setQuote(null);
       draft.restoreFiles(item.attachments);
-      setSlash(null);
+      commands.close();
       try {
         if (!await remove(item.id)) {
           setText("");
@@ -161,89 +154,39 @@ export function ConversationComposer({
       }
     },
   }));
-  const slashOptions = slash
-    ? slashCommands.filter((option) => option.command.slice(1).startsWith(slash.query.toLocaleLowerCase()))
-    : [];
-  const visibleSlashOptions = slashOptions.filter((option) => !collapsedSlashGroups[option.group]);
-
-  const updateSlash = (value: string, caret: number) => {
-    setSlash(findSlash(value, caret));
-    setActiveSlash(0);
-  };
-
-  const insertSlashCommand = (option: SlashCommandOption) => {
-    if (!slash) return;
-    if (option.id === "stop") {
-      setSlash(null);
-      void onInterrupt();
-      return;
-    }
-    const next = slash.replaceDraft
-      ? `${option.command} ${text.trim()}`
-      : `${text.slice(0, slash.start)}${option.command} ${text.slice(slash.end)}`;
-    const caret = slash.replaceDraft ? next.length : slash.start + option.command.length + 1;
-    setText(next);
-    setSlash(null);
-    requestAnimationFrame(() => {
-      textareaRef.current?.focus();
-      textareaRef.current?.setSelectionRange(caret, caret);
-    });
-  };
-
-  const toggleSlashGroup = (group: string) => {
-    setCollapsedSlashGroups((current) => ({ ...current, [group]: !current[group] }));
-    setActiveSlash(0);
-  };
-
-  const openSlashMenu = () => {
-    if (slash) {
-      setSlash(null);
-      return;
-    }
-    const textarea = textareaRef.current;
-    const caret = textarea?.selectionStart ?? text.length;
-    const hasDraft = Boolean(text.trim());
-    setSlash({ start: hasDraft ? 0 : caret, end: hasDraft ? text.length : caret, query: "", replaceDraft: hasDraft });
-    setActiveSlash(0);
-  };
-
-  useDismissibleLayer({
-    active: Boolean(slash),
-    onDismiss: () => setSlash(null),
-    isInside: target => target instanceof Element && Boolean(target.closest("[data-capability-menu]")),
-  });
-
   useEffect(() => {
     if (!editingMessage) return;
     setText(visibleMessageText(editingMessage));
     setQuote(null);
-    setSlash(null);
+    commands.close();
     draft.clear();
     requestAnimationFrame(() => textareaRef.current?.focus());
   }, [draft.clear, editingMessage?.id]);
 
-  useEffect(() => {
-    if (activeSlash >= visibleSlashOptions.length) setActiveSlash(0);
-  }, [activeSlash, visibleSlashOptions.length]);
-
   const submit = async (confirmedGoal = false) => {
-    const disabled = inputDisabled || !hasContent;
+    const disabled = inputDisabled || inserting || !hasContent;
     if (disabled || submittingRef.current) return;
     const goalMatch = !editing && !quote ? text.trim().match(/^\/goal(?:\s+([\s\S]*))?$/iu) : null;
-    if (goalMatch && !confirmedGoal && goal && goal.status !== "complete") {
-      setGoalConfirmation(goalMatch[1]?.trim() ? "replace" : "resume");
+    if (goalMatch && (goalMatch[1]?.trim() || draft.attachments.length) && !confirmedGoal && goal && goal.status !== "complete") {
+      setGoalConfirmation(true);
       return;
     }
     if (goalMatch && !goalMatch[1]?.trim() && !draft.attachments.length && !goal) return;
     submittingRef.current = true;
     const submittedText = text;
     const submittedQuote = quote;
+    let uploaded: MediaFile[] = [];
+    const restoreDraft = () => {
+      if (uploaded.length) draft.restoreFiles(uploaded);
+      setText(current => current || submittedText);
+      setQuote(current => current || submittedQuote);
+    };
     const messageText = quote ? `${[`引用 ${quote.authorName}：`, quote.text].join("\n").split(/\r?\n/u).map(line => `> ${line}`).join("\n")}\n\n${submittedText}` : submittedText;
-    setText("");
-    setSlash(null);
     if (!editing && !quote && !draft.attachments.length && !inheritedAttachments.length) {
       const command = submittedText.trim().toLocaleLowerCase();
       if (command === "/compact" || command === "/stop" || command === "/review") {
+        setText("");
+        commands.close();
         try {
           const accepted = command === "/compact"
             ? await onCompactContext()
@@ -257,8 +200,34 @@ export function ConversationComposer({
         return;
       }
     }
-    let uploaded: MediaFile[] = [];
     try {
+      const preparedThread = !goalMatch && onPrepareSend ? await onPrepareSend(sendToQueue) : undefined;
+      if (preparedThread === false) return;
+      const send = async (files: MediaFile[], finish?: (id: string) => Promise<MediaFile[]>) => {
+        const accepted = sendToQueue ? await onQueue(messageText, files, finish)
+          : await onSend(messageText, files, preparedThread || undefined, finish);
+        if (accepted && sendToQueue) setQueueNext(false);
+        return accepted;
+      };
+      setText("");
+      commands.close();
+      if (!editing && !goalMatch && draft.attachments.length) {
+        const transfer = draft.prepareMessageAttachments();
+        setSendingDraft(true);
+        setQuote(null);
+        let accepted: boolean;
+        try {
+          const finish = async (id: string) => uploaded = await transfer.finishUpload(id);
+          accepted = await send(transfer.previews, finish);
+        } catch (error) {
+          draft.setError(error instanceof Error ? error.message : "附件发送失败");
+          accepted = false;
+        } finally {
+          transfer.dispose();
+        }
+        if (!accepted) restoreDraft();
+        return;
+      }
       uploaded = draft.attachments.length ? await draft.uploadAll() : [];
       const submittedAttachments = editing
         ? [...inheritedAttachments, ...uploaded.filter((attachment) => !inheritedAttachments.some((item) => item.id === attachment.id))]
@@ -269,159 +238,101 @@ export function ConversationComposer({
         ? (goalMatch[1]?.trim() || submittedAttachments.length
           ? await onSetGoal(goalMatch[1]?.trim() || "", submittedAttachments)
           : await onChangeGoalStatus("active"))
-        : editing || !status.active
-        ? await onSend(messageText, submittedAttachments)
-        : await onQueue(messageText, submittedAttachments);
-      if (!accepted) {
-        setQuote(current => current || submittedQuote);
-        if (uploaded.length) draft.restoreFiles(uploaded);
-        setText((current) => current || submittedText);
-      }
+        : await send(submittedAttachments);
+      if (!accepted) restoreDraft();
     } catch {
-      setQuote(current => current || submittedQuote);
-      if (uploaded.length) draft.restoreFiles(uploaded);
-      setText((current) => current || submittedText);
+      restoreDraft();
     } finally {
+      setSendingDraft(false);
       submittingRef.current = false;
     }
   };
 
-  useEffect(() => {
-    const textarea = textareaRef.current;
-    if (!textarea) return;
-    textarea.style.height = "auto";
-    textarea.style.height = `${textarea.scrollHeight}px`;
-  }, [text]);
+  const stopping = ((status.active && status.phase !== "submitted") || goal?.status === "active") && !hasContent;
+  const actionLabel = draft.uploading ? "取消图片上传" : stopping ? "停止当前任务" : sendLabel;
+  const action = draft.uploading ? draft.cancelUpload : stopping ? onInterrupt : submit;
 
   return (
-      <div className={styles.positioner}>
+      <div className={styles.positioner} data-update-blocked={Boolean(text || draft.attachments.length || quote || editing || sendingDraft || draft.uploading || queueing || goalConfirmation) || undefined}>
         {desktopContext}
         <GoalControl goal={goal} busy={goalBusy} error={goalError}
           disabled={!connected || !selected || archived}
           onStatusChange={onChangeGoalStatus} onClear={onClearGoal} onEdit={onEditGoal} />
-        {goalResumePrompt && goal ? <GoalConfirmation kind="resume" paused={goal.status === "paused"}
-          busy={goalBusy} error={goalError} objective={goal.displayObjective || goal.objective}
-          onCancel={onDismissGoalResumePrompt}
-          onConfirm={() => { void onChangeGoalStatus("active").then((ok) => { if (ok) onDismissGoalResumePrompt(); }); }} /> : null}
         {goalConfirmation ? <GoalConfirmation
-          kind={goalConfirmation} objective={goalConfirmation === "replace" ? text.replace(/^\s*\/goal\s*/iu, "") : goal?.displayObjective || goal?.objective || ""}
-          onCancel={() => setGoalConfirmation(null)}
-          onConfirm={() => { setGoalConfirmation(null); void submit(true); }} /> : null}
+          attachmentNames={draft.attachments.map(({ file }) => file.name)}
+          objective={text.replace(/^\s*\/goal\s*/iu, "")}
+          onCancel={() => setGoalConfirmation(false)}
+          onConfirm={() => { setGoalConfirmation(false); void submit(true); }} /> : null}
       <div
         className={styles.composer}
         aria-label="Codex 对话输入"
         onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
         onDrop={(event) => {
-          if (!event.dataTransfer.files.length) return;
+          if (inputDisabled || !event.dataTransfer.files.length) return;
           event.preventDefault();
           draft.addFiles(event.dataTransfer.files);
         }}
       >
-        <SlashCommandMenu
-          options={slashOptions}
-          collapsedGroups={collapsedSlashGroups}
-          activeIndex={activeSlash}
-          onActiveChange={setActiveSlash}
-          onToggleGroup={toggleSlashGroup}
-          onSelect={insertSlashCommand}
-        />
-        {editingMessage ? (
-          <div className={styles.editingBar}>
-            <span><strong>重新编辑</strong><span className={styles.editingPreview}>{visibleMessageText(editingMessage) || "附件指令"}</span></span>
-            <button type="button" aria-label="取消重新编辑" title="取消重新编辑" onClick={() => { setText(""); draft.clear(); onCancelEdit(); }}>
-              <X aria-hidden="true" />
-            </button>
-          </div>
-        ) : null}
+        {commands.menu}
+        {editingMessage ? <MessageEditingBar preview={visibleMessageText(editingMessage) || "附件指令"} onCancel={() => {
+          setText("");
+          draft.clear();
+          onCancelEdit();
+        }} /> : null}
         <AttachmentPreviews
-          attachments={draft.attachments}
+          includeOriginal={draft.includeOriginal}
+          attachments={sendingDraft ? [] : draft.attachments}
           error={draft.error}
           uploading={draft.uploading}
           uploadSlow={draft.uploadSlow}
           onRemove={draft.removeFile}
         />
         <label className={styles.srOnly} htmlFor={promptId}>给 Codex 发送指令</label>
+        {sendPreparationError ? <small role="alert">{sendPreparationError}</small> : null}
         <QuoteDraft quote={quote} onClear={() => setQuote(null)} />
-        <textarea
+        {(contextStatus.phase === "failed" || contextStatus.phase === "completed") && contextStatus.message
+          ? <div className={styles.editingBar} role="status">{contextStatus.message}</div> : null}
+        {sendToQueue ? <div className={styles.editingBar} role="status">消息将进入等候队列</div> : null}
+        <MessageInput
           id={promptId}
           ref={textareaRef}
-          rows={2}
           value={text}
-          placeholder={!selected ? "请选择一个对话" : archived ? "已归档，请先恢复对话" : status.active && status.phase !== "submitted" ? "追加指令，引导当前任务" : "给 Codex 发送指令"}
+          placeholder={!selected ? "请选择一个对话" : archived ? "已归档，请先恢复对话" : !sendToQueue && status.active && status.phase !== "submitted" ? "追加指令，引导当前任务" : "给 Codex 发送指令"}
           disabled={inputDisabled}
           onChange={(event) => {
             setText(event.target.value);
-            updateSlash(event.target.value, event.target.selectionStart);
+            commands.update(event.target.value, event.target.selectionStart);
           }}
-          onPaste={(event) => {
-            if (!event.clipboardData.files.length) return;
-            event.preventDefault();
-            draft.addFiles(event.clipboardData.files);
-          }}
-          onClick={(event) => updateSlash(event.currentTarget.value, event.currentTarget.selectionStart)}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-            if (slash && visibleSlashOptions.length) {
-              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                event.preventDefault();
-                const direction = event.key === "ArrowDown" ? 1 : -1;
-                setActiveSlash((index) => (index + direction + visibleSlashOptions.length) % visibleSlashOptions.length);
-                return;
-              }
-              if (event.key === "Enter") {
-                const exactCommand = slashOptions.some((option) => option.command.slice(1).toLocaleLowerCase() === slash.query.toLocaleLowerCase());
-                if (exactCommand) {
-                  setSlash(null);
-                } else {
-                  event.preventDefault();
-                  insertSlashCommand(visibleSlashOptions[activeSlash] || visibleSlashOptions[0]);
-                  return;
-                }
-              } else if (event.key === "Tab") {
-                event.preventDefault();
-                insertSlashCommand(visibleSlashOptions[activeSlash] || visibleSlashOptions[0]);
-                return;
-              }
-              if (event.key === "Escape") {
-                event.preventDefault();
-                setSlash(null);
-                return;
-              }
-            }
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              void submit();
-            }
-          }}
+          submit={submit} onFiles={draft.addFiles}
+          onClick={(event) => commands.update(event.currentTarget.value, event.currentTarget.selectionStart)}
+          onKeyDown={commands.onKeyDown}
         />
         <div className={styles.footer}>
           <div className={styles.leadingControls} onPointerDown={() => textareaRef.current?.blur()}>
             <AttachmentButton disabled={inputDisabled} onFiles={draft.addFiles} />
+            {commands.button}
             <button
               className={styles.commandButton}
               type="button"
-              aria-label="打开能力菜单"
-              title="打开能力菜单"
-              data-capability-menu
-              aria-expanded={Boolean(slash)}
-              aria-haspopup="listbox"
-              onMouseDown={(event) => event.preventDefault()}
-              disabled={inputDisabled}
-              onClick={openSlashMenu}
+              aria-label="等候队列"
+              title="等候队列"
+              aria-pressed={sendToQueue}
+              disabled={inputDisabled || editing}
+              onClick={() => setQueueNext(current => !current)}
             >
-              <Sparkles aria-hidden="true" />
+              <ListEnd aria-hidden="true" />
             </button>
           </div>
           <span className={styles.spacer} />
           <div className={styles.settingsControls}>
-            <ModelSettingsControl
+            <ModelSettingsControl usageControl={usageControl}
               currentModel={shownModel}
               currentEffort={shownEffort}
               models={models}
               loading={modelsLoading}
               changing={modelChanging}
               error={modelError}
-              disabled={!connected || !selected || archived}
+              disabled={!selected || archived}
               onModelChange={onModelChange}
               onReasoningEffortChange={onReasoningEffortChange}
             />
@@ -432,39 +343,8 @@ export function ConversationComposer({
               onThresholdChange={onAutoCompactThresholdChange}
             />
           </div>
-          {draft.uploading ? (
-            <button
-              className={styles.sendButton}
-              type="button"
-              aria-label="取消图片上传"
-              title="取消图片上传"
-              onClick={draft.cancelUpload}
-            >
-              <Square className={styles.stopIcon} aria-hidden="true" />
-            </button>
-          ) : ((status.active && status.phase !== "submitted") || goal?.status === "active") && !hasContent ? (
-            <button
-              className={styles.sendButton}
-              type="button"
-              aria-label="停止当前任务"
-              title="停止当前任务"
-              disabled={inputDisabled}
-              onClick={() => void onInterrupt()}
-            >
-              <Square className={styles.stopIcon} aria-hidden="true" />
-            </button>
-          ) : (
-            <button
-              className={styles.sendButton}
-              type="button"
-              title={editing ? "重新发送" : status.active ? "加入等候队列" : "发送"}
-              aria-label={editing ? "重新发送" : status.active ? "加入等候队列" : "发送"}
-              disabled={inputDisabled || !hasContent}
-              onClick={() => void submit()}
-            >
-              <Send aria-hidden="true" />
-            </button>
-          )}
+          <MessageAction label={actionLabel} action={action} stop={draft.uploading || stopping}
+            disabled={!draft.uploading && (inserting || inputDisabled || (!stopping && !hasContent))} />
         </div>
       </div>
     </div>

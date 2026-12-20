@@ -5,7 +5,7 @@ title: 文档方向核对与核心入口精简
 category: maintenance
 priority: P1
 status: implemented_pending_review
-updated_at: "2026-11-12 17:36 +08:00"
+updated_at: "2026-12-13 16:01 +08:00"
 source: docs/README.md
 related: [PM-001, PM-002, FEAT-022, FEAT-023]
 product_base_commit: c8c7b66d686fb3a896c4c939fe6dec9bb2d8d8d4
@@ -22,6 +22,14 @@ product_base_commit: c8c7b66d686fb3a896c4c939fe6dec9bb2d8d8d4
 > 我觉得按你说的来吧。不过前提是，你能根据我最近的之前的文档，确认好方向。
 
 以上为本次会话原文，不是 9 月历史文档原话。提问 1 的确认对象是“以个人助理为主要沟通入口、可以持续自定义的工作空间”；未定的角色关系、分派方式继续保留为讨论项。第二轮建议是历史资料按需利用、旧功能按方向重评、精简重复维护规则。
+
+### 2026-12-13 · 本机精简版的模块边界
+
+> 现在这个精简版negus，每个文件的大小和代码行数健康吗？会不会出现某个文件行数巨多，或者某个功能所在位置不方便查找的情况？
+>
+> 继续重购。直到完成你的目标。
+
+沿用本次对话中“现在就是精简、共用、删除”和“尽量每个功能部分的代码也做好区分，方便到时候不需要的功能直接删掉。”精简版按功能组织文件，网页和 MCP 共用业务数据、对话和署名规则。操作定义见 [FEAT-025](../FEAT-025/item.md#ai-parity)。文件规模与定位见[实施记录](updates.md#core-structure)。
 
 ## 助手初步理解
 
@@ -68,3 +76,12 @@ product_base_commit: c8c7b66d686fb3a896c4c939fe6dec9bb2d8d8d4
 用户原话：“请你把不需要的测试项删了清理好整理好。”
 
 当前有效决定：删除 Codex Dream Skin 的 3 个注入测试入口，`renderer-inject.test.mjs`、`injector-bootstrap.test.mjs`、`injector-one-shot.test.mjs`，并从 Windows 测试脚本移除对应调用。Dream Skin 的实现和共用代码暂保留，按此前“逐步退出”的决定另行清理。此次只整理测试，不发布、不重启。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 2026-12-14 静态核对：精简版结构已生效；文档旧路径已在本次质量审查各条目中更新。
+- **涉及文件：** docs/project-management/；windows/server/；ui-feishu/。
+- **共用与差异：** —
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

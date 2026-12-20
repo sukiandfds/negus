@@ -14,9 +14,9 @@ export const modelApi = {
     );
   },
   listForAgents: (signal?: AbortSignal) => fetchJson<CodexModel[]>("/api/models?scope=agents", signal),
-  update: (threadId: string, model: string, signal?: AbortSignal, reasoningEffort?: string, conversationId = currentConversationId()) => postJson<ModelUpdateResult>(
+  update: (threadId: string, model: string, signal?: AbortSignal, reasoningEffort?: string, conversationId = currentConversationId(), continueSubmission = "") => postJson<ModelUpdateResult>(
     "/api/session/model",
-    withConversation({ threadId, model, allowProviderSwitch: true, reasoningEffort }, conversationId),
+    withConversation({ threadId, model, allowProviderSwitch: true, reasoningEffort, ...(continueSubmission ? { continueSubmission } : {}) }, conversationId),
     signal,
   ),
   updateReasoningEffort: (threadId: string, reasoningEffort: string, signal?: AbortSignal, conversationId = currentConversationId()) => postJson<ModelUpdateResult>(
@@ -24,11 +24,11 @@ export const modelApi = {
     withConversation({ threadId, reasoningEffort }, conversationId),
     signal,
   ),
-  copyToProvider: (threadId: string, model: string, reasoningEffort: string, conversationId = currentConversationId()) => postJson<{
+  copyToProvider: (threadId: string, model: string, reasoningEffort: string, conversationId = currentConversationId(), requestId = "") => postJson<{
     session: SessionSummary;
     sourceThreadId: string;
   } & ModelUpdateResult>(
     "/api/session/provider-copy",
-    withConversation({ threadId, model, reasoningEffort }, conversationId),
+    withConversation({ threadId, model, reasoningEffort, requestId }, conversationId),
   ),
 };

@@ -1,20 +1,18 @@
+import { recordUse } from "../../shared/api/recordUse";
 import { Activity, ArrowLeft, ArrowUpRight, CheckCircle2, List, Maximize2, RefreshCw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { useProjectDirectory } from "../project-directory/hooks/useProjectDirectory";
 import { openAgentConversation } from "../agent-sharing/navigation/openAgentConversation";
-import { taskPreview, type CurrentTask } from "./currentTasks";
+import { taskPreview, type CurrentTask } from "../../../../windows/server/desktop/currentTasks.mjs";
 import { useCurrentTasks } from "./useCurrentTasks";
 import styles from "./CurrentTasksWidget.module.css";
-import { fetchJson } from "../../shared/api/http";
 import type { SessionDetail } from "../conversations/model/types";
-import { readLocalCache, writeLocalCache } from "../../shared/state/localCache";
 
-type Preview = { title: string; instruction: string; signature: string; at: number };
-const previewCacheKey = "negus:desktop-task-previews:v1";
 const shortStatus = (task: CurrentTask) => task.label.includes("等待") ? "待确认" : task.label.includes("恢复") || task.label.includes("待确认") ? "待同步" : task.category === "completed" ? "完成" : task.category === "running" ? task.label.includes("回复") ? "回复中" : "运行中" : task.label;
 
 type Filter = "running" | "completed" | "other";
-export function CurrentTasksWidget({ directory, active, connected, onSelect }: {
+export function CurrentTasksWidget({ directory, active, connected, onSelect, cachedSessions }: {
+  cachedSessions?: ReadonlyMap<string, SessionDetail>;
   directory: ReturnType<typeof useProjectDirectory>; active: boolean; connected: boolean; onSelect: (id: string) => void;
 }) {
   const { tasks, checking, goalError, retry } = useCurrentTasks(directory, active);
@@ -24,44 +22,12 @@ export function CurrentTasksWidget({ directory, active, connected, onSelect }: {
   const nextIds = [...shownIds, ...items.map((task) => task.id).filter((id) => !shownIds.includes(id))].slice(0, 3);
   itemOrder.current = nextIds;
   const shownItems = nextIds.flatMap((id) => { const task = items.find((entry) => entry.id === id); return task ? [task] : []; });
-  const refreshTasks = () => { itemOrder.current = []; retry(); };
+  const refreshTasks = () => { itemOrder.current = []; retry(); recordUse("workspace_current_tasks"); };
   const [view, setView] = useState<"expanded" | "list" | null>(null);
   const [filter, setFilter] = useState<Filter>("running");
   const [openError, setOpenError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const [previews, setPreviews] = useState<Record<string, Preview>>(() => readLocalCache<Record<string, Preview>>(previewCacheKey,
-    (value): value is Record<string, Preview> => Boolean(value && typeof value === "object" && Object.values(value).every((item) => item && typeof item.instruction === "string"))) || {});
-  const previewsRef = useRef(previews);
-  previewsRef.current = previews;
-  useEffect(() => {
-    const timer = window.setTimeout(() => writeLocalCache(previewCacheKey, Object.fromEntries(Object.entries(previews).sort((a, b) => b[1].at - a[1].at).slice(0, 100))), 250);
-    return () => window.clearTimeout(timer);
-  }, [previews]);
-  const previewRequests = JSON.stringify((view === "list" ? tasks.filter((task) => task.category === filter) : items)
-    .map((task) => ({ id: task.id, conversationId: task.conversation.conversationId, signature: `${task.conversation.updatedAt || task.conversation.lastActivityAt || ""}:${directory.statusByThread[task.id]?.turnId || task.conversation.status?.turnId || ""}` })));
-  useEffect(() => {
-    if (!active) return;
-    const controller = new AbortController();
-    const queue = (JSON.parse(previewRequests) as { id: string; conversationId?: string; signature: string }[])
-      .filter((task) => { const cached = previewsRef.current[task.id]; return !cached || cached.signature !== task.signature || Date.now() - cached.at > 60_000; });
-    void Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
-      while (queue.length && !controller.signal.aborted) {
-        const task = queue.shift()!;
-        const query = new URLSearchParams({ threadId: task.id, limit: "20" });
-        if (task.conversationId) query.set("conversationId", task.conversationId);
-        try {
-          const detail = await fetchJson<SessionDetail>(`/api/session?${query}`, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]));
-          if (controller.signal.aborted) return;
-          const instruction = detail.latestUser || [...(detail.messages || [])].reverse().find((message) => message.role === "user")?.text || "暂无文字指令";
-          setPreviews((current) => ({ ...current, [task.id]: { title: detail.title, instruction, signature: task.signature, at: Date.now() } }));
-        } catch {
-          if (!controller.signal.aborted) setPreviews((current) => current[task.id] ? current : ({ ...current, [task.id]: { title: "", instruction: "最新指令暂未读到", signature: task.signature, at: Date.now() } }));
-        }
-      }
-    }));
-    return () => controller.abort();
-  }, [active, previewRequests]);
   useEffect(() => { if (!active) setView(null); }, [active]);
   useEffect(() => {
     if (view && !dialog.current?.open) dialog.current?.showModal();
@@ -80,17 +46,20 @@ export function CurrentTasksWidget({ directory, active, connected, onSelect }: {
     if (task.conversation.conversationId) params.set("conversation", task.conversation.conversationId);
     return `/?${params}`;
   };
-  const rows = (entries: CurrentTask[], detailed = false) => <ul className={styles.rows}>{entries.map((task) => <li key={task.id}>
+  const rows = (entries: CurrentTask[], detailed = false) => <ul className={styles.rows}>{entries.map((task) => {
+    const detail = cachedSessions?.get(task.id);
+    const instruction = detail?.latestUser || detail?.messages.slice().reverse().find(message => message.role === "user")?.text;
+    return <li key={task.id}>
     <a className={`${styles.row} ${detailed ? styles.detailed : ""}`} href={href(task)} onClick={(event) => {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault(); open(task);
     }}>
       <span className={`${styles.dot} ${task.category === "running" ? task.attention ? styles.attention : styles.running : ""}`} />
-      <span className={styles.text}><strong>{task.conversation.nativeSubagent ? 'Codex 子代理 · ' : ''}{previews[task.id]?.title || task.title}</strong><p className={styles.instruction}>{previews[task.id]?.instruction || "…"}</p>{detailed && <span>{task.project.name}{task.goal ? " · Goal" : ""}</span>}
+      <span className={styles.text}><strong>{task.conversation.nativeSubagent ? 'Codex 子代理 · ' : ''}{detail?.title || task.title}</strong><p className={styles.instruction}>{instruction || (detail ? "暂无文字指令" : "…")}</p>{detailed && <span>{task.project.name}{task.goal ? " · Goal" : ""}</span>}
         {detailed && task.updatedAt && <time dateTime={task.updatedAt}>更新于 {new Date(task.updatedAt).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>}
       </span><span className={styles.status} title={task.label}>{detailed ? task.label : shortStatus(task)}</span><ArrowUpRight size={14} aria-hidden="true" />
     </a>
-  </li>)}</ul>;
+  </li>; })}</ul>;
   const warning = !connected || Boolean(directory.error) || goalError;
   const empty = <p className={styles.empty}>{warning ? "正在重新连接，任务记录将在连接后更新" : directory.loading || checking ? "正在读取任务…" : "暂无任务记录"}</p>;
   const list = tasks.filter((task) => task.category === filter);

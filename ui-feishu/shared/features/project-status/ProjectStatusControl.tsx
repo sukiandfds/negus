@@ -1,3 +1,8 @@
+import { recordUse } from "../../shared/api/recordUse";
+import { onFeatureChange } from "../../shared/api/projectEvents";
+import { useWorkspacePreference } from "../desktop/useWorkspacePreference";
+import { formatTimestamp } from "../../shared/format/dateTime";
+import { useDismissibleLayer } from "../../shared/hooks/useDismissibleLayer";
 import { Activity, ChevronDown, MessageSquare, MessagesSquare, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchJson } from "../../shared/api/http";
@@ -48,37 +53,9 @@ const validStatus = (value: unknown): value is ProjectStatus => Boolean(
   && Array.isArray((value as ProjectStatus).todayProgress)
   && Array.isArray((value as ProjectStatus).conversations),
 );
-const readCache = (key: string) => {
-  return readValidStorage(`${cachePrefix}${key}`, validStatus);
-};
-const writeCache = (key: string, value: ProjectStatus) => {
-  writeStorage(`${cachePrefix}${key}`, value);
-};
-const readExpanded = (key: string): string[] | null => {
-  return readValidStorage(
-    `${expandedPrefix}${key}`,
-    (value): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string"),
-  );
-};
-const writeExpanded = (key: string, value: string[]) => {
-  writeStorage(`${expandedPrefix}${key}`, value);
-};
-
-const formatTimestamp = (value: string | null, includeSeconds = false) => {
-  const date = new Date(value || "");
-  if (!Number.isFinite(date.getTime())) return "暂无时间";
-  const datePart = [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
-  const timePart = [
-    String(date.getHours()).padStart(2, "0"),
-    String(date.getMinutes()).padStart(2, "0"),
-    ...(includeSeconds ? [String(date.getSeconds()).padStart(2, "0")] : []),
-  ].join(":");
-  return `${datePart} ${timePart}`;
-};
+const readCache = (key: string) => readValidStorage(cachePrefix + key, validStatus);
+const readExpanded = (key: string) => readValidStorage(expandedPrefix + key,
+  (value): value is string[] => Array.isArray(value) && value.every(item => typeof item === "string"));
 
 const formatRange = (startAt: string, updatedAt: string) => {
   const start = formatTimestamp(startAt);
@@ -94,14 +71,15 @@ const addCalendarDays = (date: string, amount: number) => {
 const removeConversation = (status: ProjectStatus, sourceId: string): ProjectStatus => {
   const conversations = status.conversations.filter((conversation) => conversation.id !== sourceId);
   if (conversations.length === status.conversations.length) return status;
-  const currentEvents = conversations.flatMap((conversation) => conversation.events)
-    .filter((event) => event.dayKey === status.dayKey)
-    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
   const previousDay = addCalendarDays(status.dayKey, -1);
-  const fallbackEvents = conversations.flatMap((conversation) => conversation.events)
-    .filter((event) => event.dayKey === previousDay)
-    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
-  const selected = currentEvents.length ? currentEvents : fallbackEvents.slice(0, 1);
+  const selected: ProjectEvent[] = [];
+  let fallback: ProjectEvent | undefined;
+  for (const conversation of conversations) for (const event of conversation.events) {
+    if (event.dayKey === status.dayKey) selected.push(event);
+    else if (event.dayKey === previousDay && (!fallback || event.updatedAt > fallback.updatedAt)) fallback = event;
+  }
+  if (!selected.length && fallback) selected.push(fallback);
+  selected.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
   return {
     ...status,
     conversations,
@@ -120,12 +98,11 @@ export function ProjectStatusControl({
   const [open, setOpen] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [status, setStatus] = useState<ProjectStatus | null>(() => readCache(identityKey));
-  const [expandedIds, setExpandedIds] = useState<string[] | null>(() => readExpanded(identityKey));
+  const [expandedIds, setExpandedIds] = useWorkspacePreference("expanded", () => readExpanded(identityKey), expandedPrefix + identityKey, identityKey);
   const controlRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setStatus(readCache(identityKey));
-    setExpandedIds(readExpanded(identityKey));
   }, [identityKey]);
 
   useEffect(() => {
@@ -135,7 +112,7 @@ export function ProjectStatusControl({
       setStatus((current) => {
         if (!current) return current;
         const next = removeConversation(current, `conversation:${threadId}`);
-        if (next !== current) writeCache(identityKey, next);
+        if (next !== current) writeStorage(cachePrefix + identityKey, next);
         return next;
       });
     };
@@ -145,49 +122,45 @@ export function ProjectStatusControl({
 
   useEffect(() => {
     if (!open || !identityKey) return undefined;
-    let active = true;
     let busy = false;
     const controller = new AbortController();
+    const query = new URLSearchParams(projectId ? { projectId } : { projectRoot });
+    let lastResponse = "";
     const load = () => {
-      if (!active || busy || document.hidden) return;
+      if (controller.signal.aborted || busy || document.hidden) return;
       busy = true;
-      const query = new URLSearchParams(projectId ? { projectId } : { projectRoot });
       void fetchJson<ProjectStatus>(`/api/project-status?${query}`, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
         .then((next) => {
-          if (!active || !validStatus(next)) return;
-          setStatus((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
+          if (controller.signal.aborted || !validStatus(next)) return;
           setLoadError(false);
-          writeCache(identityKey, next);
+          const response = JSON.stringify(next);
+          if (response === lastResponse) return;
+          lastResponse = response;
+          setStatus(next);
+          writeStorage(cachePrefix + identityKey, next);
         })
-        .catch(() => { if (active) setLoadError(true); })
+        .catch(() => { if (!controller.signal.aborted) setLoadError(true); })
         .finally(() => { busy = false; });
     };
     load();
     const timer = window.setInterval(load, 2500);
+    const unsubscribe = onFeatureChange(feature => {
+      if (/^(?:conversation_|message_|room_|employee_message|task_)/.test(feature)) load();
+    });
     document.addEventListener("visibilitychange", load);
     return () => {
-      active = false;
+      unsubscribe();
       controller.abort();
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", load);
     };
   }, [identityKey, open, projectId, projectRoot]);
 
-  useEffect(() => {
-    if (!open) return undefined;
-    const closeOutside = (event: PointerEvent) => {
-      if (!controlRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("pointerdown", closeOutside);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOutside);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [open]);
+  useDismissibleLayer({
+    active: open,
+    onDismiss: () => setOpen(false),
+    isInside: target => target instanceof Node && Boolean(controlRef.current?.contains(target)),
+  });
 
   const conversations = useMemo(() => [...(status?.conversations || [])]
     .sort((left, right) => {
@@ -202,14 +175,8 @@ export function ProjectStatusControl({
     : expandedIds.includes(sourceId);
 
   const toggleExpanded = (sourceId: string) => {
-    setExpandedIds((stored) => {
-      const current = stored ?? (currentSourceId ? [currentSourceId] : []);
-      const next = current.includes(sourceId)
-        ? current.filter((id) => id !== sourceId)
-        : [...current, sourceId];
-      writeExpanded(identityKey, next);
-      return next;
-    });
+    const current = expandedIds ?? (currentSourceId ? [currentSourceId] : []);
+    setExpandedIds(current.includes(sourceId) ? current.filter(id => id !== sourceId) : [...current, sourceId]);
   };
 
   const locateMessage = (messageId: string) => {
@@ -230,7 +197,7 @@ export function ProjectStatusControl({
         title="项目状态"
         aria-label="项目状态"
         aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => { if (!open) recordUse("project_status"); setOpen(!open); }}
       >
         <Activity aria-hidden="true" /><span>状态</span>
       </button>

@@ -3,15 +3,15 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createArtifactService } from "../server/artifact-service.mjs";
-import { createMediaService } from "../server/media-service.mjs";
+import { createArtifactService } from "../server/artifacts/artifact-service.mjs";
+import { createMediaService } from "../server/media/media-service.mjs";
 import {
   createWebOutputService,
   findEdgeBinary,
   isWebOutputRequest,
   validateHtmlFile,
   validatePdfFile,
-} from "../server/web-output-service.mjs";
+} from "../server/artifacts/web-output-service.mjs";
 
 const html = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>body{font-family:sans-serif}</style></head><body><h1>Report</h1></body></html>";
 

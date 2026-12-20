@@ -1,4 +1,4 @@
-import { COLUMNS, ROW, clampRect, type DesktopRect } from "./desktopLayout";
+import { COLUMNS, ROW, clampRect, type DesktopRect } from "../../../../windows/server/desktop/layout.mjs";
 
 export type Point = { x: number; y: number };
 export type RegionShape = "rectangle" | "circle";

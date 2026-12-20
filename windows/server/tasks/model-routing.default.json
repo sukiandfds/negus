@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "channels": [
+    { "name": "DeepSeek" },
+    { "name": "vip" },
+    { "name": "折扣" },
+    { "name": "astr" },
+    { "name": "grok" }
+  ]
+}

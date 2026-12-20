@@ -1,25 +1,22 @@
+import { setTimeout as wait } from "node:timers/promises";
+import { root as projectRoot, runtime as runtimeRoot, serviceEndpoint, alive, readJson, writeJson, http } from "./negus-service-common.mjs";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { normalizeHostname, tunnelNameFor, credentialsFileFor, extractTunnelId, writeTunnelConfig } from "./negus-tunnel-config.mjs";
 import { promises as dns } from "node:dns";
 import { promises as fs } from "node:fs";
-import http from "node:http";
 import https from "node:https";
 import os from "node:os";
 import path from "node:path";
 
-const projectRoot = path.resolve(import.meta.dirname, "..");
-const runtimeRoot = path.join(projectRoot, "runtime");
 const stateFile = path.join(runtimeRoot, "negus-tunnel.json");
 const configFile = path.join(runtimeRoot, "negus-tunnel.yml");
 const logFile = path.join(runtimeRoot, "negus-tunnel.log");
-const port = Number(process.env.NEGUS_PORT || "9360");
+const { port } = await serviceEndpoint();
 const token = process.env.NEGUS_TOKEN || "demo123";
 const command = process.argv[2] || "status";
 const hostnameArgument = process.argv.slice(3).find((argument) => argument !== "--");
 const cloudflaredCommand = process.env.NEGUS_CLOUDFLARED || "cloudflared";
 const commandDeadline = Date.now() + 55_000;
-
-const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 const remainingCommandMs = () => Math.max(1, commandDeadline - Date.now());
 
@@ -28,28 +25,11 @@ const fail = (message) => {
   process.exitCode = 1;
 };
 
-const processIsAlive = (pid) => {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-const readState = async () => {
-  try {
-    return JSON.parse(await fs.readFile(stateFile, "utf8"));
-  } catch (error) {
-    if (error && typeof error === "object" && error.code === "ENOENT") return null;
-    throw new Error("Tunnel state is unreadable: " + (error instanceof Error ? error.message : String(error)));
-  }
-};
-
-const writeState = async (state) => {
-  await fs.mkdir(runtimeRoot, { recursive: true });
-  await fs.writeFile(stateFile, JSON.stringify(state, null, 2) + "\n", "utf8");
+const readState = () => readJson(stateFile);
+const writeState = state => writeJson(stateFile, state);
+const isFile = file => fs.stat(file).then(entry => entry.isFile()).catch(() => false);
+const requireCredentials = async state => {
+  if (!await isFile(state.credentialsFile)) throw new Error("Tunnel credentials are missing: " + state.credentialsFile);
 };
 
 const runCloudflared = (argumentsList) => {
@@ -84,66 +64,14 @@ const ensureCloudflared = () => {
   }
 };
 
-const normalizeHostname = (value) => {
-  const hostname = String(value || "").trim().toLowerCase().replace(/\.$/u, "");
-  const valid = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/u.test(hostname);
-  if (!valid) throw new Error("Provide a valid full hostname, for example: mac.negus.us.ci");
-  return hostname;
-};
-
-const tunnelNameFor = (hostname) => {
-  const readable = hostname.replace(/[^a-z0-9]+/gu, "-").replace(/^-+|-+$/gu, "").slice(0, 42);
-  const suffix = createHash("sha256").update(hostname).digest("hex").slice(0, 8);
-  return "negus-mac-" + readable + "-" + suffix;
-};
-
-const credentialsFileFor = (tunnelId) => path.join(os.homedir(), ".cloudflared", tunnelId + ".json");
-
-const yamlString = (value) => "'" + String(value).replaceAll("'", "''") + "'";
-
-const writeConfig = async (state) => {
-  const contents = [
-    "tunnel: " + state.tunnelId,
-    "credentials-file: " + yamlString(state.credentialsFile),
-    "ingress:",
-    "  - hostname: " + state.hostname,
-    "    service: http://127.0.0.1:" + port,
-    "  - service: http_status:404",
-    "",
-  ].join("\n");
-  await fs.mkdir(runtimeRoot, { recursive: true });
-  await fs.writeFile(configFile, contents, "utf8");
-};
-
-const extractTunnelId = (output) => {
-  const match = output.match(/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/iu);
-  if (!match) throw new Error("cloudflared created a tunnel but did not return its ID.");
-  return match[0].toLowerCase();
-};
-
-const localReady = () => new Promise((resolve) => {
-  const request = http.get({
-    hostname: "127.0.0.1",
-    port,
-    path: "/api/project?token=" + encodeURIComponent(token),
-    timeout: 2_000,
-  }, (response) => {
-    response.resume();
-    resolve(response.statusCode === 200);
-  });
-  request.once("timeout", () => {
-    request.destroy();
-    resolve(false);
-  });
-  request.once("error", () => resolve(false));
-});
+const localReady = async () => (await http({ port, token }, "/api/project", { timeout: 2000 })).status === 200;
 
 const publicIpv4 = async (hostname) => {
   const resolver = new dns.Resolver();
   resolver.setServers(["1.1.1.1", "8.8.8.8"]);
   const addresses = await Promise.race([
     resolver.resolve4(hostname),
-    wait(4_000).then(() => { throw new Error("public DNS lookup timed out"); }),
+    wait(4_000, undefined, { ref: false }).then(() => { throw new Error("public DNS lookup timed out"); }),
   ]);
   if (!addresses.length) throw new Error("public DNS returned no IPv4 address");
   return addresses[0];
@@ -221,10 +149,10 @@ const move = async () => {
     previousHostname: state.hostname,
     movedAt: new Date().toISOString(),
   };
-  await writeConfig(movedState);
+  await writeTunnelConfig(configFile, port, movedState);
   await writeState(movedState);
 
-  if (processIsAlive(state.pid)) {
+  if (alive(state.pid, true)) {
     await stop();
     await start();
   }
@@ -257,16 +185,7 @@ const setup = async () => {
     ]);
     const tunnelId = extractTunnelId(output);
     const finalCredentialFile = credentialsFileFor(tunnelId);
-    if (credentialFile !== finalCredentialFile) {
-      await fs.rename(credentialFile, finalCredentialFile).catch(async (error) => {
-        if (error && typeof error === "object" && error.code === "EXDEV") {
-          await fs.copyFile(credentialFile, finalCredentialFile);
-          await fs.rm(credentialFile, { force: true });
-          return;
-        }
-        throw error;
-      });
-    }
+    await fs.rename(credentialFile, finalCredentialFile);
     state = {
       version: 1,
       hostname,
@@ -280,9 +199,8 @@ const setup = async () => {
     await writeState(state);
   }
 
-  const credentialExists = await fs.stat(state.credentialsFile).then((entry) => entry.isFile()).catch(() => false);
-  if (!credentialExists) throw new Error("Tunnel credentials are missing: " + state.credentialsFile);
-  await writeConfig(state);
+  await requireCredentials(state);
+  await writeTunnelConfig(configFile, port, state);
   if (!state.dnsRouted) {
     configureDns(state);
     state = { ...state, dnsRouted: true, dnsRoutedAt: new Date().toISOString() };
@@ -297,14 +215,12 @@ const start = async () => {
   const state = await readState();
   if (!state) throw new Error("No tunnel is configured. Run pnpm negus:tunnel:setup -- <hostname> first.");
   if (!await localReady()) throw new Error("The local project is not ready on 127.0.0.1:" + port + ". Run pnpm negus:start first.");
-  if (processIsAlive(state.pid)) {
+  if (alive(state.pid, true)) {
     console.log("[OK] Tunnel is already running: https://" + state.hostname + "/?token=" + encodeURIComponent(token));
     return;
   }
-  const configExists = await fs.stat(configFile).then((entry) => entry.isFile()).catch(() => false);
-  if (!configExists) await writeConfig(state);
-  const credentialExists = await fs.stat(state.credentialsFile).then((entry) => entry.isFile()).catch(() => false);
-  if (!credentialExists) throw new Error("Tunnel credentials are missing: " + state.credentialsFile);
+  if (!await isFile(configFile)) await writeTunnelConfig(configFile, port, state);
+  await requireCredentials(state);
 
   await fs.mkdir(runtimeRoot, { recursive: true });
   const log = await fs.open(logFile, "a");
@@ -325,7 +241,7 @@ const start = async () => {
   await writeState(runningState);
 
   await wait(1_000);
-  if (!processIsAlive(child.pid)) {
+  if (!alive(child.pid, true)) {
     await writeState({ ...runningState, pid: null, stoppedAt: new Date().toISOString() });
     const detail = await tailLog();
     throw new Error("Tunnel exited during startup." + (detail ? "\n" + detail : ""));
@@ -341,13 +257,13 @@ const start = async () => {
 
 const stop = async () => {
   const state = await readState();
-  if (!state || !processIsAlive(state.pid)) {
+  if (!state || !alive(state.pid, true)) {
     console.log("[OK] Tunnel is not running.");
     return;
   }
   process.kill(state.pid, "SIGTERM");
-  for (let attempt = 0; attempt < 30 && processIsAlive(state.pid); attempt += 1) await wait(200);
-  if (processIsAlive(state.pid)) process.kill(state.pid, "SIGKILL");
+  for (let attempt = 0; attempt < 30 && alive(state.pid, true); attempt += 1) await wait(200);
+  if (alive(state.pid, true)) process.kill(state.pid, "SIGKILL");
   await writeState({ ...state, pid: null, stoppedAt: new Date().toISOString() });
   console.log("[OK] Stopped tunnel PID " + state.pid + ".");
 };
@@ -358,9 +274,11 @@ const status = async () => {
     console.log("[INFO] No fixed public tunnel is configured.");
     return;
   }
-  const connector = processIsAlive(state.pid);
-  const local = await localReady();
-  const publicResult = connector ? await publicResponse(state.hostname) : { statusCode: 0, detail: "connector is stopped" };
+  const connector = alive(state.pid, true);
+  const [local, publicResult] = await Promise.all([
+    localReady(),
+    connector ? publicResponse(state.hostname) : { statusCode: 0, detail: "connector is stopped" },
+  ]);
   console.log((connector ? "[OK]" : "[WARN]") + " Tunnel connector: " + (connector ? "running (PID " + state.pid + ")" : "stopped"));
   console.log((local ? "[OK]" : "[WARN]") + " Local project: " + (local ? "ready" : "not ready on 127.0.0.1:" + port));
   console.log((publicResult.statusCode === 200 ? "[OK]" : "[WARN]") + " Public URL: https://" + state.hostname + "/?token=" + encodeURIComponent(token)

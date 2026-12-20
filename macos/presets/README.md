@@ -1,8 +1,8 @@
 # 预设主题 · Preset packs
 
-这个目录放 **Codex Dream Skin 的内置预设主题**。安装时 `install-dream-skin-macos.sh` 会把每个 `preset-*/` 幂等地播种到用户主题库 `~/Library/Application Support/CodexDreamSkinStudio/themes/`，装完即可在**菜单栏「已保存的主题」**或 `switch-theme-macos.sh --id <id>` 里直接切换。
+旧版换肤资产已删除，不再随仓库提供。本目录保留两套预设。旧版安装器曾将预设写入 `~/Library/Application Support/CodexDreamSkinStudio/themes/`。
 
-> This folder holds the bundled preset themes. Install seeds each `preset-*/` into the user theme library, so a fresh install ships with ready-to-use skins.
+> Presets remain available. Legacy runtime assets were removed. Switching requires an existing installation with the preset in its theme library.
 
 ## 内置实测预设
 
@@ -19,7 +19,7 @@
 - 背景是用户提供的 AI 生成示例，不代表 OpenAI/Codex 官方视觉或背书；公开分发前仍需确认人物、模型输出与素材使用权。
 - 该维护者提供的精选预设是单独记录的发行例外，不纳入 MIT 软件许可；文件清单和限制见 [`../NOTICE.md`](../NOTICE.md)。这不表示以后可以提交其他可识别真人素材。
 
-安装后可直接切换：
+已有完整旧版安装且预设已入库时，可从菜单栏「已保存的主题」切换，或运行以下命令：
 
 ```bash
 ~/.codex/codex-dream-skin-studio/scripts/switch-theme-macos.sh \
@@ -30,7 +30,7 @@
 
 ```
 preset-<slug>/
-├── theme.json        # schemaVersion 1，与 assets/theme.json 同一格式
+├── theme.json        # schemaVersion 1
 └── background.jpg    # 背景图（横向，JPEG）
 ```
 
@@ -63,12 +63,6 @@ preset-<slug>/
 
 ## 提交前自检
 
-```bash
-# 单独校验一套预设是否是合法可注入的主题包
-node macos/scripts/injector.mjs --check-payload --theme-dir macos/presets/preset-<slug>/
+请核对每个预设目录中都有 `theme.json` 和 `background.jpg`。这些文件供已有的旧版安装参考。仓库内的旧注入器和测试入口已随换肤资产退役。
 
-# 跑完整测试（含预设合法性 + 播种幂等）
-cd macos && npm test
-```
-
-`theme.json` 字段含义见 `../assets/theme.json` 与 `scripts/write-theme.mjs`；`colors` 十个键请与背景图协调（`accent` / `secondary` / `highlight` 会体现在原生控件的强调色上）。
+`theme.json` 字段含义见 `preset-arina-hashimoto/theme.json` 与 `../scripts/write-theme.mjs`；`colors` 十个键请与背景图协调（`accent` / `secondary` / `highlight` 会体现在原生控件的强调色上）。

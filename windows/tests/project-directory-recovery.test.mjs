@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(realpathSync(new URL('../../ui-feishu/node_modules/vite/package.json', import.meta.url)));
 const { build } = require('esbuild');
 const storage = new Map();
-globalThis.window = { location: { search: '' }, localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) } };
+globalThis.window = { location: new URL('http://127.0.0.1/'), localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) } };
 const bundle = await build({ stdin: { contents: `export { projectDirectoryApi, projectDirectoryResource } from './shared/features/project-directory/data/projectDirectoryApi';
   export { HttpError, fetchJson, postJson } from './shared/shared/api/http';`, resolveDir: new URL('../../ui-feishu', import.meta.url).pathname, loader: 'ts' },
   bundle: true, platform: 'node', format: 'cjs', write: false });

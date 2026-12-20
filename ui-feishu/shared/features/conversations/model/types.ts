@@ -1,5 +1,7 @@
 import type { MediaFile } from "../../../shared/model/media";
 
+export type SubmissionModelSettings = { model: string; reasoningEffort: string; continueCurrent?: boolean; initialOnly?: boolean };
+
 export type MessageRole = "user" | "assistant";
 export type SessionSource = "codex" | "happy";
 export type ContentSyncState = "stable" | "syncing" | "recovering" | "degraded";
@@ -24,6 +26,9 @@ export interface SessionMessage {
   text: string;
   deliveryState?: "preparing" | "sending" | "pending" | "failed" | "occupied";
   deliveryError?: string;
+  sendModelSettings?: SubmissionModelSettings;
+  modelSwitch?: string;
+  modelSwitchState?: "switching" | "failed";
   submissionId?: string;
   blocks?: ContentBlock[];
   createdAt?: string;
@@ -44,7 +49,11 @@ export interface SessionMessage {
   source?: string;
 }
 
+export type BodyPreview = Pick<SessionMessage, "role" | "text" | "authorId" | "authorName" | "displaySourceAgentId">;
+
 export interface SessionSummary {
+  directoryProjectId?: string;
+  unboundCopy?: boolean;
   nativeSubagent?: boolean;
   sourceRevision?: string;
   model?: string;
@@ -58,10 +67,14 @@ export interface SessionSummary {
   latestUser: string;
   latestAssistant: string;
   latestMessage?: string;
+  latestMessageAt?: string;
+  /** Preview persisted from the same conversation body for a cold list render. */
+  cachedPreview?: BodyPreview | string;
   archived?: boolean;
   archivable?: boolean;
   conversationKind?: string;
   createdBy?: 'user' | 'assistant';
+  creatorName?: string;
   readOnly?: boolean;
   forkedFromId?: string | null;
   cwd?: string | null;
@@ -84,10 +97,14 @@ export interface ConversationPresentation {
   contextStatus: import('../../context-management/model/types').ContextStatus;
   visibleModel: string;
   visibleEffort: string;
-  usageModel: string;
   goal: import('../../goals/model/types').ThreadGoal | null;
   queueItems: import('./followUpQueue').FollowUpQueueItem[];
   userInputRequest: import('../../execution/model/types').UserInputRequest | null;
   streamingText: string;
   commentaryText: string;
+}
+
+export interface ExternalWorkRecord {
+  id:string; threadId:string; callId:string; actor:string; employeeName:string; tool:string;
+  state:string; text:string; acceptance:string; result?:string; error?:string;
 }

@@ -1,9 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent } from "react";
 
 type DismissibleLayerOptions = {
   active: boolean;
   onDismiss: () => void;
   isInside?: (target: EventTarget | null) => boolean;
+  allowEscape?: () => boolean;
   restoreFocus?: () => void;
 };
 
@@ -11,24 +12,18 @@ type DismissibleLayerOptions = {
  * Shared outside-click and Escape handling for transient menus and popovers.
  * The predicate lets callers keep portals or trigger buttons inside the layer.
  */
-export function useDismissibleLayer({ active, onDismiss, isInside, restoreFocus }: DismissibleLayerOptions) {
-  const onDismissRef = useRef(onDismiss);
-  const isInsideRef = useRef(isInside);
-  const restoreFocusRef = useRef(restoreFocus);
-  onDismissRef.current = onDismiss;
-  isInsideRef.current = isInside;
-  restoreFocusRef.current = restoreFocus;
+export function useDismissibleLayer({ active, onDismiss, isInside, restoreFocus, allowEscape }: DismissibleLayerOptions) {
+  const closeOutside = useEffectEvent((event: PointerEvent) => {
+    if (!isInside?.(event.target)) onDismiss();
+  });
+  const closeOnEscape = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key !== "Escape" || allowEscape?.() === false) return;
+    onDismiss();
+    restoreFocus?.();
+  });
 
   useEffect(() => {
     if (!active) return;
-    const closeOutside = (event: PointerEvent) => {
-      if (!isInsideRef.current?.(event.target)) onDismissRef.current();
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      onDismissRef.current();
-      restoreFocusRef.current?.();
-    };
     document.addEventListener("pointerdown", closeOutside);
     document.addEventListener("keydown", closeOnEscape);
     return () => {

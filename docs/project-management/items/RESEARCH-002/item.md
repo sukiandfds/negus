@@ -63,3 +63,12 @@ last_user_visible_change: 新增一份可按编号定位的核心运行链路与
 - web-ui/src/features/execution/hooks/useCodexExecution.ts
 - windows/tests/execution-tracker.test.mjs
 - windows/tests/realtime-hub.test.mjs
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 已完成调研；当前运行链路文件已迁移至 windows/server/execution、conversations、http 与 ui-feishu/shared/features。
+- **涉及文件：** windows/server/conversations/app-server-conversation-store.mjs；windows/server/execution/execution-tracker.mjs；windows/server/http/realtime-hub.mjs；ui-feishu/shared/features/conversations/realtime/useConversationEvents.ts；ui-feishu/shared/features/execution/hooks/useCodexExecution.ts。
+- **共用与差异：** —
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

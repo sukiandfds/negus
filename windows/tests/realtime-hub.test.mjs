@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
-import { createRealtimeHub } from "../server/realtime-hub.mjs";
+import { createRealtimeHub } from "../server/http/realtime-hub.mjs";
 
 const createConnection = (lastEventId = "", url = "/events") => {
   const request = new EventEmitter();

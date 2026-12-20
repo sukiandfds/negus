@@ -3,12 +3,12 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createAgentConversationStore } from "../server/agent-conversation-store.mjs";
-import { createAgentPublicationService } from "../server/agent-publication-service.mjs";
-import { createGroupRoomStore } from "../server/group-room-store.mjs";
-import { createPublicationStore } from "../server/publication-store.mjs";
-import { createGroupRoomDirectory } from "../server/group-room-directory.mjs";
-import { messageFromThreadItem } from '../server/content-blocks.mjs';
+import { createAgentConversationStore } from "../server/employees/agent-conversation-store.mjs";
+import { createAgentPublicationService } from "../server/agent-sharing/agent-publication-service.mjs";
+import { createGroupRoomStore } from "../server/group-chat/group-room-store.mjs";
+import { createPublicationStore } from "../server/agent-sharing/publication-store.mjs";
+import { createGroupRoomDirectory } from "../server/group-chat/group-room-directory.mjs";
+import { messageFromThreadItem } from '../server/conversations/content-blocks.mjs';
 
 const fixture = async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "negus-agent-publication-"));

@@ -65,3 +65,12 @@ related: [FEAT-001, FEAT-002]
 来源：本轮用户原话：“只补以下三个缺项”“不要重做已验证通过的四路主体”。独立审核为FAIL的缺项属于FEAT-001上下文/压缩和FEAT-002目录错误分类；员工页新建普通对话主体保持上一轮实现，本轮未改FeishuApp、项目归属或发送入口。
 
 四项浏览器仍覆盖员工→新建→个人root→普通发送、URL/标题离开员工身份，以及普通业务会话新建保留cwd；所有消息由隔离API夹具处理。对应证据见 [复审补修记录](../../../../work/four-usage-fixes-20261117/verification.md#第二轮补修独立审核-fail-后)。工作区已通过部分保留；未提交、推送、发布或重启，来源对话安排独立复审。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 本机 project_list/get 和跨项目 conversation_list 成功。普通对话曾因 8 个项目同根触发 projectAt 歧义，见 [FEAT-025](../FEAT-025/item.md#qa-1214)。
+- **涉及文件：** windows/server/project-directory/{employee-project-directory,project-identity-store,routes,business-project-config}.mjs；windows/server/external-assistant/{project-data,project-tools,conversation-tools}.mjs；windows/server/tasks/employee-task-extension.mjs；ui-feishu/shared/features/project-directory/*。
+- **共用与差异：** 共用项目目录，普通来源和具名员工的项目解析需分别验收。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

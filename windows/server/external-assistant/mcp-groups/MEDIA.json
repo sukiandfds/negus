@@ -1,0 +1,97 @@
+{
+  "groups": [
+    {
+      "name": "media_file",
+      "web": "对话→附件",
+      "description": "读取和上传文件，导出消息附件",
+      "actions": [
+        { "name": "attachment_draft_edit", "tool": "attachment_draft_edit" },
+        {
+          "name": "file_read",
+          "tool": "file_read"
+        },
+        {
+          "name": "file_upload",
+          "tool": "file_upload"
+        },
+        {
+          "name": "message_file_get",
+          "tool": "message_file_get", "tip": "已有完整消息编号时直接用 message_get；缺少编号时才用 message_list 查找。再按 message_get 返回的附件编号导出。"
+        },
+        { "name": "message_markdown_get", "tool": "message_markdown_get" },
+        { "name": "message_playback_get", "tool": "message_playback_get" },
+        { "name": "message_link_file_read", "tool": "message_link_file_read" }
+      ]
+    },
+    {
+      "name": "media_artifact",
+      "web": "项目→成果",
+      "description": "列出、打开和登记项目成果，创建网页报告",
+      "actions": [
+        {
+          "name": "artifact_list",
+          "tool": "artifact_list"
+        },
+        {
+          "name": "artifact_open",
+          "tool": "artifact_open"
+        },
+        {
+          "name": "artifact_record",
+          "tool": "artifact_record"
+        },
+        {
+          "name": "web_output_create",
+          "tool": "web_output_create"
+        }
+      ]
+    },
+    {
+      "name": "project_image",
+      "web": "项目→图片",
+      "description": "申请新建或编辑项目图片成果，返回本人审批状态和执行结果。",
+      "actions": [
+        {
+          "name": "image_edit",
+          "tool": "image_edit"
+        },
+        {
+          "name": "image_generate",
+          "tool": "image_generate"
+        }
+      ]
+    },
+    {
+      "name": "chat_image",
+      "web": "对话→生图",
+      "description": "在当前对话出图，返回 file 供加白边、读取。新建项目图片成果用 project_image。",
+      "actions": [
+        {
+          "name": "edit_image",
+          "tool": "edit_image"
+        },
+        {
+          "name": "generate_image",
+          "tool": "generate_image"
+        }
+      ]
+    },
+    {
+      "name": "photo_job",
+      "web": "仿拍",
+      "description": "创建仿拍任务，查询进度、服装人设图分组和结果",
+      "actions": [
+        {
+          "name": "photo_job_create",
+          "tool": "photo_job_create"
+        },
+        {
+          "name": "photo_job_get",
+          "tool": "photo_job_get"
+        },
+        { "name": "photo_job_list", "tool": "photo_job_list" },
+        { "name": "photo_outfit_list", "tool": "photo_outfit_list" }
+      ]
+    }
+  ]
+}

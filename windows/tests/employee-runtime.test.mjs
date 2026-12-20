@@ -3,10 +3,11 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createEmployeeProjectDirectory } from "../server/employee-project-directory.mjs";
-import { createEmployeeProjectRegistry } from "../server/employee-project-registry.mjs";
-import { createEmployeeRuntimeService } from "../server/employee-runtime-service.mjs";
-import { createEmployeeProjectDirectoryRoutes } from "../server/routes/employee-project-directory-routes.mjs";
+import { createEmployeeProjectDirectory } from "../server/project-directory/employee-project-directory.mjs";
+import { createEmployeeProjectRegistry } from "../server/project-directory/employee-project-registry.mjs";
+import { createEmployeeRuntimeService } from "../server/employees/employee-runtime-service.mjs";
+import { createExecutionTracker } from "../server/execution/execution-tracker.mjs";
+import { createEmployeeProjectDirectoryRoutes } from "../server/project-directory/routes.mjs";
 
 const fixture = async (t, { execution = null, onTurnCompleted = null, taskService = null, growthService = null, readHistory, readRuntimeContext, registerSession } = {}) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "negus-employee-runtime-"));
@@ -15,11 +16,12 @@ const fixture = async (t, { execution = null, onTurnCompleted = null, taskServic
     stateFile: path.join(root, "employee-projects.json"),
     workspaceRoot: "D:\\project",
   });
-  let listener = () => {};
+  const listeners = new Set();
+  const listener = message => { for (const handle of listeners) handle(message); };
   let healthListener = () => {};
   const calls = [];
   const client = {
-    subscribe(handler) { listener = handler; return () => {}; },
+    subscribe(handler) { listeners.add(handler); return () => listeners.delete(handler); },
     subscribeHealth(handler) { healthListener = handler; return () => {}; },
     close() {},
     async request(method, params) {
@@ -111,6 +113,28 @@ test("employee cached-view history reads the existing binding without resuming o
   assert.deepEqual(calls, []);
 });
 
+test("sending to an archived employee restores once without reading the page body", async (t) => {
+  const { runtime, registry, client, calls } = await fixture(t, {
+    readHistory: async () => { throw Error("send must not read archive preview"); },
+  });
+  await registry.bindMainThread("developer", "employee-thread");
+  await registry.setConversationArchived("developer", true);
+  const request = client.request.bind(client);
+  client.request = async (method, params) => {
+    const result = await request(method, params);
+    if (method === "thread/read") return { thread: { id: params.threadId, status: { type: "idle" } } };
+    return result;
+  };
+  const result = await runtime.sendMessage({ employeeId: "developer", text: "继续原对话", requestId: "archive-send" });
+  assert.equal(result.turnId, "employee-turn");
+  assert.equal(registry.get("developer").conversationArchived, false);
+  assert.equal(calls.filter(call => call.method === "thread/resume").length, 1);
+  assert.equal(calls.filter(call => call.method === "thread/unarchive").length, 1);
+  assert.deepEqual(calls.slice(-3).map(({ method }) => method), ["thread/resume", "thread/read", "turn/start"]);
+  assert.equal(calls.at(-2).params.includeTurns, false);
+  assert.equal(calls.at(-1).params.clientUserMessageId, "archive-send");
+});
+
 test("employee registry keeps identity state private from API-shaped values", async (t) => {
   const { registry } = await fixture(t);
   const employee = registry.get("developer");
@@ -125,8 +149,7 @@ test("employee registry keeps identity state private from API-shaped values", as
 
 test("employee runtime binds one main thread with main-agent host access", async (t) => {
   const { registry, runtime, events, calls, listener } = await fixture(t);
-  const opened = await runtime.open("developer");
-  assert.equal(opened.employee.modificationConfirmed, true);
+  await runtime.open("developer");
   assert.equal(calls.find((call) => call.method === "thread/start").params.sandbox, "danger-full-access");
   assert.equal(calls.find((call) => call.method === "thread/start").params.approvalPolicy, "never");
   await runtime.sendMessage({ employeeId: "developer", text: "先讨论方案", requestId: "request-1" });
@@ -134,21 +157,12 @@ test("employee runtime binds one main thread with main-agent host access", async
   assert.equal(turnStart.params.cwd, "D:\\project");
   assert.equal(turnStart.params.sandboxPolicy.type, "dangerFullAccess");
   assert.equal(turnStart.params.approvalPolicy, "never");
-  const role = turnStart.params.additionalContext['negus.employee'];
-  assert.equal(role.kind, 'application');
-  assert.match(role.value, /替代对话中旧的员工身份/);
-  assert.match(role.value, /技术研发/u);
-  assert.ok(role.value.includes(path.resolve('employees/developer/system-prompt.md')));
-  assert.equal(role.value.includes('默认提示词 1.'), false, 'role update must not repeat global rules and crowd out the employee identity');
-  assert.equal(turnStart.params.developerInstructions, undefined);
-  assert.equal((events.find((event) => event.type === "employee_status")?.modificationConfirmed), true);
+  const role = turnStart.params.developerInstructions;
+  assert.ok(role.includes(registry.require("developer").instructions), "each turn carries the current employee's actual role");
+  assert.ok(role.includes(path.resolve("employees/developer/system-prompt.md")));
+  assert.equal(turnStart.params.additionalContext["negus.model"].kind, "application");
+  assert.equal(events.some((event) => event.type === "employee_status"), true);
   listener({ method: "turn/completed", params: { threadId: "employee-thread", turn: { status: "completed" } } });
-  await runtime.confirmModification("developer");
-  assert.equal(calls.at(-1).method, "thread/resume");
-  assert.equal(calls.at(-1).params.sandbox, "danger-full-access");
-  assert.equal(calls.at(-1).params.approvalPolicy, "never");
-  assert.equal(registry.get("developer").modificationConfirmed, true);
-  assert.equal((await runtime.getStatus("developer")).modificationConfirmed, true);
 });
 
 test("employee runtime mirrors status and message progress to the shared conversation UI", async (t) => {
@@ -674,11 +688,66 @@ test("a new direct employee Thread uses the selected provider without migrating 
   assert.equal(opened.conversation.threadId, "grok-thread");
   assert.equal(currentCalls.some((call) => call.method === "thread/start"), false);
   assert.equal(grokCalls.find((call) => call.method === "thread/start").params.model, "grok-4.6");
+  await runtime.updateModelSettings("researcher", { model: "grok-4.6" });
+  assert.equal(registry.get("researcher").pendingModelSettings, null);
   // A later cross-provider choice is saved for the next send; the existing thread stays where it is.
   await runtime.updateModelSettings("researcher", { model: "gpt-5.6-terra" });
   assert.equal(registry.get("researcher").modelProviderId, "fusheng-grok");
   assert.equal(registry.get("researcher").pendingModelSettings.model, "gpt-5.6-terra");
+  await runtime.updateModelSettings("researcher", { model: "grok-4.6" });
+  assert.equal(registry.get("researcher").pendingModelSettings, null);
   assert.equal(currentCalls.some((call) => call.method === "thread/start"), false);
+});
+
+test("native goal continuation shares employee progress and steering until the final answer", async t => {
+  const events = [];
+  const execution = createExecutionTracker({ broadcast: event => events.push(event) });
+  t.after(() => execution.close());
+  const fixtureState = await fixture(t, { execution });
+  const { runtime, listener, calls } = fixtureState;
+  await runtime.open('developer');
+  const threadId = 'employee-thread';
+  const emit = (method, params) => listener({ method, params: { threadId, ...params } });
+  const start = id => emit('turn/started', { turn: { id, status: 'inProgress' } });
+  const finish = id => emit('turn/completed', { turn: { id, status: 'completed' } });
+  const goal = status => emit('thread/goal/updated', { goal: { threadId, status, objective: 'test' } });
+  await runtime.sendMessage({ employeeId: 'developer', text: 'first', requestId: 'first' });
+  goal('active');
+  finish('employee-turn');
+  const { model, modelProviderId, reasoningEffort } = fixtureState.registry.get('developer');
+  await fixtureState.registry.setPendingModelSettings('developer', { model, modelProviderId, reasoningEffort, modelSelectionSource: 'explicit' });
+  start('employee-turn');
+  assert.equal(execution.getStatus(threadId).active, false);
+  start('auto');
+  assert.equal(execution.getStatus(threadId).turnId, 'auto');
+  assert.equal(execution.getStatus(threadId).active, true);
+  emit('item/agentMessage/delta', { turnId: 'auto', itemId: 'note', delta: 'working' });
+  emit('item/completed', { turnId: 'auto', item: { id: 'note', type: 'agentMessage', phase: 'commentary', text: 'working' } });
+  assert.ok(events.some(event => event.type === 'assistant_message_completed' && event.message.turnId === 'auto' && event.message.text === 'working'));
+  const inserted = await runtime.sendMessage({ employeeId: 'developer', text: '查缓存', requestId: 'during-goal' });
+  assert.equal(inserted.status, 'steered');
+  assert.equal(inserted.turnId, 'auto');
+  assert.equal(inserted.requestId, 'during-goal');
+  const steer = calls.find(call => call.method === 'turn/steer').params;
+  assert.equal(steer.input[0].text, '查缓存');
+  assert.equal('model' in steer || 'effort' in steer, false);
+  await fixtureState.registry.setPendingModelSettings('developer', { model: 'next-model', modelProviderId: 'current', reasoningEffort: 'high', modelSelectionSource: 'explicit' });
+  goal('complete');
+  assert.equal(execution.getStatus(threadId).active, true);
+  const result = await runtime.sendMessage({ employeeId: 'developer', text: '继续', requestId: 'follow' });
+  assert.equal(result.status, 'steered');
+  assert.equal(fixtureState.registry.get('developer').pendingModelSettings.model, 'next-model');
+  assert.equal(calls.some(call => call.method === 'thread/settings/update'), false);
+  assert.equal(calls.find(call => call.method === 'turn/steer').params.expectedTurnId, 'auto');
+  emit('item/completed', { turnId: 'auto', item: { id: 'answer', type: 'agentMessage', phase: 'final_answer', text: 'done' } });
+  assert.ok(events.some(event => event.type === 'assistant_message_completed' && event.message.text === 'done'));
+  finish('auto');
+  start('late');
+  assert.equal(execution.getStatus(threadId).active, false);
+  assert.equal((await runtime.getStatus('developer')).status.active, false);
+  await runtime.sendMessage({ employeeId: 'developer', text: '下一轮' });
+  assert.equal(calls.filter(call => call.method === 'turn/start').at(-1).params.model, 'next-model');
+  assert.equal(fixtureState.registry.get('developer').pendingModelSettings, null);
 });
 
 test("employee native goal notifications and controls share the owned client", async t => {
@@ -694,8 +763,7 @@ test("employee native goal notifications and controls share the owned client", a
 });
 
 const taskService = {
-  leaderConfig: id => id === 'researcher' ? { 'mcp_servers.negus_tasks': { command: 'task-tools' } } : {},
-  leaderInstructions: id => id === 'researcher' ? '委派后台调研' : '',
+  leaderConfig: id => id === 'researcher' ? { 'mcp_servers.negus': { url: 'http://127.0.0.1:1/mcp' } } : {},
 };
 
 test('product leader starts with task tools and sends first message without resuming an empty thread', async t => {
@@ -705,9 +773,9 @@ test('product leader starts with task tools and sends first message without resu
   await f.runtime.sendMessage({ employeeId: 'researcher', text: '调研竞品' });
   assert.equal(f.calls.filter(c => c.method === 'thread/resume').length, 0);
   const start = f.calls.find(c => c.method === 'thread/start');
-  assert.ok(start.params.config['mcp_servers.negus_tasks']);
-  assert.match(start.params.developerInstructions, /委派后台调研/);
-  assert.match(f.calls.find(c => c.method === 'turn/start').params.additionalContext['negus.employee'].value, /委派后台调研/);
+  assert.ok(start.params.config['mcp_servers.negus']);
+  assert.match(start.params.developerInstructions, /dispatch\/SKILL\.md|MCP 工具名 `source_task`/);
+  assert.match(f.calls.find(c => c.method === 'turn/start').params.developerInstructions, /dispatch\/SKILL\.md|MCP 工具名 `source_task`/);
 });
 
 for (const state of ['idle', 'active', 'unknown']) test(`existing product leader tool reload does not gate on ${state} state`, async t => {
@@ -723,9 +791,9 @@ for (const state of ['idle', 'active', 'unknown']) test(`existing product leader
     : original(method, params);
   await f.runtime.open('researcher');
   const unloads = f.calls.filter(c => c.method === 'thread/unsubscribe');
-  assert.equal(unloads.length, 1);
+  assert.equal(unloads.length, state === 'idle' ? 1 : 0);
   assert.equal(f.calls.some(c => c.method === 'thread/start'), false);
-  if (state === 'idle') assert.ok(f.calls.find(c => c.method === 'thread/resume').params.config['mcp_servers.negus_tasks']);
+  if (state === 'idle') assert.ok(f.calls.find(c => c.method === 'thread/resume').params.config['mcp_servers.negus']);
   if (state === 'active') {
     const status = (await f.runtime.getStatus('researcher')).status;
     assert.equal(status.active, true);

@@ -1,0 +1,177 @@
+{
+  "groups": [
+    {
+      "name": "system_view",
+      "web": "设置→系统状态",
+      "description": "查看系统状态、版本、诊断、事件、外部活动、仓库、计划、分享链接、线程驻留和工作区任务",
+      "actions": [
+        { "name": "assistant_latency_list", "tool": "assistant_latency_list" },
+        { "name": "feature_use", "tool": "feature_use", "tip": "展开话题使用 topic_get，预览图片使用 image_view，只记录已实际执行的动作。" },
+        {
+          "name": "diagnostics_list",
+          "tool": "diagnostics_list"
+        },
+        {
+          "name": "events_read",
+          "tool": "events_read"
+        },
+        {
+          "name": "external_activity_list",
+          "tool": "external_activity_list"
+        },
+        {
+          "name": "repository_get",
+          "tool": "repository_get"
+        },
+        {
+          "name": "schedule_list",
+          "tool": "schedule_list"
+        },
+        {
+          "name": "share_link",
+          "tool": "share_link"
+        },
+        {
+          "name": "system_status",
+          "tool": "system_status"
+        },
+        {
+          "name": "thread_residency",
+          "tool": "thread_residency"
+        },
+        {
+          "name": "version_get",
+          "tool": "version_get"
+        },
+        {
+          "name": "workspace_current_tasks",
+          "tool": "workspace_current_tasks"
+        },
+        {
+          "name": "workspace_get",
+          "tool": "workspace_get"
+        }
+      ]
+    },
+    {
+      "name": "workspace_personal",
+      "web": "工作台→布局",
+      "description": "查看和设置个人工作区布局、组件及偏好",
+      "actions": [
+        {
+          "name": "workspace_layout_get",
+          "tool": "workspace_layout_get"
+        },
+        {
+          "name": "workspace_preference_get",
+          "tool": "workspace_preference_get"
+        },
+        {
+          "name": "workspace_preference_set",
+          "tool": "workspace_preference_set"
+        },
+        {
+          "name": "workspace_tile_set",
+          "tool": "workspace_tile_set"
+        }
+      ]
+    },
+    {
+      "name": "instance_admin",
+      "web": "设置→设备",
+      "description": "查看电脑能力、接入状态和用量，管理网页更新",
+      "actions": [
+        {
+          "name": "computer_capabilities",
+          "tool": "computer_capabilities"
+        },
+        {
+          "name": "ingress_status",
+          "tool": "ingress_status"
+        },
+        {
+          "name": "usage_get",
+          "tool": "usage_get"
+        },
+        { "name": "usage_credentials_status", "tool": "usage_credentials_status" },
+        {
+          "name": "web_update",
+          "tool": "web_update"
+        }
+      ]
+    },
+    {
+      "name": "computer_control",
+      "web": "对话→电脑操控",
+      "description": "查看电脑控制权限、截图、打开网址、点击、按键、滚动和输入文字",
+      "actions": [
+        {
+          "name": "computer_click",
+          "tool": "computer_click"
+        },
+        {
+          "name": "computer_open_url",
+          "tool": "computer_open_url"
+        },
+        {
+          "name": "computer_permissions",
+          "tool": "computer_permissions"
+        },
+        {
+          "name": "computer_press_key",
+          "tool": "computer_press_key"
+        },
+        {
+          "name": "computer_screenshot",
+          "tool": "computer_screenshot"
+        },
+        {
+          "name": "computer_scroll",
+          "tool": "computer_scroll"
+        },
+        {
+          "name": "computer_type_text",
+          "tool": "computer_type_text"
+        }
+      ]
+    },
+    {
+      "name": "approval",
+      "web": "消息→审批",
+      "description": "查询审批记录，提交各类审批和本人操作请求",
+      "actions": [
+        { "name": "approval_list", "tool": "approval_list" },
+        { "name": "approval_open", "tool": "approval_open" },
+        { "name": "approval_request", "tool": "approval_request" },
+        { "name": "conversation_review", "tool": "conversation_review" },
+        { "name": "conversation_revert_request", "tool": "conversation_revert_request" },
+        { "name": "data_delete_request", "tool": "data_delete_request" },
+        { "name": "external_send_request", "tool": "external_send_request" },
+        { "name": "goal_clear_request", "tool": "goal_clear_request" },
+        {
+          "name": "owner_action_request",
+          "tool": "owner_action_request",
+          "fields": {
+            "ownerAction": "action"
+          }
+        }
+      ]
+    },
+    {
+      "name": "approval_config",
+      "web": "消息→审批",
+      "description": "申请修改渠道、云资源、配置、规则、仓库或发布维护",
+      "actions": [
+        { "name": "channel_cleanup_request", "tool": "channel_cleanup_request" },
+        { "name": "channel_delete_request", "tool": "channel_delete_request" },
+        { "name": "cloud_change_request", "tool": "cloud_change_request" },
+        { "name": "deployment_request", "tool": "deployment_request" },
+        { "name": "disable_rule_request", "tool": "disable_rule_request" },
+        { "name": "employee_rule_remove_request", "tool": "employee_rule_remove_request" },
+        { "name": "image_config_delete_request", "tool": "image_config_delete_request" },
+        { "name": "maintenance_request", "tool": "maintenance_request" },
+        { "name": "repository_change_request", "tool": "repository_change_request" }
+      ]
+    }
+  ]
+}

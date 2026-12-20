@@ -1,0 +1,40 @@
+{
+  "passed": true,
+  "viewports": [
+    [
+      1440,
+      1000
+    ],
+    [
+      375,
+      812
+    ]
+  ],
+  "captures": [
+    "desktop-reminder.png",
+    "mobile-overview.png",
+    "mobile-result.png"
+  ],
+  "scopedFixture": true,
+  "liveSse": true,
+  "persistedRead": true,
+  "existingDraft": true,
+  "views": [
+    "消息",
+    "工作伙伴",
+    "任务",
+    "设置",
+    "回原对话",
+    "回原群",
+    "长期助理对话"
+  ],
+  "actions": [
+    "浏览器后退与前进",
+    "关注",
+    "跨页提醒",
+    "重开",
+    "标记已阅",
+    "取消关注"
+  ],
+  "modelMessages": 0
+}

@@ -37,3 +37,12 @@ related: [FEAT-006]
 - `docs/negus-knowledge/features/feature-records/FEAT-020-beta-access-entry.md`
 - `ui-feishu/shared/features/conversation-sharing/components/ShareConversationDialog.tsx`
 - `windows/server/http/access-control.mjs`
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** share_link 实测成功；旧内测入口无代码残留；访问控制共用。
+- **涉及文件：** windows/server/http/access-control.mjs；windows/server/external-assistant/tools.mjs；ui-feishu/shared/features/conversation-sharing/components/ShareConversationDialog.tsx。
+- **共用与差异：** 分享链接由共用入口生成。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

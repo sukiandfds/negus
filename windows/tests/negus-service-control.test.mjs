@@ -10,7 +10,8 @@ import { promisify } from "node:util";
 import { EventEmitter } from "node:events";
 import { createMaintenanceGate } from "../server/http/maintenance-gate.mjs";
 import { validateBuild, publishBuild } from "../../scripts/negus-frontend.mjs";
-import { createExecutionTracker } from "../server/execution-tracker.mjs";
+import { createExecutionTracker } from "../server/execution/execution-tracker.mjs";
+import { pathToFileURL } from "node:url";
 import { recoveryDecision } from "../../scripts/negus-watchdog.mjs";
 const exec = promisify(execFile);
 const repo = path.resolve(import.meta.dirname, "../..");
@@ -84,6 +85,58 @@ test("recovery never restarts busy/unhealthy/auth/foreign states; missing servic
   assert.equal(recoveryDecision({ health: "absent", retryAfter: 20, now: 10 }), "cooldown");
   assert.equal(recoveryDecision({ health: "absent", retryAfter: 20, now: 21 }), "recover");
 });
+async function backendFixture(t) {
+  const dir = await temp(t);
+  const entry = path.join(dir, "negus-backend.mjs");
+  t.mock.property(process, "env", { NEGUS_INSTALL_ROOT: dir, NEGUS_TOKEN: "fixture" });
+  await fs.copyFile(path.join(repo, "scripts/negus-backend.mjs"), entry);
+  await fs.copyFile(path.join(repo, "scripts/negus-service-common.mjs"), path.join(dir, "common.mjs"));
+  const wrapper = path.join(dir, "negus-service-common.mjs");
+  await fs.writeFile(wrapper, `
+    export * from "./common.mjs";
+    import { root } from "./common.mjs";
+    export const calls = [];
+    export const detached = async (_, args) => { calls.push(args); return 12345; };
+    export const identity = async () => null;
+    export const portOpen = async () => false;
+    export const http = async () => calls.length
+      ? { status: 200, body: { root, mode: "interactive" }, type: "text/html" }
+      : { status: 0 };
+  `);
+  const common = await import(pathToFileURL(wrapper));
+  const { startBackend } = await import(pathToFileURL(entry));
+  await fs.mkdir(path.join(dir, "ui-feishu/dist"), { recursive: true });
+  await fs.writeFile(path.join(dir, "ui-feishu/dist/index.html"), "");
+  return { ...common, start: async () => startBackend(await common.config(), entry) };
+}
+
+for (const [name, env, port, project] of [
+  ["defaults", {}, 9350, "negus"],
+  ["environment", { NEGUS_OBSERVER_PORT: "9451", NEGUS_PROJECT: "second" }, 9451, "second"],
+]) {
+  test("backend observer and project " + name, async (t) => {
+    const fixture = await backendFixture(t);
+    Object.assign(process.env, env);
+    await fixture.start();
+    assert.equal(fixture.calls.length, 1);
+    const [args] = fixture.calls;
+    const i = args.indexOf("--observer-port");
+    assert.deepEqual(args.slice(i, i + 4), ["--observer-port", String(port), "--project", project]);
+    const state = await fixture.readJson(fixture.serviceStateFile);
+    assert.equal(state.observerPort, port);
+    assert.equal(state.project, project);
+  });
+}
+test("backend observer rejects invalid ports before detached", async (t) => {
+  const fixture = await backendFixture(t);
+  for (const value of ["", "abc", "0", "1023", "65536", "9350.5", "1e4"]) {
+    process.env.NEGUS_OBSERVER_PORT = value;
+    await assert.rejects(fixture.start(), /Invalid observer port/);
+  }
+  assert.equal(fixture.calls.length, 0);
+  assert.equal(await fixture.readJson(fixture.serviceStateFile), null);
+});
+
 test("isolated backend starts, detached restart waits for work, recovers exit and refuses foreign/auth services",
   { skip: process.platform !== "darwin", timeout: 45000 }, async (t) => {
   const dir = await temp(t);
@@ -99,7 +152,7 @@ test("isolated backend starts, detached restart waits for work, recovers exit an
   await fs.writeFile(path.join(dir, "runtime/busy"), "busy");
   await makeBuild(path.join(dir, "ui-feishu/dist"), "fixture");
   const fixture = `import http from "node:http";import fs from "node:fs";import path from "node:path";
-import {createMaintenanceGate} from "../server/http/maintenance-gate.mjs";
+import {createMaintenanceGate} from "./http/maintenance-gate.mjs";
 const args=process.argv.slice(2),get=k=>args[args.indexOf(k)+1],root=get("--project-root"),port=Number(get("--port"));
 const gate=createMaintenanceGate({projectRoot:root,isBusy:()=>fs.existsSync(path.join(root,"runtime/busy"))});
 const server=http.createServer((req,res)=>{const url=new URL(req.url,"http://localhost");
@@ -107,7 +160,7 @@ if(!String(req.headers.cookie).includes("fixture-secret")){res.writeHead(401);re
 if(gate(req,res,url))return;try{if(url.pathname==="/api/project"){res.writeHead(200,{"content-type":"application/json"});res.end(JSON.stringify({root,mode:"interactive"}));}
 else {res.writeHead(200,{"content-type":"text/html"});res.end("<html></html>");}}finally{gate.release(req);}});
 server.listen(port,"127.0.0.1");process.on("SIGTERM",()=>{server.close();server.closeAllConnections();});`;
-  await fs.writeFile(path.join(dir, "windows/scripts/remote-room-demo.mjs"), fixture);
+  await fs.writeFile(path.join(dir, "windows/server/main.mjs"), fixture);
   const reserve = net.createServer();
   await new Promise((resolve) => reserve.listen(0, "127.0.0.1", resolve));
   const port = reserve.address().port;

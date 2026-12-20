@@ -18,23 +18,21 @@ const iconForGroup: Record<string, LucideIcon> = {
   Apps: Plug,
 };
 
-export function SlashCommandMenu({ options, collapsedGroups, activeIndex, onActiveChange, onToggleGroup, onSelect }: {
-  options: SlashCommandOption[];
+export function SlashCommandMenu({ groups, collapsedGroups, activeIndex, onActiveChange, onToggleGroup, onSelect }: {
+  groups: Map<string, SlashCommandOption[]>;
   collapsedGroups: Record<string, boolean>;
   activeIndex: number;
   onActiveChange: (index: number) => void;
   onToggleGroup: (group: string) => void;
   onSelect: (option: SlashCommandOption) => void;
 }) {
-  if (!options.length) return null;
-
-  const groups = [...new Set(options.map((option) => option.group))];
+  if (!groups.size) return null;
   let visibleIndex = 0;
 
   return (
-    <div className={styles.menu} data-capability-menu role="listbox" aria-label="选择 Codex 命令">
-      <div className={styles.heading}>命令</div>
-      {groups.map((group) => {
+    <div className={styles.menu} data-skill-panel role="listbox" aria-label="技能面板">
+      <div className={styles.heading}>技能面板</div>
+      {[...groups].map(([group, options]) => {
         const GroupIcon = iconForGroup[group] || Bot;
         const collapsed = Boolean(collapsedGroups[group]);
         return (
@@ -43,7 +41,7 @@ export function SlashCommandMenu({ options, collapsedGroups, activeIndex, onActi
               <span><GroupIcon aria-hidden="true" />{group}</span>
               <ChevronDown className={collapsed ? styles.collapsed : ""} aria-hidden="true" />
             </button>
-            {!collapsed ? options.filter((option) => option.group === group).map((option) => {
+            {!collapsed ? options.map((option) => {
               const index = visibleIndex++;
               return (
                 <button

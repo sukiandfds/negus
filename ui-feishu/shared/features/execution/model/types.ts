@@ -25,6 +25,8 @@ export type ExecutionPhase =
   | "unknown";
 
 export interface ExecutionActivity {
+  command?: string;
+  capabilities?: {kind:string; label:string}[];
   id: string;
   phase: ExecutionPhase;
   label: string;
@@ -41,6 +43,7 @@ export interface ExecutionStatus {
   label: string;
   detail: string;
   commentary: string;
+  interruptionReason?: string;
   notices?: string[];
   hasFinalAnswer?: boolean;
   streamingItemId?: string;
@@ -88,6 +91,7 @@ export interface UserMessageSubmittedEvent {
   threadId: string;
   submissionId: string;
   queueSubmissionId?: string;
+  sequence?: number;
   messageId: string;
   text: string;
   attachments?: MediaFile[];
@@ -154,4 +158,19 @@ export interface HeartbeatEvent {
   at: string;
 }
 
-export type ProjectEvent = { type: "assistant_message_completed"; threadId: string; message: SessionMessage; eventEpoch?: string; eventSeq?: number } | { type: "user_message_accepted"; threadId: string; turnId: string; submissionId: string } | ExecutionStatus | AssistantDeltaEvent | AssistantCommentaryEvent | SessionsChangedEvent | UserMessageSubmittedEvent | QueueChangedEvent | GoalStatusEvent | UserInputRequestedEvent | UserInputResolvedEvent | ContextStatus | HeartbeatEvent | RealtimeConnectedEvent;
+export type ProjectEvent =
+  | { type: "assistant_message_completed"; threadId: string; message: SessionMessage; latency?: { attempt:string; browserAttempt?:string }; eventEpoch?: string; eventSeq?: number }
+  | { type: "user_message_accepted"; threadId: string; turnId: string; submissionId: string; modelSwitch?: string }
+  | { type: "employee_model_switched"; threadId: string; submissionId: string; model: string; modelProviderId: string }
+  | ExecutionStatus
+  | AssistantDeltaEvent
+  | AssistantCommentaryEvent
+  | SessionsChangedEvent
+  | UserMessageSubmittedEvent
+  | QueueChangedEvent
+  | GoalStatusEvent
+  | UserInputRequestedEvent
+  | UserInputResolvedEvent
+  | ContextStatus
+  | HeartbeatEvent
+  | RealtimeConnectedEvent;

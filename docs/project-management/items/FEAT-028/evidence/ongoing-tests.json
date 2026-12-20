@@ -1,0 +1,23 @@
+{
+  "date": "2026-12-14",
+  "passed": 17,
+  "tests": [
+    "Dot reads the result returned once to the assistant main chat without progress checks",
+    "Dot reads the result returned once to the ordinary chat with progress checks",
+    "Dot survives idle time and restart, executes a real ledger task and returns each verified result once to its source",
+    "Dot cancels in flight, retries a failed check and revokes an external grant",
+    "Dot uses the existing owner confirmation and checks the receipt before scheduling further work",
+    "A restart during a draft resumes the same job without duplicating its artifact or its original reply",
+    "One-time, recurring and assistant-selected visits use server time without repeating an unchanged report",
+    "Dot reads only the selected project file and public page when a scheduled check runs",
+    "Dot shares real HTTP and MCP state, scopes records and follows, and observes the original stop",
+    "Dot follows the selected schedule even when a model suggests a later visit",
+    "Dot invalidates a cached conversation even when the new report sorts before the old one",
+    "Parallel matters retain their own context and stopping one releases its slot without delivering a late reply",
+    "Dot never passes off an unverified draft as a finished one-time job",
+    "remote MCP and webpage submit through the same conversation handler and read the same receipt",
+    "direct restart checkpoints running work while the foreground is busy and resumes the same task",
+    "MCP stops a turn before the provider responds; reopening preserves the stop reason",
+    "conversation stop cancels an employee task queued for release recovery"
+  ]
+}

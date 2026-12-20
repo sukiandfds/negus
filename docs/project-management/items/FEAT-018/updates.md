@@ -109,3 +109,14 @@
 - 正式服务自动验收 exitCode=0，独立会话 01a0d991-7b25-7793-9aef-daa5c1eaed22。实际 API 与原生 SSE，无传输替身：/goal 直接创建、active/complete/cleared、原生目标 null、轮次结束输入框空闲、回复达成提示与命令顺序通过。
 - 证据 runtime/goal-deployment-verification.json、runtime/goal-deployment-verification.log、runtime/goal-http-complete.png。
 - 本次修改、构建、回归与正式实机验证已交付；未提交版本库。不能把已通过场景扩展为所有 Codex 细节完全相同：手机真机、全部富文本快捷键、附件供应商执行、完整重启后历史恢复仍为未验证边界。
+
+- 2026-11-23 用户要求删除恢复目标弹窗和触发逻辑。打开对话保持目标原状态；主动恢复直接执行，替换目标仍需确认。
+
+- 2026-11-27：[发送 /goal 设置目标](item.md#goal-set-feedback-01)补记原生设置、Goal 控件错误与目标消息固定提示各自的触发条件；仅源码核查和文档，未发布。
+
+## 2026-12-14 20:15 +08:00 · 质量审查（MCP 实测）
+
+- 状态：handoff_pending
+- 本次更新：2026-12-14 MCP 实测 goal_get 可读取（无目标线程返回 null）；对无目标线程 goal_set(state=paused) 被拒，错误只显示“操作失败，请按调用编号查看项目记录”，未带原因。设置目标/自动续跑涉及模型轮次，本轮未触发。旧证据路径已更新。
+- 用户影响：Goal 读取可用；设置失败反馈缺少具体原因；自动续跑未复测。
+- 证据：work/quality-review-20261214/report.md

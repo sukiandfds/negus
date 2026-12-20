@@ -23,6 +23,7 @@ export const writeLocalCache = <T>(key: string, value: T) => {
 
 
 export interface CachedResource<T> {
+  restore: (data: T) => void;
   getSnapshot: () => { data: T | null; refreshing: boolean; error: string };
   subscribe: (listener: () => void) => () => void;
   refresh: (load: () => Promise<T>, invalidate?: boolean) => Promise<T>;
@@ -31,11 +32,11 @@ export interface CachedResource<T> {
 // Create once per resource/scope in its data module. A subscriber never owns
 // the shared request; unmounting it must not cancel another subscriber's load.
 export const createCachedResource = <T>(
-  key: string,
+  key: string | null,
   valid: (value: unknown) => value is T,
   merge: (next: T, previous: T | null) => T = (next) => next,
 ): CachedResource<T> => {
-  let snapshot = { data: readLocalCache(key, valid), refreshing: false, error: "" };
+  let snapshot = { data: key ? readLocalCache(key, valid) : null, refreshing: false, error: "" };
   const listeners = new Set<() => void>();
   let pending: Promise<T> | null = null;
   let queued: (() => Promise<T>) | null = null;
@@ -44,6 +45,7 @@ export const createCachedResource = <T>(
     listeners.forEach((listener) => listener());
   };
   return {
+    restore: data => { if (valid(data)) publish({ ...snapshot, data }); },
     getSnapshot: () => snapshot,
     subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     refresh: (load, invalidate = false) => {
@@ -64,7 +66,7 @@ export const createCachedResource = <T>(
             if (!valid(result)) throw new Error("Invalid cached resource response");
             const next = merge(result, snapshot.data);
             const data = JSON.stringify(next) === JSON.stringify(snapshot.data) ? snapshot.data! : next;
-            writeLocalCache(key, data);
+            if (key && data !== snapshot.data) writeLocalCache(key, data);
             publish({ data, refreshing: true, error: "" });
           } catch (reason) {
             if (queued) continue;

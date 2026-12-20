@@ -6,14 +6,14 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { zstdCompressSync } from "node:zlib";
-import { buildAppServerEnvironment, streamRetryArguments } from "../server/app-server-client.mjs";
+import { buildAppServerEnvironment, modelProviderNoProxyHosts, streamRetryArguments } from "../server/execution/app-server-client.mjs";
 import {
   CURRENT_MODEL_PROVIDER_ID,
   GROK_MODEL_ID,
   GROK_MODEL_PROVIDER_ID,
   createModelProviderCredentialStore,
   createModelProviderService,
-} from "../server/model-provider-service.mjs";
+} from "../server/models/model-provider-service.mjs";
 
 const withTemporaryRoot = async (run) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "negus-model-provider-"));
@@ -93,6 +93,91 @@ test("manual provider discovery adds new Grok models, persists routing and retai
     await assert.rejects(service.refreshProviderModels('fusheng-grok'), /目录读取失败/);
     assert.ok((await service.listModels()).some((entry) => entry.model === 'grok-4.7'));
     service.close(); restored.close();
+  });
+});
+
+test("manual provider refresh replaces removed models, persists the exact catalog and retains the last success on failure", async () => {
+  await withTemporaryRoot(async (root) => {
+    let source = ["grok-4.5", "grok-4.7"];
+    let fail = false;
+    let calls = 0;
+    const options = { currentApiConfiguration: async () => null, projectRoot: root,
+      sharedConfig: { runtimeProviders: async () => [] },
+      credentialStore: { read: async () => "test-key", isConfigured: async () => true },
+      fetchModels: async () => {
+        calls += 1;
+        if (fail) throw new Error("offline");
+        return { ok: true, json: async () => ({ data: source.map(id => ({ id })) }) };
+      },
+    };
+    const service = createModelProviderService(options);
+    try {
+      await service.refreshProviderModels(GROK_MODEL_PROVIDER_ID);
+      assert.deepEqual(service.providers().find(provider => provider.id === GROK_MODEL_PROVIDER_ID).models.map(model => model.model),
+        ["grok-4.5", "grok-4.7"]);
+
+      source = ["grok-4.7-latest"];
+      await service.refreshProviderModels(GROK_MODEL_PROVIDER_ID);
+      assert.deepEqual(service.providers().find(provider => provider.id === GROK_MODEL_PROVIDER_ID).models.map(model => model.model),
+        ["grok-4.7-latest"]);
+      assert.equal(service.resolveRoute({ model: "grok-4.7-latest" }).modelProviderId, GROK_MODEL_PROVIDER_ID);
+      assert.throws(() => service.resolveRoute({ model: `${GROK_MODEL_PROVIDER_ID}::grok-4.5` }), /does not belong|已不在此配置目录/);
+
+      fail = true;
+      await assert.rejects(service.refreshProviderModels(GROK_MODEL_PROVIDER_ID), /目录读取失败/);
+      assert.deepEqual((await service.listModels()).filter(model => model.modelProviderId === GROK_MODEL_PROVIDER_ID).map(model => model.model),
+        ["grok-4.7-latest"]);
+      assert.equal(service.resolveRoute({ model: "grok-4.7-latest" }).model, "grok-4.7-latest");
+    } finally {
+      service.close();
+    }
+
+    const restored = createModelProviderService({ ...options, fetchModels: async () => { throw new Error("must not fetch on reload"); } });
+    try {
+      const models = (await restored.listModels()).filter(model => model.modelProviderId === GROK_MODEL_PROVIDER_ID);
+      assert.deepEqual(models.map(model => model.model), ["grok-4.7-latest"]);
+      assert.equal(restored.resolveRoute({ model: "grok-4.7-latest" }).modelProviderId, GROK_MODEL_PROVIDER_ID);
+      assert.throws(() => restored.resolveRoute({ model: `${GROK_MODEL_PROVIDER_ID}::grok-4.5` }), /does not belong|已不在此配置目录/);
+    } finally {
+      restored.close();
+    }
+    assert.equal(calls, 3);
+  });
+});
+
+test("refreshing one provider makes its new models routable without exposing them on another channel", async () => {
+  await withTemporaryRoot(async (root) => {
+    const sharedConfig = {
+      runtimeProviders: async () => [
+        { id: 'ccswitch_alpha', displayName: 'Alpha', baseUrl: 'https://alpha.test/v1', wireApi: 'responses',
+          defaultModel: 'alpha-base', models: [{ model: 'alpha-base' }] },
+        { id: 'ccswitch_beta', displayName: 'Beta', baseUrl: 'https://beta.test/v1', wireApi: 'responses',
+          defaultModel: 'beta-base', models: [{ model: 'beta-base' }] },
+      ],
+      readCredential: async () => 'synthetic',
+    };
+    const service = createModelProviderService({ projectRoot: root, currentApiConfiguration: async () => null,
+      sharedConfig,
+      fetchModels: async url => ({
+        ok: true,
+        json: async () => ({ data: url.hostname === 'alpha.test'
+          ? [{ id: 'alpha-base' }, { id: 'alpha-new' }]
+          : [{ id: 'beta-base' }, { id: 'beta-new' }] }),
+      }),
+    });
+    try {
+      await service.refreshProviderModels('ccswitch_alpha');
+      const afterAlpha = Object.fromEntries(service.providers().map(provider => [provider.id, provider]));
+      assert.deepEqual(afterAlpha.ccswitch_alpha.models.map(model => model.model), ['alpha-base', 'alpha-new']);
+      assert.deepEqual(afterAlpha.ccswitch_beta.models.map(model => model.model), ['beta-base']);
+      assert.equal(service.resolveRoute({ modelProviderId: 'ccswitch_alpha', model: 'alpha-new' }).model, 'alpha-new');
+      assert.throws(() => service.resolveRoute({ modelProviderId: 'ccswitch_beta', model: 'beta-new' }), /does not belong|已不在此配置目录/);
+
+      await service.refreshProviderModels('ccswitch_beta');
+      assert.equal(service.resolveRoute({ modelProviderId: 'ccswitch_beta', model: 'beta-new' }).model, 'beta-new');
+    } finally {
+      service.close();
+    }
   });
 });
 
@@ -199,6 +284,15 @@ test("external client is lazy, reused, and configured with command auth", async 
   });
 });
 
+test("only the OpenKodo API follows system routing instead of forced direct access", () => {
+  const providers = {
+    shared: { base_url: "https://api.openkodo.ai/v1" },
+    vip: { base_url: "https://fushengyunsuan.cn/v1" },
+    other: { base_url: "https://api.openkodo.ai.example.com/v1" },
+  };
+  assert.deepEqual(modelProviderNoProxyHosts("", providers), ["fushengyunsuan.cn", "api.openkodo.ai.example.com"]);
+});
+
 test("stream retry overrides preserve dotted and Chinese provider names", async () => {
   await withTemporaryRoot(async (root) => {
     await fs.writeFile(path.join(root, "config.toml"), '[model_providers.custom]\nstream_max_retries = 9\n[model_providers.other-provider]\nname = "other"\n');
@@ -232,89 +326,9 @@ test("DPAPI helper protects and reads a synthetic token on Windows", { skip: pro
   });
 });
 
-test("current API configuration refresh reads supplier models, keeps native IDs and rejects stale cached source", async () => {
-  await withTemporaryRoot(async root => {
-    let fail = false, requests = 0;
-    const sharedConfig = { runtimeProviders: async () => [{ id: "ccswitch_vip", displayName: "vip", baseUrl: "https://supplier.test/v1", key: "synthetic", defaultModel: "gpt-6-sol" }] };
-    const options = { projectRoot: root, sharedConfig,
-      currentApiConfiguration: async () => ({ baseUrl: "https://supplier.test/v1", key: "synthetic", name: "native-name" }),
-      fetchModels: async (url, init) => {
-        requests++; assert.equal(url.href, "https://supplier.test/v1/models");
-        assert.equal(init.headers.Authorization, "Bearer synthetic");
-        if (fail) throw Error("offline");
-        return { ok: true, json: async () => ({ data: [{ id: "gpt-6-sol" }, { id: "gpt-6.1-sol" }] }) };
-      },
-    };
-    const native = [{ model: "gpt-6-sol", supportedReasoningEfforts: [{ reasoningEffort: "high" }] }, { model: "native-only" }];
-    const service = createModelProviderService(options);
-    await service.refreshProviderModels("current");
-    const current = (await service.listModels(native)).filter(m => m.modelProviderId === "current");
-    assert.deepEqual(current.map(m => m.model), ["gpt-6-sol", "gpt-6.1-sol"]);
-    assert.ok(current.every(m => m.providerDisplayName === "vip"));
-    assert.equal(current[0].supportedReasoningEfforts[0].reasoningEffort, "high");
-    assert.deepEqual(current[1].supportedReasoningEfforts.map(e => e.reasoningEffort), ["low", "medium", "high", "xhigh", "max", "ultra"]);
-    assert.equal(service.resolveRoute({ model: "gpt-6.1-sol" }).modelProviderId, "current");
-    assert.equal(service.resolveRoute({ model: "gpt-6.1-sol" }).model, "gpt-6-sol");
-    assert.equal(service.resolveRoute({}).model, "gpt-6-sol");
-    fail = true;
-    await assert.rejects(service.refreshProviderModels("current"), /目录读取失败/);
-    assert.ok((await service.listModels(native)).some(m => m.model === "gpt-6.1-sol"));
-    const changed = createModelProviderService({ ...options, currentApiConfiguration: async () => ({ baseUrl: "https://different.test/v1", key: "other", name: "other" }) });
-    assert.ok(!(await changed.listModels(native)).some(m => m.model === "gpt-6.1-sol"));
-    assert.equal(requests, 2);
-    service.close(); changed.close();
-  });
-});
-
-test("official model reasoning fills cached empty capabilities across providers", async () => {
-  await withTemporaryRoot(async root => {
-    const efforts = list => list.map(e => e.reasoningEffort);
-    const sharedConfig = { runtimeProviders: async () => [
-      { id: "ccswitch_verified", baseUrl: "https://fushengyunsuan.cn/v1", defaultModel: "gpt-6.1-sol", models: [{ model: "gpt-6.1-sol" }] },
-      { id: "ccswitch_other", baseUrl: "https://other.test/v1", defaultModel: "gpt-6.1-sol", models: [{ model: "gpt-6.1-sol" }] },
-    ], readCredential: async () => "synthetic" };
-    const options = { projectRoot: root, sharedConfig,
-      currentApiConfiguration: async () => ({ baseUrl: "https://fushengyunsuan.cn/v1", key: "synthetic" }),
-      fetchModels: async () => ({ ok: true, json: async () => ({ data: [{ id: "gpt-6.1-sol" }, { id: "unknown-model" }] }) }),
-    };
-    let service = createModelProviderService(options);
-    await service.refreshProviderModels("current");
-    service.close();
-    service = createModelProviderService(options);
-    const models = await service.listModels([]);
-    for (const id of ["gpt-6.1-sol", "ccswitch_verified::gpt-6.1-sol", "ccswitch_other::gpt-6.1-sol"]) {
-      assert.deepEqual(efforts(models.find(m => m.model === id).supportedReasoningEfforts), ["low", "medium", "high", "xhigh", "max", "ultra"]);
-    }
-    assert.deepEqual(models.find(m => m.model === "unknown-model").supportedReasoningEfforts, []);
-    const authoritative = await service.listModels([{ model: "gpt-6.1-sol", supportedReasoningEfforts: [{ reasoningEffort: "high" }] }]);
-    assert.deepEqual(efforts(authoritative.find(m => m.model === "gpt-6.1-sol").supportedReasoningEfforts), ["high"]);
-    service.close();
-  });
-});
-
-test("current catalog collisions retain explicit routing and legacy Grok routing stays compatible", async () => {
-  await withTemporaryRoot(async root => {
-    const defaultClient = { id: "current-client" };
-    const service = createModelProviderService({ projectRoot: root, defaultClient,
-      currentApiConfiguration: async () => ({ baseUrl: "https://supplier.test/v1", key: "synthetic" }),
-      sharedConfig: { runtimeProviders: async () => [] },
-      credentialStore: { isConfigured: async () => false },
-      fetchModels: async () => ({ ok: true, json: async () => ({ data: [{ id: "grok-4.5" }] }) }),
-    });
-    await service.refreshProviderModels("current");
-    const current = (await service.listModels([])).find(m => m.modelProviderId === "current");
-    assert.equal(current.model, "current::grok-4.5");
-    assert.equal(await service.getClient({ model: current.model }), defaultClient);
-    assert.equal(service.resolveRoute({ model: "grok-4.5", modelProviderId: "current" }).modelProviderId, "current");
-    assert.equal(service.resolveRoute({ model: "grok-4.5" }).modelProviderId, "fusheng-grok", "old saved unqualified routes remain unchanged");
-    assert.throws(() => service.resolveRoute({ model: "fusheng-grok::unknown" }), /does not belong/);
-    service.close();
-  });
-});
-
 test('fresh installations and arbitrary shared config IDs reuse supplier Grok capabilities after reload', async () => {
   await withTemporaryRoot(async root => {
-    const { createProviderProbe } = await import('../server/provider-probe.mjs');
+    const { createProviderProbe } = await import('../server/models/provider-probe.mjs');
     const { randomUUID } = await import('node:crypto');
     const ids = [randomUUID(), randomUUID()];
     const baseUrl = 'https://fushengyunsuan.cn/v1';
@@ -345,7 +359,7 @@ test('fresh installations and arbitrary shared config IDs reuse supplier Grok ca
 
 test('catalog permission failures explain the cause in refresh and configuration discovery', async () => {
   await withTemporaryRoot(async root => {
-    const { createProviderProbe } = await import('../server/provider-probe.mjs');
+    const { createProviderProbe } = await import('../server/models/provider-probe.mjs');
     const fetchImpl = async () => ({ ok: false, status: 403 });
     const service = createModelProviderService({ projectRoot: root, currentApiConfiguration: async () => null,
       sharedConfig: { runtimeProviders: async () => [] }, credentialStore: { read: async () => 'synthetic' }, fetchModels: fetchImpl });
@@ -367,15 +381,18 @@ test('reasoning options from the active configuration do not leak into other con
       ], readCredential: async () => 'synthetic' } });
     try {
       const models = await service.listModels([{ model: 'same-model', supportedReasoningEfforts: [{ reasoningEffort: 'high' }] }]);
-      assert.deepEqual(models.find(m => m.modelProviderId === 'ccswitch_active').supportedReasoningEfforts, [{ reasoningEffort: 'high' }]);
+      assert.deepEqual(models.find(m => m.modelProviderId === 'ccswitch_active').supportedReasoningEfforts, []);
       assert.deepEqual(models.find(m => m.modelProviderId === 'ccswitch_other').supportedReasoningEfforts, []);
     } finally { service.close(); }
   });
 });
 
 
-test('model presets distinguish official effort levels without inventing capabilities for image or unknown models', async () => {
-  const { withVerifiedReasoning } = await import('../server/model-capabilities.mjs');
+test('model presets distinguish official effort levels without inventing capabilities for image or unknown models', async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-presets-'));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  t.mock.method(os, 'homedir', () => home);
+  const { withVerifiedReasoning } = await import('../server/models/model-capabilities.mjs');
   const options = model => withVerifiedReasoning({ model }).supportedReasoningEfforts.map(e => e.reasoningEffort);
   assert.deepEqual(options('gpt-6.1-terra'), ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
   assert.deepEqual(options('gpt-6-luna'), ['low', 'medium', 'high', 'xhigh', 'max']);
@@ -423,5 +440,42 @@ test('current and an isolated provider sharing CODEX_HOME reuse one writer witho
     assert.equal(await fs.readFile(path.join(home, 'config.toml'), 'utf8'), '# existing runtime config');
     service.close();
     assert.equal(closed, false, 'borrowed default client must not be closed');
+  });
+});
+
+test('provider text completion sends no tools and keeps credentials out of the result', async () => {
+  await withTemporaryRoot(async root => {
+    let request;
+    const service = createModelProviderService({
+      projectRoot: root,
+      currentApiConfiguration: async () => null,
+      sharedConfig: {
+        runtimeProviders: async () => [{ id: 'ccswitch_deepseek', displayName: 'DeepSeek',
+          baseUrl: 'https://deepseek.test/v1', defaultModel: 'deepseek-flash',
+          models: [{ model: 'deepseek-flash' }] }],
+        readCredential: async () => 'synthetic-secret',
+      },
+      fetchResponse: async (url, init) => {
+        request = { url, init, body: JSON.parse(init.body) };
+        return { ok: true, json: async () => ({ output: [{ content: [{ type: 'output_text', text: '{"agentIds":["reviewer"]}' }] }] }) };
+      },
+    });
+    try {
+      const result = await service.complete({ modelProviderId: 'ccswitch_deepseek', model: 'deepseek-flash',
+        reasoningEffort: 'low' }, { instructions: 'route', input: 'check risk', maxOutputTokens: 2048,
+        textFormat: { type: 'json_schema', name: 'group_agent_selection',
+          schema: { type: 'object', properties: { agentIds: { type: 'array', items: { type: 'string' } } },
+            required: ['agentIds'], additionalProperties: false } } });
+      assert.equal(request.url, 'https://deepseek.test/v1/responses');
+      assert.equal(request.init.headers.Authorization, 'Bearer synthetic-secret');
+      assert.equal(request.body.model, 'deepseek-flash');
+      assert.deepEqual(request.body.reasoning, { effort: 'low' });
+      assert.deepEqual(request.body.text, { format: { type: 'json_schema', name: 'group_agent_selection',
+        schema: { type: 'object', properties: { agentIds: { type: 'array', items: { type: 'string' } } },
+          required: ['agentIds'], additionalProperties: false } } });
+      assert.equal(Object.hasOwn(request.body, 'tools'), false);
+      assert.equal(result.text, '{"agentIds":["reviewer"]}');
+      assert.equal(JSON.stringify(result).includes('synthetic-secret'), false);
+    } finally { service.close(); }
   });
 });

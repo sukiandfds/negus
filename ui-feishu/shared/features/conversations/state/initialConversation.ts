@@ -18,7 +18,7 @@ export const readInitialConversationState = (): InitialConversationState => {
   const snapshot = readConversationSnapshot();
   const params = new URLSearchParams(window.location.search);
   const archivedView = params.get("archived") === "1";
-  const selectedId = archivedView ? "" : params.get("thread")
+  const selectedId = archivedView && !params.has("message") ? "" : params.get("thread")
     || snapshot?.selectedId
     || "";
   const cachedEntries = snapshot ? [
@@ -29,7 +29,7 @@ export const readInitialConversationState = (): InitialConversationState => {
     ? cachedEntries.find((entry) => entry.session.threadId === selectedId)?.session || null
     : null;
   // Import the former context cache only when an old page snapshot has no associated fields.
-  const legacyContexts = readLocalCache('negus-context-status-v1', (value): value is Record<string, ContextStatus> => value !== null
+  const legacyContexts = snapshot?.projects ? null : readLocalCache('negus-context-status-v1', (value): value is Record<string, ContextStatus> => value !== null
     && typeof value === 'object' && Object.values(value).every((entry: unknown) => {
       const status = entry as Partial<ContextStatus> | null;
       return Boolean(status && typeof status.threadId === 'string' && typeof status.model === 'string' && typeof status.reasoningEffort === 'string');
@@ -44,7 +44,7 @@ export const readInitialConversationState = (): InitialConversationState => {
     sessionIsPartial: Boolean(cachedEntries.find((entry) => entry.session.threadId === selectedId)?.isPartial),
     session,
     cachedSessions: cachedEntries.map((entry) => entry.session),
-    partialSessionIds: cachedEntries.filter((entry) => entry.isPartial || entry.session.historyFormatVersion !== 3).map((entry) => entry.session.threadId),
+    partialSessionIds: cachedEntries.filter((entry) => entry.isPartial || (entry.session.historyFormatVersion ?? 0) < 3).map((entry) => entry.session.threadId),
     sessions: snapshot?.sessions || [],
     presentation,
   };

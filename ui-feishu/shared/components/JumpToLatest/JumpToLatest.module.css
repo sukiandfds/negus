@@ -6,12 +6,16 @@
   border: 1px solid rgba(255, 255, 255, .12);
   border-radius: 16px;
   padding: 0 11px;
-  background: #2b2b2b;
-  box-shadow: 0 7px 20px rgba(0, 0, 0, .32);
-  color: #ededed;
+  background: var(--material-bg);
+  -webkit-backdrop-filter: var(--material-blur);
+  backdrop-filter: var(--material-blur);
+  box-shadow: var(--material-highlight), 0 7px 20px rgba(0, 0, 0, .32);
+  color: var(--color-text);
   cursor: pointer;
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 
-.button:hover { background: #353535; }
+.button:hover { background: var(--color-surface-hover); }
+.button { transition: background var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-spring); }
+.button:active { transform: scale(var(--press-scale-small)); }
 .button svg { width: 14px; height: 14px; }

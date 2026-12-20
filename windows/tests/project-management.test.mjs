@@ -4,9 +4,9 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { readProjectManagement } from "../server/project-management-store.mjs";
-import { createRequestHandler } from "../server/request-handler.mjs";
-import { createStaticFileServer } from "../server/static-files.mjs";
+import { readProjectManagement } from "../server/project-management/store.mjs";
+import { createRequestHandler } from "../server/http/request-handler.mjs";
+import { createStaticFileServer } from "../server/http/static-files.mjs";
 
 const writeFixture = async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "codex-project-management-"));

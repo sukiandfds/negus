@@ -1,10 +1,11 @@
+import { beginLatencySend } from "../realtime/latencyReceipts";
 import { currentConversationId } from "../../../shared/api/conversationScope";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaFile } from "../../../shared/model/media";
 import type { ProjectEvent } from "../../execution/model/types";
 import { followUpQueueApi } from "../data/followUpQueueApi";
 import type { FollowUpQueueItem } from "../model/followUpQueue";
-import { createSubmissionId } from "../state/optimisticMessage";
+import { beginOptimisticSend, createSubmissionId } from "../state/optimisticMessage";
 
 import type { ConversationStore } from "../state/conversationStore";
 
@@ -46,15 +47,21 @@ export function useFollowUpQueue(threadId: string, store: ConversationStore) {
     setBusy(false);
   }, [threadId]);
 
-  const enqueue = useCallback(async (text: string, attachments: MediaFile[] = [], targetThreadId = threadId, modelSettings?: { model: string; reasoningEffort: string }) => {
-    const submissionId = `queue-${createSubmissionId()}`;
-    const createdAt = new Date().toISOString();
-    setPendingItems(items => [...items, { id: submissionId, threadId: targetThreadId, submissionId,
-      text: text.trim(), attachments, attachmentIds: attachments.map(item => item.id),
-      state: 'pending', error: '', createdAt, updatedAt: createdAt, position: items.length }]);
+  const enqueue = useCallback(async (text: string, attachments: MediaFile[] = [], targetThreadId = threadId, modelSettings?: { model: string; reasoningEffort: string }, finishUpload?: (id: string) => Promise<MediaFile[]>, resolveThread?: (id: string) => Promise<string | null>) => {
+    const submissionId = beginOptimisticSend(text, attachments, row => {
+      setPendingItems(items => [...items, { id: row.submissionId, threadId: targetThreadId, submissionId: row.submissionId,
+        text: row.text, attachments, attachmentIds: attachments.map(item => item.id),
+        state: 'pending', error: '', createdAt: row.createdAt, updatedAt: row.createdAt, position: items.length }]);
+      return row.submissionId;
+    }, `queue-${createSubmissionId()}`);
+    beginLatencySend(targetThreadId,submissionId);
     try {
-      return await run(targetThreadId, () => followUpQueueApi.enqueue(
-        targetThreadId, text.trim(), attachments.map(attachment => attachment.id), submissionId, modelSettings, conversationId,
+      const id = resolveThread ? await resolveThread(targetThreadId) : targetThreadId;
+      if (!id) return false;
+      if (id !== targetThreadId) setPendingItems(items => items.map(item => item.submissionId === submissionId ? { ...item, threadId: id } : item));
+      const files = finishUpload ? await finishUpload(submissionId) : attachments;
+      return await run(id, () => followUpQueueApi.enqueue(
+        id, text.trim(), files.map(attachment => attachment.id), submissionId, modelSettings, conversationId,
       ), true);
     } finally {
       setPendingItems(items => items.filter(item => item.submissionId !== submissionId));
@@ -88,7 +95,13 @@ export function useFollowUpQueue(threadId: string, store: ConversationStore) {
     const key = JSON.stringify([threadId, itemId]);
     store.sendingQueue.set(key, new Date().toISOString());
     store.notify();
-    try { return await run(threadId, () => followUpQueueApi.action(threadId, "sendNow", itemId), true); }
+    try { return await run(threadId, async () => {
+      const response = await followUpQueueApi.action(threadId, "sendNow", itemId);
+      if (response.item?.state === "accepted") {
+        store.completeQueueItem({ ...response.item, state: "dispatching" });
+      }
+      return response;
+    }, true); }
     finally { store.sendingQueue.delete(key); store.notify(); }
   }, [run, store, threadId]);
 
@@ -98,6 +111,11 @@ export function useFollowUpQueue(threadId: string, store: ConversationStore) {
     }
     if (event.type !== "queue_changed") return;
     requestRef.current.set(event.threadId, (requestRef.current.get(event.threadId) || 0) + 1);
+    if (event.reason === "completed" || event.reason === "accepted") {
+      for (const item of store.get(event.threadId).queueItems) {
+        if (item.state === "dispatching" && !event.items.some(next => next.id === item.id)) store.completeQueueItem(item);
+      }
+    }
     store.update(event.threadId, { queueItems: event.items || [] }, true);
     setError("");
   }, [store]);

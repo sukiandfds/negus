@@ -1,4 +1,6 @@
+import { latencyConnection, latencyPageLeft, latencyReceived, latencySelected, latencyVisibility } from "./latencyReceipts";
 import { useEffect, useRef, useState } from "react";
+import { publishProjectStream, publishFeatureChange } from "../../../shared/api/projectEvents";
 import { hasAccessToken, withAccessToken } from "../../../shared/api/http";
 import type { RealtimeRecoveryReason } from "../../../shared/model/realtime";
 import type { ProjectEvent } from "../../execution/model/types";
@@ -32,6 +34,7 @@ export function useConversationEvents(
   threadId: string,
   active: boolean,
   awaitingFirstEvent: boolean,
+  enabled = true,
 ) {
   const [connected, setConnected] = useState(true);
   const onSessionsChangedRef = useRef(onSessionsChanged);
@@ -47,8 +50,9 @@ export function useConversationEvents(
   useEffect(() => { onRecoverRef.current = onRecover; }, [onRecover]);
   useEffect(() => {
     threadIdRef.current = threadId;
+    if (enabled) latencySelected(threadId);
     if (activeRef.current) activeSinceRef.current = Date.now();
-  }, [threadId]);
+  }, [threadId, enabled]);
   useEffect(() => {
     activeRef.current = active;
     if (active) activeSinceRef.current = Date.now();
@@ -57,7 +61,7 @@ export function useConversationEvents(
   useEffect(() => { awaitingFirstEventRef.current = awaitingFirstEvent; }, [awaitingFirstEvent]);
 
   useEffect(() => {
-    if (!hasAccessToken) return;
+    if (!enabled || !hasAccessToken) return;
     let eventTimer = 0;
     const pendingSessionIds = new Set<string>();
     let pendingAllSessions = false;
@@ -103,6 +107,9 @@ export function useConversationEvents(
       }
       source.onopen = () => {
         if (events !== source) return;
+        latencyConnection(true);
+        publishProjectStream("open", new Event("open"));
+        if (reconnecting) window.dispatchEvent(new Event("negus:server-reconnected"));
         openedOnce = true;
         lastTransportAt = Date.now();
         window.clearTimeout(disconnectedTimer);
@@ -110,6 +117,8 @@ export function useConversationEvents(
       };
       source.onerror = () => {
         if (events !== source) return;
+        latencyConnection(false);
+        publishProjectStream("error", new Event("error"));
         source.close();
         events = null;
         if (activeRef.current) {
@@ -121,11 +130,12 @@ export function useConversationEvents(
       };
       source.onmessage = (event) => {
         if (events !== source) return;
+        publishProjectStream("message", event);
         lastTransportAt = Date.now();
         window.clearTimeout(disconnectedTimer);
         setConnected(true);
         try {
-          const payload = JSON.parse(event.data) as ProjectEvent;
+          const payload = JSON.parse(event.data) as ProjectEvent | { type: "feature_changed"; feature: string };
           if (payload.type === "heartbeat") return;
           if (payload.type === "connected") {
             reconnectAttempt = 0;
@@ -156,7 +166,9 @@ export function useConversationEvents(
             }
             lastEventId = receivedEventId;
           }
+          if (payload.type === 'feature_changed') return publishFeatureChange(payload.feature);
           if (isConversationProgressEvent(payload, threadIdRef.current)) lastProgressAt = Date.now();
+          if (payload.type === "assistant_message_completed") latencyReceived(payload.threadId,payload.message,receivedEventId,payload.latency);
           onEventRef.current(payload);
           if (payload.type === "sessions_changed") {
             if (payload.threadId) pendingSessionIds.add(payload.threadId);
@@ -182,6 +194,7 @@ export function useConversationEvents(
       if (!events || events.readyState === EventSource.CLOSED) connect();
     };
     const onVisibilityChange = () => {
+      latencyVisibility();
       if (document.visibilityState === "visible") ensureCurrent();
     };
     const healthTimer = window.setInterval(() => {
@@ -201,7 +214,8 @@ export function useConversationEvents(
 
     connect();
     window.addEventListener("online", ensureCurrent);
-    window.addEventListener("pageshow", ensureCurrent);
+    window.addEventListener("pageshow", onVisibilityChange);
+    window.addEventListener("pagehide", latencyPageLeft);
     window.addEventListener("focus", ensureCurrent);
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
@@ -212,12 +226,14 @@ export function useConversationEvents(
       window.clearInterval(healthTimer);
       clearReconnectTimers();
       window.removeEventListener("online", ensureCurrent);
-      window.removeEventListener("pageshow", ensureCurrent);
+      window.removeEventListener("pageshow", onVisibilityChange);
+      window.removeEventListener("pagehide", latencyPageLeft);
       window.removeEventListener("focus", ensureCurrent);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       events?.close();
+      latencyConnection(false);
     };
-  }, []);
+  }, [enabled]);
 
   return connected;
 }

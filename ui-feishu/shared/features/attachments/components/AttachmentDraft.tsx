@@ -1,7 +1,7 @@
 import { useId, useRef } from "react";
-import { FileText, Paperclip, X } from "lucide-react";
+import { Check, FileText, Paperclip, X } from "lucide-react";
 import { formatFileSize } from "../../../shared/format/fileSize";
-import type { DraftAttachment } from "../hooks/useAttachmentDraft";
+import { canIncludeOriginal, type DraftAttachment } from "../hooks/useAttachmentDraft";
 import styles from "./AttachmentDraft.module.css";
 
 export function AttachmentButton({ disabled, onFiles }: {
@@ -33,9 +33,10 @@ export function AttachmentButton({ disabled, onFiles }: {
 }
 
 export function AttachmentPreviews({
-  attachments, error, uploading = false, uploadSlow = false, onRemove, onCancelUpload,
+  attachments, error, uploading = false, uploadSlow = false, onRemove, onCancelUpload, includeOriginal,
 }: {
   attachments: DraftAttachment[];
+  includeOriginal: { current: boolean };
   error: string;
   uploading?: boolean;
   uploadSlow?: boolean;
@@ -43,6 +44,7 @@ export function AttachmentPreviews({
   onCancelUpload?: () => void;
 }) {
   if (!attachments.length && !error) return null;
+  const imageCount = attachments.filter(item => item.previewUrl).length;
   return (
     <div className={styles.area}>
       {attachments.length ? (
@@ -52,12 +54,22 @@ export function AttachmentPreviews({
               {attachment.previewUrl
                 ? <img src={attachment.previewUrl} alt="" />
                 : <span className={styles.fileIcon}><FileText aria-hidden="true" /></span>}
-              <span className={styles.meta}><strong>{attachment.file.name}</strong>{"size" in attachment.file ? <small>{formatFileSize(attachment.file.size)}</small> : null}</span>
+              <span className={styles.meta}><strong>{attachment.file.name}</strong>{"size" in attachment.file ? <small>{formatFileSize(attachment.file.size)} {attachment.phase}</small> : null}</span>
               <button type="button" aria-label={`移除 ${attachment.file.name}`} title="移除附件" disabled={uploading} onClick={() => onRemove(attachment.id)}><X aria-hidden="true" /></button>
             </div>
           ))}
         </div>
       ) : null}
+      {imageCount > 0 && (
+        <div className={styles.batch}>
+          <span>已选 {imageCount} 张图片</span>
+          {attachments.some(canIncludeOriginal) && <label>
+            <input type="checkbox" disabled={uploading} defaultChecked={includeOriginal.current}
+              onChange={event => { includeOriginal.current = event.target.checked; }} />
+            <Check aria-hidden="true" strokeWidth={3} />原图
+          </label>}
+        </div>
+      )}
       {uploading && (uploadSlow || onCancelUpload) ? (
         <div className={styles.uploading} role="status">
           {uploadSlow ? <span>网络较慢</span> : null}

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createFollowUpQueueService } from "../server/follow-up-queue-service.mjs";
+import { createFollowUpQueueService } from "../server/follow-up-queue/follow-up-queue-service.mjs";
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 test("queued model selection persists and applies only when the next turn starts", async t => {
  const root = await fs.mkdtemp(path.join(os.tmpdir(), "negus-queue-model-"));
@@ -68,14 +68,14 @@ test("authoritative idle dispatches an existing queued message", async t => {
 });
 
 test('queue ingress and actual ordinary provider store agree on max and ultra', async t => {
- const { createFollowUpQueueRoutes } = await import('../server/routes/follow-up-queue-routes.mjs');
- const { createProviderConversationStore } = await import('../server/provider-conversation-store.mjs');
+ const { createFollowUpQueueRoutes } = await import('../server/follow-up-queue/routes.mjs');
+ const { createProviderConversationStore } = await import('../server/conversations/provider-conversation-store.mjs');
  const { Readable } = await import('node:stream');
  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-effort-'));
  t.after(() => fs.rm(root, {recursive:true,force:true}));
  const sent = [], efforts = [];
  const conversations = createProviderConversationStore({
-  stateFile:path.join(root,'routes.json'),
+  stateFile:path.join(root,'routes.json'), historyFor:async()=>({getSessionResumeInfo:async()=>null}),
   current:{getSessionResumeInfo:async()=>({}),getRuntimeContext:async()=>({model:'test'}),updateModel:async()=>({threadId:'t'}),updateReasoningEffort:async(id,effort)=>efforts.push(effort),sendMessage:async(id,text)=>sent.push(text),close(){}},
   providers:{resolveRoute:({model})=>({modelProviderId:'current',model}),listModels:async()=>[]},createStore:()=>{throw Error('unexpected provider')}
  });
@@ -92,4 +92,65 @@ test('queue ingress and actual ordinary provider store agree on max and ultra', 
   assert.ok(sent.includes(effort));assert.ok(efforts.includes(effort));
  }
  await assert.rejects(conversations.updateModel('t','test',{reasoningEffort:'invalid'}),/无效/);
+});
+
+test("compaction holds both send paths, including before execution turns active", async t => {
+  const sent = [];
+  let compacting = true;
+  const queue = createFollowUpQueueService({
+    isCompacting: () => compacting, execution: { getStatus: () => ({ active: false, phase: "completed" }) },
+    media: { resolveMany: () => [] }, publishThreadEvent() {},
+    conversations: { sendMessage: async (_, text) => sent.push(text) },
+  });
+  t.after(() => queue.close());
+  const item = await queue.enqueue({threadId:"t", text:"after"});
+  assert.equal((await queue.sendNow("t", item.id)).state, "pending");
+  assert.deepEqual(sent, []);
+  compacting = false;
+  queue.handleTurnTerminal({threadId:"t", status:"completed"});
+  await queue.withThreadLock("t", async () => {});
+  assert.deepEqual(sent, ["after"]);
+});
+
+for (const external of [false, true]) {
+ test(`restart only resumes explicitly queued work after interruption (${external ? "MCP" : "web"})`, async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "negus-queue-resume-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  let active = true;
+  const sent = [];
+  const options = {
+   stateFile: path.join(root, "queue.json"), execution: { getStatus: () => ({ active, phase: active ? "working" : "interrupted" }) },
+   media: { resolveMany: () => [] }, publishThreadEvent() {},
+   sourceActorFor: (_, id) => external && id === "explicit" ? { authorId: "external:muse" } : null,
+   conversations: { sendMessage: async (_, text) => sent.push(text) },
+  };
+  let queue = createFollowUpQueueService({ ...options, isCompacting: () => true });
+  await queue.enqueue({ threadId: "t", submissionId: "ordinary", text: "ordinary" });
+  await queue.enqueue({ threadId: "t", submissionId: "before-stop", text: "before-stop", explicit: true });
+  active = false;
+  await queue.enqueue({ threadId: "t", submissionId: "explicit", text: "explicit", explicit: true });
+  await queue.close();
+
+  queue = createFollowUpQueueService(options);
+  t.after(() => queue.close());
+  assert.equal(queue.hasPendingWork(), true);
+  await queue.start();
+  await queue.withThreadLock("t", async () => {});
+  assert.deepEqual(sent, ["explicit"]);
+  assert.deepEqual(queue.list("t").map(item => item.text), ["ordinary", "before-stop"]);
+  assert.equal(queue.hasPendingWork(), false);
+  active = true;
+  assert.equal(queue.hasPendingWork(), true);
+ });
+}
+
+test('first queued message uses its registered empty thread; archived or missing destinations never receive it',async()=>{
+ const {sendQueuedConversation}=await import('../server/conversations/conversation-input.mjs');
+ const sent=[], service={findSession:async()=>null,listSessions:async()=>[{threadId:'fresh',archived:false}],
+   sendMessage:async(...args)=>sent.push(args)};
+ await sendQueuedConversation(service,'fresh','hello',[],'muse-first');
+ await assert.rejects(sendQueuedConversation(service,'missing','hello',[],'muse-second'),/不可用/);
+ service.findSession=async()=>({threadId:'fresh',archived:true});
+ await assert.rejects(sendQueuedConversation(service,'fresh','hello',[],'muse-third'),/已归档/);
+ assert.deepEqual(sent,[['fresh','hello',[],'muse-first']]);
 });

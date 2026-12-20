@@ -2,11 +2,13 @@ import { BookOpen, ExternalLink, History, X } from "lucide-react";
 import { useCallback, useState } from "react";
 import { formatRecordedTimestamp } from "../../../shared/format/dateTime";
 import { groupApi } from "../../group-chat/data/groupApi";
+import { recordUse } from "../../../shared/api/recordUse";
 import type { GroupMessage, GroupRoom } from "../../group-chat/model/types";
 import type { ProjectManagementDocument, ProjectManagementEntry } from "../model/types";
-import styles from "../ProjectManagementApp.module.css";
+import styles from "../../project-entries/ProjectPage.module.css";
 
 interface ProjectMemoryPanelProps {
+  historyRoom?: GroupRoom;
   document: ProjectManagementDocument;
   onOpenEntry: (entry: ProjectManagementEntry) => void;
 }
@@ -31,32 +33,28 @@ const readAllMessages = async (room: GroupRoom, signal: AbortSignal) => {
     .sort((left, right) => (left.sequence || 0) - (right.sequence || 0));
 };
 
-export function ProjectMemoryPanel({ document, onOpenEntry }: ProjectMemoryPanelProps) {
+export function ProjectMemoryPanel({ document, onOpenEntry, historyRoom }: ProjectMemoryPanelProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [historyMessages, setHistoryMessages] = useState<GroupMessage[]>([]);
-  const [historyRoom, setHistoryRoom] = useState<GroupRoom | null>(null);
 
   const openHistory = useCallback(async () => {
-    if (historyLoading) return;
+    if (historyLoading || !historyRoom) return;
     setHistoryOpen(true);
     setHistoryLoading(true);
     setHistoryError("");
     const controller = new AbortController();
     try {
-      const rooms = (await groupApi.rooms(controller.signal)).rooms;
-      const room = rooms.find((candidate) => candidate.projectId === document.project.id) || rooms[0];
-      if (!room) throw new Error("当前项目没有可读取的群聊");
-      setHistoryRoom(room);
-      setHistoryMessages(await readAllMessages(room, controller.signal));
+      setHistoryMessages(await readAllMessages(historyRoom, controller.signal));
+      recordUse("room_messages");
     } catch (reason) {
       if (reason instanceof DOMException && reason.name === "AbortError") return;
       setHistoryError(reason instanceof Error ? reason.message : "群聊历史读取失败");
     } finally {
       setHistoryLoading(false);
     }
-  }, [document.project.id, historyLoading]);
+  }, [historyRoom, historyLoading]);
 
   const closeHistory = () => {
     setHistoryOpen(false);
@@ -100,10 +98,12 @@ export function ProjectMemoryPanel({ document, onOpenEntry }: ProjectMemoryPanel
             <div className={styles.memoryCardHeader}><strong>完整群聊历史</strong><History aria-hidden="true" /></div>
             <p className={styles.memoryDescription}>按服务端分页读取公共群聊的全部已保存消息。完整历史不会自动注入 Agent 上下文。</p>
             <div className={styles.memoryActions}>
-              <button className={styles.memoryPrimary} type="button" onClick={() => void openHistory} disabled={historyLoading}>
-                {historyLoading ? "读取中" : "读取完整历史"}
-              </button>
-              <a className={styles.memoryLink} href="/?view=group">打开群聊界面<ExternalLink aria-hidden="true" /></a>
+              {historyRoom ? <>
+                <button className={styles.memoryPrimary} type="button" onClick={() => void openHistory()} disabled={historyLoading}>
+                  {historyLoading ? "读取中" : "读取完整历史"}
+                </button>
+                <a className={styles.memoryLink} href={"/?view=group&roomId=" + encodeURIComponent(historyRoom.id)}>打开群聊界面<ExternalLink aria-hidden="true" /></a>
+              </> : <span className={styles.memoryEmpty}>当前项目暂无群聊</span>}
             </div>
           </div>
         </div>

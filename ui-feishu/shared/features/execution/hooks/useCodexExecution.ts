@@ -1,7 +1,8 @@
+import type { SubmissionModelSettings } from "../../conversations/model/types";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createClientId } from "../../../shared/id/clientId";
+import { createSubmissionId } from "../../conversations/state/optimisticMessage";
 import { executionApi } from "../data/executionApi";
-import type { SendMessageAttempt, SubmissionStatusResult } from "../data/executionApi";
+import type { SendMessageAttempt } from "../data/executionApi";
 import type { ExecutionStatus, ProjectEvent } from "../model/types";
 
 const SEND_CONFIRM_TIMEOUT_MS = 20000;
@@ -160,12 +161,14 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
     submissionId = "",
     targetThreadId = threadId,
     conversationId?: string,
+    retryUnaccepted = false,
+    modelSettings?: SubmissionModelSettings,
   ): Promise<SendMessageAttempt | null> => {
     const message = text.trim();
     if (!targetThreadId || (!message && !attachmentIds.length) || sendingThreads.has(targetThreadId)) return null;
     sendingThreads.add(targetThreadId);
     markSending(targetThreadId, true);
-    const acceptedSubmissionId = submissionId || createClientId();
+    const acceptedSubmissionId = submissionId || createSubmissionId();
     const slowTimer = window.setTimeout(() => setSlowIds(current => new Set(current).add(targetThreadId)), SEND_SLOW_NOTICE_MS);
     const steering = status.active;
     const previousTurnId = status.turnId;
@@ -179,7 +182,7 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
     }
     const sendRevision = stateRevisionRef.current;
     try {
-      const accepted = await executionApi.sendMessage(targetThreadId, message, attachmentIds, acceptedSubmissionId, controller.signal, conversationId);
+      const accepted = await executionApi.sendMessage(targetThreadId, message, attachmentIds, acceptedSubmissionId, controller.signal, conversationId, retryUnaccepted, modelSettings);
       if (!isCurrent() || targetThreadId !== threadId) return accepted.status === "pending"
         ? { outcome: "uncertain", result: null }
         : { outcome: "accepted", result: accepted };
@@ -196,7 +199,7 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
         }));
         return { outcome: "uncertain", result: null };
       }
-      if (accepted.threadId !== targetThreadId) return { outcome: "accepted", result: accepted };
+      if (accepted.status === "accepted" || accepted.threadId !== targetThreadId) return { outcome: "accepted", result: accepted };
       if (accepted.turnId && sendRevision === stateRevisionRef.current) {
         currentTurnIdRef.current = accepted.turnId;
         stateRevisionRef.current += 1;
@@ -212,7 +215,7 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
       return { outcome: "accepted", result: accepted };
     } catch (reason) {
       const receipt = await executionApi.submissionStatus(targetThreadId, acceptedSubmissionId, undefined, conversationId).catch(() => null);
-      if (receipt?.status === "accepted") return { outcome: "accepted", result: { threadId: receipt.threadId, turnId: receipt.turnId || "", status: "accepted" } };
+      if (receipt?.status === "accepted") return { outcome: "accepted", result: { threadId: receipt.threadId, turnId: receipt.turnId || "", status: "accepted", modelProviderId: receipt.modelProviderId } };
       const uncertain = receipt?.status !== "failed" && (receipt?.status === "pending" || controller.signal.aborted || reason instanceof TypeError);
       const detail = uncertain
         ? "发送确认超时，未重复提交；请确认任务状态后重试"
@@ -241,16 +244,7 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
     }
   }, [clearStreaming, refreshStatus, retireTurn, status.active, status.turnId, isCurrent, setStatus, threadId]);
 
-  const reconcileSubmission = useCallback(async (submissionId: string, signal?: AbortSignal): Promise<SubmissionStatusResult | null> => {
-    if (!threadId || !submissionId) return null;
-    try {
-      return await executionApi.submissionStatus(threadId, submissionId, signal);
-    } catch {
-      return null;
-    }
-  }, [threadId]);
-
-  const interrupt = useCallback(async () => {
+  const interrupt = useCallback(async (reportGoalWarning: (warning: string) => void) => {
     if (!threadId || !status.active || sendingThreads.has(threadId)) return false;
     sendingThreads.add(threadId);
     markSending(threadId, true);
@@ -262,7 +256,9 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
       active: true,
     }));
     try {
-      await executionApi.interrupt(threadId);
+      const result = await executionApi.interrupt(threadId);
+      reportGoalWarning(result.goalWarning || "");
+      if (result.goalWarning) void refreshStatus().catch(() => {});
       return true;
     } catch (reason) {
       const recovered = await refreshStatus(undefined, true);
@@ -282,5 +278,5 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
     }
   }, [refreshStatus, status.active, isCurrent, setStatus, threadId]);
 
-  return { status, streamingText: status.streamingText || "", commentaryText: status.commentary || "", sending: sendingIds.has(threadId), sendingSlow: slowIds.has(threadId), handleEvent, sendMessage, reconcileSubmission, interrupt, clearStreaming, refreshStatus };
+  return { status, streamingText: status.streamingText || "", commentaryText: status.commentary || "", sending: sendingIds.has(threadId), sendingSlow: slowIds.has(threadId), handleEvent, sendMessage, interrupt, clearStreaming, refreshStatus };
 }

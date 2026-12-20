@@ -1,0 +1,138 @@
+# 目录：windows/tests/
+
+- 子树文件数：132（直接子文件 132）
+
+## 直接文件
+
+- [acceptance-repair.test.mjs](windows__tests__acceptance-repair.test.mjs.md)（256 行）：脚本/模块（无导出）
+- [acceptance-tasks.test.mjs](windows__tests__acceptance-tasks.test.mjs.md)（117 行）：脚本/模块（无导出）
+- [access-control.test.mjs](windows__tests__access-control.test.mjs.md)（39 行）：脚本/模块（无导出）
+- [active-model-workflow.test.mjs](windows__tests__active-model-workflow.test.mjs.md)（119 行）：脚本/模块（无导出）
+- [agent-publication.test.mjs](windows__tests__agent-publication.test.mjs.md)（436 行）：脚本/模块（无导出）
+- [agent-share-routing.test.mjs](windows__tests__agent-share-routing.test.mjs.md)（147 行）：脚本/模块（无导出）
+- [app-server-stream-performance.test.mjs](windows__tests__app-server-stream-performance.test.mjs.md)（54 行）：脚本/模块（无导出）
+- [artifact-service.test.mjs](windows__tests__artifact-service.test.mjs.md)（136 行）：脚本/模块（无导出）
+- [assistant-result.test.mjs](windows__tests__assistant-result.test.mjs.md)（133 行）：脚本/模块（无导出）
+- [assistant-task-access.test.mjs](windows__tests__assistant-task-access.test.mjs.md)（56 行）：脚本/模块（无导出）
+- [attachment-input.test.mjs](windows__tests__attachment-input.test.mjs.md)（145 行）：脚本/模块（无导出）
+- [auth-config.test.mjs](windows__tests__auth-config.test.mjs.md)（35 行）：脚本/模块（无导出）
+- [background-task-health.test.mjs](windows__tests__background-task-health.test.mjs.md)（63 行）：脚本/模块（无导出）
+- [background-task-model-policy.test.mjs](windows__tests__background-task-model-policy.test.mjs.md)（312 行）：脚本/模块（无导出）
+- [capability-index.test.mjs](windows__tests__capability-index.test.mjs.md)（55 行）：脚本/模块（无导出）
+- [cc-switch-config-service.test.mjs](windows__tests__cc-switch-config-service.test.mjs.md)（377 行）：脚本/模块（无导出）
+- [cloudflare-connection.test.mjs](windows__tests__cloudflare-connection.test.mjs.md)（112 行）：脚本/模块（无导出）
+- [codex-thread-history.test.mjs](windows__tests__codex-thread-history.test.mjs.md)（96 行）：脚本/模块（无导出）
+- [complete-message-ordering.test.mjs](windows__tests__complete-message-ordering.test.mjs.md)（60 行）：脚本/模块（无导出）
+- [completed-goal.test.mjs](windows__tests__completed-goal.test.mjs.md)（25 行）：脚本/模块（无导出）
+- [computer-control.test.mjs](windows__tests__computer-control.test.mjs.md)（43 行）：脚本/模块（无导出）
+- [content-blocks.test.mjs](windows__tests__content-blocks.test.mjs.md)（198 行）：脚本/模块（无导出）
+- [context-management-service.test.mjs](windows__tests__context-management-service.test.mjs.md)（388 行）：脚本/模块（无导出）
+- [conversation-batch.test.mjs](windows__tests__conversation-batch.test.mjs.md)（74 行）：脚本/模块（无导出）
+- [conversation-context.test.mjs](windows__tests__conversation-context.test.mjs.md)（249 行）：脚本/模块（无导出）
+- [conversation-controls.test.mjs](windows__tests__conversation-controls.test.mjs.md)（1352 行）：脚本/模块（无导出）
+- [conversation-file.test.mjs](windows__tests__conversation-file.test.mjs.md)（66 行）：脚本/模块（无导出）
+- [conversation-forward.test.mjs](windows__tests__conversation-forward.test.mjs.md)（118 行）：脚本/模块（无导出）
+- [conversation-loading.test.mjs](windows__tests__conversation-loading.test.mjs.md)（287 行）：脚本/模块（无导出）
+- [conversation-readonly-aggregate.test.mjs](windows__tests__conversation-readonly-aggregate.test.mjs.md)（71 行）：脚本/模块（无导出）
+- [conversation-routes.test.mjs](windows__tests__conversation-routes.test.mjs.md)（739 行）：脚本/模块（无导出）
+- [conversation-send-state.test.mjs](windows__tests__conversation-send-state.test.mjs.md)（522 行）：脚本/模块（无导出）
+- [conversation-service-media.test.mjs](windows__tests__conversation-service-media.test.mjs.md)（298 行）：脚本/模块（无导出）
+- [conversation-source-revision.test.mjs](windows__tests__conversation-source-revision.test.mjs.md)（82 行）：脚本/模块（无导出）
+- [conversation-version-store.test.mjs](windows__tests__conversation-version-store.test.mjs.md)（135 行）：脚本/模块（无导出）
+- [cos-attachments.test.mjs](windows__tests__cos-attachments.test.mjs.md)（34 行）：脚本/模块（无导出）
+- [delegate-model-tools.test.mjs](windows__tests__delegate-model-tools.test.mjs.md)（47 行）：脚本/模块（无导出）
+- [desktop-automations.test.mjs](windows__tests__desktop-automations.test.mjs.md)（64 行）：脚本/模块（无导出）
+- [desktop-current-tasks.test.mjs](windows__tests__desktop-current-tasks.test.mjs.md)（52 行）：脚本/模块（无导出）
+- [desktop-layout.test.mjs](windows__tests__desktop-layout.test.mjs.md)（60 行）：脚本/模块（无导出）
+- [desktop-shapes.test.mjs](windows__tests__desktop-shapes.test.mjs.md)（35 行）：脚本/模块（无导出）
+- [desktop-workspace.browser.mjs](windows__tests__desktop-workspace.browser.mjs.md)（114 行）：Isolated UI smoke test: serve the built app from an existing local service. All API calls are fixtures, so this test cannot create sessions or send model reques
+- [dev-environment-readiness.test.ps1](windows__tests__dev-environment-readiness.test.ps1.md)（85 行）：脚本文件
+- [direct-handoff-native.test.mjs](windows__tests__direct-handoff-native.test.mjs.md)（87 行）：脚本/模块（无导出）
+- [dot-draft.live.mjs](windows__tests__dot-draft.live.mjs.md)（92 行）：Opt-in only. Uses the configured model for three calls on synthetic data. Run from the install root with Node 24 and NEGUS_DOT_LIVE=1.
+- [dot-handoff.test.mjs](windows__tests__dot-handoff.test.mjs.md)（134 行）：脚本/模块（无导出）
+- [dot-ongoing.test.mjs](windows__tests__dot-ongoing.test.mjs.md)（210 行）：脚本/模块（无导出）
+- [dot-parity.test.mjs](windows__tests__dot-parity.test.mjs.md)（150 行）：脚本/模块（无导出）
+- [dot-schedule.test.mjs](windows__tests__dot-schedule.test.mjs.md)（114 行）：脚本/模块（无导出）
+- [employee-default-model.test.mjs](windows__tests__employee-default-model.test.mjs.md)（68 行）：脚本/模块（无导出）
+- [employee-growth-project-directory.test.mjs](windows__tests__employee-growth-project-directory.test.mjs.md)（393 行）：脚本/模块（无导出）
+- [employee-history-membership.test.mjs](windows__tests__employee-history-membership.test.mjs.md)（20 行）：脚本/模块（无导出）
+- [employee-runtime.test.mjs](windows__tests__employee-runtime.test.mjs.md)（1065 行）：脚本/模块（无导出）
+- [execution-tracker.test.mjs](windows__tests__execution-tracker.test.mjs.md)（629 行）：脚本/模块（无导出）
+- [external-assistant-model-tools.test.mjs](windows__tests__external-assistant-model-tools.test.mjs.md)（46 行）：脚本/模块（无导出）
+- [external-assistant.test.mjs](windows__tests__external-assistant.test.mjs.md)（208 行）：脚本/模块（无导出）
+- [frontend-conversation-store.mjs](windows__tests__frontend-conversation-store.mjs.md)（19 行）：导出 storage
+- [fusheng-usage-service.test.mjs](windows__tests__fusheng-usage-service.test.mjs.md)（81 行）：脚本/模块（无导出）
+- [group-message-actions.test.mjs](windows__tests__group-message-actions.test.mjs.md)（227 行）：脚本/模块（无导出）
+- [group-room-store.test.mjs](windows__tests__group-room-store.test.mjs.md)（620 行）：脚本/模块（无导出）
+- [group-routes.test.mjs](windows__tests__group-routes.test.mjs.md)（171 行）：脚本/模块（无导出）
+- [heartbeat-message.test.mjs](windows__tests__heartbeat-message.test.mjs.md)（32 行）：脚本/模块（无导出）
+- [history-readonly.fixture.mjs](windows__tests__history-readonly.fixture.mjs.md)（151 行）：导出 createHistoryFixture
+- [history-readonly.test.mjs](windows__tests__history-readonly.test.mjs.md)（368 行）：脚本/模块（无导出）
+- [image-contract.test.mjs](windows__tests__image-contract.test.mjs.md)（75 行）：脚本/模块（无导出）
+- [image-generation-mcp.test.mjs](windows__tests__image-generation-mcp.test.mjs.md)（239 行）：脚本/模块（无导出）
+- [image-runtime.test.mjs](windows__tests__image-runtime.test.mjs.md)（34 行）：脚本/模块（无导出）
+- [image-settings.test.mjs](windows__tests__image-settings.test.mjs.md)（138 行）：脚本/模块（无导出）
+- [jsonl-conversation-media.test.mjs](windows__tests__jsonl-conversation-media.test.mjs.md)（211 行）：脚本/模块（无导出）
+- [lynn-workbench-routing.test.mjs](windows__tests__lynn-workbench-routing.test.mjs.md)（29 行）：脚本/模块（无导出）
+- [maintenance-instructions.test.mjs](windows__tests__maintenance-instructions.test.mjs.md)（31 行）：脚本/模块（无导出）
+- [mcp-conversation-parity.test.mjs](windows__tests__mcp-conversation-parity.test.mjs.md)（132 行）：脚本/模块（无导出）
+- [mcp-employee-project.test.mjs](windows__tests__mcp-employee-project.test.mjs.md)（98 行）：脚本/模块（无导出）
+- [message-handoff.test.mjs](windows__tests__message-handoff.test.mjs.md)（271 行）：脚本/模块（无导出）
+- [message-identity.test.mjs](windows__tests__message-identity.test.mjs.md)（16 行）：脚本/模块（无导出）
+- [model-capabilities.test.mjs](windows__tests__model-capabilities.test.mjs.md)（48 行）：脚本/模块（无导出）
+- [model-catalog.test.mjs](windows__tests__model-catalog.test.mjs.md)（119 行）：脚本/模块（无导出）
+- [model-defaults-store.test.mjs](windows__tests__model-defaults-store.test.mjs.md)（40 行）：脚本/模块（无导出）
+- [model-provider-service.test.mjs](windows__tests__model-provider-service.test.mjs.md)（481 行）：脚本/模块（无导出）
+- [model-workflow.fixture.mjs](windows__tests__model-workflow.fixture.mjs.md)（257 行）：导出 vip、migrationTargets、modelWorkflow
+- [model-workflow.test.mjs](windows__tests__model-workflow.test.mjs.md)（365 行）：脚本/模块（无导出）
+- [multi-agent-service.test.mjs](windows__tests__multi-agent-service.test.mjs.md)（639 行）：脚本/模块（无导出）
+- [native-tools-identity.test.mjs](windows__tests__native-tools-identity.test.mjs.md)（66 行）：脚本/模块（无导出）
+- [negus-deployment.test.mjs](windows__tests__negus-deployment.test.mjs.md)（81 行）：脚本/模块（无导出）
+- [negus-service-control.test.mjs](windows__tests__negus-service-control.test.mjs.md)（234 行）：脚本/模块（无导出）
+- [negus-service-lock.test.mjs](windows__tests__negus-service-lock.test.mjs.md)（144 行）：脚本/模块（无导出）
+- [negus-supervisor.test.mjs](windows__tests__negus-supervisor.test.mjs.md)（75 行）：脚本/模块（无导出）
+- [ops-latency.test.mjs](windows__tests__ops-latency.test.mjs.md)（324 行）：脚本/模块（无导出）
+- [page-snapshot-pending.test.mjs](windows__tests__page-snapshot-pending.test.mjs.md)（146 行）：脚本/模块（无导出）
+- [profile-candidate-topics.test.mjs](windows__tests__profile-candidate-topics.test.mjs.md)（68 行）：脚本/模块（无导出）
+- [profile-service.test.mjs](windows__tests__profile-service.test.mjs.md)（111 行）：脚本/模块（无导出）
+- [project-activity-index.test.mjs](windows__tests__project-activity-index.test.mjs.md)（272 行）：脚本/模块（无导出）
+- [project-directory-recovery.test.mjs](windows__tests__project-directory-recovery.test.mjs.md)（62 行）：脚本/模块（无导出）
+- [project-identity-store.test.mjs](windows__tests__project-identity-store.test.mjs.md)（404 行）：脚本/模块（无导出）
+- [project-management.test.mjs](windows__tests__project-management.test.mjs.md)（193 行）：脚本/模块（无导出）
+- [project-status-service.test.mjs](windows__tests__project-status-service.test.mjs.md)（345 行）：脚本/模块（无导出）
+- [provider-catalog-boundaries.test.mjs](windows__tests__provider-catalog-boundaries.test.mjs.md)（184 行）：脚本/模块（无导出）
+- [provider-conversation-store.test.mjs](windows__tests__provider-conversation-store.test.mjs.md)（968 行）：脚本/模块（无导出）
+- [query-tool-choice.test.mjs](windows__tests__query-tool-choice.test.mjs.md)（65 行）：脚本/模块（无导出）
+- [queued-model-selection.test.mjs](windows__tests__queued-model-selection.test.mjs.md)（156 行）：脚本/模块（无导出）
+- [read-only-copy.test.mjs](windows__tests__read-only-copy.test.mjs.md)（61 行）：脚本/模块（无导出）
+- [realtime-hub.test.mjs](windows__tests__realtime-hub.test.mjs.md)（113 行）：脚本/模块（无导出）
+- [release-coordination.test.mjs](windows__tests__release-coordination.test.mjs.md)（142 行）：脚本/模块（无导出）
+- [release-pause.test.mjs](windows__tests__release-pause.test.mjs.md)（247 行）：脚本/模块（无导出）
+- [release-review-gaps.test.mjs](windows__tests__release-review-gaps.test.mjs.md)（130 行）：脚本/模块（无导出）
+- [release-transition.test.mjs](windows__tests__release-transition.test.mjs.md)（315 行）：脚本/模块（无导出）
+- [request-handler-routing.test.mjs](windows__tests__request-handler-routing.test.mjs.md)（149 行）：脚本/模块（无导出）
+- [restart-running-tasks.test.mjs](windows__tests__restart-running-tasks.test.mjs.md)（175 行）：脚本/模块（无导出）
+- [restart-user-stop.test.mjs](windows__tests__restart-user-stop.test.mjs.md)（127 行）：脚本/模块（无导出）
+- [rollout-file.test.mjs](windows__tests__rollout-file.test.mjs.md)（83 行）：脚本/模块（无导出）
+- [runtime-mcp-native.test.mjs](windows__tests__runtime-mcp-native.test.mjs.md)（116 行）：脚本/模块（无导出）
+- [runtime-mcp-project.test.mjs](windows__tests__runtime-mcp-project.test.mjs.md)（51 行）：脚本/模块（无导出）
+- [runtime-mcp.test.mjs](windows__tests__runtime-mcp.test.mjs.md)（158 行）：脚本/模块（无导出）
+- [service-worker-update.test.mjs](windows__tests__service-worker-update.test.mjs.md)（54 行）：脚本/模块（无导出）
+- [shared-cache.browser.mjs](windows__tests__shared-cache.browser.mjs.md)（138 行）：Isolated built-UI test. All requests are fulfilled locally; no live APIs.
+- [shared-cache.test.mjs](windows__tests__shared-cache.test.mjs.md)（132 行）：脚本/模块（无导出）
+- [shared-interaction-prompt.test.mjs](windows__tests__shared-interaction-prompt.test.mjs.md)（130 行）：脚本/模块（无导出）
+- [source-task-group-status.test.mjs](windows__tests__source-task-group-status.test.mjs.md)（511 行）：脚本/模块（无导出）
+- [status-panel.test.mjs](windows__tests__status-panel.test.mjs.md)（113 行）：脚本/模块（无导出）
+- [submission-model-settings.test.mjs](windows__tests__submission-model-settings.test.mjs.md)（269 行）：脚本/模块（无导出）
+- [system-diagnostics.test.mjs](windows__tests__system-diagnostics.test.mjs.md)（95 行）：脚本/模块（无导出）
+- [task-attribution-projection.test.mjs](windows__tests__task-attribution-projection.test.mjs.md)（64 行）：脚本/模块（无导出）
+- [thread-goal-objective.test.mjs](windows__tests__thread-goal-objective.test.mjs.md)（42 行）：脚本/模块（无导出）
+- [thread-goal-routes.test.mjs](windows__tests__thread-goal-routes.test.mjs.md)（103 行）：脚本/模块（无导出）
+- [thread-goal.browser.mjs](windows__tests__thread-goal.browser.mjs.md)（200 行）：Real browser, isolated API fixtures. No existing conversation or model is modified.
+- [thread-goal.http-browser.mjs](windows__tests__thread-goal.http-browser.mjs.md)（120 行）：Full Negus server + native EventSource + real Codex, isolated project state.
+- [thread-goal.live-browser.mjs](windows__tests__thread-goal.live-browser.mjs.md)（93 行）：脚本/模块（无导出）
+- [thread-goal.native.mjs](windows__tests__thread-goal.native.mjs.md)（47 行）：Isolated real Codex thread. Uses the selected local provider without copying credentials.
+- [tool-guide-relocation.test.mjs](windows__tests__tool-guide-relocation.test.mjs.md)（39 行）：脚本/模块（无导出）
+- [topic-periods.test.mjs](windows__tests__topic-periods.test.mjs.md)（135 行）：脚本/模块（无导出）
+- [web-output-service.test.mjs](windows__tests__web-output-service.test.mjs.md)（112 行）：脚本/模块（无导出）
+- [web-version.test.mjs](windows__tests__web-version.test.mjs.md)（54 行）：脚本/模块（无导出）

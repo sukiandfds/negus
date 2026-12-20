@@ -3,8 +3,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createConversationService } from "../server/conversation-service.mjs";
-import { createConversationVersionStore } from "../server/conversation-version-store.mjs";
+import { createConversationService } from "../server/conversations/conversation-service.mjs";
+import { createConversationVersionStore } from "../server/conversations/conversation-version-store.mjs";
 
 const session = (assistantText = "Done") => ({
   threadId: "thread-1",

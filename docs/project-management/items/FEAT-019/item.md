@@ -37,3 +37,12 @@ related: [PM-001, FEAT-002, FEAT-021]
 - `docs/negus-knowledge/features/feature-records/FEAT-019-project-manager-entry.md`
 - `ui-feishu/shared/features/project-management/ProjectManagementApp.tsx`
 - `ui-feishu/shared/features/agent-sharing/navigation/openAgentConversation.ts`
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** project_memory_get 返回 managerRef、rooms；未点击 ProjectManagementApp 入口。
+- **涉及文件：** windows/server/external-assistant/project-tools.mjs；windows/server/project-management/store.mjs；ui-feishu/shared/features/project-management/{ProjectManagementApp.tsx,components/ProjectMemoryPanel.tsx}；ui-feishu/shared/features/agent-sharing/navigation/openAgentConversation.ts。
+- **共用与差异：** 与网页共用项目记忆 store。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

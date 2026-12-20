@@ -46,3 +46,13 @@ related: [FEAT-001]
 
 - `docs/negus-knowledge/features/feature-records/FEAT-012-conversation-copy.md`
 - `web-ui/src/features/conversations/components/MessageActions.tsx`
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** 本机 message_copy 与 message_get 一致。生产同一真实消息经 message_copy 得到的可复制文本与同消息正文一致（f5c666c6-8f6f-4c7d-a8f5-a2c07014510b）；网页剪贴板和其它格式未做同一末步。
+- **涉及文件：** ui-feishu/shared/features/conversations/components/MessageActions.tsx；windows/server/external-assistant/history-tools.mjs；windows/server/conversations/conversation-copy.mjs；网页 ConversationView.tsx 的 copyText、MessageActions.tsx 的 copyWithFallback；MCP external-assistant/file-tools.mjs 的 message_copy、history-tools.mjs 的 getMessage；共用 conversation-history-routes.mjs 的消息源。
+- **共用与差异：** MCP 与网页都从同一消息内容块生成可复制文本。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
+- **底稿：** [第三批-真实末步读回.json](../../../../work/quality-audit-20261214/第三批-真实末步读回.json) · [网页-MCP-共用链路.tsv](../../../../work/quality-audit-20261214/网页-MCP-共用链路.tsv)

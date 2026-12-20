@@ -3,9 +3,11 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { createServer } from "node:http";
+import sharp from "sharp";
 import test from "node:test";
-import { inputFromAttachments } from "../server/app-server-conversation-store.mjs";
-import { createMediaService } from "../server/media-service.mjs";
+import { inputFromAttachments } from "../server/conversations/attachment-input.mjs";
+import { createMediaService } from "../server/media/media-service.mjs";
 
 const pngHeader = (width, height) => {
   const buffer = Buffer.alloc(24);
@@ -16,6 +18,35 @@ const pngHeader = (width, height) => {
   buffer.writeUInt32BE(height, 20);
   return buffer;
 };
+
+test("thumbnail, display and save deliver WebP; only explicit download returns the original", async context => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "negus-image-"));
+  const media = createMediaService({ uploadRoot: path.join(root, "uploads") });
+  const original = await sharp({ create: { width: 3000, height: 1500, channels: 4, background: '#ff000080' } }).png().toBuffer();
+  const file = await media.upload(Readable.from([original]), { name: '原图.png', mimeType: 'image/png' });
+  const bad = await media.upload(Readable.from([Buffer.from('invalid')]), { name: 'bad.png', mimeType: 'image/png' });
+  const server = createServer((request, response) => {
+    const url = new URL(request.url, 'http://localhost');
+    return media.serve(request, response, url.pathname.slice(1), Object.fromEntries(url.searchParams));
+  });
+  context.after(async () => { server.close(); await fs.rm(root, { recursive: true, force: true }); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const get = (id, params) => fetch(`http://127.0.0.1:${server.address().port}/${id}?${params}`);
+  for (const [query, width] of [['preview=1', 320], ['preview=display', 2048], ['preview=display&save=1', 2048]]) {
+    const response = await get(file.id, query);
+    assert.equal(response.headers.get('content-type'), 'image/webp');
+    const info = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
+    assert.equal(info.format, 'webp');
+    assert.equal(info.width, width);
+    assert.equal(info.hasAlpha, true);
+  }
+  const download = await get(file.id, 'preview=display&download=1');
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()), original);
+  assert.match(decodeURIComponent(download.headers.get('content-disposition')), /原图\.png$/u);
+  assert.equal((await get(bad.id, 'preview=1')).status, 422);
+  await fs.unlink(media.resolveMany([file.id])[0].path);
+  assert.notEqual((await get(file.id, 'preview=display')).status, 200);
+});
 
 test("maps uploaded files to Codex native input types", async () => {
   const input = await inputFromAttachments("检查附件", [

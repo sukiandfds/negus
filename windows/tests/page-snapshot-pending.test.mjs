@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ConversationStore, mergeMessageList, mergePendingOptimisticMessages, writeConversationSnapshot, readConversationSnapshot, readInitialConversationState, storage } from './frontend-conversation-store.mjs';
+import { ConversationStore, mergeMessageList, mergePendingOptimisticMessages, writeConversationSnapshot, readHistoryCache, restoreConversationCache, readConversationSnapshot, readInitialConversationState, storage } from './frontend-conversation-store.mjs';
 const local = id => ({ id: `optimistic-${id}`, submissionId: id, role: 'user', text: 'same text', createdAt: '2026-11-01T01:33:04Z' });
 const session = id => ({ threadId: id, source: 'codex', title: id, updatedAt: '', messageCount: 0, latestUser: '', latestAssistant: '', messages: [] });
 const create = (...details) => new ConversationStore({ cachedSessions: details, partialSessionIds: [], sessions: details });
@@ -71,7 +71,22 @@ test('events are idempotent across two entrances and stale epochs cannot restore
   assert.equal(store.acceptEvent({ ...event, eventSeq: 4 }), false);
 });
 
-test('old snapshots restore all controls while only failed/occupied images persist', () => {
+// Only the IDB transaction boundary is stubbed here. The Chrome test covers actual disk writes.
+const rows = new Map();
+globalThis.indexedDB = { open() {
+  const request = {result:{transaction(table, mode) {
+    const tx = {objectStore(name) {return {
+      put(value,key) { rows.set(JSON.stringify([name,key ?? value.threadId]),structuredClone(value)); },
+      get(key) { const read = {result:rows.get(JSON.stringify([name,key]))}; queueMicrotask(()=>read.onsuccess()); return read; },
+    }}};
+    if(mode==='readwrite') queueMicrotask(()=>tx.oncomplete());
+    return tx;
+  }}};
+  queueMicrotask(()=>request.onsuccess());
+  return request;
+}};
+
+test('first record restores controls and failed/occupied images without a live overlay', async t => {
   storage.clear();
   const failed = { ...local('failed'), deliveryState: 'failed', deliveryError: 'failure', blocks: [{ id: 'image', type: 'image', source: '/photo', file: { id: 'photo', mimeType: 'image/png' } }] };
   const original = { ...session('a'), messages: [failed, { ...local('occupied'), deliveryState: 'occupied', deliveryError: 'busy' }, local('sending')] };
@@ -79,10 +94,12 @@ test('old snapshots restore all controls while only failed/occupied images persi
   const view = { ...store.empty('a'), queueItems: [{ id: 'queued' }], userInputRequest: { threadId: 'a', requestId: 'question' }, goal: { objective: 'goal' } };
   store.update('a', view);
   store.update('a', { executionStatus: { ...view.executionStatus, streamingText: 'live' } }, true);
-  writeConversationSnapshot({ selectedId: 'a', sessions: [original], session: store.get('a', false).session,
+  await writeConversationSnapshot({ selectedId: 'a', sessions: [original], session: store.get('a', false).session,
     presentation: { a: store.get('a', false) } });
-  const snapshot = readConversationSnapshot();
-  const restored = new ConversationStore({ cachedSessions: [snapshot.session], partialSessionIds: ['a'], sessions: snapshot.sessions, presentation: snapshot.presentation });
+  assert.equal(readConversationSnapshot().session, null);
+  const record = await readHistoryCache('a', true);
+  const restored = create();
+  restored.restoreHistory('a', record.session, record.partial, 0, record.view);
   assert.deepEqual(restored.get('a').session.messages.map(m => m.id), ['optimistic-failed', 'optimistic-occupied']);
   assert.deepEqual(restored.get('a').session.messages[0].blocks, failed.blocks);
   assert.equal(restored.get('a').queueItems[0].id, 'queued');
@@ -91,22 +108,24 @@ test('old snapshots restore all controls while only failed/occupied images persi
   assert.equal(restored.get('a').goal.objective, 'goal');
 });
 
-test('legacy context restores once and cannot override the new canonical snapshot', () => {
+test('a saved thread takes precedence over legacy list data on reopen', async () => {
   storage.clear();
+  const detail = session('a');
   storage.set('codex-collab-conversation-snapshot-v1', JSON.stringify({ version: 1, savedAt: '2026-10-30T01:00:00Z',
-    selectedId: 'a', session: session('a'), sessions: [session('a')] }));
-  const legacyContext = { ...create().empty('a').contextStatus, model: 'legacy-model', reasoningEffort: 'high' };
-  storage.set('negus-context-status-v1', JSON.stringify({ version: 1, value: { a: legacyContext } }));
+    selectedId: 'a', session: detail, sessions: [detail] }));
+  await restoreConversationCache();
   const initial = readInitialConversationState();
-  const store = new ConversationStore(initial);
-  assert.equal(store.get('a').contextStatus.model, 'legacy-model');
-  assert.equal(store.get('a').contextStatus.reasoningEffort, 'high');
-  store.update('a', { contextStatus: { ...legacyContext, model: 'new-model' } });
-  writeConversationSnapshot({ selectedId: 'a', sessions: initial.sessions, session: store.get('a', false).session,
+  assert.equal(initial.selectedId, 'a');
+  assert.equal(initial.session, null);
+  const store = create(detail);
+  store.update('a', { contextStatus: { ...store.get('a').contextStatus, model: 'new-model' } });
+  await writeConversationSnapshot({ selectedId: 'a', sessions: initial.sessions, session: detail,
     presentation: { a: store.get('a', false) } });
-  const restored = new ConversationStore(readInitialConversationState());
-  assert.equal(restored.get('a').contextStatus.model, 'new-model');
-  assert.equal(restored.get('a').session.threadId, 'a');
+  const record = await readHistoryCache('a', true);
+  const restored = create();
+  restored.restoreHistory('a',record.session,record.partial,0,record.view);
+  assert.equal(restored.get('a').contextStatus.model,'new-model');
+  assert.equal(restored.get('a').session.threadId,'a');
 });
 
 test('persistent revision ignores live and pending changes but tracks failed messages and confirmation', () => {
@@ -120,8 +139,10 @@ test('persistent revision ignores live and pending changes but tracks failed mes
   assert.equal(store.getPersistSnapshot(), revision);
   const message = { ...local('one'), deliveryState: 'preparing' };
   store.addMessage('a', message);
-  for (const deliveryState of ['sending', 'pending']) store.changeMessages('a', items => items.map(item => ({ ...item, deliveryState })));
+  store.changeMessages('a', items => items.map(item => ({ ...item, deliveryState: 'sending' })));
   assert.equal(store.getPersistSnapshot(), revision);
+  store.changeMessages('a',items => items.map(item=>({...item,deliveryState:'pending'})));
+  assert.equal(store.getPersistSnapshot(), ++revision);
   const change = patch => store.changeMessages('a', items => items.map(item => ({ ...item, ...patch })));
   change({ deliveryState: 'failed', deliveryError: 'failure', blocks: [{ type: 'image', id: 'image', source: '/photo' }] });
   assert.equal(store.getPersistSnapshot(), ++revision);
@@ -143,4 +164,23 @@ test('persistent revision ignores live and pending changes but tracks failed mes
   assert.equal(store.getPersistSnapshot(), ++revision);
   store.migrate('a', 'b', session('b'));
   assert.equal(store.getPersistSnapshot(), ++revision);
+});
+
+
+test('truncated history saves a fresh anchor, restores only matching versions and preserves the five confirmed messages', async () => {
+  const detail = {...session('long'),sourceRevision:'old',historyFormatVersion:5,hasMore:true,nextCursor:'older-turn',
+    messages:Array.from({length:32},(_,i)=>({id:`m${i}`,role:'assistant',text:String(i)}))};
+  await writeConversationSnapshot({selectedId:'long',sessions:[],session:detail});
+  const head=await readHistoryCache('long',true), full=await readHistoryCache('long');
+  assert.deepEqual(head.session.messages.map(m=>m.id),['m27','m28','m29','m30','m31']);
+  assert.equal(head.session.nextBefore,27);
+  assert.equal(head.session.nextCursor,null);
+  const store=create();
+  store.restoreHistory('long',head.session,true,0);
+  store.restoreHistory('long',full.session,false,0);
+  assert.equal(store.get('long').session.messages.length,32);
+  store.update('long',{session:{...head.session,sourceRevision:'new'}});
+  store.restoreHistory('long',full.session,false,0);
+  assert.equal(store.get('long').session.sourceRevision,'new');
+  assert.equal(store.get('long').session.messages.length,5);
 });

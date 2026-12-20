@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { blocksFromContent, generatedFilesFromText, messageFromItem, messageFromThreadItem } from "../server/content-blocks.mjs";
-import { inputFromAttachments } from "../server/app-server-conversation-store.mjs";
-import { visibleConversationMessages } from "../server/conversation-summary-service.mjs";
+import { blocksFromContent, generatedFilesFromText, messageFromItem, messageFromThreadItem } from "../server/conversations/content-blocks.mjs";
+import { inputFromAttachments } from "../server/conversations/attachment-input.mjs";
+import { visibleConversationMessages } from "../server/conversations/conversation-summary-service.mjs";
 
 const registerMedia = () => null;
 
@@ -15,7 +15,7 @@ test("attachment content stays available to the model but out of user prose and 
   const register = (source) => { registered.push(source); return { url: "/api/media/notes", name: "notes.md" }; };
   for (const message of [
     messageFromThreadItem({ id: "user", type: "userMessage", content }, register),
-    messageFromItem({ type: "response_item", payload: { role: "user", type: "message", content } }, register),
+    messageFromItem({ type: "event_msg", payload: { type: "item_completed", item: { type: "UserMessage", content } } }, register),
   ]) {
     assert.equal(message.text, "请阅读附件");
     assert.deepEqual(message.blocks.map((block) => block.type), ["markdown", "file"]);
@@ -165,4 +165,34 @@ for (const heading of ["## My request:", "## My request for Codex:"]) {
 test("native user receipt retains the submission id used by the send API", () => {
   const message = messageFromThreadItem({ id: "native-user", type: "userMessage", clientUserMessageId: "submission-1", content: [{ type: "text", text: "hello" }] }, registerMedia);
   assert.equal(message.submissionId, "submission-1");
+});
+
+test("user attachment envelopes hide paired image metadata and preserve literal examples", () => {
+  const start = '<image name=[Image #1] path="/uploads/photo.png">';
+  const text = value => ({ type: "input_text", text: value });
+  const image = { type: "input_image", image_url: "data:image/png;base64,AAAA" };
+  const content = [text(start), text("我的 /uploads/photo.png"), text(start), image, text("</image>")];
+  const payload = { type: "message", role: "user", content };
+  const oldBlocks = blocksFromContent(content, registerMedia);
+  for (const message of [
+    messageFromItem({ type: "event_msg", payload: { type: "item_completed", item: { type: "UserMessage", content } } }, registerMedia),
+    messageFromThreadItem({ type: "userMessage", content }, registerMedia),
+    messageFromItem({ type: "response_item", payload, negusCopy: { blocks: oldBlocks, text: oldBlocks.filter(b => b.type === "markdown").map(b => b.text).join("\n") } }, registerMedia),
+  ]) {
+    assert.equal(message.text, start + "\n我的 /uploads/photo.png");
+    assert.deepEqual(message.blocks.map(b => b.type), ["markdown", "markdown", "image"]);
+  }
+});
+
+test("Codex system notices are context, not user messages; identically worded user input survives", () => {
+  for (const [kind, tag] of [["generic.turn_aborted", "turn_aborted"], ["multi_agent.subagent_notification", "subagent_notification"]]) {
+    const text = '<' + tag + '>example</' + tag + '>';
+    const entry = { type: "input_text", text };
+    const parse = (content, kinds) => messageFromItem({ type: "response_item", payload: {
+      type: "message", role: "user", content, internal_chat_message_metadata_passthrough: { content_item_kinds: kinds },
+    } }, registerMedia);
+    assert.equal(parse([entry], [kind]), null);
+    assert.equal(parse([entry], ["user.text"]), null);
+    assert.equal(messageFromItem({ type: "event_msg", payload: { type: "user_message", message: text } }, registerMedia).text, text);
+  }
 });

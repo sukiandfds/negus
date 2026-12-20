@@ -15,13 +15,16 @@ export const readJson = async (request, limit = 64 * 1024) => {
     }
     chunks.push(chunk);
   }
+  let body;
   try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+    body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
   } catch {
     const error = new Error("Request body must be valid JSON.");
     error.statusCode = 400;
     throw error;
   }
+  request.onFeatureInput?.(body);
+  return body;
 };
 
 export const paginationFrom = (url) => {

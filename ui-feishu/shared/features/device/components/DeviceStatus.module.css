@@ -3,8 +3,8 @@
   min-width: 0;
   align-items: center;
   gap: 5px;
-  color: var(--color-text-muted, #858585);
-  font-size: 11px;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
   white-space: nowrap;
 }
 
@@ -30,14 +30,14 @@
   border-radius: 50%;
 }
 
-.online { background: #69cf8d; }
-.offline { background: #ca7d72; }
+.online { background: var(--color-success); }
+.offline { background: var(--color-danger); }
 
 @media (max-width: 760px) {
   .root > svg { display: none; }
   .root { flex: 0 1 auto; overflow: hidden; }
   .name { max-width: 100px; }
   .state { width: auto; flex: 0 0 auto; font-size: 0; }
-  .state::after { content: "已同步"; font-size: 11px; }
+  .state::after { content: "已同步"; font-size: var(--text-caption); }
   .offline + .state::after { content: "重连中"; }
 }

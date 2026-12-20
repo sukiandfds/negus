@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { messagesFromTurns } from "../server/codex-thread-history.mjs";
+import { messagesFromTurns } from "../server/conversations/codex-thread-history.mjs";
 
 test("steered replies retain item order without borrowing the final reply timestamp", () => {
   const messages = messagesFromTurns([{id:"steered",startedAt:100,completedAt:200,status:"completed",items:[
@@ -93,4 +93,29 @@ test('full completed turn carries no-reply evidence without confusing incomplete
   assert.equal(read('completed',[user]).turnHasFinalAnswer,false);
   assert.equal(read('completed',[user,{type:'agentMessage',phase:'final_answer',text:'done'}]).turnHasFinalAnswer,true);
   assert.equal(read('completed',[user,{type:'agentMessage',phase:'final_answer',text:''}]).turnHasFinalAnswer,false);
+});
+
+
+test('a native turn split at five resumes at the exact message, then continues across native pages', async () => {
+  const { createNativeHistory } = await import('../server/conversations/native-history.mjs');
+  const turn = (start, count) => ({ id:`turn-${start}`,status:'completed',items:Array.from({length:count},(_,i)=>({
+    type:'agentMessage',id:`item-${i}`,text:String(start+i),createdAt:100+start+i,
+  })) });
+  const thread = { id:'conversation', cwd:process.cwd(), createdAt:1, updatedAt:100 };
+  const history = createNativeHistory({ projectRoot:thread.cwd, projectRoots:[thread.cwd], threadCache:new Map(),
+    freshThreadRuntime:new Set(), assertAccessibleThread: async value=>value, publicThreadIdForNative:id=>id,
+    client:{request:async(method,params)=> {
+      if(method==='thread/read') return {thread};
+      assert.equal(method,'thread/turns/list');
+      return params.cursor ? {data:[turn(0,9)]} : {data:[turn(9,31)],nextCursor:'earlier'};
+    }} });
+  let page = await history.findSession(thread.id,'all',{limit:5});
+  assert.deepEqual(page.messages.map(m=>m.text), ['35','36','37','38','39']);
+  const messages = [...page.messages];
+  while (page.hasMore) {
+    page = await history.findSession(thread.id,'all',{limit:20,cursor:page.nextCursor});
+    assert.ok(page.messages.length && messages.length < 40);
+    messages.unshift(...page.messages);
+  }
+  assert.deepEqual(messages.map(m=>Number(m.text)),Array.from({length:40},(_,i)=>i));
 });

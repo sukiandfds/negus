@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createAppServerConversationStore } from "../server/app-server-conversation-store.mjs";
+import { createAppServerConversationStore } from "../server/conversations/app-server-conversation-store.mjs";
 
 test("existing and switched threads receive current GitHub instructions through thread/resume before sending", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "negus-resume-instructions-"));
@@ -18,7 +18,8 @@ test("existing and switched threads receive current GitHub instructions through 
         if (method === 'thread/read' || method === 'thread/resume') return { thread };
         if (method === 'turn/start') {
           const resume = calls.findLast((call) => call.method === 'thread/resume');
-          assert.match(resume.params.developerInstructions, /gh api user\/repos/);
+          // 工具指南按索引注入（ee4b55c）：resume 指令带目录条目，全文在 github/SKILL.md 按需读取。
+          assert.match(resume.params.developerInstructions, /\/skill github \| 操作 GitHub：查询或管理 GitHub 仓库 \| github\/SKILL\.md/);
           return { turn: { id: 'turn' } };
         }
         throw new Error(`Unexpected request: ${method}`);
@@ -28,7 +29,7 @@ test("existing and switched threads receive current GitHub instructions through 
   try {
     await store.sendMessage(thread.id, '查询私有仓库');
     await store.resumeProviderSession(thread.id, { cwd: root, path: path.join(root, 'rollout.jsonl'), model: 'test' });
-    assert.match(calls.at(-1).params.developerInstructions, /gh api user\/repos/);
+    assert.match(calls.at(-1).params.developerInstructions, /\/skill github \| 操作 GitHub：查询或管理 GitHub 仓库 \| github\/SKILL\.md/);
   } finally { store.close(); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -91,51 +92,28 @@ test("creates a persisted project thread and exposes the real model catalog", as
   assert.equal(calls.filter((call) => call.method === "model/list").length, 2);
 });
 
-test("keeps automatic titles local to Negus without renaming the Codex thread", async () => {
+test("sending the first message starts only the requested conversation and turn", async () => {
   const calls = [];
-  let protocolHandler = () => {};
-  let resolveTitleChanged;
-  const titleChanged = new Promise((resolve) => { resolveTitleChanged = resolve; });
-  const sourceThread = { id: "source-thread", cwd: "D:\\project", source: "appServer", name: "", updatedAt: 100 };
-  let startCount = 0;
-  const client = {
-    subscribe: (handler) => { protocolHandler = handler; return () => {}; },
-    close: () => {},
-    request: async (method, params) => {
-      calls.push({ method, params });
-      if (method === "thread/start") {
-        startCount += 1;
-        return { thread: startCount === 1 ? sourceThread : { id: "title-thread", cwd: "D:\\project" } };
-      }
-      if (method === "turn/start" && params.threadId === "source-thread") return { turn: { id: "source-turn" } };
-      if (method === "turn/start" && params.threadId === "title-thread") {
-        queueMicrotask(() => {
-          protocolHandler({ method: "item/completed", params: { threadId: "title-thread", item: { type: "agentMessage", text: '{"title":"自动标题"}' } } });
-          protocolHandler({ method: "turn/completed", params: { threadId: "title-thread", turn: { id: "title-turn", status: "completed" } } });
-        });
-        return { turn: { id: "title-turn" } };
-      }
-      if (method === "thread/read") return { thread: sourceThread };
-      if (method === "thread/list") return { data: [sourceThread], nextCursor: null };
-      if (method === "thread/unsubscribe") return {};
-      throw new Error(`Unexpected request: ${method}`);
-    },
-  };
+  const thread = { id: "source-thread", cwd: process.cwd(), name: "" };
   const store = createAppServerConversationStore({
-    projectRoot: "D:\\project",
-    registerMedia: () => null,
-    client,
-    onAutoTitleChanged: resolveTitleChanged,
+    projectRoot: thread.cwd,
+    client: {
+      subscribe: () => () => {}, close() {},
+      async request(method, params) {
+        calls.push([method, params.threadId]);
+        if (method === "turn/start") return { turn: { id: "source-turn" } };
+        if (["thread/start", "thread/read"].includes(method)) return { thread };
+        throw Error(method);
+      },
+    },
   });
-
-  await store.createSession();
-  await store.sendMessage("source-thread", "请排查自动标题问题");
-  await titleChanged;
-  const [session] = await store.listSessions();
-  store.close();
-
-  assert.equal(session.title, "自动标题");
-  assert.equal(calls.some((call) => call.method === "thread/name/set"), false);
+  try {
+    await store.createSession();
+    await store.sendMessage(thread.id, "检查技能面板");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls.filter(([method]) => ["thread/start", "turn/start", "thread/name/set"].includes(method)),
+      [["thread/start", undefined], ["turn/start", thread.id]]);
+  } finally { store.close(); }
 });
 
 test("historical unnamed threads use previews without model calls and preserve manual names", async () => {
@@ -851,8 +829,8 @@ test("sorts the sidebar by the latest assistant reply instead of stale thread me
   const newerReply = path.join(root, "newer.jsonl");
   const writeRollout = (file, timestamp) => writeFile(file, `${JSON.stringify({
     timestamp,
-    type: "response_item",
-    payload: { type: "message", role: "assistant", phase: "final_answer", content: [{ type: "output_text", text: "done" }] },
+    type: "event_msg",
+    payload: { type: "agent_message", phase: "final_answer", message: "done" },
   })}\n`, "utf8");
   await writeRollout(olderReply, "2026-09-22T05:47:00.000Z");
   await writeRollout(newerReply, "2026-09-22T09:25:00.000Z");
@@ -1237,7 +1215,7 @@ test('steered user messages recover actual recorded times without borrowing the 
 });
 
 test('repeated steers recover timestamps from owner events without adding messages', async () => {
-  const { createJsonlConversationStore } = await import('../server/jsonl-conversation-store.mjs');
+  const { createJsonlConversationStore } = await import('../server/conversations/jsonl-conversation-store.mjs');
   const root = await mkdtemp(path.join(os.tmpdir(), 'negus-steer-time-'));
   const thread = { id: 'thread-time', cwd: root, turns: [{ id: 'turn', items: [
     { type: 'userMessage', id: 'native-1', clientId: 'send-1', content: [{ type: 'text', text: 'same' }] },
@@ -1282,8 +1260,8 @@ test("reading settings without a rollout does not apply channel-switch checks", 
 });
 
 test("unloaded settings reuse project history metadata without resuming a thread", async () => {
-  const { createJsonlConversationStore } = await import('../server/jsonl-conversation-store.mjs');
-  const { createProviderConversationStore } = await import('../server/provider-conversation-store.mjs');
+  const { createJsonlConversationStore } = await import('../server/conversations/jsonl-conversation-store.mjs');
+  const { createProviderConversationStore } = await import('../server/conversations/provider-conversation-store.mjs');
   const root = await mkdtemp(path.join(os.tmpdir(), 'negus-unloaded-settings-'));
   const { mkdir } = await import('node:fs/promises');
   const sessions = path.join(root, 'sessions'); await mkdir(sessions);
@@ -1301,12 +1279,13 @@ test("unloaded settings reuse project history metadata without resuming a thread
       calls.push(method); throw Error(method === 'thread/read' ? 'thread not loaded: old' : `unexpected ${method}`);
     } } });
   try {
-    const service = createProviderConversationStore({ current: store, providers: {}, stateFile: path.join(root, 'routes.json') });
+    const service = createProviderConversationStore({ current: store, providers: {}, stateFile: path.join(root, 'routes.json'),
+      historyFor: () => ({ getSessionResumeInfo: id => history.findSession(id, 'all', { metadataOnly: true }) }) });
     const context = await service.getRuntimeContext('old');
     assert.equal(context.model, 'saved-model');
     assert.equal(context.reasoningEffort, 'high');
-    assert.deepEqual(context.lastSuccessfulSettings, { model: 'saved-model', reasoningEffort: 'high' });
-    assert.ok(calls.every(method => method === 'thread/read'), 'viewing must never resume or start a turn');
+    assert.deepEqual(context.lastSuccessfulSettings, { model: 'saved-model', reasoningEffort: 'high', providerName: 'current', modelProviderId: 'current' });
+    assert.deepEqual(calls, [], 'viewing must not call the runtime');
     await assert.rejects(() => store.getRuntimeContext('absent'), /thread not loaded/);
     await assert.rejects(() => store.getSessionResumeInfo('old'), /unexpected thread\/resume/);
   } finally { store.close(); history.close(); await rm(root, { recursive: true, force: true }); }
@@ -1341,4 +1320,33 @@ test("refuses to read or drive a thread from another project", async () => {
     assert.equal(calls.includes(method), false, `${method} must not reach the app-server`);
   }
   store.close();
+});
+
+// Muse 11/25: native thread is already running with its uncompressed rollout.
+test('running thread resumes after compressed path conflict and accepts one original input', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'negus-muse-resume-'));
+  const nativeId = 'b4907209-6fe8-4701-b2cd-b8765e904327';
+  const current = path.join(root, 'rollout.jsonl');
+  const thread = { id: nativeId, cwd: root, path: current, turns: [] };
+  const calls = [];
+  const store = createAppServerConversationStore({ projectRoot: root, registerMedia: () => null, autoTitleEnabled: false,
+    client: { subscribe: () => () => {}, close() {}, request: async (method, params) => {
+      calls.push({ method, params });
+      if (method === 'thread/resume' && params.path) throw Error(`cannot resume running thread ${nativeId} with stale path: requested \`${current}.zst\`, active \`${current}\``);
+      if (method === 'thread/resume' || method === 'thread/read') return { thread };
+      if (method === 'turn/start') {
+        assert.equal(params.threadId, nativeId);
+        const turn = { id: 'reply-turn', status: 'completed', items: [{ type: 'userMessage', id: 'input', content: params.input }, { type: 'agentMessage', id: 'reply', text: '原处回复' }] };
+        thread.turns.push(turn); return { turn };
+      }
+      throw Error(`unexpected ${method}`);
+    } } });
+  try {
+    await store.resumeProviderSession(nativeId, { path: current + '.zst', cwd: root, model: 'test' });
+    await store.sendMessage(nativeId, 'Muse 原始输入', [], 'muse-sample');
+    assert.equal(calls.filter(c => c.method === 'turn/start').length, 1);
+    assert.equal(thread.turns.length, 1);
+    assert.equal(thread.turns[0].items[0].content[0].text, 'Muse 原始输入');
+    assert.equal(thread.turns[0].items[1].text, '原处回复');
+  } finally { store.close(); await rm(root, { recursive: true, force: true }); }
 });

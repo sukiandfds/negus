@@ -1,0 +1,8 @@
+# 目录：employees/researcher/
+
+- 子树文件数：2（直接子文件 2）
+
+## 直接文件
+
+- [employee.json](employees__researcher__employee.json.md)（14 行）：JSON，字段：id、order、name、shortName、aliases、responsibility
+- [system-prompt.md](employees__researcher__system-prompt.md.md)（5 行）：Markdown 文档

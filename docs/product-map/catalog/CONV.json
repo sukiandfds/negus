@@ -1,0 +1,1363 @@
+{
+  "domain": "CONV",
+  "title": "对话与消息",
+  "capabilities": [
+    {
+      "id": "CAP-CONV-001",
+      "title": "列出、搜索和置顶会话",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/从链接进入到最新内容.md#list-sync",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "消息列表",
+          "control": "搜索联系人、对话",
+          "event": "onQueryChange",
+          "file": "ui-feishu/shared/features/project-directory/components/ConversationList.tsx#L43",
+          "api": "GET /api/sessions?search=…"
+        },
+        {
+          "page": "消息列表",
+          "control": "查看已归档对话／返回活动对话",
+          "event": "setArchiveViewMode",
+          "file": "ui-feishu/shared/features/project-directory/components/ConversationList.tsx#L49"
+        },
+        {
+          "page": "会话行",
+          "control": "置顶／取消置顶",
+          "event": "onTogglePin",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationActions.tsx#L105",
+          "api": "POST /api/project-directory/pin"
+        }
+      ],
+      "interaction": "切换活动和归档列表，按标题或正文查找。置顶后按置顶时间排序，取消后回到常规顺序。",
+      "mcp": [
+        {
+          "tool": "conv_session",
+          "action": "conversation_list",
+          "params": "archive、filter（标题）、cursor、limit",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L39"
+        },
+        {
+          "tool": "conv_session",
+          "action": "conversation_search",
+          "params": "query（标题或正文）、archive、cursor、limit",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L40"
+        },
+        {
+          "tool": "project_pin",
+          "params": "thread、pinned=true/false",
+          "file": "windows/server/external-assistant/workspace-tools.mjs#L52"
+        }
+      ],
+      "business": [
+        {
+          "function": "searchConversations",
+          "file": "windows/server/conversations/routes/conversation-history-routes.mjs#L7",
+          "data": "会话正文索引和外部消息"
+        },
+        {
+          "function": "sortPinned",
+          "file": "windows/server/project-directory/conversation-order.mjs#L17",
+          "data": "会话行与置顶时间表"
+        },
+        {
+          "function": "createEmployeeProjectDirectoryRoutes",
+          "file": "windows/server/project-directory/routes.mjs#L8",
+          "data": "目录与置顶修订号",
+          "persistence": "runtime/conversation-pins.json"
+        }
+      ],
+      "gaps": [
+        "网页 useConversationRoster 聚合多个来源并按来源筛选。MCP 按项目分页，conversation_list 的 filter 只查标题，正文匹配需用 conversation_search。"
+      ],
+      "aliases": [
+        "查找对话",
+        "置顶"
+      ]
+    },
+    {
+      "id": "CAP-CONV-002",
+      "title": "打开会话并翻阅历史",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/从链接进入到最新内容.md#history-merge",
+        "docs/project-management/items/FEAT-001/发送与历史的失败提示.md#chat-history-failure-01",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "消息列表",
+          "control": "会话行",
+          "event": "onOpen",
+          "file": "ui-feishu/shared/features/project-directory/components/ConversationRows.tsx#L112",
+          "api": "GET /api/session"
+        },
+        {
+          "page": "对话正文",
+          "control": "向上翻阅旧消息",
+          "event": "onLoadOlder → loadOlder",
+          "file": "ui-feishu/shared/features/conversations/components/ChatWorkspace.tsx#L299",
+          "api": "GET /api/session"
+        }
+      ],
+      "interaction": "打开所选会话，向前翻页时合并旧消息并去重。核对正文、发送者、附件和失败提示，区分读取失败与原消息发送失败。",
+      "mcp": [
+        {
+          "tool": "conv_delivery",
+          "action": "message_list",
+          "params": "thread，按 cursor 或 before 翻页，可按 submissionId 查询",
+          "file": "windows/server/external-assistant/history-tools.mjs#L155"
+        },
+        {
+          "tool": "conv_delivery",
+          "action": "message_get",
+          "params": "thread、message",
+          "file": "windows/server/external-assistant/history-tools.mjs#L148"
+        },
+        {
+          "tool": "conv_queue",
+          "action": "turn_outputs",
+          "params": "thread、turn",
+          "file": "windows/server/external-assistant/history-tools.mjs#L150"
+        }
+      ],
+      "business": [
+        {
+          "function": "createConversationHistoryRoutes",
+          "file": "windows/server/conversations/routes/conversation-history-routes.mjs#L13",
+          "data": "会话绑定、分页参数与历史快照"
+        },
+        {
+          "function": "readOrdinarySession",
+          "file": "windows/server/conversations/routes/conversation-routes.mjs#L61",
+          "data": "普通线程历史"
+        },
+        {
+          "function": "readAgentSession",
+          "file": "windows/server/conversations/routes/conversation-routes.mjs#L64",
+          "data": "员工绑定及对应会话历史"
+        }
+      ],
+      "gaps": [
+        "网页合并本地消息与历史。MCP 通过 history-tools.mjs 的 readHistory 读取服务端记录并筛选可见内容，待对照同一旧页的附件、署名与失败状态。"
+      ],
+      "aliases": [
+        "打开对话",
+        "历史消息"
+      ]
+    },
+    {
+      "id": "CAP-CONV-003",
+      "title": "新建对话和重命名",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/item.md#chat-title",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "消息列表",
+          "control": "添加 → 新建对话",
+          "event": "onCreate",
+          "file": "ui-feishu/shared/features/project-directory/components/ConversationList.tsx#L42",
+          "api": "POST /api/session"
+        },
+        {
+          "page": "会话行",
+          "control": "重命名 → 确认名称",
+          "event": "打开重命名对话框并提交",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationActions.tsx#L113",
+          "api": "POST /api/session/name"
+        }
+      ],
+      "interaction": "在选定项目创建会话。首轮完成后按首次话题定名，保留手动名称。改名成功后列表显示新标题。",
+      "mcp": [
+        {
+          "tool": "conv_session",
+          "action": "conversation_create",
+          "params": "普通项目，可选 model、modelProviderId",
+          "file": "windows/server/external-assistant/model-tools.mjs#L72"
+        },
+        {
+          "tool": "conv_session",
+          "action": "conversation_rename",
+          "params": "thread、title",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L67"
+        }
+      ],
+      "business": [
+        {
+          "function": "createConversationHistoryRoutes",
+          "file": "windows/server/conversations/routes/conversation-history-routes.mjs#L13-L85",
+          "data": "项目根目录、模型及创建者"
+        },
+        {
+          "function": "createSession",
+          "file": "windows/server/conversations/app-server-conversation-store.mjs#L80",
+          "data": "普通会话创建参数"
+        },
+        {
+          "function": "createConversationCommands",
+          "file": "windows/server/conversations/routes/conversation-commands.mjs#L9-L60",
+          "data": "按会话绑定分派改名"
+        },
+        {
+          "function": "renameSession",
+          "file": "windows/server/conversations/app-server-conversation-store.mjs#L117",
+          "data": "普通线程编号与新标题"
+        }
+      ],
+      "gaps": [
+        "网页可在创建期间输入，发送时等待真实线程。MCP 创建成功直接返回 threadId，排除员工项目和缺少根目录的项目。"
+      ],
+      "aliases": [
+        "创建会话",
+        "改名"
+      ]
+    },
+    {
+      "id": "CAP-CONV-004",
+      "title": "发送、重试并查询消息状态",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/发送与历史的失败提示.md#chat-send-failure-01",
+        "docs/project-management/items/FEAT-001/发送与历史的失败提示.md#task-send-origin-01",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "对话输入框",
+          "control": "发送／插入发送",
+          "event": "submit → onSend",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L207",
+          "api": "POST /api/session/message"
+        },
+        {
+          "page": "失败消息",
+          "control": "重试",
+          "event": "onRetry",
+          "file": "ui-feishu/shared/features/conversations/components/MessageActions.tsx#L110",
+          "api": "GET /api/session/submission、POST /api/session/message"
+        }
+      ],
+      "interaction": "空闲时开始回复，运行中追加到当前轮次。用提交号核对受理、运行和失败状态，未受理时重试。任务对话默认保留原执行配置，换渠道会报“任务对话须使用原渠道”。",
+      "mcp": [
+        {
+          "tool": "conv_delivery",
+          "action": "message_submit",
+          "params": "thread、submissionId、正文或附件，retryUnaccepted=true 重试未受理提交",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L195"
+        },
+        {
+          "tool": "conv_delivery",
+          "action": "submission_get",
+          "params": "thread、submissionId",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L156"
+        },
+        {
+          "tool": "conv_delivery",
+          "action": "employee_message",
+          "params": "employee、正文或附件，仅已打开的员工主对话",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L200"
+        }
+      ],
+      "business": [
+        {
+          "function": "externalMessages",
+          "file": "windows/server/external-assistant/messages.mjs#L22",
+          "data": "MCP 提交号、发起人和附件映射后进入共用消息路由"
+        },
+        {
+          "function": "createConversationMessageRoutes",
+          "file": "windows/server/conversations/routes/conversation-message-routes.mjs#L9",
+          "data": "提交去重、压缩期间排队及状态查询"
+        },
+        {
+          "function": "deliverInput",
+          "file": "windows/server/conversations/conversation-input.mjs#L22",
+          "data": "当前轮次、消息、附件与提交号"
+        }
+      ],
+      "gaps": [
+        "当前 message_submit 在 museMessages 和 followUpQueue 同时存在时注册，http/request-handler.mjs 第 93 行传入两者。已核实运行态 MCP 清单共 187 个工具，包含 message_submit。真实外部接入的最终回执与实际行为仍待验收。",
+        "submission_get 将 unknown 转为拒绝。网页按本地发送状态处理重试，任务对话保留配置见 useConversationDelivery.ts 第 157、223 行。发送到已有线程不等于创建后台任务。"
+      ],
+      "aliases": [
+        "发消息",
+        "重发",
+        "发送状态"
+      ],
+      "related": [
+        "CAP-CONV-007"
+      ]
+    },
+    {
+      "id": "CAP-CONV-005",
+      "title": "停止正在执行的回复",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/item.md",
+        "docs/project-management/items/FEAT-001/发送与历史的失败提示.md#task-send-origin-01",
+        "docs/project-management/items/FEAT-018/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "对话输入框",
+          "control": "停止当前任务",
+          "event": "onInterrupt",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L252",
+          "api": "POST /api/session/interrupt",
+          "condition": "输入框为空、当前轮次运行且已过提交阶段"
+        },
+        {
+          "page": "对话详情",
+          "control": "正在运行 → 停止本轮",
+          "event": "onStop",
+          "file": "ui-feishu/shared/features/status-panel/StatusPanel.tsx#L95",
+          "api": "POST /api/session/interrupt"
+        }
+      ],
+      "interaction": "停止指定轮次，关联任务按服务端状态取消，有活动目标时尝试暂停。收到 interrupting 后继续查看执行状态，确认该轮已结束。",
+      "mcp": [
+        {
+          "tool": "conv_queue",
+          "action": "execution_get",
+          "params": "thread，读取 active 和 turnId",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L148"
+        },
+        {
+          "tool": "conv_queue",
+          "action": "turn_interrupt",
+          "params": "thread、turn 必须与当前轮次匹配",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L150"
+        }
+      ],
+      "business": [
+        {
+          "function": "getStatus",
+          "file": "windows/server/execution/execution-tracker.mjs#L347",
+          "data": "线程当前执行状态和轮次号"
+        },
+        {
+          "function": "createConversationMessageRoutes",
+          "file": "windows/server/conversations/routes/conversation-message-routes.mjs#L9-L195",
+          "data": "会话绑定、当前轮次、任务关联与目标状态"
+        }
+      ],
+      "gaps": [
+        "网页在目标两轮之间可直接暂停目标。turn_interrupt 需要匹配的当前轮次号。待分别核对助手本人、真人及员工自主发起轮次的停止终态。"
+      ],
+      "authority": "按服务端原始发起记录区分来源，另记本次操作者。2026-12-14 已取消按来源分档，仍校验接入和项目归属。",
+      "aliases": [
+        "停止生成",
+        "中断回复"
+      ]
+    },
+    {
+      "id": "CAP-CONV-006",
+      "title": "排队和调整后续指令",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/发送与历史的失败提示.md#chat-queue-dispatch-01",
+        "docs/project-management/items/FEAT-001/item.md#composer-queue-hint-style",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "对话输入框",
+          "control": "加入等候队列",
+          "event": "submit → onQueue",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L206",
+          "api": "/api/session/queue"
+        },
+        {
+          "page": "等候队列",
+          "control": "编辑",
+          "event": "onEdit → editQueuedMessage",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L128",
+          "api": "/api/session/queue"
+        },
+        {
+          "page": "等候队列",
+          "control": "提前／直接发送／重试／删除",
+          "event": "onMove、onSendNow、onRetry、onRemove",
+          "file": "ui-feishu/shared/features/conversations/components/FollowUpQueue.tsx#L38",
+          "api": "/api/session/queue"
+        }
+      ],
+      "interaction": "正文和附件入队后可调整顺序、取回编辑或删除。直接发送在运行中插入当前轮次，压缩时提示等待，派发失败后可重试。",
+      "mcp": [
+        {
+          "tool": "conv_queue",
+          "action": "queue_list",
+          "params": "thread",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L169"
+        },
+        {
+          "tool": "conv_queue",
+          "action": "queue_add",
+          "params": "thread、正文或附件，可选 held、modelSettings",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L197"
+        },
+        {
+          "tool": "conv_queue",
+          "action": "queue_edit",
+          "params": "thread、item、text",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L211"
+        },
+        {
+          "tool": "conv_queue",
+          "action": "queue_move",
+          "params": "（原动作=direction=up，thread、item）或（原动作=direction=down，thread、item）",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L212"
+        },
+        {
+          "tool": "conv_queue",
+          "action": "queue_retry",
+          "params": "thread、item",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L213"
+        },
+        {
+          "tool": "conv_queue",
+          "action": "queue_dispatch",
+          "params": "（原动作=mode=retry，thread、item）或（原动作=mode=now，thread、item）",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L214"
+        },
+        {
+          "tool": "conv_queue",
+          "action": "queue_remove",
+          "params": "thread、item",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L215"
+        }
+      ],
+      "business": [
+        {
+          "function": "createFollowUpQueueRoutes",
+          "file": "windows/server/follow-up-queue/routes.mjs#L15",
+          "data": "按线程和队列项分派写操作，网页读取也走此路由"
+        },
+        {
+          "function": "list",
+          "file": "windows/server/follow-up-queue/follow-up-queue-service.mjs#L26",
+          "data": "两端读取同一线程队列，排除内部回执"
+        },
+        {
+          "function": "enqueue",
+          "file": "windows/server/follow-up-queue/follow-up-queue-service.mjs#L131",
+          "data": "提交号、正文、附件和模型"
+        },
+        {
+          "function": "edit",
+          "file": "windows/server/follow-up-queue/follow-up-queue-service.mjs#L162",
+          "data": "原项正文"
+        },
+        {
+          "function": "remove",
+          "file": "windows/server/follow-up-queue/follow-up-queue-service.mjs#L172",
+          "data": "指定项"
+        },
+        {
+          "function": "move",
+          "file": "windows/server/follow-up-queue/follow-up-queue-service.mjs#L181",
+          "data": "原项及移动方向"
+        },
+        {
+          "function": "retry",
+          "file": "windows/server/follow-up-queue/follow-up-queue-service.mjs#L189",
+          "data": "失败项"
+        },
+        {
+          "function": "sendNow",
+          "file": "windows/server/follow-up-queue/follow-up-queue-service.mjs#L201",
+          "data": "指定项及释放等待标志"
+        }
+      ],
+      "gaps": [
+        "网页编辑先恢复正文和附件到输入框并移除原项，MCP queue_edit 就地修改正文。",
+        "网页只提供“提前”，queue_move 还支持下移。queue_list 直接读服务并额外过滤内部任务结果。",
+        "queue_retry 与 queue_dispatch(mode=retry) 都调用同一 retry 动作，是入口收口候选。"
+      ],
+      "aliases": [
+        "消息队列",
+        "排队重试"
+      ]
+    },
+    {
+      "id": "CAP-CONV-007",
+      "title": "切换对话模型和思考强度",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/对话模型切换.md#model-pick-01",
+        "docs/project-management/items/FEAT-001/对话模型切换.md#model-restore-01",
+        "docs/project-management/items/FEAT-022/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "对话输入框",
+          "control": "模型、渠道和思考强度",
+          "event": "onModelChange、onReasoningEffortChange",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L333",
+          "api": "发送时按需提交 /api/session/model 或 /api/session/reasoning-effort"
+        },
+        {
+          "page": "对话详情",
+          "control": "最后成功发送",
+          "event": "读取 contextStatus.lastSuccessfulSettings",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationDetails.tsx#L13",
+          "condition": "已有成功记录"
+        }
+      ],
+      "interaction": "选择先保留在输入框，下次发送时应用。运行期间保留本轮配置。普通对话跨配置发送时确认接续方式，员工主对话直接发送。详情展示最后成功记录。",
+      "mcp": [
+        {
+          "tool": "model_catalog",
+          "action": "model_list",
+          "params": "includeUnavailable 可包含不可用模型",
+          "file": "windows/server/external-assistant/model-tools.mjs#L35"
+        },
+        {
+          "tool": "conv_session",
+          "action": "conversation_model_get",
+          "params": "thread，查询当前、下次和最后成功设置",
+          "file": "windows/server/external-assistant/model-tools.mjs#L56"
+        },
+        {
+          "tool": "conv_session",
+          "action": "conversation_model_set",
+          "params": "thread、model、modelProviderId，可选 effort",
+          "file": "windows/server/external-assistant/model-tools.mjs#L60"
+        },
+        {
+          "tool": "conv_session",
+          "action": "conversation_effort_set",
+          "params": "thread、effort",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L85"
+        }
+      ],
+      "business": [
+        {
+          "function": "createConversationSettingsRoutes",
+          "file": "windows/server/conversations/routes/conversation-settings-routes.mjs#L4",
+          "data": "运行状态校验及普通会话、员工主对话配置分派"
+        },
+        {
+          "function": "updateModel",
+          "file": "windows/server/conversations/provider-models.mjs#L112",
+          "data": "普通线程渠道与推理设置，任务线程校验原渠道"
+        },
+        {
+          "function": "getModelSelection",
+          "file": "windows/server/conversations/provider-history.mjs#L180",
+          "data": "会话选择及成功记录"
+        }
+      ],
+      "gaps": [
+        "网页 useConversationModel.ts 第 116 行暂存选择，MCP 两个设置工具直接提交服务端，运行中会被拒绝。详情只读，MCP 查询不包含浏览器草稿。"
+      ],
+      "aliases": [
+        "切换模型",
+        "推理强度"
+      ],
+      "related": [
+        "CAP-CFG-001"
+      ]
+    },
+    {
+      "id": "CAP-CONV-008",
+      "title": "归档和恢复会话",
+      "requirements": [
+        "docs/project-management/items/FEAT-014/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "活动会话列表",
+          "control": "会话菜单 → 归档",
+          "event": "onArchive",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationActions.tsx#L116",
+          "api": "POST /api/session/archive",
+          "condition": "排除员工主对话"
+        },
+        {
+          "page": "已归档对话",
+          "control": "会话菜单 → 恢复",
+          "event": "onArchive",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationActions.tsx#L116",
+          "api": "POST /api/session/unarchive",
+          "condition": "含历史已归档员工主对话"
+        }
+      ],
+      "interaction": "归档后从活动列表移除并保留正文，归档视图只读，恢复后回到活动列表。运行中归档会提示先完成任务。",
+      "mcp": [
+        {
+          "tool": "conv_session",
+          "action": "conversation_archive_set",
+          "params": "（原动作=archived=true，thread）或（原动作=archived=false，thread）",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L87"
+        }
+      ],
+      "business": [
+        {
+          "function": "createConversationCommands",
+          "file": "windows/server/conversations/routes/conversation-commands.mjs#L9-L185",
+          "data": "运行状态、员工主对话绑定与归档方向"
+        },
+        {
+          "function": "archiveSession",
+          "file": "windows/server/conversations/app-server-conversation-store.mjs#L196",
+          "data": "普通线程归档"
+        },
+        {
+          "function": "unarchiveSession",
+          "file": "windows/server/conversations/app-server-conversation-store.mjs#L204",
+          "data": "普通线程恢复"
+        }
+      ],
+      "gaps": [
+        "网页 ConversationRows.tsx 第 172 行允许旧员工主对话显示恢复。MCP 先从 archived(p) 匹配线程，待核对历史员工主对话能否进入该集合。"
+      ],
+      "authority": "员工主对话禁止归档，旧记录允许恢复。",
+      "aliases": [
+        "归档对话",
+        "取消归档"
+      ]
+    },
+    {
+      "id": "CAP-CONV-009",
+      "title": "查看对话活动、日程和会话信息",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/对话详情.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "对话详情",
+          "control": "活动／日程／会话信息",
+          "event": "select",
+          "file": "ui-feishu/shared/features/status-panel/StatusPanel.tsx#L87",
+          "api": "GET /api/session/status-panel"
+        }
+      ],
+      "interaction": "切换页签查看活动、话题、任务和日程。MCP 按分区分页读取，info 直接返回会话信息和运行状态。",
+      "mcp": [
+        {
+          "tool": "conv_session",
+          "action": "conversation_details",
+          "params": "thread、section（activity、topics、tasks、schedules、info）、offset、limit",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L100"
+        }
+      ],
+      "business": [
+        {
+          "function": "statusPanelRoute",
+          "file": "windows/server/status-panel/route.mjs#L9",
+          "data": "按会话读取活动、话题、任务和日程"
+        }
+      ],
+      "gaps": [],
+      "authority": "MCP 任务分区按调用者可见任务过滤。",
+      "related": [
+        "CAP-CONV-002",
+        "CAP-SYS-018"
+      ]
+    },
+    {
+      "id": "CAP-CONV-010",
+      "title": "复制完整对话或从指定轮次继续",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/item.md#copy-history-identity",
+        "docs/project-management/items/FEAT-024/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "会话行更多操作",
+          "control": "复制 → 创建",
+          "event": "copy",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationActions.tsx#L126",
+          "api": "POST /api/session/copy"
+        },
+        {
+          "page": "消息操作",
+          "control": "从这里继续",
+          "event": "onFork",
+          "file": "ui-feishu/shared/features/conversations/components/MessageActions.tsx#L90",
+          "api": "POST /api/session/fork"
+        }
+      ],
+      "interaction": "复制单聊或群聊的完整历史，或从已完成轮次建立分支。新对话显示截至所选位置的前文，后续消息独立保存。",
+      "mcp": [
+        {
+          "tool": "conv_session",
+          "action": "conversation_copy",
+          "params": "thread 与 room 二选一，可选 title",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L69"
+        },
+        {
+          "tool": "conv_session",
+          "action": "conversation_fork",
+          "params": "thread、turn（映射为 lastTurnId）",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L82"
+        }
+      ],
+      "business": [
+        {
+          "function": "createConversationCommands",
+          "file": "windows/server/conversations/routes/conversation-commands.mjs#L90",
+          "data": "复制完整记录，分支按 lastTurnId 选择快照或原生分支"
+        },
+        {
+          "function": "withCopyHistory",
+          "file": "windows/server/conversations/conversation-copy.mjs#L9",
+          "data": "以历史记录创建独立副本"
+        },
+        {
+          "function": "forkSession",
+          "file": "windows/server/conversations/app-server-conversation-store.mjs#L179",
+          "data": "按轮次创建原生分支"
+        }
+      ],
+      "gaps": [],
+      "authority": "复制校验会话发送权限或群可见性。分支限当前项目，运行中的当前轮次禁止分支。",
+      "related": [
+        "CAP-CONV-002",
+        "CAP-CONV-011"
+      ]
+    },
+    {
+      "id": "CAP-CONV-011",
+      "title": "切换渠道时创建新对话续聊",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/对话模型切换.md#model-pick-01",
+        "docs/project-management/items/FEAT-001/item.md#copy-history-identity",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "切换配置弹窗",
+          "control": "创建新对话",
+          "event": "confirmProviderSwitch",
+          "file": "ui-feishu/shared/features/conversations/components/ProviderSwitchDialog.tsx#L44",
+          "api": "POST /api/session/provider-copy"
+        }
+      ],
+      "interaction": "选定目标模型后确认创建，带原历史打开新对话。继续当前会话走原对话的模型切换流程。",
+      "mcp": [
+        {
+          "tool": "conv_session",
+          "action": "conversation_transfer",
+          "params": "thread、model、可选 effort",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L83"
+        }
+      ],
+      "business": [
+        {
+          "function": "createConversationCommands",
+          "file": "windows/server/conversations/routes/conversation-commands.mjs#L142",
+          "data": "校验会话状态并按 requestId 复用创建请求"
+        },
+        {
+          "function": "transfer",
+          "file": "windows/server/conversations/routes/conversation-commands.mjs#L40",
+          "data": "将历史和模型配置交给 createFromProvider"
+        }
+      ],
+      "gaps": [],
+      "authority": "限本项目空闲普通会话。员工对话由员工详情切换模型。",
+      "related": [
+        "CAP-CONV-007",
+        "CAP-CONV-010"
+      ]
+    },
+    {
+      "id": "CAP-CONV-012",
+      "title": "单独生成对话摘要",
+      "requirements": [
+        "docs/project-management/items/FEAT-024/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [],
+      "interaction": "读取来源对话并调用模型返回摘要。复制和转发均不触发此操作。",
+      "mcp": [
+        {
+          "tool": "conv_context",
+          "action": "conversation_summarize",
+          "params": "thread",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L222"
+        }
+      ],
+      "business": [
+        {
+          "function": "createConversationForwardRoutes",
+          "file": "windows/server/conversation-forward/routes.mjs#L2",
+          "data": "POST /api/conversation-summary 接收 threadId"
+        },
+        {
+          "function": "summarize",
+          "file": "windows/server/conversation-forward/conversation-forward-service.mjs#L79",
+          "data": "读取来源消息并交给摘要服务"
+        }
+      ],
+      "gaps": [
+        "当前 ui-feishu 未找到调用独立摘要路由的网页控件。"
+      ],
+      "authority": "读取授权会话，生成摘要消耗模型额度。",
+      "related": [
+        "CAP-CONV-013"
+      ]
+    },
+    {
+      "id": "CAP-CONV-013",
+      "title": "选择目标并转发完整对话",
+      "requirements": [
+        "docs/project-management/items/FEAT-024/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "会话行更多操作",
+          "control": "转发",
+          "event": "openForward",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationActions.tsx#L114",
+          "api": "GET /api/conversation-forward/targets"
+        },
+        {
+          "page": "转发对话",
+          "control": "转发",
+          "event": "forward",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationActions.tsx#L145",
+          "api": "POST /api/conversation-forward"
+        }
+      ],
+      "interaction": "排除来源会话，选择目标后生成 Markdown 原文快照，作为附件排队投递。入队回执与目标助手回复分开。",
+      "mcp": [
+        {
+          "tool": "conv_forward",
+          "action": "forward_targets",
+          "params": "thread",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L216"
+        },
+        {
+          "tool": "conv_forward",
+          "action": "conversation_forward",
+          "params": "thread、targetThread、可选 targetProject",
+          "file": "windows/server/external-assistant/history-tools.mjs#L123"
+        }
+      ],
+      "business": [
+        {
+          "function": "listTargets",
+          "file": "windows/server/conversation-forward/conversation-forward-service.mjs#L13",
+          "data": "读取候选会话"
+        },
+        {
+          "function": "transcript",
+          "file": "windows/server/conversation-forward/conversation-forward-service.mjs#L56",
+          "data": "生成来源快照及校验值"
+        },
+        {
+          "function": "forward",
+          "file": "windows/server/conversation-forward/conversation-forward-service.mjs#L81",
+          "data": "复核目标并按请求编号投递快照"
+        }
+      ],
+      "gaps": [
+        "按 FEAT-024 当前定义，转发的是完整可见对话的原文快照，不调用摘要模型。独立摘要由 CAP-CONV-012 的 conversation_summarize 承担。旧口径“转发摘要”不作为本能力的独立动作。"
+      ],
+      "authority": "MCP 候选仅列本项目可发送的其他会话。跨项目投递须本人审批，执行前核对快照和目标。",
+      "related": [
+        "CAP-CONV-006",
+        "CAP-CONV-012",
+        "CAP-CONV-014"
+      ]
+    },
+    {
+      "id": "CAP-CONV-014",
+      "title": "转发选中消息的文字",
+      "requirements": [
+        "docs/project-management/items/FEAT-024/item.md",
+        "docs/project-management/items/FEAT-001/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "消息多选栏",
+          "control": "转发消息",
+          "event": "onForward",
+          "file": "ui-feishu/shared/features/conversations/components/MessageSelectionBar.tsx#L7"
+        },
+        {
+          "page": "转发消息弹窗",
+          "control": "转发",
+          "event": "onForward",
+          "file": "ui-feishu/shared/features/conversations/components/ForwardMessageDialog.tsx#L62",
+          "api": "GET /api/session?threadId=…"
+        }
+      ],
+      "interaction": "按原消息顺序拼接文字，保留来源，不带附件。网页打开目标单聊并填入草稿，用户确认后发送。",
+      "mcp": [
+        {
+          "tool": "conv_forward",
+          "action": "message_forward",
+          "params": "thread、messages（1 至 100 条）、targetThread 或 targetRoom、可选 targetProject",
+          "file": "windows/server/external-assistant/history-tools.mjs#L121"
+        }
+      ],
+      "business": [
+        {
+          "function": "composeForwardedMessages",
+          "file": "windows/server/conversation-forward/selection.mjs#L20",
+          "data": "两端共用文字排序与拼接"
+        },
+        {
+          "function": "forward",
+          "file": "windows/server/external-assistant/history-tools.mjs#L37",
+          "data": "核对消息和目标后提交单聊或群消息"
+        }
+      ],
+      "gaps": [
+        "网页 ChatWorkspace 的 forward 读取目标并填入草稿，MCP 直接提交消息，最终发送步骤不同。"
+      ],
+      "authority": "跨项目需本人批准并复核内容与目标。",
+      "related": [
+        "CAP-CONV-004",
+        "CAP-CONV-013"
+      ]
+    },
+    {
+      "id": "CAP-CONV-015",
+      "title": "复制单条消息正文",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "消息操作",
+          "control": "复制内容",
+          "event": "handleCopy",
+          "file": "ui-feishu/shared/features/conversations/components/MessageActions.tsx#L62"
+        }
+      ],
+      "interaction": "按展示规则提取正文，保留 Markdown、代码和换行。网页写入剪贴板，MCP 返回 text。",
+      "mcp": [
+        {
+          "tool": "conv_delivery",
+          "action": "message_copy",
+          "params": "message、thread 或 room",
+          "file": "windows/server/external-assistant/file-tools.mjs#L90"
+        }
+      ],
+      "business": [
+        {
+          "function": "presentConversationMessage",
+          "file": "windows/server/media/heartbeat-text.mjs#L74",
+          "data": "提取消息展示文本"
+        }
+      ],
+      "gaps": [],
+      "authority": "限可读取的单聊或群聊消息。网页在本地复制，无独立 HTTP 路由。",
+      "related": [
+        "CAP-CONV-002",
+        "CAP-CONV-014"
+      ]
+    },
+    {
+      "id": "CAP-CONV-016",
+      "title": "在当前会话启动项目代码审查",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "对话输入框",
+          "control": "审查当前项目（/review）",
+          "event": "onReview",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L192",
+          "api": "POST /api/session/review"
+        }
+      ],
+      "interaction": "单独发送 /review 后在当前会话启动原生审查。助手申请获批后才执行。",
+      "mcp": [
+        {
+          "tool": "approval",
+          "action": "conversation_review",
+          "params": "thread",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L68"
+        }
+      ],
+      "business": [
+        {
+          "function": "executeApproved",
+          "file": "windows/server/external-assistant/approval-tools.mjs#L50",
+          "data": "本人批准后调用原会话命令路由"
+        },
+        {
+          "function": "createConversationCommands",
+          "file": "windows/server/conversations/routes/conversation-commands.mjs#L64",
+          "data": "检查运行状态，按绑定调用员工或普通会话审查"
+        },
+        {
+          "function": "reviewSession",
+          "file": "windows/server/conversations/app-server-conversation-store.mjs#L293",
+          "data": "向原生线程提交 review/start"
+        }
+      ],
+      "gaps": [],
+      "authority": "MCP 限当前项目会话，须本人审批。会话忙时拒绝启动。",
+      "related": [
+        "CAP-CONV-005"
+      ]
+    },
+    {
+      "id": "CAP-CONV-017",
+      "title": "重新编辑历史消息并回退到该轮之前",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "历史用户消息",
+          "control": "重新编辑",
+          "event": "onEdit",
+          "file": "ui-feishu/shared/features/conversations/components/MessageActions.tsx#L76"
+        },
+        {
+          "page": "对话输入框",
+          "control": "发送修改后的消息",
+          "event": "sendMessage",
+          "file": "ui-feishu/shared/features/conversations/hooks/useProjectConversations.ts#L156",
+          "api": "POST /api/session/revert"
+        }
+      ],
+      "interaction": "点击重新编辑后可以取消。发送修改内容时先回退到原轮次之前，再提交新消息。",
+      "mcp": [
+        {
+          "tool": "approval",
+          "action": "conversation_revert_request",
+          "params": "thread、beforeTurn、reason",
+          "file": "windows/server/external-assistant/approval-tools.mjs#L129"
+        }
+      ],
+      "business": [
+        {
+          "function": "executeApproved",
+          "file": "windows/server/external-assistant/approval-tools.mjs#L50",
+          "data": "本人批准后调用原会话命令路由"
+        },
+        {
+          "function": "createConversationCommands",
+          "file": "windows/server/conversations/routes/conversation-commands.mjs#L76",
+          "data": "按 beforeTurnId 回退并清理已完成消息缓存"
+        },
+        {
+          "function": "revertSession",
+          "file": "windows/server/conversations/app-server-conversation-store.mjs#L283",
+          "data": "向原生线程提交 thread/revert"
+        }
+      ],
+      "gaps": [
+        "MCP 获批后只执行回退，发送修改内容需另行调用消息发送操作。"
+      ],
+      "authority": "会话须空闲。MCP 提交带理由的申请，由本人审批后执行回退。",
+      "related": [
+        "CAP-CONV-004",
+        "CAP-CONV-005"
+      ]
+    },
+    {
+      "id": "CAP-CONV-018",
+      "title": "查看上下文用量并设置自动压缩阈值",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/item.md#f001-ea8edfb13",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "对话输入框",
+          "control": "上下文用量",
+          "event": "setOpen",
+          "file": "ui-feishu/shared/features/context-management/components/ContextControl.tsx#L62",
+          "api": "GET /api/session?view=1"
+        },
+        {
+          "page": "对话输入框",
+          "control": "自动压缩",
+          "event": "onThresholdChange",
+          "file": "ui-feishu/shared/features/context-management/components/ContextControl.tsx#L96",
+          "api": "POST /api/session/context/settings"
+        }
+      ],
+      "interaction": "打开对话查看已有用量和窗口容量，展开后选择 70%、80%、90% 或关闭。",
+      "mcp": [
+        {
+          "tool": "conv_context",
+          "action": "context_get",
+          "params": "thread",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L128"
+        },
+        {
+          "tool": "conv_context",
+          "action": "context_policy_set",
+          "params": "thread、threshold（50 至 95 的整数或 null）",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L88"
+        }
+      ],
+      "business": [
+        {
+          "function": "createConversationSettingsRoutes",
+          "file": "windows/server/conversations/routes/conversation-settings-routes.mjs#L82",
+          "data": "MCP 通过 GET /api/session/context 读取网页会话快照中的同一线程状态"
+        },
+        {
+          "function": "load",
+          "file": "windows/server/context-management/context-management-service.mjs#L136",
+          "data": "读取用量、窗口、压缩阶段与策略"
+        },
+        {
+          "function": "setThreshold",
+          "file": "windows/server/context-management/context-management-service.mjs#L170",
+          "data": "持久化阈值并检查是否触发压缩"
+        }
+      ],
+      "gaps": [
+        "网页提供三档百分比，MCP 支持范围内的其他整数。工具说明称 null 恢复默认，网页和服务按关闭处理。"
+      ],
+      "authority": "仅限授权项目内的当前会话。",
+      "related": [
+        "CAP-CONV-019"
+      ]
+    },
+    {
+      "id": "CAP-CONV-019",
+      "title": "立即压缩当前对话上下文",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/item.md#f001-ea8edfb13",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "对话输入框",
+          "control": "立即压缩",
+          "event": "onCompact",
+          "file": "ui-feishu/shared/features/context-management/components/ContextControl.tsx#L80",
+          "api": "POST /api/session/context/compact"
+        }
+      ],
+      "interaction": "空闲时开始压缩，运行时显示“任务完成后压缩”。通过上下文状态查看进度和完成后的用量。",
+      "mcp": [
+        {
+          "tool": "conv_context",
+          "action": "context_compact",
+          "params": "thread",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L90"
+        }
+      ],
+      "business": [
+        {
+          "function": "createConversationSettingsRoutes",
+          "file": "windows/server/conversations/routes/conversation-settings-routes.mjs#L106",
+          "data": "校验会话并返回 202 和当前阶段"
+        },
+        {
+          "function": "requestCompaction",
+          "file": "windows/server/context-management/context-management-service.mjs#L98",
+          "data": "启动或排队，已排队或压缩中时返回现有状态"
+        }
+      ],
+      "gaps": [],
+      "authority": "仅限有操作权限的项目会话。",
+      "related": [
+        "CAP-CONV-018"
+      ]
+    },
+    {
+      "id": "CAP-CONV-020",
+      "title": "查看、设置、暂停、继续或完成原生目标",
+      "requirements": [
+        "docs/project-management/items/FEAT-018/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "对话目标栏",
+          "control": "目标摘要",
+          "event": "GoalControl",
+          "file": "ui-feishu/shared/features/goals/components/GoalControl.tsx#L70",
+          "api": "GET /api/session?view=1"
+        },
+        {
+          "page": "对话输入框",
+          "control": "发送 /goal 和目标内容",
+          "event": "onSetGoal",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L238",
+          "api": "POST /api/session/goal"
+        },
+        {
+          "page": "对话目标栏",
+          "control": "编辑目标并保存",
+          "event": "save",
+          "file": "ui-feishu/shared/features/goals/components/GoalControl.tsx#L86",
+          "api": "POST /api/session/goal"
+        },
+        {
+          "page": "对话目标栏",
+          "control": "暂停目标或恢复目标",
+          "event": "onStatusChange",
+          "file": "ui-feishu/shared/features/goals/components/GoalControl.tsx#L77",
+          "api": "POST /api/session/goal"
+        }
+      ],
+      "interaction": "在原对话查看目标和进度，设置或编辑目标后可暂停、继续。完成后保留目标提示。",
+      "mcp": [
+        {
+          "tool": "conv_context",
+          "action": "goal_get",
+          "params": "thread",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L127"
+        },
+        {
+          "tool": "conv_context",
+          "action": "goal_set",
+          "params": "thread、objective、files、budget、state（active、paused、complete），目标、预算或状态至少一项，附件随目标提交",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L91"
+        }
+      ],
+      "business": [
+        {
+          "function": "createConversationInteractionRoutes",
+          "file": "windows/server/conversations/routes/conversation-interaction-routes.mjs#L76",
+          "data": "GET /api/session/goal 读取目标，POST 在线程锁内检查替换并更新"
+        },
+        {
+          "function": "getGoal",
+          "file": "windows/server/conversations/app-server-conversation-store.mjs#L298",
+          "data": "读取原生目标、预算与消耗"
+        },
+        {
+          "function": "setGoal",
+          "file": "windows/server/conversations/app-server-conversation-store.mjs#L305",
+          "data": "提交目标、状态或预算，设置目标或恢复时唤醒线程"
+        }
+      ],
+      "gaps": [
+        "MCP 支持设置预算和主动标记完成，网页目标栏未提供这两项控件。"
+      ],
+      "authority": "仅限授权会话。MCP 替换未完成目标须本人审批。",
+      "related": [
+        "CAP-CONV-021",
+        "CAP-SYS-015"
+      ]
+    },
+    {
+      "id": "CAP-CONV-021",
+      "title": "清除当前对话的原生目标",
+      "requirements": [
+        "docs/project-management/items/FEAT-018/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "对话目标栏",
+          "control": "清除目标或关闭目标提示",
+          "event": "onClear",
+          "file": "ui-feishu/shared/features/goals/components/GoalControl.tsx#L76",
+          "api": "DELETE /api/session/goal"
+        }
+      ],
+      "interaction": "点击目标栏叉号清除目标。助手申请获批并执行后，原对话回到无目标状态。",
+      "mcp": [
+        {
+          "tool": "approval",
+          "action": "goal_clear_request",
+          "params": "thread、reason",
+          "file": "windows/server/external-assistant/approval-tools.mjs#L128"
+        }
+      ],
+      "business": [
+        {
+          "function": "executeApproved",
+          "file": "windows/server/external-assistant/approval-tools.mjs#L50",
+          "data": "本人批准后调用同一目标删除路由"
+        },
+        {
+          "function": "createConversationInteractionRoutes",
+          "file": "windows/server/conversations/routes/conversation-interaction-routes.mjs#L170",
+          "data": "核验目标所属会话并执行清除"
+        },
+        {
+          "function": "clearGoal",
+          "file": "windows/server/conversations/app-server-conversation-store.mjs#L314",
+          "data": "提交 thread/goal/clear"
+        }
+      ],
+      "gaps": [],
+      "authority": "本人可在网页直接清除。MCP 提交带理由的申请，须本人确认后执行。",
+      "related": [
+        "CAP-CONV-020",
+        "CAP-SYS-015"
+      ]
+    },
+    {
+      "id": "CAP-CONV-022",
+      "title": "查看并回答对话中的普通业务选择",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/item.md#f001-6b43e7e4f",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "对话提问弹窗",
+          "control": "Codex 需要您的选择",
+          "event": "UserInputDialog",
+          "file": "ui-feishu/shared/features/conversations/components/UserInputDialog.tsx#L42",
+          "api": "GET /api/session?view=1"
+        },
+        {
+          "page": "对话提问弹窗",
+          "control": "提交并继续",
+          "event": "onSubmit",
+          "file": "ui-feishu/shared/features/conversations/components/UserInputDialog.tsx#L49",
+          "api": "POST /api/session/user-input"
+        }
+      ],
+      "interaction": "逐题选择选项或按提示自填，全部答完后提交，原轮次继续执行。",
+      "mcp": [
+        {
+          "tool": "conv_question",
+          "action": "question_get",
+          "params": "thread",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L133"
+        },
+        {
+          "tool": "conv_question",
+          "action": "question_answer",
+          "params": "thread、question（当前 requestId）、choices（题目 ID 到选项文字或自填内容的映射）",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L134"
+        }
+      ],
+      "business": [
+        {
+          "function": "createConversationInteractionRoutes",
+          "file": "windows/server/conversations/routes/conversation-interaction-routes.mjs#L8",
+          "data": "GET /api/session/user-input 读取问题，POST 校验请求编号、逐题答案和有效选项"
+        },
+        {
+          "function": "getPendingUserInput",
+          "file": "windows/server/conversations/app-server-conversation-store.mjs#L332",
+          "data": "读取当前线程待答请求"
+        },
+        {
+          "function": "respondToUserInput",
+          "file": "windows/server/conversations/app-server-conversation-store.mjs#L336",
+          "data": "将答案交回原请求"
+        }
+      ],
+      "gaps": [],
+      "authority": "MCP 仅查看授权会话的普通问题，含保密题的整组请求不返回。仅发起该轮次的助手可回答当前请求。",
+      "related": [
+        "CAP-CONV-004"
+      ]
+    }
+  ]
+}

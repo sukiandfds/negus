@@ -1,37 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { defaultOutputDirectory, imageInstallationRoot } from "./image-settings.mjs";
 import { imageSize } from "image-size";
-
-const moduleDirectory = path.dirname(fileURLToPath(import.meta.url));
-const defaultOutputDirectory = path.resolve(moduleDirectory, "../../../runtime/generated-images");
-
-const imageFields = new Set(["b64_json", "base64", "base64_json", "url", "image_url", "image"]);
-const containerFields = new Set(["data", "images", "output", "result", "image"]);
-
-const collectImageSources = (value, field = "", sources = []) => {
-  if (typeof value === "string") {
-    if (imageFields.has(field)) sources.push(value);
-    return sources;
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) collectImageSources(item, field, sources);
-    return sources;
-  }
-  if (!value || typeof value !== "object") return sources;
-  for (const [key, child] of Object.entries(value)) {
-    if (imageFields.has(key) || containerFields.has(key)) collectImageSources(child, key, sources);
-  }
-  return sources;
-};
-
-const extensionFromMime = (mimeType) => ({
-  "image/avif": ".avif",
-  "image/gif": ".gif",
-  "image/jpeg": ".jpg",
-  "image/png": ".png",
-  "image/webp": ".webp",
-}[mimeType] || "");
+import { collectImageSources, extensionFromMime } from "./image-client-common.mjs";
 
 const identifyImage = (buffer, hintedMime = "") => {
   let type = "";
@@ -106,7 +77,7 @@ export const saveImageResponse = async ({
     const message = response?.error?.message || response?.message || "Image API returned no image data";
     throw new Error(message);
   }
-  const directory = path.resolve(outputDirectory || defaultOutputDirectory);
+  const directory = path.resolve(imageInstallationRoot, outputDirectory || defaultOutputDirectory);
   await fs.mkdir(directory, { recursive: true });
   const now = new Date();
   const stamp = now.toISOString().replace(/[-:]/gu, "").replace(/\.\d{3}Z$/u, "Z");

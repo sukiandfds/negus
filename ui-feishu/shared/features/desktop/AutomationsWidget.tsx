@@ -1,3 +1,4 @@
+import { recordUse } from "../../shared/api/recordUse";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Maximize2, RefreshCw, X, Clock3 } from "lucide-react";
 import { fetchJson } from "../../shared/api/http";
@@ -60,7 +61,7 @@ export function AutomationsWidget({ active }: { active: boolean }) {
     </section>
     <dialog ref={dialog} className={styles.dialog} onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
       <div className={styles.panel}>
-        <header><h2>自动化任务</h2><button aria-label="刷新自动化任务" disabled={loading} onClick={() => setRevision((value) => value + 1)}><RefreshCw size={17} /></button><button aria-label="关闭自动化任务" onClick={() => dialog.current?.close()}><X size={19} /></button></header>
+        <header><h2>自动化任务</h2><button aria-label="刷新自动化任务" disabled={loading} onClick={() => { setRevision(value => value + 1); recordUse("schedule_list"); }}><RefreshCw size={17} /></button><button aria-label="关闭自动化任务" onClick={() => dialog.current?.close()}><X size={19} /></button></header>
         <div className={styles.body}>
           <p className={styles.coverage}>{data ? `${warning ? "快照时间" : "更新于"} ${time(data.checkedAt)}` : "正在读取任务"}</p>
           {warning && <p role="status" className={styles.coverage}>{error ? "正在重新连接" : "正在补全任务数据"}{data ? " · 保留上次读取的记录" : "，连接后自动显示任务"}</p>}

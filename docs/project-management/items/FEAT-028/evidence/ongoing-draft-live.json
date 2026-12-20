@@ -1,0 +1,36 @@
+[
+  {
+    "passed": true,
+    "model": "gpt-6.2-sol",
+    "fixture": "isolated project, original conversation and clock",
+    "input": "借阅卡发放清单。总数 65 张，今天已领取 48 张。只开放周三下午领取剩余借阅卡。",
+    "disconnectedBeforeStart": true,
+    "stages": [
+      "decide",
+      "draft",
+      "verify"
+    ],
+    "verified": true,
+    "taskState": "completed",
+    "result": "借阅卡发放情况｜内部简报\n借阅卡共 65 张，今天已领取 48 张，剩余 17 张。剩余借阅卡仅限周三下午领取。",
+    "singleReportAfterRestart": true,
+    "sameFileAndHistory": true
+  },
+  {
+    "passed": true,
+    "model": "gpt-6.2-sol",
+    "fixture": "isolated project, original conversation and clock",
+    "input": "借阅卡发放清单。总数 71 张，今天已领取 57 张。只开放周三下午领取剩余借阅卡。",
+    "disconnectedBeforeStart": true,
+    "stages": [
+      "decide",
+      "draft",
+      "verify"
+    ],
+    "verified": true,
+    "taskState": "completed",
+    "result": "借阅卡发放情况｜内部简报\n\n借阅卡共 71 张，已领取 57 张，剩余 14 张。剩余借阅卡仅在周三下午开放领取。",
+    "singleReportAfterRestart": true,
+    "sameFileAndHistory": true
+  }
+]

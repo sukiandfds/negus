@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { extendEmployeeTasks } from '../server/employee-task-extension.mjs';
-import { messageFromThreadItem } from '../../windows/server/content-blocks.mjs';
-import { createFollowUpQueueStore } from '../../windows/server/follow-up-queue-store.mjs';
-import { createFollowUpQueueService } from '../../windows/server/follow-up-queue-service.mjs';
-import { createEmployeeGrowthStore } from '../../windows/server/employee-growth-store.mjs';
-import { createEmployeeGrowthService } from '../../windows/server/employee-growth-service.mjs';
+import { extendEmployeeTasks } from '../../windows/server/tasks/employee-task-extension.mjs';
+import { messageFromThreadItem } from '../../windows/server/conversations/content-blocks.mjs';
+import { createFollowUpQueueStore } from '../../windows/server/follow-up-queue/follow-up-queue-store.mjs';
+import { createFollowUpQueueService } from '../../windows/server/follow-up-queue/follow-up-queue-service.mjs';
+import { createEmployeeGrowthStore } from '../../windows/server/employee-growth/employee-growth-store.mjs';
+import { createEmployeeGrowthService } from '../../windows/server/employee-growth/employee-growth-service.mjs';
 const until = async check => { const end = Date.now() + 3000; while (!check()) { if (Date.now() > end) assert.fail('condition timed out'); await new Promise(resolve => setTimeout(resolve, 5)); } };
 
 for (const background of [false, true]) test(`employee ${background ? 'background' : 'delegation'} creates an independent conversation and receives its result`, async t => {
@@ -28,7 +28,7 @@ for (const background of [false, true]) test(`employee ${background ? 'backgroun
       if (method === 'thread/read') return { thread: threads.get(params.threadId) };
       if (method === 'turn/start') {
         const turn = { id: `child-turn-${starts.length}`, status: 'inProgress', items: [] };
-        threads.get(params.threadId).turns.push(turn); starts.push({ threadId: params.threadId, turn, effort: params.effort, instructions: params.developerInstructions });
+        threads.get(params.threadId).turns.push(turn); starts.push({ threadId: params.threadId, turn, effort: params.effort, instructions: params.developerInstructions, growth: params.additionalContext?.["negus.employee"]?.value || "" });
         queueMicrotask(() => listeners.forEach(callback => callback({ method: 'turn/started', params: { threadId: params.threadId, turn } })));
         return { turn };
       }
@@ -44,6 +44,7 @@ for (const background of [false, true]) test(`employee ${background ? 'backgroun
       threads.get(value.threadId).turns[0].items = [{ type: 'userMessage', content: [{ type: 'inputText', text: value.text }] }];
       return { id: value.submissionId, state: 'pending' }; } }, broadcast: () => {} });
   t.after(async () => { await extension.close(); await growthStore.close(); await fs.rm(root, { recursive: true, force: true }); });
+  assert.equal(extension.runtimeOptions({id:'ordinary'}).ordinaryConversation,true);
   const config = extension.leaderConfig('a')['mcp_servers.negus_handoffs'];
   const delegate = async requestId => {
     const response = await fetch(config.env.NEGUS_HANDOFF_ENDPOINT, { method: 'POST', headers: { Authorization: `Bearer ${config.env.NEGUS_HANDOFF_TOKEN}` },
@@ -51,6 +52,9 @@ for (const background of [false, true]) test(`employee ${background ? 'backgroun
     const body = await response.json();
     assert.equal(response.status, 200, JSON.stringify(body)); return body;
   };
+  const roster = await fetch(config.env.NEGUS_HANDOFF_ENDPOINT, { method: 'POST', headers: { Authorization: `Bearer ${config.env.NEGUS_HANDOFF_TOKEN}` },
+    body: JSON.stringify({ action: 'list' }) });
+  assert.deepEqual((await roster.json()).delegates, [{ id: 'b', name: '研究员' }]);
   const child = await delegate('tool-1');
   assert.equal(child.startup.confirmed, true);
   assert.equal(child.startup.modelProviderId, 'deepseek');
@@ -61,13 +65,9 @@ for (const background of [false, true]) test(`employee ${background ? 'backgroun
   await until(() => starts.length === 1);
   assert.equal(created[0].model, 'deepseek-flash');
   assert.equal(starts[0].effort, 'high');
-  assert.match(starts[0].instructions, /每次标注一手来源/);
-  assert.match(extension.runtimeOptions({ id: starts[0].threadId }).turn.developerInstructions, /每次标注一手来源/);
-  await growthService.changeRule(background ? 'a' : 'b', rule.id, 'disabled');
-  assert.doesNotMatch(extension.runtimeOptions({ id: starts[0].threadId }).turn.developerInstructions, /每次标注一手来源/);
-  assert.match(starts[0].instructions, /每次标注一手来源/);
-  await growthService.changeRule(background ? 'a' : 'b', rule.id, 'deleted');
-  assert.doesNotMatch(extension.runtimeOptions({ id: starts[0].threadId }).turn.developerInstructions, /每次标注一手来源/);
+  assert.equal(starts[0].growth, "");
+  assert.equal(extension.runtimeOptions({ id: starts[0].threadId }).turn.additionalContext?.["negus.employee"], undefined);
+  assert.ok(growthService.get(background ? 'a' : 'b').proposals.some(item => item.id === rule.id));
   const agentId = background ? 'a' : 'b';
   assert.equal(bindings.length, 1); assert.equal(bindings[0].conversationKind, 'task'); assert.equal(bindings[0].agentId, agentId);
   assert.notEqual(starts[0].threadId, 'main');
@@ -102,7 +102,7 @@ for (const background of [false, true]) test(`employee ${background ? 'backgroun
   if (background) {
     assert.equal(created[0].config['mcp_servers.negus_handoffs'].enabled, false);
     assert.match(created[0].developerInstructions, /直接执行本任务/);
-    assert.match(extension.leaderInstructions('a'), /结束本轮回复/);
+    assert.doesNotMatch(created[0].developerInstructions, /员工名单：/);
     mainActive = false;
     const parent = threads.get('main').turns[0]; parent.status = 'completed';
     listeners.forEach(callback => callback({ method: 'turn/completed', params: { threadId: 'main', turn: parent } }));
@@ -217,6 +217,15 @@ test('ordinary assistant creates an explicit-provider task, follows up in place,
   assert.equal(starts[0].effort, 'high'); assert.equal(starts[0].clientUserMessageId, task.id);
   assert.equal(registrations[0].providerId, 'deepseek'); assert.equal(registrations[0].metadata.createdBy, 'assistant');
   assert.equal(bindings.length, 0); assert.equal(extension.tasks()[0].runtime.threadId, 'deepseek-thread');
+  assert.ok(task.nextStatusCheckAt >= Date.now()+295000 && task.nextStatusCheckAt <= Date.now()+300000);
+  const reporting = created[0].config['mcp_servers.negus_handoffs'].env;
+  assert.equal(reporting.NEGUS_PROGRESS_ONLY,'1');
+  const progressResponse = await fetch(reporting.NEGUS_HANDOFF_ENDPOINT, {method:'POST',
+    headers:{Authorization:'Bearer '+reporting.NEGUS_HANDOFF_TOKEN},
+    body:JSON.stringify({action:'progress',requestId:'first',text:'第一份证据已取得'})});
+  assert.equal(progressResponse.status,200);
+  assert.equal(extension.tasks()[0].runtime.panelCheck.text,'第一份证据已取得');
+  assert.ok(queued.some(item=>item.threadId==='source-thread' && item.text.includes('阶段结果：第一份证据已取得')));
   const initial = messageFromThreadItem(starts[0].turn.items[0]);
   const human = messageFromThreadItem({ id: 'human', type: 'userMessage', clientId: 'human-id', content: [{ type: 'text', text: '真人追加' }] });
   const decorated = extension.decorateTaskSession('deepseek-thread', { messages: [initial, human] }).messages;
@@ -224,8 +233,8 @@ test('ordinary assistant creates an explicit-provider task, follows up in place,
   assert.equal(decorated[1].authorName, undefined);
   starts[0].turn.status = 'completed'; starts[0].turn.items.push({ type: 'agentMessage', text: '完成' });
   listeners.forEach(callback => callback({ method: 'turn/completed', params: { threadId: 'deepseek-thread', turn: starts[0].turn } }));
-  await until(() => queued.some(item => item.threadId === 'source-thread'));
-  assert.equal(queued.filter(item => item.threadId === 'source-thread').length, 1);
+  await until(() => queued.some(item => item.threadId === 'source-thread' && item.text.startsWith('[Negus任务结果 ')));
+  assert.equal(queued.filter(item => item.threadId === 'source-thread' && item.text.startsWith('[Negus任务结果 ')).length, 1);
   const report = messageFromThreadItem(threads.get('source-thread').turns[0].items.at(-1));
   assert.equal(extension.decorateTaskSession('source-thread', { messages: [report] }).messages[0].authorName, 'DeepSeek Flash');
   const followup = await call({ action: 'followup', taskId: task.id, requestId: 'request-2', instructions: '补充证据' });
@@ -327,13 +336,14 @@ for (const scenario of ['completed', 'running', 'cancel', 'missing']) test(`unlo
   const routes = [];
   const original = { ownsThread: () => false, list: () => [], directoryEntries: () => [], hasPendingWork: () => false, close: async () => {} };
   const extension = await extendEmployeeTasks(original, { stateRoot: root, registry: { list: () => [employee], require: () => employee },
-    modelProviders: { resolveRoute: route => { routes.push(route); return route; }, getClient: async () => client },
+    modelProviders: { resolveRoute: () => { throw Error('history must not validate a retired default'); },
+      getClient: async route => { routes.push(route); return client; } },
     providerForThread: async () => 'actual-provider', bindings: { bindRuntime: async () => {} }, execution: { getStatus: () => ({ active: false }) }, queue: {} });
   t.after(async () => { await extension.close(); await fs.rm(root, { recursive: true, force: true }); });
   await until(() => scenario === 'completed' ? extension.tasks().find(item => item.id === 'followup').state === 'completed'
     : scenario === 'missing' ? extension.tasks().find(item => item.id === 'followup').state === 'interrupted'
       : calls.some(call => call.method === (scenario === 'cancel' ? 'turn/interrupt' : 'thread/read') && loaded));
-  assert.equal(routes[0].modelProviderId, 'actual-provider');
+  assert.deepEqual(routes[0], { modelProviderId: 'actual-provider' });
   assert.equal(calls.filter(call => call.method === 'thread/resume').length, 0);
   assert.equal(calls.filter(call => call.method === 'turn/start').length, 0);
   assert.equal(extension.tasks().find(item => item.id === 'parent').state, 'completed');
@@ -418,6 +428,85 @@ test('registration-pending task without a verified turn is interrupted instead o
   assert.equal(methods.filter(method => method === 'turn/start').length, 0);
 });
 
+test('native subagent history attributes only the first dispatch to its trusted employee; unknown and forks remain distinct', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-native-subagent-source-'));
+  const employees = [
+    { id: 'manager', name: '运营管理', projectRoot: root, mainThreadId: 'manager-main' },
+    { id: 'developer', name: '技术研发', projectRoot: root, mainThreadId: 'developer-main' },
+  ];
+  const sessions = new Map([
+    ['manager-main', { threadId: 'manager-main', messages: [] }],
+    ['developer-main', { threadId: 'developer-main', messages: [] }],
+    ['developer-group', { threadId: 'developer-group', messages: [] }],
+    ['active-child', { threadId: 'active-child', nativeSubagent: true, parentThreadId: 'manager-main', messages: [] }],
+    ['nested-child', { threadId: 'nested-child', nativeSubagent: true, parentThreadId: 'active-child', messages: [] }],
+    ['group-child', { threadId: 'group-child', nativeSubagent: true, parentThreadId: 'developer-group', messages: [] }],
+    ['unknown-child', { threadId: 'unknown-child', nativeSubagent: true, parentThreadId: 'missing', messages: [] }],
+    ['ordinary-fork', { threadId: 'ordinary-fork', nativeSubagent: false, parentThreadId: 'manager-main', messages: [] }],
+  ]);
+  const extension = await extendEmployeeTasks({ directoryEntries: () => [], close: async () => {} }, {
+    stateRoot: root,
+    registry: {
+      list: () => employees,
+      require: id => employees.find(employee => employee.id === id) || (() => { throw Error('missing employee'); })(),
+    },
+    bindings: {
+      bindRuntime: async () => {},
+      findByRuntimeSession: (_runtimeKind, threadId) => threadId === 'developer-group'
+        ? { conversationKind: 'group', agentId: 'developer', runtimeSessionId: threadId }
+        : null,
+    },
+    conversations: {
+      findSession: async threadId => sessions.get(threadId) || null,
+      listSessions: async () => [...sessions.values()],
+    },
+    execution: { getStatus: () => ({ active: false }) },
+    queue: {},
+  });
+  t.after(async () => { await extension.close(); await fs.rm(root, { recursive: true, force: true }); });
+
+  const history = (threadId, parentThreadId) => ({
+    threadId,
+    nativeSubagent: true,
+    parentThreadId,
+    messages: [
+      { id: `${threadId}-assistant`, role: 'assistant', text: '先收到' },
+      { id: `${threadId}-dispatch`, role: 'user', text: '派工内容' },
+      { id: `${threadId}-human`, role: 'user', text: '后续真人输入' },
+    ],
+  });
+  for (const [threadId, parentThreadId, authorName, authorId] of [
+    ['active-child', 'manager-main', '运营管理', 'manager'],
+    ['nested-child', 'active-child', '运营管理', 'manager'],
+    ['group-child', 'developer-group', '技术研发', 'developer'],
+  ]) {
+    const decorated = await extension.decorateConversationSession(threadId, history(threadId, parentThreadId));
+    assert.equal(decorated.nativeSubagent, true);
+    assert.equal(decorated.messages[1].authorName, authorName);
+    assert.equal(decorated.messages[1].authorId, authorId);
+    assert.equal(decorated.messages[1].displaySourceAgentId, authorId);
+    assert.equal(decorated.messages[2].authorName, undefined);
+  }
+  const unknown = await extension.decorateConversationSession('unknown-child', history('unknown-child', 'missing'));
+  assert.equal(unknown.messages[1].authorName, '来源待确认');
+  assert.equal(unknown.messages[1].displaySourceAgentId, 'native-subagent:unknown');
+  const partial = await extension.decorateConversationSession('active-child', {
+    ...history('active-child', 'manager-main'),
+    hasMore: true,
+    messageCount: 90,
+  });
+  assert.equal(partial.messages[1].authorName, undefined, 'a middle history page must not label a later human input as the original dispatch');
+  const fork = await extension.decorateConversationSession('ordinary-fork',
+    { ...history('ordinary-fork', 'manager-main'), nativeSubagent: false });
+  assert.equal(fork.messages[1].authorName, undefined);
+  assert.equal(fork.messages[1].displaySourceAgentId, undefined);
+
+  const firstRevision = await extension.actorRevisionFor('active-child');
+  assert.equal(await extension.actorRevisionFor('active-child'), firstRevision);
+  assert.notEqual(await extension.actorRevisionFor('unknown-child'), firstRevision);
+  assert.equal(await extension.actorRevisionFor('ordinary-fork'), '');
+});
+
 test('task directory excludes records without a native thread identity', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-task-directory-'));
   const now = new Date().toISOString();
@@ -437,7 +526,7 @@ test('task directory excludes records without a native thread identity', async t
 });
 
 test('public task API and employee children exclude recovering/completed external while retaining real background', async t => {
-  const { createTaskRoutes } = await import('../server/task-routes.mjs');
+  const { createTaskRoutes } = await import('../../windows/server/tasks/task-routes.mjs');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-public-tasks-'));
   const now = new Date().toISOString();
   const task = (id, kind, state) => ({ id, requestKey: id, kind, state, background: kind !== 'external',
@@ -556,4 +645,65 @@ test('ordinary assistant can delegate directly to a named employee through the s
   await until(() => deliveries.length === 1);
   assert.match(deliveries[0].text, /验收通过/);
   assert.equal(registrations[0][3].createdBy, 'assistant');
+});
+
+test('user stop interrupts linked running tasks without touching other turns or threads', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-stop-related-'));
+  const now = new Date().toISOString();
+  const task = (id, threadId, turnId, parentTaskId) => ({ id, requestKey: id, kind: parentTaskId ? 'delegation' : 'external',
+    parentTaskId, agentId: 'a', lane: id, conversationId: id, state: 'running',
+    source: { threadId: 'source', agentId: 'a' }, runtime: { threadId, turnId, modelProviderId: 'current' }, createdAt: now, updatedAt: now });
+  await fs.writeFile(path.join(root, 'tasks.json'), JSON.stringify({ version: 1, deliveries: [], tasks: [
+    task('parent', 'source', 'turn-current'), task('previous', 'source', 'turn-previous'), task('outside', 'other', 'turn-current'),
+    task('linked', 'linked', 'turn-linked', 'parent'), task('nested', 'nested', 'turn-nested', 'linked'),
+    task('unrelated', 'unrelated', 'turn-unrelated', 'previous'), task('other-child', 'other-child', 'turn-other-child', 'outside'),
+  ] }));
+  const listeners = new Set(), interrupts = [], reads = new Set();
+  const client = { subscribe: callback => { listeners.add(callback); return () => listeners.delete(callback); }, request: async (method, params) => {
+    const { threadId, turnId } = params;
+    if (method === 'thread/read') {
+      reads.add(threadId);
+      const ids = threadId === 'source' ? ['turn-current', 'turn-previous'] : [threadId === 'other' ? 'turn-current' : `turn-${threadId}`];
+      return { thread: { status: { type: 'active' }, turns: ids.map(id => ({ id, status: 'inProgress', items: [] })) } };
+    }
+    assert.equal(method, 'turn/interrupt');
+    interrupts.push(threadId);
+    listeners.forEach(fn => fn({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status: 'interrupted', items: [] } } }));
+    return {};
+  } };
+  const employee = { id: 'a', name: '助手', projectRoot: root };
+  const extension = await extendEmployeeTasks({ close: async () => {} }, { stateRoot: root, registerSession: async () => {}, providerForThread: async () => 'current',
+    registry: { list: () => [employee], require: () => employee }, appServerClient: client,
+    bindings: { bindRuntime: async () => {} }, execution: { getStatus: () => ({ active: false, phase: 'interrupted' }) }, queue: {} });
+  t.after(async () => { await extension.close(); await fs.rm(root, { recursive: true, force: true }); });
+  await until(() => reads.size === 6);
+  await extension.cancelRelatedTasks('source', 'turn-current');
+  await until(() => extension.tasks().filter(item => ['linked','nested'].includes(item.id)).every(item => item.state === 'interrupted'));
+  assert.deepEqual(interrupts.sort(), ['linked', 'nested']);
+  assert.ok(extension.tasks().filter(item => ['unrelated','other-child'].includes(item.id)).every(item => item.state === 'running' && !item.cancelRequested));
+});
+
+test('result history uses the source channel without selecting a default model', async () => {
+  const { createResultDelivery } = await import('../../windows/server/tasks/task-delivery.mjs');
+  const delivery = createResultDelivery({
+    clientFor: async route => {
+      assert.deepEqual(route, { modelProviderId: 'original' });
+      return { request: async () => ({ thread: { turns: [{ items: [{ type: 'userMessage', content: '[Negus任务结果 child]' }] }] } }) };
+    },
+  });
+  const result = await delivery.send({ id: 'delivery', task: { id: 'child', source: { kind: 'conversation', providerId: 'original', threadId: 'source' } } });
+  assert.equal(result.acknowledged, true);
+});
+
+test('new task rejects retired model before turn start', async () => {
+  const { createNativeTaskRuntime } = await import('../../windows/server/tasks/native-task-runtime.mjs');
+  const calls = [];
+  const client = { subscribe: () => () => {}, request: async method => { calls.push(method); } };
+  const runtime = createNativeTaskRuntime({
+    resolve: async () => ({ client, threadId: 'thread', input: [], modelExecution: { modelProviderId: 'provider', model: 'retired' } }),
+    modelProviders: { resolveRoute: route => { assert.equal(route.model, 'retired'); throw Error('retired model'); } },
+  });
+  const result = await runtime.execute({ id: 'task', runtime: {} }, { signal: new AbortController().signal, checkpoint: async () => {} });
+  assert.equal(result.error, 'retired model');
+  assert.ok(!calls.includes('turn/start'));
 });

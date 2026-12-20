@@ -1,28 +1,25 @@
+.positioner, .composer { width: 100%; min-width: 0; max-width: 100%; }
+
 .positioner {
   position: relative;
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-  padding: 22px 30px 14px;
+  padding: 10px 20px 18px;
   background: var(--color-bg);
   pointer-events: none;
   z-index: 5;
 }
 
 .composer {
-  width: min(var(--content-width), 100%);
-  min-width: 0;
-  max-width: 100%;
-  min-height: 92px;
-  margin: 0 auto;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 16px;
+  min-height: 106px;
+  margin: 0;
+  border: 1px solid var(--color-composer-border);
+  border-radius: var(--radius-composer);
   background: var(--color-composer);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, .16);
+  box-shadow: var(--material-highlight), 0 4px 16px #0002;
   pointer-events: auto;
+  transition: border-color var(--duration-medium) var(--ease-out), box-shadow var(--duration-medium) var(--ease-out);
 }
 
-.composer:focus-within { border-color: var(--color-border-focus); }
+.composer:focus-within { border-color: var(--color-border-focus); box-shadow: var(--material-highlight), 0 6px 20px #0003, 0 0 0 3px color-mix(in srgb, var(--color-border-focus) 12%, transparent); }
 
 .editingBar {
   display: flex;
@@ -32,21 +29,21 @@
   gap: 8px;
   padding: 8px 12px 0;
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: var(--text-caption);
 }
 .editingBar > span { display: flex; min-width: 0; align-items: center; gap: 8px; }
-.editingBar strong { color: var(--color-text); font-weight: 600; white-space: nowrap; }
+.editingBar strong { color: var(--color-text); font-weight: var(--weight-semibold); white-space: nowrap; }
 .editingPreview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.editingBar button { display: grid; width: 22px; height: 22px; flex: 0 0 auto; place-items: center; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--color-text-muted); cursor: pointer; }
+.editingBar button { display: grid; width: 22px; height: 22px; flex: 0 0 auto; place-items: center; padding: 0; border: 0; border-radius: var(--radius-small); background: transparent; color: var(--color-text-muted); cursor: pointer; }
 .editingBar button:hover { background: var(--color-border); color: var(--color-text); }
 .editingBar button svg { width: 14px; height: 14px; }
 
 .composer textarea {
   display: block;
   width: 100%;
-  min-height: 51px;
+  min-height: 65px;
   max-height: 160px;
-  padding: 12px 14px 4px;
+  padding: 13px 14px 8px;
   resize: none;
   overflow-y: auto;
   border: 0;
@@ -55,7 +52,7 @@
   box-shadow: none;
   background: transparent;
   color: var(--color-text);
-  font-size: 14px;
+  font-size: var(--text-message);
   line-height: 1.5;
 }
 
@@ -83,30 +80,8 @@
 .settingsControls { gap: 2px; }
 .spacer { flex: 1; }
 
-.commandButton {
-  display: grid;
-  width: var(--control-icon-button-size);
-  height: var(--control-icon-button-size);
-  flex: 0 0 var(--control-icon-button-size);
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: var(--control-radius);
-  background: transparent;
-  color: var(--color-text-secondary, #bbb);
-  cursor: pointer;
-  transition: var(--control-transition);
-}
-
-.commandButton:hover,
-.commandButton[aria-expanded="true"],
-.commandButton:focus-visible {
-  background: var(--color-control-hover);
-  color: var(--color-text, #eee);
-}
-
+.commandButton { composes: ui-tool from global; }
 .commandButton:disabled { opacity: .4; cursor: default; }
-.commandButton svg { width: var(--control-icon-size); height: var(--control-icon-size); stroke-width: 1.8; }
 
 .sendButton {
   display: grid;
@@ -114,33 +89,30 @@
   width: var(--control-icon-button-size);
   height: var(--control-icon-button-size);
   border: 0;
-  border-radius: 10px;
-  background: #cdd0d2;
-  color: var(--color-bg);
+  border-radius: var(--radius-button);
+  background: var(--color-send);
+  color: white;
   opacity: 1;
-  transition: var(--control-transition);
+  transition: var(--control-transition), opacity var(--duration-medium) var(--ease-out), transform var(--duration-press) var(--ease-out);
   cursor: pointer;
 }
 
-.sendButton:disabled { cursor: default; }
+.sendButton:hover:not(:disabled) { background: color-mix(in srgb, var(--color-send) 88%, white); }
+.sendButton:active:not(:disabled) { transform: scale(var(--press-scale-small)); }
+.sendButton:disabled { cursor: default; opacity: .38; background: var(--color-disabled); color: var(--color-text-muted); }
 .sendButton svg { width: var(--control-icon-size); height: var(--control-icon-size); stroke-width: 1.9; }
 .sendButton svg.stopIcon { width: 10px; height: 10px; fill: currentColor; }
 
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
+.srOnly { composes: ui-hidden from global; }
 
 @media (max-width: 760px) {
-  .positioner { padding: 10px 12px 10px; }
+  .positioner { padding: 6px 10px max(8px, env(safe-area-inset-bottom)); }
+  .composer { min-height: 0; }
+  .composer textarea { min-height: 48px; max-height: min(140px, 25dvh); padding: 11px 12px 5px; font-size: var(--text-title); }
 
   .footer {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--control-touch-icon-button-size);
+    grid-template-columns: minmax(0, 1fr) 44px;
     row-gap: 0;
     column-gap: 8px;
     padding: 0 10px 6px;
@@ -153,19 +125,7 @@
     gap: 2px;
   }
 
-  .leadingControls > :last-child { margin-left: 4px; font-size: 10px; }
-
-  .leadingControls > label {
-    width: var(--control-touch-icon-button-size);
-    height: var(--control-touch-icon-button-size);
-    flex-basis: var(--control-touch-icon-button-size);
-  }
-
-  .leadingControls > .commandButton {
-    width: var(--control-touch-icon-button-size);
-    height: var(--control-touch-icon-button-size);
-    flex-basis: var(--control-touch-icon-button-size);
-  }
+  .leadingControls > :last-child { margin-left: 4px; font-size: var(--text-badge); }
 
   .spacer { display: none; }
 
@@ -184,8 +144,8 @@
   .sendButton {
     grid-column: 2;
     grid-row: 1;
-    width: var(--control-touch-icon-button-size);
-    height: var(--control-touch-icon-button-size);
+    width: 44px;
+    height: 44px;
     border: 3px solid transparent;
     background-clip: padding-box;
   }

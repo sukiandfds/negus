@@ -53,3 +53,16 @@ related: [FEAT-004, FEAT-009]
 ## 当前证据
 
 - `docs/negus-knowledge/features/feature-records/FEAT-006-stable-remote-access.md`
+
+### 2026-11-20 公网上传线路
+
+本次对话确认采用上海 COS 承载附件字节，Negus 公网入口继续承载身份验证和消息。公网传输和原件交付的有效决定见 [FEAT-003](../FEAT-003/item.md)。后端通过 NEGUS_COS_CONFIG 或用户目录 .config/negus/cos-uploads.json 读取 bucket、region、origin、secretId、secretKey。存储桶保持私有，CORS 仅放行 Negus 来源的 PUT 和 content-type，临时对象前缀为 negus/drafts/。
+
+<a id="qa-1214"></a>
+
+## 2026-12-14 质量审查汇总
+
+- **现状：** ingress_status 返回 configured=true、running=true；share_link 返回 /?thread=<id>。公网访问鉴权由 http/access-control.mjs 与 request-handler.mjs 统一执行；外部 MCP 走 /mcp/muse 的 Bearer 授权。
+- **涉及文件：** scripts/negus-tunnel.mjs；scripts/negus-tunnel-config.mjs；windows/server/http/{access-control,request-handler}.mjs；windows/server/media/cos-attachments.mjs；windows/server/external-assistant/{access,routes}.mjs。
+- **共用与差异：** 网页与 MCP 使用同一站点与鉴权层；网页走 Cookie/令牌，MCP 走接入凭证。
+- **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)

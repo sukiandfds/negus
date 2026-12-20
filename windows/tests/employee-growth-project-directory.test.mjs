@@ -4,15 +4,15 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createEmployeeProjectDirectory } from "../server/employee-project-directory.mjs";
-import { createEmployeeGrowthReviewer } from "../server/employee-growth-reviewer.mjs";
-import { createEmployeeGrowthService } from "../server/employee-growth-service.mjs";
-import { createEmployeeGrowthStore } from "../server/employee-growth-store.mjs";
-import { createEmployeeProjectRegistry } from "../server/employee-project-registry.mjs";
-import { createEmployeeRuntimeService } from "../server/employee-runtime-service.mjs";
+import { createEmployeeProjectDirectory } from "../server/project-directory/employee-project-directory.mjs";
+import { createEmployeeGrowthReviewer } from "../server/employee-growth/employee-growth-reviewer.mjs";
+import { createEmployeeGrowthService } from "../server/employee-growth/employee-growth-service.mjs";
+import { createEmployeeGrowthStore } from "../server/employee-growth/employee-growth-store.mjs";
+import { createEmployeeProjectRegistry } from "../server/project-directory/employee-project-registry.mjs";
+import { createEmployeeRuntimeService } from "../server/employees/employee-runtime-service.mjs";
 import { createMultiAgentService } from "../server/multi-agent-service.mjs";
-import { createBackgroundTaskService } from "../server/background-tasks/service.mjs";
-import { createEmployeeGrowthRoutes } from "../server/routes/employee-growth-routes.mjs";
+import { createBackgroundTaskService } from "../server/tasks/background-service.mjs";
+import { createEmployeeGrowthRoutes } from "../server/employee-growth/routes.mjs";
 
 const fixture = async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "negus-growth-"));
@@ -261,7 +261,7 @@ test("disable-rule route forwards the requestId for an idempotent retry", async 
   assert.equal(growth.get("developer").proposals.find(item => item.id === rule.id).statusRequestId, "disable-route-1");
 });
 
-test("three execution paths load the same rule snapshot at the start of a turn", async (t) => {
+test("three execution paths omit saved growth rules from turn requests", async (t) => {
   const { root, registry, growth } = await fixture(t);
   const rule = await growth.addRule("developer", "每次标注一手来源", "rule-1");
   const requests = [];
@@ -272,12 +272,12 @@ test("three execution paths load the same rule snapshot at the start of a turn",
     if (method === "turn/start") return { turn: { id: "turn" } };
     return {};
   } };
-  const runtime = createEmployeeRuntimeService({ registry, projectRoot: root, client, growthService: growth, contextProvider: growth.getContext,
+  const runtime = createEmployeeRuntimeService({ registry, projectRoot: root, client, growthService: growth,
     conversationStore: { bindRuntime: async value => value, recordRuntimeEvent: async () => {} } });
   t.after(() => runtime.close());
   await runtime.sendMessage({ employeeId: "developer", text: "普通问题", requestId: "normal" });
-  const direct = requests.find(call => call.method === "turn/start").params.additionalContext["negus.employee"].value;
-  assert.match(direct, /每次标注一手来源/);
+  const direct = requests.find(call => call.method === "turn/start").params.additionalContext?.["negus.employee"];
+  assert.equal(direct, undefined);
   assert.equal(growth.get("developer").proposals.length, 1);
 
   let agent = { id: "developer", name: "Developer", instructions: "", threadId: "group-thread" };
@@ -293,7 +293,7 @@ test("three execution paths load the same rule snapshot at the start of a turn",
   for (let i = 0; i < 100 && !delivered; i++) await new Promise(resolve => setImmediate(resolve));
   assert.equal(delivered, true);
   const groupStart = requests.find(call => call.method === "turn/start" && call.params.threadId === "group-thread");
-  assert.match(groupStart.params.developerInstructions, /每次标注一手来源/);
+  assert.equal(groupStart.params.additionalContext?.["negus.employee"], undefined);
   await group.close();
 
   await registry.bindMainThread("developer", "leader");
@@ -309,23 +309,8 @@ test("three execution paths load the same rule snapshot at the start of a turn",
   t.after(() => tasks.close());
   await tasks.create("developer", { title: "调研", instructions: "调查来源" });
   for (let i = 0; i < 100 && !tasks.runtimeOptions({ id: "worker" }); i++) await new Promise(resolve => setTimeout(resolve, 2));
-  const snapshot = tasks.runtimeOptions({ id: "worker" }).turn.developerInstructions;
-  assert.match(snapshot, /每次标注一手来源/);
-  await growth.changeRule("developer", rule.id, "disabled");
-  assert.equal(growth.getContext("developer"), "");
-  await runtime.confirmModification("developer");
-  await runtime.sendMessage({ employeeId: "developer", text: "停用后的问题", requestId: "normal-after-disable" });
-  const latestDirect = requests.filter(call => call.method === "turn/start" && call.params.additionalContext?.["negus.employee"]).at(-1);
-  assert.doesNotMatch(latestDirect.params.additionalContext["negus.employee"].value, /每次标注一手来源/);
-  const groupAfterDisable = createMultiAgentService({ projectRoot: root, room, broadcast: () => {}, appServerClient: client, growthService: growth });
-  t.after(() => groupAfterDisable.close());
-  delivered = false;
-  await groupAfterDisable.enqueueDiscussion({ agentIds: ["developer"], requestText: "停用后的调研" });
-  for (let i = 0; i < 100 && !delivered; i++) await new Promise(resolve => setImmediate(resolve));
-  const latestGroup = requests.filter(call => call.method === "turn/start" && call.params.threadId === "group-thread").at(-1);
-  assert.doesNotMatch(latestGroup.params.developerInstructions, /每次标注一手来源/);
-  assert.doesNotMatch(tasks.runtimeOptions({ id: "worker" }).turn.developerInstructions, /每次标注一手来源/);
-  assert.match(snapshot, /每次标注一手来源/);
+  assert.equal(tasks.runtimeOptions({ id: "worker" }).turn.additionalContext?.["negus.employee"], undefined);
+  assert.equal(growth.get("developer").proposals[0].id, rule.id);
 });
 
 test("directory bounds employee history reads and shares concurrent scans without retaining stale results", async () => {
@@ -370,47 +355,39 @@ test("failed directory scan releases the shared request for retry", async () => 
   assert.equal((await directory.list()).projects.length, 1);
 });
 
-test("directory returns fresh employee previews without opening their conversations", async () => {
-  const messages = [{ role: "assistant", text: "上次回复", createdAt: "2026-10-28T09:00:00Z" }];
+test("directory keeps activity metadata without reading conversation bodies", async () => {
+  let reads = 0;
   const directory = createEmployeeProjectDirectory({
     project: "negus", projectRoot: "/fixture",
     registry: { list: () => [{ id: "developer", mainThreadId: "thread-B", conversationId: "conversation-B" }] },
-    employeeConversations: { readMessages: async () => messages },
+    employeeConversations: { readMessages: async () => { reads += 1; return []; } },
     conversations: {
-      findSession: async () => ({ updatedAt: "2026-10-28T10:00:00Z",
-        messages: [{ role: "assistant", text: "原生记录新回复", createdAt: "2026-10-28T10:00:00Z" }] }),
+      findSession: async () => ({ updatedAt: "2026-10-28T10:00:00Z" }),
       listSessions: async () => [],
     },
   });
   const first = (await directory.list()).projects.find(project => project.kind === "employee").conversations[0];
-  assert.equal(first.latestMessage, "原生记录新回复");
-  messages.push({ role: "assistant", text: "刚收到\n更新的回复", createdAt: "2026-10-28T11:00:00Z" });
   const next = (await directory.list()).projects.find(project => project.kind === "employee").conversations[0];
-  assert.equal(next.latestMessage, "刚收到 更新的回复");
-  assert.equal(next.latestMessageAt, "2026-10-28T11:00:00Z");
-  assert.equal(next.lastActivityAt, "2026-10-28T11:00:00Z");
-  assert.equal(next.messages, undefined);
+  assert.equal(next.lastActivityAt, "2026-10-28T10:00:00Z");
+  assert.equal(first.latestMessage, undefined);
+  assert.equal(next.latestMessage, undefined);
+  assert.equal(reads, 0);
 });
 
 test("task directory deduplicates threads and sorts by real messages, not recovery updates", async () => {
-  let latestMessageAt = "2026-10-28T05:46:02.516Z";
-  const calls = [];
   const directory = createEmployeeProjectDirectory({
     project: "negus", projectRoot: "/fixture",
     registry: { list: () => [{ id: "developer" }] },
     agentTasks: { directoryEntries: () => [
       { threadId: "thread", conversationId: "handoff-1", lastActivityAt: "2026-10-28T04:45:27Z", status: { active: false, phase: "completed" } },
       { threadId: "thread", conversationId: "handoff-1", lastActivityAt: "2026-10-28T15:28:22Z", status: { active: false, phase: "completed" } },
-    ], providerForThread: () => "vip" },
-    taskSessionSummaries: async (...args) => { calls.push(args); return [{ threadId: "thread", latestMessageAt, latestMessage: "消息" }]; },
+    ] },
     conversations: { listSessions: async () => [] },
   });
   const read = async () => (await directory.list()).projects.find(project => project.kind === "employee");
   const first = await read();
   assert.equal(first.conversations.length, 1);
-  assert.equal(first.conversations[0].lastActivityAt, latestMessageAt);
-  assert.equal(first.lastActivityAt, latestMessageAt);
-  assert.deepEqual(calls, [["vip", "all", false]]);
-  latestMessageAt = "2026-10-28T16:00:00Z";
-  assert.equal((await read()).conversations[0].lastActivityAt, latestMessageAt);
+  assert.equal(first.conversations[0].lastActivityAt, "2026-10-28T15:28:22Z");
+  assert.equal(first.lastActivityAt, "2026-10-28T15:28:22Z");
+  assert.equal((await read()).conversations[0].lastActivityAt, "2026-10-28T15:28:22Z");
 });

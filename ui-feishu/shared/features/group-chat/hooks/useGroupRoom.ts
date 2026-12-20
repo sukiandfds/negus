@@ -1,58 +1,21 @@
+import { isOptimisticId, optimisticSubmissionId } from "../../../../../windows/server/conversations/message-identity.mjs";
+import { mergeMessageList } from "../../conversations/state/historyMerge.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createClientId } from "../../../shared/id/clientId";
+import { beginOptimisticSend } from "../../conversations/state/optimisticMessage";
 import type { MediaFile } from "../../../shared/model/media";
 import { getOrCreateMember } from "../data/groupMemberStorage";
+import { mergeGroupPage } from "../data/groupReads";
 import { groupApi } from "../data/groupApi";
-import { upsertGroupMessage } from "../data/groupMessageState";
-import { readGroupSnapshot, reconcileGroupSnapshot, writeGroupSnapshot } from "../data/groupSnapshot";
-import { mentionedAgentIds } from "../model/agentMentions";
-import type { GroupMessage, GroupMessagePage, GroupRoom, GroupSnapshot, StoredMember } from "../model/types";
+import { restoreGroupHistory, restoreGroupPreview, readGroupSnapshot, reconcileGroupSnapshot, writeGroupSnapshot } from "../data/groupSnapshot";
+import { mentionedAgentIds } from "../../../../../windows/server/group-chat/mentions.mjs";
+import type { GroupMessage, GroupSnapshot, StoredMember } from "../model/types";
 import { useGroupEvents } from "../realtime/useGroupEvents";
 
-const describeSendResult = (result: {
-  execution: { queuedBehind?: number; agentNames?: string[]; agentIds?: string[]; mode?: string; targets?: Array<{ id: string; state?: string }> } | null;
-  listening?: boolean;
-  mode?: string;
-  notice?: string;
-}) => {
-  const queuedBehind = Number(result.execution?.queuedBehind || 0);
-  const names = Array.isArray(result.execution?.agentNames)
-    ? result.execution.agentNames.filter((name): name is string => typeof name === "string" && Boolean(name.trim()))
-    : [];
-  const agentIds = Array.isArray(result.execution?.agentIds)
-    ? result.execution.agentIds.filter((id): id is string => typeof id === "string" && Boolean(id))
-    : [];
-  if (result.execution?.mode === "broadcast") {
-    const count = result.execution.targets?.length || agentIds.length;
-    const wait = queuedBehind > 0
-      ? `前面还有 ${queuedBehind} 个任务，${count} 位员工会在轮到后分别处理。`
-      : `已派给 ${count} 位员工，正在分别收集意见。`;
-    return {
-      notice: wait,
-      agentIds,
-    };
-  }
-  if (queuedBehind > 0) {
-    const who = names.length ? names.join("、") : "被点名的员工";
-    const wait = queuedBehind === 1
-      ? "会等当前任务结束后继续。"
-      : "前面还有 " + queuedBehind + " 个任务，会按顺序继续。";
-    return { notice: who + "已记下这个请求，" + wait, agentIds };
-  }
-  if (result.execution?.mode === "targeted" && agentIds.length) {
-    const who = names.length ? names.join("、") : `${agentIds.length} 位员工`;
-    return { notice: `已派给${who}。`, agentIds };
-  }
-  return {
-    notice: result.notice || (result.listening ? "已记在群里。没有点名员工，所以不会有人回复。" : ""),
-    agentIds: [] as string[],
-  };
-};
+import { describeSendResult } from "../model/sendReceipt";
 
 export function useGroupRoom(initialRoomId = "current-project") {
   const [initialSnapshot] = useState(() => readGroupSnapshot(initialRoomId));
   const [snapshot, setSnapshot] = useState<GroupSnapshot | null>(initialSnapshot);
-  const [rooms, setRooms] = useState<GroupRoom[]>([]);
   const [roomId, setRoomId] = useState(initialSnapshot?.room.id || initialRoomId);
   const [member] = useState<StoredMember>(getOrCreateMember);
   const [loading, setLoading] = useState(!initialSnapshot);
@@ -64,6 +27,7 @@ export function useGroupRoom(initialRoomId = "current-project") {
   const [focusRequest, setFocusRequest] = useState<{ id: string; nonce: number } | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [retryingMessageId, setRetryingMessageId] = useState("");
   const sendingRef = useRef(false);
   const activeRoomIdRef = useRef(roomId);
   const sendGenerationRef = useRef(0);
@@ -79,16 +43,7 @@ export function useGroupRoom(initialRoomId = "current-project") {
   activeRoomIdRef.current = roomId;
   const reviewingHistory = Boolean(snapshot?.history?.date || snapshot?.history?.hasNewer);
   const realtime = useGroupEvents(setSnapshot, roomId, reviewingHistory);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void groupApi.rooms(controller.signal)
-      .then((response) => {
-        if (!controller.signal.aborted) setRooms(Array.isArray(response.rooms) ? response.rooms : []);
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, []);
+  const { reads } = realtime;
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     const generation = roomGenerationRef.current;
@@ -96,7 +51,7 @@ export function useGroupRoom(initialRoomId = "current-project") {
     const isCurrent = () => !signal?.aborted && generation === roomGenerationRef.current
       && roomId === activeRoomIdRef.current && version === refreshVersionRef.current;
     try {
-      const next = await groupApi.snapshot(roomId, signal);
+      const next = await reads.snapshot(signal);
       if (!isCurrent()) return;
       setSnapshot((current) => isCurrent() ? reconcileGroupSnapshot(
         next,
@@ -109,35 +64,7 @@ export function useGroupRoom(initialRoomId = "current-project") {
     } finally {
       if (isCurrent()) setLoading(false);
     }
-  }, [roomId]);
-
-  const applyHistoryPage = useCallback((page: GroupMessagePage, replace: boolean, generation: number) => {
-    setSnapshot((current) => {
-      if (!current || generation !== roomGenerationRef.current) return current;
-      const messages = replace
-        ? page.messages
-        : page.messages.reduce((next, message) => upsertGroupMessage(next, message), current.messages);
-      const { messages: _messages, ...history } = page;
-      const previous = current.history;
-      const oldestSequence = messages[0]?.sequence || history.oldestSequence;
-      const newestSequence = messages.at(-1)?.sequence || history.newestSequence;
-      return {
-        ...current,
-        messages,
-        history: replace ? history : {
-          ...history,
-          oldestSequence,
-          newestSequence,
-          hasOlder: history.oldestSequence <= (previous?.oldestSequence || Number.MAX_SAFE_INTEGER)
-            ? history.hasOlder
-            : Boolean(previous?.hasOlder),
-          hasNewer: history.newestSequence >= (previous?.newestSequence || 0)
-            ? history.hasNewer
-            : Boolean(previous?.hasNewer),
-        },
-      };
-    });
-  }, []);
+  }, [roomId, reads]);
 
   const loadHistory = useCallback(async (params: Record<string, string | number | undefined>, replace = false) => {
     if (historyLoadingRef.current) return false;
@@ -150,13 +77,14 @@ export function useGroupRoom(initialRoomId = "current-project") {
     setHistoryLoading(true);
     setError("");
     try {
-      const page = await groupApi.messages(roomId, params, controller.signal);
+      const page = await reads.page(params, controller.signal);
       if (!isCurrent()) return false;
       if (!page.found) {
         setHistoryNotice(params.around ? "没有找到被引用的原消息" : "当天无消息");
         return false;
       }
-      applyHistoryPage(page, replace, generation);
+      setSnapshot(current => current && generation === roomGenerationRef.current
+        ? mergeGroupPage(current, page, replace, pendingMessagesRef.current) : current);
       setHistoryNotice("");
       return page.messages.length > 0;
     } catch (reason) {
@@ -169,7 +97,7 @@ export function useGroupRoom(initialRoomId = "current-project") {
         setHistoryLoading(false);
       }
     }
-  }, [applyHistoryPage, roomId]);
+  }, [roomId, reads]);
 
   const loadOlder = useCallback(() => loadHistory({ before: snapshot?.history?.oldestSequence || snapshot?.messages[0]?.sequence }, false), [loadHistory, snapshot?.history?.oldestSequence, snapshot?.messages]);
   const loadNewer = useCallback(() => loadHistory({ after: snapshot?.history?.newestSequence || snapshot?.messages.at(-1)?.sequence }, false), [loadHistory, snapshot?.history?.newestSequence, snapshot?.messages]);
@@ -216,11 +144,22 @@ export function useGroupRoom(initialRoomId = "current-project") {
   useEffect(() => {
     const controller = new AbortController();
     const generation = roomGenerationRef.current;
+    let restoredHistory = false;
+    const restore = (saved: GroupSnapshot | undefined, full: boolean) => {
+      if (saved?.room.id !== roomId || controller.signal.aborted || generation !== roomGenerationRef.current
+        || (!full && restoredHistory)) return;
+      if (full) restoredHistory = true;
+      setSnapshot(current => current ? reconcileGroupSnapshot(current, saved, [...pendingMessagesRef.current.values()])
+        : reconcileGroupSnapshot(saved, null, [...pendingMessagesRef.current.values()]));
+      setLoading(false);
+    };
+    void restoreGroupPreview(roomId).then(saved => restore(saved, false));
+    void restoreGroupHistory(roomId).then(saved => restore(saved, true));
     void refresh(controller.signal).finally(() => {
       if (!controller.signal.aborted && generation === roomGenerationRef.current) setInitialSyncReady(true);
     });
     return () => controller.abort();
-  }, [refresh]);
+  }, [refresh, roomId]);
 
   useEffect(() => () => {
     roomGenerationRef.current += 1;
@@ -228,15 +167,15 @@ export function useGroupRoom(initialRoomId = "current-project") {
   }, []);
 
   useEffect(() => {
-    if (!snapshot) return;
-    const timer = window.setTimeout(() => writeGroupSnapshot(snapshot), 250);
+    if (!snapshot || !initialSyncReady) return;
+    const timer = window.setTimeout(() => void writeGroupSnapshot(snapshot), 250);
     return () => window.clearTimeout(timer);
-  }, [snapshot]);
+  }, [snapshot, initialSyncReady]);
 
   const selectRoom = useCallback((nextRoomId: string) => {
     const next = String(nextRoomId || "").trim();
     if (!next || next === activeRoomIdRef.current) return;
-    if (snapshot) writeGroupSnapshot(snapshot);
+    if (snapshot && initialSyncReady) void writeGroupSnapshot(snapshot);
     const cached = readGroupSnapshot(next);
     roomGenerationRef.current += 1;
     activeRoomIdRef.current = next;
@@ -251,6 +190,7 @@ export function useGroupRoom(initialRoomId = "current-project") {
     setSnapshot(cached);
     setLoading(!cached);
     setSending(false);
+    setRetryingMessageId("");
     setInitialSyncReady(false);
     setError("");
     queuedAgentIdsRef.current = [];
@@ -258,7 +198,7 @@ export function useGroupRoom(initialRoomId = "current-project") {
     setFocusRequest(null);
     setHistoryNotice("");
     setHistoryNavigation((current) => ({ version: current.version + 1, align: "bottom" }));
-  }, [snapshot]);
+  }, [snapshot, initialSyncReady]);
 
   useEffect(() => {
     if (!member) return;
@@ -274,11 +214,11 @@ export function useGroupRoom(initialRoomId = "current-project") {
 
   const resolveReply = (replyTo: GroupMessage["replyTo"]) => {
     if (!replyTo?.id) return null;
-    if (!replyTo.id.startsWith("optimistic-")) return replyTo;
-    const clientMessageId = replyTo.id.slice("optimistic-".length);
+    const clientMessageId = optimisticSubmissionId(replyTo.id);
+    if (!clientMessageId) return replyTo;
     const confirmed = snapshotRef.current?.messages.find((message) => message.clientMessageId === clientMessageId
       && !message.pending
-      && !message.id.startsWith("optimistic-"));
+      && !isOptimisticId(message.id));
     if (!confirmed) return undefined;
     return {
       id: confirmed.id,
@@ -288,78 +228,78 @@ export function useGroupRoom(initialRoomId = "current-project") {
     };
   };
 
-  const send = useCallback(async (text: string, attachments: MediaFile[] = [], replyTo: GroupMessage["replyTo"] = null) => {
-    const attachmentIds = attachments.map((file) => file.id);
-    if (!member || sendingRef.current || (!text.trim() && !attachmentIds.length)) return false;
+  const publishMessage = useCallback((message: GroupMessage) => {
+    if (message.pending || message.failure) pendingMessagesRef.current.set(message.clientMessageId!, message);
+    else pendingMessagesRef.current.delete(message.clientMessageId!);
+    setSnapshot(current => current && { ...current, messages: mergeMessageList(current.messages, message) });
+    return message;
+  }, []);
+
+  const deliver = useCallback(async (row: GroupMessage, sender: StoredMember, requestRoomId: string, sendGeneration: number) => {
+    const clientMessageId = row.clientMessageId!;
+    try {
+      const result = await groupApi.send(sender, requestRoomId, row.text, clientMessageId, (row.attachments || []).map(file => file.id), row.replyTo);
+      if (sendGeneration !== sendGenerationRef.current || activeRoomIdRef.current !== requestRoomId) return false;
+      publishMessage({ ...result.message, clientMessageId: result.message.clientMessageId || clientMessageId });
+      const followUp = describeSendResult(result);
+      queuedAgentIdsRef.current = followUp.agentIds;
+      if (followUp.agentIds.length) {
+        knownWorkIdsRef.current = new Set((snapshotRef.current?.activeWorks || []).map((work) => work.workId));
+      }
+      setNotice(followUp.notice);
+      return true;
+    } catch (reason) {
+      if (sendGeneration !== sendGenerationRef.current || activeRoomIdRef.current !== requestRoomId) return false;
+      publishMessage({ ...row, pending: false, failure: true, deliveryError: reason instanceof Error ? reason.message : String(reason) });
+      return false;
+    } finally {
+      if (sendGeneration === sendGenerationRef.current) {
+        sendingRef.current = false;
+        setSending(false);
+        setRetryingMessageId("");
+      }
+    }
+  }, [publishMessage]);
+
+  const send = useCallback(async (text: string, attachments: MediaFile[] = [], replyTo: GroupMessage["replyTo"] = null, finishUpload?: (id: string) => Promise<MediaFile[]>) => {
+    if (!member || sendingRef.current || (!text.trim() && !attachments.length)) return false;
     const resolvedReply = resolveReply(replyTo);
     if (replyTo?.id && resolvedReply === undefined) {
       setError("引用的消息还在发送，请稍后再发");
       return false;
     }
-    if (!(await ensureLiveTail()) || sendingRef.current) return false;
     sendingRef.current = true;
     setSending(true);
     setError("");
-    const clientMessageId = createClientId("group");
     const requestRoomId = roomId;
     const sendGeneration = ++sendGenerationRef.current;
-    const optimisticMessage: GroupMessage = {
-      id: `optimistic-${clientMessageId}`,
-      clientMessageId,
-      pending: true,
-      type: "human",
-      authorId: member.id,
-      authorName: member.name,
-      agentId: null,
-      targetAgentIds: mentionedAgentIds(text, snapshotRef.current?.agents || []),
-      replyTo: resolvedReply,
-      text: text.trim(),
-      attachments,
-      artifactIds: [],
-      createdAt: new Date().toISOString(),
-    };
-    pendingMessagesRef.current.set(clientMessageId, optimisticMessage);
-    setSnapshot((current) => current && {
-      ...current,
-      messages: upsertGroupMessage(current.messages, optimisticMessage),
-    });
-    void (async () => {
-      try {
-        const result = await groupApi.send(member, requestRoomId, text.trim(), clientMessageId, attachmentIds, resolvedReply);
-        if (sendGeneration !== sendGenerationRef.current || activeRoomIdRef.current !== requestRoomId) return;
-        pendingMessagesRef.current.delete(clientMessageId);
-        const confirmedMessage = {
-          ...result.message,
-          clientMessageId: result.message.clientMessageId || clientMessageId,
-        };
-        setSnapshot((current) => current && {
-          ...current,
-          messages: upsertGroupMessage(current.messages, confirmedMessage),
-        });
-        const followUp = describeSendResult(result);
-        queuedAgentIdsRef.current = followUp.agentIds;
-        if (followUp.agentIds.length) {
-          knownWorkIdsRef.current = new Set((snapshotRef.current?.activeWorks || []).map((work) => work.workId));
-        }
-        setNotice(followUp.notice);
-      } catch (reason) {
-        if (sendGeneration !== sendGenerationRef.current || activeRoomIdRef.current !== requestRoomId) return;
-        const failedMessage: GroupMessage = { ...optimisticMessage, pending: false, failure: true };
-        pendingMessagesRef.current.set(clientMessageId, failedMessage);
-        setSnapshot((current) => current && {
-          ...current,
-          messages: upsertGroupMessage(current.messages, failedMessage),
-        });
-        setError(reason instanceof Error ? reason.message : String(reason));
-      } finally {
-        if (sendGeneration === sendGenerationRef.current) {
-          sendingRef.current = false;
-          setSending(false);
-        }
+    let optimisticMessage = beginOptimisticSend(text.trim(), attachments, row => publishMessage({
+      id: row.id, clientMessageId: row.submissionId, createdAt: row.createdAt, text: row.text,
+      pending: true, type: "human", authorId: member.id, authorName: member.name, agentId: null,
+      targetAgentIds: mentionedAgentIds(text, snapshotRef.current?.agents || []), replyTo: resolvedReply, attachments, artifactIds: [],
+    }));
+    const clientMessageId = optimisticMessage.clientMessageId!;
+    try {
+      if (!(await ensureLiveTail())) throw new Error("最新消息加载失败");
+      if (sendGeneration !== sendGenerationRef.current || activeRoomIdRef.current !== requestRoomId) return false;
+      if (finishUpload) {
+        attachments = await finishUpload(clientMessageId);
+        if (sendGeneration !== sendGenerationRef.current || activeRoomIdRef.current !== requestRoomId) return false;
+        optimisticMessage = publishMessage({ ...optimisticMessage, attachments });
       }
-    })();
+    } catch (reason) {
+      if (sendGeneration === sendGenerationRef.current && activeRoomIdRef.current === requestRoomId) {
+        pendingMessagesRef.current.delete(clientMessageId);
+        setSnapshot(current => current && { ...current, messages: current.messages.filter(m => m.id !== optimisticMessage.id) });
+        setError(reason instanceof Error ? reason.message : String(reason));
+        sendingRef.current = false;
+        setSending(false);
+      }
+      return false;
+    }
+    void deliver(optimisticMessage, member, requestRoomId, sendGeneration);
     return true;
-  }, [ensureLiveTail, member, roomId]);
+  }, [deliver, ensureLiveTail, member, roomId, publishMessage]);
 
   useEffect(() => {
     const waiting = queuedAgentIdsRef.current;
@@ -384,8 +324,59 @@ export function useGroupRoom(initialRoomId = "current-project") {
     }
   }, [roomId]);
 
+  const retry = useCallback(async (message: GroupMessage) => {
+    const clientMessageId = String(message.clientMessageId || "").trim();
+    if (!member || message.type !== "human" || message.authorId !== member.id
+      || message.failure !== true || !clientMessageId || sendingRef.current) return false;
+    if (!(await ensureLiveTail()) || sendingRef.current || activeRoomIdRef.current !== roomId) return false;
+    sendingRef.current = true;
+    setSending(true);
+    setRetryingMessageId(message.id);
+    setError("");
+    const requestRoomId = roomId;
+    const sendGeneration = ++sendGenerationRef.current;
+    return deliver(message, member, requestRoomId, sendGeneration);
+  }, [deliver, ensureLiveTail, member, roomId]);
+
+  const edit = useCallback(async (message: GroupMessage, text: string) => {
+    const content = text.trim();
+    if (!member || message.type !== "human"
+      || message.pending || message.failure || !content || sendingRef.current) return false;
+    sendingRef.current = true;
+    setSending(true);
+    setError("");
+    const generation = ++sendGenerationRef.current;
+    try {
+      const result = await groupApi.edit(member, roomId, message.id, message.clientMessageId || "", content, message.text);
+      if (generation !== sendGenerationRef.current) return false;
+      publishMessage(result.message);
+      setNotice("消息已更新");
+      return true;
+    } catch (reason) {
+      if (generation === sendGenerationRef.current) setError(reason instanceof Error ? reason.message : String(reason));
+      return false;
+    } finally {
+      if (generation === sendGenerationRef.current) {
+        sendingRef.current = false;
+        setSending(false);
+      }
+    }
+  }, [member, roomId, publishMessage]);
+
+  const forward = useCallback(async (sourceRoomId: string, targetRoomId: string, messageIds: string[], requestId: string) => {
+    if (!member || sourceRoomId !== roomId || !targetRoomId || targetRoomId === sourceRoomId || !messageIds.length) return false;
+    setError("");
+    try {
+      await groupApi.forward(member, sourceRoomId, targetRoomId, messageIds, requestId);
+      return true;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+      return false;
+    }
+  }, [member, roomId]);
+
   return {
-    snapshot, rooms, roomId, selectRoom, member, loading, initialSyncReady, sending, error, notice, send, interrupt, refresh,
+    snapshot, roomId, selectRoom, member, loading, initialSyncReady, sending, error, notice, send, retry, retryingMessageId, edit, forward, interrupt, refresh,
     historyLoading, historyNotice, historyNavigation, focusRequest, loadOlder, loadNewer, jumpToDate, returnToLatest, revealMessage,
     connected: realtime.connected,
     streaming: realtime.streaming,

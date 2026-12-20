@@ -1,0 +1,971 @@
+{
+  "domain": "TASK",
+  "title": "员工与任务",
+  "capabilities": [
+    {
+      "id": "CAP-TASK-001",
+      "title": "查看员工目录和岗位",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L55",
+        "docs/project-management/items/FEAT-002/item.md",
+        "docs/project-management/items/FEAT-017/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "消息",
+          "control": "员工",
+          "event": "onFilterChange",
+          "file": "ui-feishu/shared/features/project-directory/components/ConversationList.tsx#L48",
+          "api": "GET /api/project-directory"
+        }
+      ],
+      "interaction": "从目录筛选员工，按员工编号关联岗位、能力和主对话。",
+      "mcp": [
+        {
+          "tool": "employee",
+          "action": "employee_list",
+          "file": "windows/server/external-assistant/workspace-tools.mjs#L18",
+          "params": "按授权项目筛选，无 filter 参数"
+        }
+      ],
+      "business": [
+        {
+          "function": "list",
+          "file": "windows/server/project-directory/employee-project-directory.mjs#L75",
+          "data": "员工注册信息和项目对话目录"
+        }
+      ],
+      "related": [
+        "CAP-TASK-002",
+        "CAP-TASK-003"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-TASK-002",
+      "title": "查看员工状态和当前进度",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L56",
+        "docs/project-management/items/FEAT-002/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "员工对话详情",
+          "control": "员工能力面板",
+          "event": "useEmployeeCapability",
+          "file": "ui-feishu/shared/features/employee-capabilities/components/EmployeeCapabilityPanel.tsx#L7",
+          "api": "GET /api/employee/status?employeeId=…"
+        }
+      ],
+      "interaction": "读取主线程绑定、活动轮次、阶段与确认标记。",
+      "mcp": [
+        {
+          "tool": "employee",
+          "action": "employee_status",
+          "file": "windows/server/external-assistant/workspace-tools.mjs#L21",
+          "params": "employee"
+        }
+      ],
+      "business": [
+        {
+          "function": "getStatus",
+          "file": "windows/server/employees/employee-runtime-service.mjs#L254",
+          "data": "员工绑定及执行状态"
+        }
+      ],
+      "related": [
+        "CAP-TASK-003"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-TASK-003",
+      "title": "打开或复用员工长期单聊",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L57",
+        "docs/project-management/items/FEAT-002/item.md",
+        "docs/project-management/items/FEAT-017/item.md",
+        "docs/project-management/items/FEAT-019/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "消息",
+          "control": "员工 → 员工行",
+          "event": "onOpen(item)",
+          "file": "ui-feishu/shared/features/project-directory/components/ConversationRows.tsx#L112",
+          "api": "缺少绑定时 POST /api/agent-conversations/open"
+        },
+        {
+          "page": "项目管理概览",
+          "control": "与项目经理讨论",
+          "event": "openProjectManager",
+          "file": "ui-feishu/shared/features/project-management/ProjectManagementApp.tsx#L175"
+        }
+      ],
+      "interaction": "已有绑定直接进入，首次打开建立主会话。经理入口携带项目上下文，不自动发送。",
+      "mcp": [
+        {
+          "tool": "employee",
+          "action": "employee_open",
+          "file": "windows/server/external-assistant/workspace-tools.mjs#L26",
+          "params": "employee"
+        }
+      ],
+      "business": [
+        {
+          "function": "createAgentPublicationRoutes",
+          "file": "windows/server/agent-sharing/routes.mjs#L4",
+          "data": "agentId 对应的公共会话和线程，缺失时调用 employeeRuntime.open"
+        }
+      ],
+      "related": [
+        "CAP-TASK-001",
+        "CAP-CONV-004",
+        "CAP-TASK-005",
+        "CAP-CONV-002"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-TASK-005",
+      "title": "设置员工渠道、模型和思考强度",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L59",
+        "docs/project-management/items/FEAT-001/对话模型切换.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "员工单聊",
+          "control": "输入框 → 模型和思考强度",
+          "event": "onModelChange、onReasoningEffortChange",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L333",
+          "api": "发送时按需 POST /api/session/model 或 /api/session/reasoning-effort"
+        }
+      ],
+      "interaction": "网页先选择后发送。工具有主线程时提交会话设置，无绑定时写员工设置。待应用选择与最后成功配置分开。",
+      "mcp": [
+        {
+          "tool": "employee",
+          "action": "employee_model_set",
+          "file": "windows/server/external-assistant/workspace-tools.mjs#L32",
+          "params": "employee、modelProviderId、model、effort"
+        }
+      ],
+      "business": [
+        {
+          "function": "updateModelSettings",
+          "file": "windows/server/employees/models.mjs#L37",
+          "data": "员工配置、运行状态和待应用选择"
+        }
+      ],
+      "related": [
+        "CAP-TASK-003",
+        "CAP-CONV-007"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-TASK-006",
+      "title": "指定员工委派子任务（同步委派核对）",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L60",
+        "docs/project-management/items/FEAT-002/员工派工与回传.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [],
+      "interaction": "按父任务指定员工，或由来源助手直接交给其他在册员工。回执包含启动状态，结果另行回传。",
+      "mcp": [
+        {
+          "tool": "project_assignment",
+          "action": "task_delegate",
+          "file": "windows/server/external-assistant/task-commands.mjs#L82",
+          "params": "parent、employee、brief，可选 model、modelProviderId、effort"
+        },
+        {
+          "tool": "source_task",
+          "action": "delegate_task",
+          "file": "windows/server/external-assistant/handoff-tools.mjs#L20",
+          "params": "agentId、requestId、title、instructions，可选 reasoningEffort、modelProviderId、model、notifySource"
+        }
+      ],
+      "business": [
+        {
+          "function": "createAssistantTask",
+          "file": "windows/server/tasks/assistant-work.mjs#L40",
+          "data": "项目、真实发起身份、请求键、父任务与执行配置"
+        },
+        {
+          "function": "enqueue",
+          "file": "windows/server/tasks/task-kernel.mjs#L283",
+          "data": "来源、执行员工、请求键与排队记录"
+        },
+        {
+          "function": "taskStartupReceipt",
+          "file": "windows/server/tasks/task-startup.mjs#L1",
+          "data": "任务及实际启动事件"
+        }
+      ],
+      "related": [
+        "CAP-TASK-007",
+        "CAP-TASK-012",
+        "CAP-TASK-013"
+      ],
+      "gaps": [
+        "网页没有独立委派控件。两种调用均异步执行，清单所列同步等待最终结果的操作没有对应注册工具。"
+      ]
+    },
+    {
+      "id": "CAP-TASK-007",
+      "title": "从来源对话或项目创建后台任务",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L61",
+        "docs/project-management/items/FEAT-002/员工派工与回传.md#handoff-06",
+        "docs/project-management/items/FEAT-022/item.md#negus-default-task",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "消息",
+          "control": "后台",
+          "event": "onFilterChange",
+          "file": "ui-feishu/shared/features/project-directory/components/ConversationList.tsx#L48"
+        }
+      ],
+      "interaction": "来源助手按已授权的工作建单，按路由选择实际模型。仅 startup.confirmed 为真表示已启动。网页从后台列表打开执行对话。",
+      "mcp": [
+        {
+          "tool": "source_task",
+          "action": "create_background_task",
+          "file": "windows/server/external-assistant/handoff-tools.mjs#L25",
+          "params": "requestId、title、instructions，可选 modelProviderId、model、reasoningEffort"
+        },
+        {
+          "tool": "project_assignment",
+          "action": "task_create",
+          "file": "windows/server/external-assistant/task-commands.mjs#L73",
+          "params": "brief，可选 employee、source、acceptance、modelProviderId、model、effort"
+        }
+      ],
+      "business": [
+        {
+          "function": "createAssistantTask",
+          "file": "windows/server/tasks/assistant-work.mjs#L40",
+          "data": "项目、真实发起身份、请求键、父任务与执行配置"
+        },
+        {
+          "function": "routeForTask",
+          "file": "windows/server/tasks/model-policy.mjs#L238",
+          "data": "渠道、模型路由和任务占用"
+        },
+        {
+          "function": "enqueue",
+          "file": "windows/server/tasks/task-kernel.mjs#L283",
+          "data": "来源、执行员工、请求键与排队记录"
+        },
+        {
+          "function": "taskStartupReceipt",
+          "file": "windows/server/tasks/task-startup.mjs#L1",
+          "data": "任务及实际启动事件"
+        }
+      ],
+      "related": [
+        "CAP-TASK-006",
+        "CAP-TASK-008",
+        "CAP-TASK-012",
+        "CAP-TASK-013",
+        "CAP-SYS-027",
+        "CAP-SYS-028"
+      ],
+      "gaps": [
+        "网页后台筛选只展示已有对话，没有直接建单控件。"
+      ]
+    },
+    {
+      "id": "CAP-TASK-008",
+      "title": "在原后台任务追加要求",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L62",
+        "docs/project-management/items/FEAT-002/员工派工与回传.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [],
+      "interaction": "来源助手校验原任务和来源线程后追加。项目工具按父任务排队，默认沿用执行人与配置，有原线程时复用。",
+      "mcp": [
+        {
+          "tool": "source_task",
+          "action": "followup_background_task",
+          "file": "windows/server/external-assistant/handoff-tools.mjs#L30",
+          "params": "taskId、requestId、instructions"
+        },
+        {
+          "tool": "project_assignment",
+          "action": "task_followup",
+          "file": "windows/server/external-assistant/task-commands.mjs#L84",
+          "params": "task、text，可选 modelProviderId、model、effort"
+        }
+      ],
+      "business": [
+        {
+          "function": "followupTask",
+          "file": "windows/server/tasks/task-followup.mjs#L4",
+          "data": "原来源、目标任务和提交状态"
+        },
+        {
+          "function": "createAssistantTask",
+          "file": "windows/server/tasks/assistant-work.mjs#L40",
+          "data": "项目、真实发起身份、请求键、父任务与执行配置"
+        },
+        {
+          "function": "prepareAssistantTask",
+          "file": "windows/server/tasks/assistant-work.mjs#L18",
+          "data": "父任务的 conversationId 和 runtime.threadId"
+        }
+      ],
+      "related": [
+        "CAP-TASK-007",
+        "CAP-TASK-012"
+      ],
+      "gaps": [
+        "网页没有按任务编号追加的控件。项目 task_followup 建立关联子记录，与来源助手按原 taskId 追加的记录方式不同。"
+      ]
+    },
+    {
+      "id": "CAP-TASK-009",
+      "title": "员工向来源对话回传阶段成果",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L63",
+        "docs/project-management/items/FEAT-002/员工派工与回传.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [],
+      "interaction": "执行员工提交可独立交付的阶段正文，校验运行状态与执行人后记录。缺少来源线程时只记录，普通对话后台监控另走 progress 通知。",
+      "mcp": [
+        {
+          "tool": "source_task",
+          "action": "report_background_progress",
+          "file": "windows/server/external-assistant/tools.mjs#L159",
+          "params": "text，当前后台运行上下文"
+        }
+      ],
+      "business": [
+        {
+          "function": "employeeProgress",
+          "file": "windows/server/tasks/task-tools.mjs#L35",
+          "data": "运行任务、员工署名和来源通知"
+        },
+        {
+          "function": "recordProgress",
+          "file": "windows/server/tasks/task-kernel.mjs#L141",
+          "data": "任务编号、阶段正文、署名和请求编号"
+        }
+      ],
+      "related": [
+        "CAP-TASK-010",
+        "CAP-TASK-011",
+        "CAP-TASK-013"
+      ],
+      "gaps": [
+        "网页没有以执行员工身份提交阶段成果的控件。"
+      ]
+    },
+    {
+      "id": "CAP-TASK-010",
+      "title": "外部助手实名登记阶段结果",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L64",
+        "docs/project-management/items/FEAT-002/员工派工与回传.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [],
+      "interaction": "在本助手委托的任务上记录本人负责的内容，关联成果须属于当前项目。",
+      "mcp": [
+        {
+          "tool": "project_assignment",
+          "action": "task_report",
+          "file": "windows/server/external-assistant/task-commands.mjs#L86",
+          "params": "task、text、artifacts"
+        }
+      ],
+      "business": [
+        {
+          "function": "recordAssistantProgress",
+          "file": "windows/server/tasks/assistant-work.mjs#L56",
+          "data": "外部助手身份、external 阶段与成果编号"
+        },
+        {
+          "function": "recordProgress",
+          "file": "windows/server/tasks/task-kernel.mjs#L141",
+          "data": "任务编号、阶段正文、署名和请求编号"
+        }
+      ],
+      "related": [
+        "CAP-TASK-009",
+        "CAP-TASK-011"
+      ],
+      "gaps": [
+        "网页没有外部助手署名提交控件。此入口写阶段记录，未调用员工通知流程。"
+      ]
+    },
+    {
+      "id": "CAP-TASK-011",
+      "title": "查看阶段记录和署名",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L63",
+        "docs/project-management/items/FEAT-002/员工派工与回传.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "消息",
+          "control": "打开收到阶段通知的来源对话",
+          "event": "onOpen(item)",
+          "file": "ui-feishu/shared/features/project-directory/components/ConversationRows.tsx#L112"
+        }
+      ],
+      "interaction": "来源对话可读已送达的通知。按任务编号分页查阶段、作者、时间和成果编号。",
+      "mcp": [
+        {
+          "tool": "project_task",
+          "action": "task_progress_list",
+          "file": "windows/server/external-assistant/task-commands.mjs#L100",
+          "params": "task、cursor、limit"
+        }
+      ],
+      "business": [
+        {
+          "function": "registerTaskCommands",
+          "file": "windows/server/external-assistant/task-commands.mjs#L9",
+          "data": "resolveTask 返回的 task.progress 分页切片"
+        }
+      ],
+      "related": [
+        "CAP-TASK-009",
+        "CAP-TASK-010",
+        "CAP-TASK-012"
+      ],
+      "gaps": [
+        "网页未提供与 task_progress_list 对应的完整阶段记录列表。"
+      ]
+    },
+    {
+      "id": "CAP-TASK-012",
+      "title": "查询任务账本、执行过程和子任务",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L86",
+        "docs/project-management/items/FEAT-002/员工派工与回传.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "消息",
+          "control": "后台 → 任务对话",
+          "event": "onFilterChange",
+          "file": "ui-feishu/shared/features/project-directory/components/ConversationList.tsx#L48"
+        },
+        {
+          "page": "消息",
+          "control": "后台对话行",
+          "event": "onOpen(item)",
+          "file": "ui-feishu/shared/features/project-directory/components/ConversationRows.tsx#L112"
+        }
+      ],
+      "interaction": "按来源查派工，或按项目筛选并按编号查看执行状态、父子关系、结果及投递状态。实时进度需匹配执行轮次。",
+      "mcp": [
+        {
+          "tool": "source_task",
+          "action": "list_tasks",
+          "file": "windows/server/external-assistant/handoff-tools.mjs#L39",
+          "params": "来源对话仅当前对话；本机 MCP 可按 project 或 taskIds 查询"
+        },
+        {
+          "tool": "project_task",
+          "action": "task_list",
+          "file": "windows/server/external-assistant/task-queries.mjs#L50",
+          "params": "thread、room、message、task、cursor、limit"
+        },
+        {
+          "tool": "project_task",
+          "action": "task_get",
+          "file": "windows/server/external-assistant/task-queries.mjs#L67",
+          "params": "task"
+        }
+      ],
+      "business": [
+        {
+          "function": "tasksWithDelivery",
+          "file": "windows/server/tasks/task-routes.mjs#L3",
+          "data": "任务账本和按任务关联的投递记录"
+        },
+        {
+          "function": "taskRows",
+          "file": "windows/server/external-assistant/task-queries.mjs#L11",
+          "data": "授权项目下任务与执行线程"
+        }
+      ],
+      "related": [
+        "CAP-TASK-011",
+        "CAP-TASK-013",
+        "CAP-TASK-014",
+        "CAP-TASK-015",
+        "CAP-TASK-016",
+        "CAP-TASK-017",
+        "CAP-SYS-008"
+      ],
+      "gaps": [
+        "网页后台列表按对话展示，未接入 GET /api/tasks 的完整账本。"
+      ]
+    },
+    {
+      "id": "CAP-TASK-013",
+      "title": "接收最终结果并核对是否送达",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L86",
+        "docs/project-management/items/FEAT-002/员工派工与回传.md#handoff-06",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "消息",
+          "control": "原来源对话 → 查看处理结果",
+          "event": "onOpen(item)",
+          "file": "ui-feishu/shared/features/project-directory/components/ConversationRows.tsx#L112"
+        }
+      ],
+      "interaction": "终态与投递分开读取。外部任务先登记项目事件，有来源线程时再投递到原处。无来源线程仅返回事件回执。",
+      "mcp": [
+        {
+          "tool": "project_task",
+          "action": "task_get",
+          "file": "windows/server/external-assistant/task-queries.mjs#L67",
+          "params": "task"
+        },
+        {
+          "tool": "system_view",
+          "action": "events_read",
+          "file": "windows/server/external-assistant/system-tools.mjs#L79",
+          "params": "after、limit，按项目查看 task_result 事件"
+        }
+      ],
+      "business": [
+        {
+          "function": "createResultDelivery",
+          "file": "windows/server/tasks/task-delivery.mjs#L8",
+          "data": "原来源、结果和投递回执"
+        },
+        {
+          "function": "deliverAssistantResult",
+          "file": "windows/server/tasks/assistant-work.mjs#L61",
+          "data": "项目事件及任务编号去重"
+        },
+        {
+          "function": "tasksWithDelivery",
+          "file": "windows/server/tasks/task-routes.mjs#L3",
+          "data": "任务账本和按任务关联的投递记录"
+        }
+      ],
+      "related": [
+        "CAP-TASK-007",
+        "CAP-TASK-012",
+        "CAP-TASK-017"
+      ],
+      "gaps": [
+        "网页原对话可查看已送达内容，没有独立的投递回执查询控件。"
+      ]
+    },
+    {
+      "id": "CAP-TASK-014",
+      "title": "登记已有后台线程",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L87",
+        "docs/project-management/items/FEAT-002/员工派工与回传.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [],
+      "interaction": "先按项目账本核对后台委派、线程和渠道，再补登记会话归属。",
+      "mcp": [
+        {
+          "tool": "project_task",
+          "action": "task_register",
+          "file": "windows/server/external-assistant/task-commands.mjs#L108",
+          "params": "thread、providerRef、expectedProviderId"
+        }
+      ],
+      "business": [
+        {
+          "function": "registerExistingBackground",
+          "file": "windows/server/conversations/provider-conversation-store.mjs#L229",
+          "data": "已有线程、当前渠道和预期原渠道"
+        }
+      ],
+      "related": [
+        "CAP-TASK-012"
+      ],
+      "gaps": [
+        "POST /api/tasks/register-existing 已实现，当前网页没有登记控件。"
+      ],
+      "authority": "仅匹配已有后台委派记录，禁止认领真人线程。"
+    },
+    {
+      "id": "CAP-TASK-015",
+      "title": "按任务编号停止执行",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L89",
+        "docs/project-management/items/FEAT-002/员工派工与回传.md",
+        "docs/project-management/对外助手接口-功能清单.md#L90",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [],
+      "interaction": "cancelTask 请求取消，按 task_get 读回终态。取消请求与执行结束分开。",
+      "mcp": [
+        {
+          "tool": "project_task",
+          "action": "task_stop",
+          "file": "windows/server/external-assistant/task-commands.mjs#L124",
+          "params": "task"
+        }
+      ],
+      "business": [
+        {
+          "function": "runTaskAction",
+          "file": "windows/server/tasks/task-routes.mjs#L16",
+          "data": "任务服务、任务编号和动作 stop"
+        }
+      ],
+      "related": [
+        "CAP-TASK-012",
+        "CAP-CONV-005"
+      ],
+      "gaps": [
+        "POST /api/tasks/action 已支持 stop，网页缺少对应账本控件。对话停止按钮走会话中断接口。"
+      ]
+    },
+    {
+      "id": "CAP-TASK-016",
+      "title": "核对真实执行状态",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L88",
+        "docs/project-management/items/FEAT-002/员工派工与回传.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [],
+      "interaction": "reconcileTask 按已登记的执行信息校准状态，重新读取同一任务。",
+      "mcp": [
+        {
+          "tool": "project_task",
+          "action": "task_reconcile",
+          "file": "windows/server/external-assistant/task-commands.mjs#L118",
+          "params": "task"
+        }
+      ],
+      "business": [
+        {
+          "function": "runTaskAction",
+          "file": "windows/server/tasks/task-routes.mjs#L16",
+          "data": "任务服务、任务编号和动作 reconcile"
+        }
+      ],
+      "related": [
+        "CAP-TASK-012",
+        "CAP-TASK-015"
+      ],
+      "gaps": [
+        "POST /api/tasks/action 已支持 reconcile，网页缺少对应账本控件。"
+      ]
+    },
+    {
+      "id": "CAP-TASK-017",
+      "title": "重试向原来源回传结果",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L91",
+        "docs/project-management/items/FEAT-002/员工派工与回传.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [],
+      "interaction": "retryDelivery 按 result:任务编号 重投，读取投递状态和次数，不重跑执行。",
+      "mcp": [
+        {
+          "tool": "project_task",
+          "action": "task_redeliver",
+          "file": "windows/server/external-assistant/task-commands.mjs#L124",
+          "params": "task"
+        }
+      ],
+      "business": [
+        {
+          "function": "runTaskAction",
+          "file": "windows/server/tasks/task-routes.mjs#L16",
+          "data": "任务服务、任务编号和动作 retry-delivery"
+        }
+      ],
+      "related": [
+        "CAP-TASK-012",
+        "CAP-TASK-013"
+      ],
+      "gaps": [
+        "POST /api/tasks/action 已支持 retry-delivery，网页缺少对应账本控件。"
+      ]
+    },
+    {
+      "id": "CAP-TASK-019",
+      "title": "查看员工成长记录",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L65",
+        "docs/project-management/items/FEAT-002/item.md#L1548",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "员工对话详情 · 成长",
+          "control": "成长面板",
+          "event": "useEmployeeGrowth",
+          "file": "ui-feishu/shared/features/employee-growth/components/EmployeeGrowthPanel.tsx#L35",
+          "api": "GET /api/employee-growth"
+        }
+      ],
+      "interaction": "读取事实、规则、技能和提案，面板展示最近三条事实。保留管理记录不代表每轮自动加载。",
+      "mcp": [
+        {
+          "tool": "employee",
+          "action": "employee_growth_get",
+          "file": "windows/server/external-assistant/workspace-tools.mjs#L43",
+          "params": "employee"
+        }
+      ],
+      "business": [
+        {
+          "function": "get",
+          "file": "windows/server/employee-growth/employee-growth-service.mjs#L66",
+          "data": "按员工编号读取成长存储"
+        }
+      ],
+      "related": [
+        "CAP-TASK-020",
+        "CAP-TASK-021",
+        "CAP-TASK-022",
+        "CAP-TASK-024"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-TASK-020",
+      "title": "添加规则或提议新规则",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L66",
+        "docs/project-management/items/FEAT-002/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "员工对话详情 · 成长",
+          "control": "添加规则 → 保存规则",
+          "event": "growth.add",
+          "file": "ui-feishu/shared/features/employee-growth/components/EmployeeGrowthPanel.tsx#L40",
+          "api": "POST /api/employee-growth/add-rule"
+        }
+      ],
+      "interaction": "本人保存时创建并批准规则。助手提交实名候选，等待本人在成长面板决定。",
+      "mcp": [
+        {
+          "tool": "employee",
+          "action": "employee_rule_propose",
+          "file": "windows/server/external-assistant/workspace-tools.mjs#L47",
+          "params": "employee、text"
+        }
+      ],
+      "business": [
+        {
+          "function": "proposeRule",
+          "file": "windows/server/employee-growth/employee-growth-service.mjs#L130",
+          "data": "规则正文、请求编号和提议来源"
+        },
+        {
+          "function": "addRule",
+          "file": "windows/server/employee-growth/employee-growth-service.mjs#L138",
+          "data": "本人手工添加的规则"
+        }
+      ],
+      "related": [
+        "CAP-TASK-019",
+        "CAP-TASK-021"
+      ],
+      "gaps": [],
+      "authority": "助手提交候选，本人保存或批准后生效。"
+    },
+    {
+      "id": "CAP-TASK-021",
+      "title": "批准或拒绝成长提案",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L68",
+        "docs/project-management/items/FEAT-002/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "员工对话详情 · 成长",
+          "control": "批准",
+          "event": "onApprove",
+          "file": "ui-feishu/shared/features/employee-growth/components/EmployeeGrowthPanel.tsx#L20",
+          "api": "POST /api/employee-growth/approve"
+        },
+        {
+          "page": "员工对话详情 · 成长",
+          "control": "拒绝",
+          "event": "onReject",
+          "file": "ui-feishu/shared/features/employee-growth/components/EmployeeGrowthPanel.tsx#L21",
+          "api": "POST /api/employee-growth/reject"
+        }
+      ],
+      "interaction": "按员工和提案编号提交决定，重新查看审批及写入状态。",
+      "mcp": [],
+      "business": [
+        {
+          "function": "decide",
+          "file": "windows/server/employee-growth/employee-growth-service.mjs#L97",
+          "data": "提案状态、决定与请求编号"
+        }
+      ],
+      "related": [
+        "CAP-TASK-019",
+        "CAP-TASK-020"
+      ],
+      "gaps": [
+        "决定仅在本人界面提供。employee_growth_get 可查提案，注册表没有代批工具。"
+      ],
+      "authority": "仅本人决定。"
+    },
+    {
+      "id": "CAP-TASK-022",
+      "title": "停用已批准的员工规则",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L66",
+        "docs/project-management/items/FEAT-002/item.md#L717",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "员工对话详情 · 成长",
+          "control": "停用",
+          "event": "onDisable",
+          "file": "ui-feishu/shared/features/employee-growth/components/EmployeeGrowthPanel.tsx#L25",
+          "api": "POST /api/employee-growth/disable-rule"
+        }
+      ],
+      "interaction": "本人停用后规则状态为 disabled。助手以规则编号申请停用，批准时复核原版本。",
+      "mcp": [
+        {
+          "tool": "approval_config",
+          "action": "disable_rule_request",
+          "file": "windows/server/external-assistant/approval-tools.mjs#L138",
+          "params": "employee、rule、reason"
+        }
+      ],
+      "business": [
+        {
+          "function": "executeApproved",
+          "file": "windows/server/external-assistant/approval-tools.mjs#L50",
+          "data": "批准后复核员工、目标和版本"
+        },
+        {
+          "function": "changeRule",
+          "file": "windows/server/employee-growth/employee-growth-service.mjs#L142",
+          "data": "规则提案编号、请求编号与目标状态"
+        }
+      ],
+      "related": [
+        "CAP-TASK-019",
+        "CAP-TASK-024",
+        "CAP-SYS-015",
+        "CAP-SYS-017"
+      ],
+      "gaps": [],
+      "authority": "助手只提交申请，本人决定。"
+    },
+    {
+      "id": "CAP-TASK-024",
+      "title": "删除员工规则",
+      "requirements": [
+        "docs/project-management/对外助手接口-功能清单.md#L67",
+        "docs/project-management/items/FEAT-002/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "员工对话详情 · 成长",
+          "control": "删除",
+          "event": "onDelete",
+          "file": "ui-feishu/shared/features/employee-growth/components/EmployeeGrowthPanel.tsx#L26",
+          "api": "POST /api/employee-growth/delete-rule"
+        }
+      ],
+      "interaction": "本人删除后记录标为 deleted。助手提出移除申请，批准时核对规则摘要。",
+      "mcp": [
+        {
+          "tool": "approval_config",
+          "action": "employee_rule_remove_request",
+          "file": "windows/server/external-assistant/approval-tools.mjs#L138",
+          "params": "employee、rule、reason"
+        }
+      ],
+      "business": [
+        {
+          "function": "executeApproved",
+          "file": "windows/server/external-assistant/approval-tools.mjs#L50",
+          "data": "批准后复核员工、目标和版本"
+        },
+        {
+          "function": "changeRule",
+          "file": "windows/server/employee-growth/employee-growth-service.mjs#L142",
+          "data": "规则提案编号、请求编号与目标状态"
+        }
+      ],
+      "related": [
+        "CAP-TASK-019",
+        "CAP-TASK-022",
+        "CAP-SYS-015",
+        "CAP-SYS-017"
+      ],
+      "gaps": [],
+      "authority": "助手只提交申请，本人决定。"
+    },
+    {
+      "id": "CAP-TASK-027",
+      "title": "进入项目群聊",
+      "requirements": [
+        "docs/project-management/items/FEAT-002/item.md",
+        "docs/project-management/items/FEAT-025/item.md#ai-parity"
+      ],
+      "entries": [
+        {
+          "page": "消息",
+          "control": "群聊行",
+          "event": "onOpen(item)",
+          "file": "ui-feishu/shared/features/project-directory/components/ConversationRows.tsx#L112",
+          "api": "GET /api/group/rooms、GET /api/group/snapshot"
+        }
+      ],
+      "interaction": "从消息列表按群编号进入群聊。本阶段仅记录入口，群内操作未展开。",
+      "mcp": [
+        {
+          "tool": "room_list",
+          "file": "windows/server/external-assistant/room-tools.mjs#L36",
+          "params": "room 可选"
+        }
+      ],
+      "business": [
+        {
+          "function": "createGroupRoutes",
+          "file": "windows/server/group-chat/routes.mjs#L12",
+          "data": "群目录和选中群快照"
+        }
+      ],
+      "related": [
+        "CAP-TASK-001"
+      ],
+      "gaps": []
+    }
+  ]
+}

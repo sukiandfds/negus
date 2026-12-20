@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEdgeBounce } from '../../../shared/hooks/useEdgeBounce';
+import { ExecutionNotice } from "../../execution/components/ExecutionTimeline";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { JumpToLatest } from "../../../components/JumpToLatest/JumpToLatest";
 import { useReturnToBottom } from "../../../components/JumpToLatest/useReturnToBottom";
 import { emptyStatus } from "../../context-management/hooks/useContextManagement";
 import { Message } from "../../conversations/components/ConversationView";
-import type { ContentBlock, SessionMessage } from "../../conversations/model/types";
+import { deliveryPatch, messageContentBlocks } from "../../conversations/state/optimisticMessage";
+import type { SessionMessage } from "../../conversations/model/types";
 import type { ExecutionStatus } from "../../execution/model/types";
 import type { GroupMessage, GroupMessageHistory, GroupStreamingMessage } from "../model/types";
-import { avatarColor } from "../../../shared/presentation/avatarColor";
 import styles from "./MessageTimeline.module.css";
 
 
@@ -24,31 +26,95 @@ const groupExecution = (id: string, label: string, text: string, startedAt: stri
   activities: text ? [{ id, phase: "working", label: "正在回复", detail: text, completed: false, updatedAt: startedAt || "" }] : [],
 });
 
-const attachmentBlocks = (message: GroupMessage): ContentBlock[] => (message.attachments || []).map((file) => {
-  const type = file.mimeType.startsWith("image/") ? "image"
-    : file.mimeType.startsWith("audio/") ? "audio"
-      : file.mimeType.startsWith("video/") ? "video"
-        : "file";
-  return type === "file"
-    ? { id: file.id, type, source: file.url, name: file.name, file }
-    : { id: file.id, type, source: file.url, file };
-});
+// A task's empty placeholder and persisted terminal message are the same visual
+// bubble. Keep that identity stable so realtime delivery updates it in place.
+const timelineMessageKey = (message: GroupMessage) => {
+  if (message.type === "human" && message.clientMessageId) return `client:${message.clientMessageId}`;
+  if (!message.workId) return `message:${message.id}`;
+  if (message.phase === "commentary") {
+    return `work:${message.workId}:item:${message.itemId || message.id}`;
+  }
+  return `work:${message.workId}:final`;
+};
 
-const sessionMessage = (message: GroupMessage, currentMemberId: string): SessionMessage => ({
+export const groupSessionMessage = (message: GroupMessage, currentMemberId: string): SessionMessage => ({
   id: message.id,
+  submissionId: message.clientMessageId || undefined,
   role: message.type === "human" && message.authorId === currentMemberId ? "user" : "assistant",
-  authorId: message.authorId,
+  authorId: message.authorId || message.agentId || undefined,
   authorName: message.authorName,
   text: message.text,
-  blocks: [
-    ...(message.text ? [{ id: `${message.id}-text`, type: "markdown" as const, text: message.text }] : []),
-    ...attachmentBlocks(message),
-  ],
+  blocks: messageContentBlocks(message.id, message.text, message.attachments || []),
   createdAt: message.createdAt,
   sequence: message.sequence,
-  deliveryState: message.type === "human" && message.pending ? "sending" : message.type === "human" && message.failure ? "failed" : undefined,
-  deliveryError: message.failure ? "发送失败" : undefined,
+  ...deliveryPatch(message.type === "human" && message.pending ? "sending" : message.type === "human" && message.failure ? "failed" : undefined, message.failure ? message.deliveryError || "发送失败" : undefined),
 });
+
+const TimelineMessage = memo(function TimelineMessage({
+  groupMessage, failureReported,
+  currentMemberId,
+  liveText,
+  onQuote,
+  onEdit,
+  editable,
+  editDisabled,
+  editing,
+  onSelect,
+  selectDisabled,
+  shareableRoomId,
+  onRetry,
+  retrying,
+}: {
+  groupMessage: GroupMessage;
+  failureReported: boolean;
+  currentMemberId: string;
+  liveText: string;
+  onQuote?: () => void;
+  onEdit?: () => void;
+  editable?: boolean;
+  editDisabled?: boolean;
+  editing?: boolean;
+  onSelect?: () => void;
+  selectDisabled?: boolean;
+  shareableRoomId?: string;
+  onRetry?: () => Promise<boolean>;
+  retrying?: boolean;
+}) {
+  const pendingAgent = groupMessage.type === "agent" && groupMessage.pending;
+  const executionId = groupMessage.workId || groupMessage.id;
+  return <Message
+    failureReported={failureReported}
+    message={groupSessionMessage(groupMessage, currentMemberId)}
+    executionPlaceholder={Boolean(pendingAgent)}
+    executionStatus={pendingAgent ? groupExecution(executionId, "正在回复", liveText, groupMessage.createdAt) : undefined}
+    contextStatus={pendingAgent ? emptyStatus(executionId) : undefined}
+    onQuote={onQuote}
+    onSelect={onSelect}
+    selectDisabled={selectDisabled}
+    quoteDisabled={Boolean(groupMessage.pending)}
+    editable={editable}
+    editDisabled={editDisabled}
+    editing={editing}
+    onEdit={onEdit}
+    shareable={Boolean(shareableRoomId) && groupMessage.type === "agent" && !groupMessage.pending && !groupMessage.failure && Boolean(groupMessage.agentId) && Boolean(groupMessage.text.trim())}
+    groupShare={shareableRoomId && groupMessage.type === "agent" && groupMessage.agentId ? { roomId: shareableRoomId, agentId: groupMessage.agentId } : undefined}
+    retryable={groupMessage.type === "human" && groupMessage.failure === true}
+    retrying={retrying}
+    onRetry={onRetry}
+  />;
+}, (previous, next) => previous.groupMessage === next.groupMessage && previous.failureReported === next.failureReported
+  && previous.currentMemberId === next.currentMemberId
+  && previous.liveText === next.liveText
+  && Boolean(previous.onQuote) === Boolean(next.onQuote)
+  && Boolean(previous.onEdit) === Boolean(next.onEdit)
+  && previous.editable === next.editable
+  && previous.editDisabled === next.editDisabled
+  && previous.editing === next.editing
+  && Boolean(previous.onSelect) === Boolean(next.onSelect)
+  && previous.selectDisabled === next.selectDisabled
+  && previous.shareableRoomId === next.shareableRoomId
+  && Boolean(previous.onRetry) === Boolean(next.onRetry)
+  && previous.retrying === next.retrying);
 
 export function MessageTimeline({
   active,
@@ -65,6 +131,12 @@ export function MessageTimeline({
   onLoadNewer,
   onReturnToLatest,
   onQuote,
+  onEdit,
+  editingMessageId = "",
+  selectedMessages = null,
+  onSelectMessage,
+  onRetry,
+  retryingMessageId = "",
   unseenLiveCount = 0,
 }: {
   active: boolean;
@@ -81,10 +153,18 @@ export function MessageTimeline({
   onLoadNewer: () => Promise<boolean>;
   onReturnToLatest: () => Promise<boolean>;
   onQuote?: (message: GroupMessage) => void;
+  onEdit?: (message: GroupMessage) => void;
+  editingMessageId?: string;
+  selectedMessages?: ReadonlySet<string> | null;
+  onSelectMessage?: (id: string) => void;
+  onRetry?: (message: GroupMessage) => Promise<boolean>;
+  retryingMessageId?: string;
   unseenLiveCount?: number;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const edgeBounce = useEdgeBounce({ hasOlder: historyLoading || history?.hasOlder, hasNewer: historyLoading || history?.hasNewer });
   const streams = Object.entries(streaming).filter(([, value]) => value.text);
+  const reportedFailures = new Set(messages.filter(row => row.type === "system" && row.failure).map(row => row.replyTo?.id));
   const messageWorkIds = new Set(messages.map((message) => message.workId).filter(Boolean));
   const orphanStreams = streams.filter(([workId]) => !messageWorkIds.has(workId));
   const getScrollElement = useCallback(() => scrollRef.current, []);
@@ -154,13 +234,14 @@ export function MessageTimeline({
     const root = scrollRef.current;
     const target = root?.querySelector(`[data-message-id="${CSS.escape(focusRequest.id)}"]`);
     if (!(target instanceof HTMLElement)) return;
+    resetReturnToBottom(false);
     target.scrollIntoView({ block: "center" });
     setHighlightedId(focusRequest.id);
     const timer = window.setTimeout(() => {
       setHighlightedId((current) => current === focusRequest.id ? "" : current);
     }, 1600);
     return () => window.clearTimeout(timer);
-  }, [focusRequest, messages]);
+  }, [focusRequest, messages, resetReturnToBottom]);
 
   useLayoutEffect(() => {
     const anchor = prependAnchorRef.current;
@@ -185,43 +266,51 @@ export function MessageTimeline({
 
   return (
     <div className={styles.timelineShell}>
-      <div className={styles.timeline} ref={scrollRef} onScroll={(event) => onTimelineScroll(event.currentTarget)}>
+      <div className={styles.timeline} {...edgeBounce} ref={scrollRef} onScroll={(event) => onTimelineScroll(event.currentTarget)}>
         {!messages.length && !streams.length ? (
           <div className={styles.emptyState}>这个群还没有消息</div>
         ) : null}
         {messages.map((message) => {
           const liveStream = message.workId ? streaming[message.workId] : undefined;
-          const pendingAgent = message.type === "agent" && message.pending;
-          const executionId = message.workId || message.id;
+          const hasContent = Boolean(message.text.trim()) || Boolean(message.attachments?.length);
+          const contentAvailable = !message.pending && hasContent;
+          const selectActionAvailable = hasContent && message.type !== "system";
+          const selectable = contentAvailable && message.type !== "system";
+          const editableMessage = message.type === "human" && !message.pending && !message.failure;
           return (
             <div
-              key={message.id}
+              key={timelineMessageKey(message)}
               data-message-id={message.id}
               data-focused={highlightedId === message.id ? "" : undefined}
-              style={{ "--agent-color": avatarColor(message.agentId || message.authorId) } as CSSProperties}
             >
-              <Message
-                message={sessionMessage(message, currentMemberId)}
-                executionPlaceholder={Boolean(pendingAgent)}
-                executionStatus={pendingAgent ? groupExecution(executionId, "正在回复", liveStream?.text || message.text, message.createdAt) : undefined}
-                contextStatus={pendingAgent ? emptyStatus(executionId) : undefined}
-                onQuote={onQuote && !message.pending && !message.id.startsWith("optimistic-") && (message.text.trim() || message.attachments?.length) ? () => onQuote(message) : undefined}
-                onFork={async () => false}
-                onEdit={() => {}}
-              />
+              {selectedMessages && selectable ? <label className={styles.selectMessage}><input type="checkbox" aria-label={`选择消息 ${message.id}`} checked={selectedMessages.has(message.id)} onChange={() => onSelectMessage?.(message.id)} />选择</label> : null}
+              {message.type === "system" && message.failure ? <ExecutionNotice text={message.text} /> : <TimelineMessage
+                groupMessage={message}
+                failureReported={reportedFailures.has(message.id)}
+                currentMemberId={currentMemberId}
+                liveText={liveStream?.text || message.text}
+                onQuote={onQuote && hasContent ? () => onQuote(message) : undefined}
+                editable={editableMessage && Boolean(onEdit)}
+                editDisabled={Boolean(message.pending)}
+                editing={editingMessageId === message.id}
+                onEdit={editableMessage && onEdit ? () => onEdit(message) : undefined}
+                onSelect={!selectedMessages && selectActionAvailable && onSelectMessage ? () => onSelectMessage(message.id) : undefined}
+                selectDisabled={Boolean(message.pending)}
+                onRetry={onRetry && message.type === "human" && message.failure === true ? () => onRetry(message) : undefined}
+                retrying={retryingMessageId === message.id}
+                shareableRoomId={roomId}
+              />}
             </div>
           );
         })}
         {(history?.date || history?.hasNewer) ? null : orphanStreams.map(([workId, value]) => {
           return (
-            <div key={workId} style={{ "--agent-color": avatarColor(value.agentId) } as CSSProperties}>
+            <div key={workId}>
               <Message
-                message={{ id: workId, role: "assistant", authorName: "Codex Agent", text: "", createdAt: value.startedAt }}
+                message={{ id: workId, role: "assistant", authorId: value.agentId, authorName: value.agentName || value.agentId, text: "", createdAt: value.startedAt }}
                 executionPlaceholder
                 executionStatus={groupExecution(workId, "正在回复", value.text, null)}
                 contextStatus={emptyStatus(workId)}
-                onFork={async () => false}
-                onEdit={() => {}}
               />
             </div>
           );

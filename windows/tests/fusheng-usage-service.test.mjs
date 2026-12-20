@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createFushengUsageService } from "../server/fusheng-usage-service.mjs";
+import { createFushengUsageService } from "../server/usage-monitor/fusheng-usage-service.mjs";
 
 test("aggregates Fusheng usage without exposing credentials and caches duplicate reads", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "fusheng-usage-"));

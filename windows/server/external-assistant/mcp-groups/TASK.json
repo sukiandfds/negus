@@ -1,0 +1,130 @@
+{
+  "groups": [
+    {
+      "name": "employee",
+      "web": "消息→员工",
+      "description": "查看员工目录、状态和成长记录，打开主对话、设置模型或提议规则",
+      "actions": [
+        {
+          "name": "employee_growth_get",
+          "tool": "employee_growth_get"
+        },
+        { "name": "employee_growth_review", "tool": "employee_growth_review" },
+        {
+          "name": "employee_list",
+          "tool": "employee_list"
+        },
+        {
+          "name": "employee_model_set",
+          "tool": "employee_model_set"
+        },
+        {
+          "name": "employee_open",
+          "tool": "employee_open"
+        },
+        {
+          "name": "employee_rule_propose",
+          "tool": "employee_rule_propose"
+        },
+        {
+          "name": "employee_status",
+          "tool": "employee_status"
+        }
+      ]
+    },
+    {
+      "name": "source_task",
+      "web": "消息→员工→后台任务",
+      "description": "来源对话派工、追踪与汇报。仅 startup.confirmed=true 报已启动，否则报 startup.state 和 startup.error。重试沿用 requestId，新单换号。",
+      "actions": [
+        {
+          "name": "create_background_task",
+          "tool": "create_background_task"
+        },
+        {
+          "name": "delegate_task",
+          "tool": "delegate_task"
+        },
+        {
+          "name": "followup_background_task",
+          "tool": "followup_background_task"
+        },
+        {
+          "name": "list_tasks",
+          "tool": "list_tasks",
+          "tip": "仅给任务编号时先一次传入这些编号。按同一条返回记录作答。每个任务单独一行链接，固定写法 [打开原任务](/?thread=实际线程号&agent=实际员工号&conversation=实际对话号)，括号内完整照抄返回的 url。群任务沿用返回的群链接。"
+        },
+        {
+          "name": "report_background_progress",
+          "tool": "report_background_progress"
+        }
+      ]
+    },
+    {
+      "name": "project_assignment",
+      "web": "项目→派工",
+      "description": "创建项目任务和修复任务，委派、追加任务或汇报结果",
+      "actions": [
+        {
+          "name": "repair_task_create",
+          "tool": "repair_task_create"
+        },
+        {
+          "name": "task_create",
+          "tool": "task_create"
+        },
+        {
+          "name": "task_delegate",
+          "tool": "task_delegate"
+        },
+        {
+          "name": "task_followup",
+          "tool": "task_followup"
+        },
+        {
+          "name": "task_report",
+          "tool": "task_report"
+        }
+      ]
+    },
+    {
+      "name": "project_task",
+      "web": "项目→任务",
+      "description": "登记和查询项目任务，查看进度与修复差异，核对状态、重新投递结果或停止任务",
+      "actions": [
+        {
+          "name": "repair_diff",
+          "tool": "repair_diff"
+        },
+        {
+          "name": "task_get",
+          "tool": "task_get"
+        },
+        {
+          "name": "task_list",
+          "tool": "task_list"
+        },
+        {
+          "name": "task_progress_list",
+          "tool": "task_progress_list"
+        },
+        {
+          "name": "task_reconcile",
+          "tool": "task_reconcile"
+        },
+        {
+          "name": "task_redeliver",
+          "tool": "task_redeliver"
+        },
+        {
+          "name": "task_register",
+          "tool": "task_register", "tip": "补登记后台线程时从 task_get 取 threadId、providerRef 和 expectedProviderId，原样传入。"
+        },
+        {
+          "name": "task_stop",
+          "tool": "task_stop"
+        }
+      ]
+    }
+  ]
+}

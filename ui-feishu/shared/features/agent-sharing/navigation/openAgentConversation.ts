@@ -1,4 +1,5 @@
 import { postJson } from "../../../shared/api/http";
+import { pushChatRoute } from "../../conversations/model/chatRoute";
 
 interface OpenAgentConversationResponse {
   conversationId: string;
@@ -41,7 +42,7 @@ export async function openAgentConversation({ agentId, threadId = "", conversati
   if (opened.conversationId) params.set("conversation", opened.conversationId);
   else params.delete("conversation");
   const query = params.toString();
-  window.history.pushState({ surface: "conversation", agentId, threadId: opened.threadId }, "", `/${query ? `?${query}` : ""}`);
+  pushChatRoute(`/${query ? `?${query}` : ""}`, { surface: "conversation", agentId, threadId: opened.threadId });
   window.dispatchEvent(new Event("negus:navigate"));
   return opened;
 }

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useDismissibleLayer } from "../../../shared/hooks/useDismissibleLayer";
+import { useRef, useState } from "react";
 import { ChevronDown, LoaderCircle } from "lucide-react";
 import type { ContextStatus } from "../model/types";
 import styles from "./ContextControl.module.css";
@@ -44,21 +45,11 @@ export function ContextControl({ status, disabled, onCompact, onThresholdChange 
     ? "等待 Codex 返回上下文使用量"
     : `已使用 ${status.usedTokens?.toLocaleString()} / ${status.contextWindow?.toLocaleString()} tokens；${autoLabel}`);
 
-  useEffect(() => {
-    if (!open) return;
-    const closeOutside = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("pointerdown", closeOutside);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOutside);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [open]);
+  useDismissibleLayer({
+    active: open,
+    onDismiss: () => setOpen(false),
+    isInside: target => target instanceof Node && Boolean(rootRef.current?.contains(target)),
+  });
 
   return (
     <div className={styles.controls} ref={rootRef}>
@@ -85,7 +76,7 @@ export function ContextControl({ status, disabled, onCompact, onThresholdChange 
           <button
             className={`${styles.compactButton} ${compacting ? styles.compacting : ""}`}
             type="button"
-            disabled={disabled || compacting}
+            disabled={disabled || compacting || queued}
             onClick={() => void onCompact()}
           >
             {compacting ? <LoaderCircle aria-hidden="true" /> : null}

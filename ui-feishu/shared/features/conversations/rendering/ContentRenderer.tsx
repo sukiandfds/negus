@@ -1,168 +1,20 @@
-import { createContext, useContext, Children, isValidElement, forwardRef, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { Download, FileText, ImageOff, X } from "lucide-react";
+import { openConversationCache, readCachedRecord } from "../data/conversationSnapshot";
+import { fileLabel } from "../../../../../windows/server/conversations/content-preview.mjs";
+import { RenderedImage } from "./RenderedImage";
+export { RenderedImage } from "./RenderedImage";
+import { createContext, useContext, Children, isValidElement, forwardRef, memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Download, FileText } from "lucide-react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ContentBlock, ImageBlock, SessionMessage } from "../model/types";
 import { withAccessToken } from "../../../shared/api/http";
 import styles from "./ContentRenderer.module.css";
-import { CodeBlock } from "../../../shared/components/CodeBlock";
-import { MermaidBlock } from "../../../shared/components/MermaidBlock";
+import { CodeBlock } from "../../../components/CodeBlock";
+import { MermaidBlock } from "../../../components/MermaidBlock";
 
 import { conversationQuery, currentConversationId } from "../../../shared/api/conversationScope";
 
-const FileLinkContext = createContext<{ threadId: string; messageId: string } | null>(null);
-
-const IMAGE_VIEWER_HISTORY_KEY = "codexImageViewer";
-
-interface ImageDimensions { width: number; height: number }
-
-const imageDimensionsCache = new Map<string, ImageDimensions>();
-
-function validDimension(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-}
-
-function getSourceDimensions(source: string): ImageDimensions | null {
-  try {
-    const url = new URL(source, "http://local");
-    const width = Number(url.searchParams.get("w"));
-    const height = Number(url.searchParams.get("h"));
-    return validDimension(width) && validDimension(height) ? { width, height } : null;
-  } catch {
-    return null;
-  }
-}
-
-function rememberImageDimensions(source: string, dimensions: ImageDimensions) {
-  if (imageDimensionsCache.size >= 200) {
-    const oldest = imageDimensionsCache.keys().next().value;
-    if (oldest) imageDimensionsCache.delete(oldest);
-  }
-  imageDimensionsCache.set(source, dimensions);
-}
-
-type ImageLayout = "default" | "gallery" | "single";
-
-function RenderedImage({
-  source,
-  alt,
-  width,
-  height,
-  layout = "default",
-}: {
-  source: string;
-  alt: string;
-  width?: number;
-  height?: number;
-  layout?: ImageLayout;
-}) {
-  const url = withAccessToken(source);
-  const thumbnailUrl = withAccessToken(source, source.startsWith("/api/media/") ? { preview: "1" } : undefined);
-  const [dimensions, setDimensions] = useState<ImageDimensions | null>(() => {
-    if (validDimension(width) && validDimension(height)) return { width, height };
-    return getSourceDimensions(source) || imageDimensionsCache.get(source) || null;
-  });
-  const [failed, setFailed] = useState(!source);
-  const [isOpen, setIsOpen] = useState(false);
-  const imageClass = failed ? styles.imageFailed : dimensions ? styles.imageReady : styles.imagePending;
-  const layoutClass = layout === "gallery" ? styles.galleryImage : layout === "single" ? styles.singleImage : "";
-
-  useEffect(() => {
-    if (!isOpen) return undefined;
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    const requestClose = () => {
-      if (window.history.state?.[IMAGE_VIEWER_HISTORY_KEY]) window.history.back();
-      else setIsOpen(false);
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") requestClose();
-    };
-    const handlePopState = () => setIsOpen(false);
-
-    window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("popstate", handlePopState);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("popstate", handlePopState);
-      if (window.history.state?.[IMAGE_VIEWER_HISTORY_KEY]) {
-        const nextState = { ...window.history.state };
-        delete nextState[IMAGE_VIEWER_HISTORY_KEY];
-        window.history.replaceState(nextState, "");
-      }
-    };
-  }, [isOpen]);
-
-  const openViewer = () => {
-    if (failed) return;
-    window.history.pushState({ ...window.history.state, [IMAGE_VIEWER_HISTORY_KEY]: true }, "");
-    setIsOpen(true);
-  };
-
-  const closeViewer = () => {
-    if (window.history.state?.[IMAGE_VIEWER_HISTORY_KEY]) window.history.back();
-    else setIsOpen(false);
-  };
-
-  return (
-    <>
-      <button
-        type="button"
-        className={`${styles.imageThumbnail} ${imageClass} ${layoutClass}`}
-        onClick={openViewer}
-        aria-label={failed ? "图片无法显示" : `查看大图${alt ? `：${alt}` : ""}`}
-        disabled={failed}
-      >
-        {!failed ? (
-          <img
-            src={thumbnailUrl}
-            alt={alt}
-            loading="lazy"
-            width={dimensions?.width}
-            height={dimensions?.height}
-            onLoad={(event) => {
-              setFailed(false);
-              if (dimensions) return;
-              const next = {
-                width: event.currentTarget.naturalWidth,
-                height: event.currentTarget.naturalHeight,
-              };
-              if (!validDimension(next.width) || !validDimension(next.height)) return;
-              rememberImageDimensions(source, next);
-              setDimensions(next);
-            }}
-            onError={() => setFailed(true)}
-          />
-        ) : (
-          <span className={styles.imageError}><ImageOff aria-hidden="true" />图片无法显示</span>
-        )}
-      </button>
-      {isOpen && createPortal(
-        <div className={styles.imageViewer} role="dialog" aria-modal="true" aria-label={alt || "查看大图"} onClick={closeViewer}>
-          <button
-            type="button"
-            className={styles.imageViewerClose}
-            onClick={(event) => {
-              event.stopPropagation();
-              closeViewer();
-            }}
-            aria-label="关闭大图"
-            title="关闭"
-            autoFocus
-          >
-            <X aria-hidden="true" />
-          </button>
-          <img src={url} alt={alt} onClick={(event) => event.stopPropagation()} />
-        </div>,
-        document.body,
-      )}
-    </>
-  );
-}
+const FileLinkContext = createContext<{ threadId: string; messageId: string; conversation: string } | null>(null);
 
 const markdownComponents: Components = {
   a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>,
@@ -183,9 +35,10 @@ export const MarkdownContent = forwardRef<HTMLDivElement, { text: string; classN
   const scope = useContext(FileLinkContext);
   const threadId = scope?.threadId || "";
   const messageId = scope?.messageId || "";
-  const conversation = conversationQuery(currentConversationId(threadId));
+  const conversation = scope?.conversation || "";
   const content = useMemo(() => {
     const urlTransform = (url: string, key: string) => {
+      if (url.startsWith("/?thread=")) return defaultUrlTransform(url);
       if (key !== "href" || !threadId || /^(?:https?:|mailto:|tel:|#|\/\/|\/api\/)/i.test(url)) return defaultUrlTransform(url);
       if (/^(?!file:|[a-z]:[\\/])[a-z][a-z0-9+.-]*:/i.test(url)) return defaultUrlTransform(url);
       const query = new URLSearchParams({ threadId, messageId, href: url });
@@ -202,11 +55,18 @@ export function CollapsedMarkdown({ text, lines = 2, characterLimit }: { text: s
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
   const collapsedStyle = { "--clamp-lines": String(lines) } as CSSProperties;
-  const characters = characterLimit === undefined ? [] : Array.from(text);
-  let count = 0;
-  const cutoff = characters.findIndex((character) => character !== "\n" && character !== "\r" && ++count > (characterLimit ?? Infinity));
+  // Stop at the first hidden code point instead of copying an entire long message.
+  const cutoff = useMemo(() => {
+    if (characterLimit === undefined) return -1;
+    let count = 0, offset = 0;
+    for (const character of text) {
+      if (character !== "\n" && character !== "\r" && ++count > characterLimit) return offset;
+      offset += character.length;
+    }
+    return -1;
+  }, [text, characterLimit]);
   const characterOverflow = cutoff >= 0;
-  const preview = characterOverflow ? characters.slice(0, cutoff).join("") + "…" : text;
+  const preview = characterOverflow ? text.slice(0, cutoff) + "…" : text;
 
   useLayoutEffect(() => {
     const element = contentRef.current;
@@ -233,54 +93,64 @@ export function CollapsedMarkdown({ text, lines = 2, characterLimit }: { text: s
   );
 }
 
-function ImageGallery({ blocks }: { blocks: ImageBlock[] }) {
-  const single = blocks.length === 1;
+function ImageGallery({ blocks, submissionId, offset }: { blocks: ImageBlock[]; submissionId?: string; offset: number }) {
   return (
-    <div className={`${styles.imageGallery} ${single ? styles.imageGallerySingle : ""}`}>
-      {blocks.map((block) => (
+    <div className={styles.imageGallery}>
+      {blocks.map((block, index) => (
         <RenderedImage
           key={block.id}
+          submissionId={submissionId}
+          imageIndex={offset + index}
           source={block.source}
           alt={block.alt || block.file?.name || "对话图片"}
           width={block.width || block.file?.width}
           height={block.height || block.file?.height}
-          layout={single ? "single" : "gallery"}
         />
       ))}
     </div>
   );
 }
 
-function Block({ block }: { block: ContentBlock }) {
+function Video({ source }: { source: string }) {
+  const [poster, setPoster] = useState<string>();
+  useLayoutEffect(() => {
+    let active = true;
+    void readCachedRecord<string>(["poster", source]).then(value => { if (active) setPoster(value); });
+    return () => { active = false; };
+  }, [source]);
+  return <video className={styles.video} controls preload="none" poster={poster} src={withAccessToken(source)}
+    onLoadedData={({ currentTarget: video }) => {
+      if (poster || !video.videoWidth || !source.startsWith("/api/media/")) return;
+      const canvas = document.createElement("canvas");
+      const scale = Math.min(1, 320 / Math.max(video.videoWidth, video.videoHeight));
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const image = canvas.toDataURL("image/webp", 0.65);
+      setPoster(image);
+      void openConversationCache().then(db => db.transaction("metadata", "readwrite")
+        .objectStore("metadata").put(image, ["poster", source])).catch(() => {});
+    }} />;
+}
+
+function Block({ block }: { block: Exclude<ContentBlock, ImageBlock> }) {
   if (block.type === "markdown") {
     return <MarkdownContent text={block.text} codeBlocks />;
   }
   if (block.type === "options") {
     return <div className={styles.options}>{block.options.map((option) => <div key={option}>{option}</div>)}</div>;
   }
-  if (block.type === "image") {
-    return (
-      <RenderedImage
-        source={block.source}
-        alt={block.alt || block.file?.name || "对话图片"}
-        width={block.width || block.file?.width}
-        height={block.height || block.file?.height}
-      />
-    );
-  }
-  if (block.type === "audio") return <audio className={styles.audio} controls preload="metadata" src={withAccessToken(block.source)} />;
-  if (block.type === "video") return <video className={styles.video} controls preload="metadata" src={withAccessToken(block.source)} />;
+  if (block.type === "audio") return <audio className={styles.audio} controls preload="none" src={withAccessToken(block.source)} />;
+  if (block.type === "video") return <Video key={block.source} source={block.source} />;
 
-  const name = block.name || block.file?.name || "附件";
+  const name = fileLabel(block) || "附件";
   const readStatus = block.file?.readStatus === "ready"
     ? "已读取"
     : block.file?.readStatus === "native"
       ? "原生附件"
       : block.file?.readStatus === "unsupported"
         ? "暂未解析"
-        : block.file?.readStatus === "failed"
-          ? "读取失败"
-          : "";
+        : "";
   return (
     <div className={styles.file}>
       <FileText aria-hidden="true" />
@@ -294,22 +164,33 @@ function Block({ block }: { block: ContentBlock }) {
 }
 
 export function ContentRenderer({ message, threadId = "" }: { message: SessionMessage; threadId?: string }) {
-  const linkContext = useMemo(() => ({ threadId, messageId: message.id }), [threadId, message.id]);
-  const blocks = message.blocks?.length
-    ? message.blocks
-    : [{ id: `${message.id}-text`, type: "markdown" as const, text: message.text }];
+  // Status and attribution updates must not re-render unchanged message bodies.
+  return <MessageBody threadId={threadId} conversation={conversationQuery(currentConversationId(threadId))}
+    id={message.id} role={message.role} blocks={message.blocks} text={message.text} submissionId={message.submissionId} />;
+}
+
+const MessageBody = memo(function MessageBody({ threadId, conversation, id, role, blocks: originalBlocks, text, submissionId }:
+  Pick<SessionMessage, "id" | "role" | "blocks" | "text" | "submissionId"> & { threadId: string; conversation: string }) {
+  const linkContext = useMemo(() => ({ threadId, messageId: id, conversation }), [threadId, id, conversation]);
+  // Assistant ::file deliveries and cached messages can carry images as file blocks.
+  const blocks: ContentBlock[] = originalBlocks?.length ? originalBlocks.map((block): ContentBlock =>
+    block.type === "file" && block.file?.mimeType?.startsWith("image/")
+      ? { ...block, type: "image", alt: fileLabel(block) }
+      : block
+  ) : [{ id: `${id}-text`, type: "markdown", text }];
   const content = [];
   // One budget for the user's complete text, even when native input splits it
   // into multiple text blocks. Media stays outside the collapsible text.
-  const userText = message.role === "user" ? blocks.filter((block) => block.type === "markdown").map((block) => block.text).join("\n") : "";
+  const userText = role === "user" ? blocks.filter((block) => block.type === "markdown").map((block) => block.text).join("\n") : "";
   const quotedReply = userText.match(/^(> 引用 [^\n]*\n(?:> [^\n]*(?:\n|$))*)\n([\s\S]*)$/u);
   let renderedUserText = false;
+  let imageOffset = 0;
   for (let index = 0; index < blocks.length;) {
     const block = blocks[index];
-    if (message.role === "user" && block.type === "markdown") {
+    if (role === "user" && block.type === "markdown") {
       if (!renderedUserText) {
-        if (quotedReply) content.push(<CollapsedMarkdown key={`${message.id}-quote`} text={quotedReply[1]} characterLimit={300} />);
-        content.push(<CollapsedMarkdown key={`${message.id}-text`} text={quotedReply?.[2] ?? userText} characterLimit={500} />);
+        if (quotedReply) content.push(<CollapsedMarkdown key={`${id}-quote`} text={quotedReply[1]} characterLimit={300} />);
+        content.push(<CollapsedMarkdown key={`${id}-text`} text={quotedReply?.[2] ?? userText} characterLimit={500} />);
       }
       renderedUserText = true;
       index += 1;
@@ -326,7 +207,8 @@ export function ContentRenderer({ message, threadId = "" }: { message: SessionMe
       images.push(blocks[index] as ImageBlock);
       index += 1;
     }
-    content.push(<ImageGallery key={`gallery-${images[0].id}`} blocks={images} />);
+    content.push(<ImageGallery key={`gallery-${images[0].id}`} blocks={images} submissionId={role === "user" ? submissionId : undefined} offset={imageOffset} />);
+    imageOffset += images.length;
   }
   return <FileLinkContext.Provider value={linkContext}><div className={styles.content}>{content}</div></FileLinkContext.Provider>;
-}
+});

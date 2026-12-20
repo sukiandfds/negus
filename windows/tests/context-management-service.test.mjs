@@ -1,10 +1,11 @@
+import { employeeEvents } from '../server/employees/events.mjs';
 import { readFile } from 'node:fs/promises';
-import { createExecutionTracker } from '../server/execution-tracker.mjs';
+import { createExecutionTracker } from '../server/execution/execution-tracker.mjs';
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createContextManagementService } from "../server/context-management-service.mjs";
+import { createContextManagementService } from "../server/context-management/context-management-service.mjs";
 
 const createService = async ({ active = false } = {}) => {
   const events = [];
@@ -28,7 +29,7 @@ test("accepted compaction reports asynchronous quota failure without treating re
   assert.equal(service.getStatus("thread-1").phase, "compacting");
   service.handleProtocolMessage({ method: "error", params: { threadId: "thread-1", error, willRetry: false } });
   assert.equal(service.getStatus("thread-1").phase, "failed");
-  assert.equal(events.at(-1).message, error.message);
+  assert.equal(events.filter(event => event.type === "context_status").at(-1).message, error.message);
   await service.requestCompaction("thread-1");
   service.handleProtocolMessage({ method: "turn/completed", params: { threadId: "thread-1", turn: { status: "failed", error } } });
   assert.equal(service.getStatus("thread-1").message, error.message);
@@ -45,6 +46,24 @@ test("compaction settles on native turn completion or interruption without a com
   await service.close();
 });
 
+test("an unrelated goal turn cannot release a pending compaction", async () => {
+  const { service } = await createService();
+  await service.requestCompaction("t");
+  service.handleProtocolMessage({ method: "item/started", params: {
+    threadId: "t", turnId: "compact", item: { type: "contextCompaction" },
+  } });
+  const finish = id => service.handleProtocolMessage({
+    method: "turn/completed", params: { threadId: "t", turn: { id, status: "interrupted" } },
+  });
+  finish("goal");
+  assert.equal(service.getStatus("t").phase, "compacting");
+  finish("compact");
+  assert.equal(service.getStatus("t").phase, "failed");
+  service.clearNotice("t");
+  assert.equal(service.getStatus("t").phase, "idle");
+  await service.close();
+});
+
 test("reports the real model and current context percentage", async () => {
   const { service } = await createService();
   await service.load("thread-1");
@@ -52,15 +71,15 @@ test("reports the real model and current context percentage", async () => {
     method: "thread/tokenUsage/updated",
     params: {
       threadId: "thread-1",
-      tokenUsage: { last: { totalTokens: 120000 }, modelContextWindow: 240000 },
+      tokenUsage: { last: { totalTokens: 129200 }, modelContextWindow: 240000 },
     },
   });
 
   const status = service.getStatus("thread-1");
   assert.equal(status.model, "gpt-5.6-sol");
   assert.equal(status.reasoningEffort, "medium");
-  assert.equal(status.usedTokens, 120000);
-  assert.equal(status.contextWindow, 240000);
+  assert.equal(status.usedTokens, 129200);
+  assert.equal(status.contextWindow, 258400);
   assert.equal(status.percentage, 50);
 });
 
@@ -104,7 +123,7 @@ test("does not auto compact from a rounded-up display percentage", async () => {
     method: "thread/tokenUsage/updated",
     params: {
       threadId: "thread-1",
-      tokenUsage: { last: { totalTokens: 190800 }, modelContextWindow: 240000 },
+      tokenUsage: { last: { totalTokens: 205428 }, modelContextWindow: 240000 },
     },
   });
   await new Promise((resolve) => setImmediate(resolve));
@@ -285,7 +304,7 @@ test('late compact rejection belongs only to its still-active revision', async t
 test('production compaction error adapter preserves execution for stale requests', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-17T00:00:00Z') });
   // Execute the actual bootstrap callback, without starting the production server.
-  const bootstrap = await readFile(new URL('../scripts/remote-room-demo.mjs', import.meta.url), 'utf8');
+  const bootstrap = await readFile(new URL('../server/main.mjs', import.meta.url), 'utf8');
   const callback = bootstrap.match(/contextManagement = await createContextManagementService\(\{\s*onError: ([\s\S]*?),\n  stateFile:/)?.[1];
   assert.ok(callback, 'production onError adapter exists');
   for (const scenario of ['own-failure', 'completed', 'next-start', 'already-failed']) {
@@ -313,9 +332,10 @@ test('production compaction error adapter preserves execution for stale requests
     if (scenario === 'own-failure') {
       assert.equal(service.getStatus('t').phase, 'failed');
       assert.equal(service.getStatus('t').compactionRevision, 2);
-      assert.equal(execution.getStatus('t').phase, 'failed');
-      assert.ok(JSON.stringify(execution.getStatus('t')).includes(error.message));
-      assert.ok(executionEvents.length > broadcasts); assert.equal(logs.length, 0);
+      assert.equal(service.getStatus('t').message, error.message);
+      assert.deepEqual(execution.getStatus('t'), beforeExecution);
+      assert.equal(executionEvents.length, broadcasts);
+      assert.equal(logs.length, 0);
     } else {
       assert.deepEqual(execution.getStatus('t'), beforeExecution, 'phase/error/updatedAt unchanged');
       assert.equal(executionEvents.length, broadcasts, 'no execution broadcast');
@@ -338,9 +358,51 @@ test('production compaction error adapter preserves execution for stale requests
       assert.deepEqual(errors.at(-1).meta, { current: true, compactionRevision: 5 });
       assert.equal(service.getStatus('t').compactionRevision, 6);
       assert.equal(service.getStatus('t').phase, 'failed');
-      assert.equal(execution.getStatus('t').phase, 'failed');
-      assert.ok(JSON.stringify(execution.getStatus('t')).includes(currentError.message));
+      assert.equal(service.getStatus('t').message, currentError.message);
+      assert.deepEqual(execution.getStatus('t'), beforeExecution);
     }
     await service.close();
   }
+});
+
+
+test("employee channel compaction releases the public conversation queue", async () => {
+  const handlers = new Map();
+  const client = () => ({ subscribe(fn) { handlers.set(this, fn); } });
+  const defaultClient = client();
+  const providerClient = client();
+  const settled = [];
+  const service = await createContextManagementService({
+    stateFile: path.join(os.tmpdir(), `employee-compaction-${process.pid}.json`),
+    broadcast: () => {},
+    getExecutionStatus: () => ({ active: false }),
+    getRuntimeContext: async () => ({ model: "fixture" }),
+    compactContext: async () => {},
+    onCompacted: id => settled.push(id),
+  });
+  const employee = { id: "employee", mainThreadId: "public", runtimeThreadIds: ["previous", "native"] };
+  const events = employeeEvents({
+    registry: { list: () => [employee], get: () => employee },
+    broadcast: () => {},
+    defaultClient, topicRecords: { finish() {} },
+    threadClients: new Map(), threadEmployees: new Map(), nativeThreads: new Map(),
+    sendLocks: new Map(), freshThreads: new Map(),
+    onContextProtocolMessage: service.handleProtocolMessage,
+  });
+  events.subscribeClient(providerClient);
+  const notify = (id, runtime = providerClient) => handlers.get(runtime)({
+    method: "item/completed", params: { threadId: id, item: { type: "contextCompaction" } },
+  });
+  await service.requestCompaction("public");
+  notify("previous");
+  notify("native", defaultClient);
+  assert.equal(service.getStatus("public").phase, "compacting");
+  notify("native");
+  notify("native");
+  assert.equal(service.getStatus("public").phase, "completed");
+  assert.deepEqual(settled, ["public"]);
+  await service.requestCompaction("public");
+  handlers.get(providerClient)({ method: "turn/completed", params: { threadId: "native", turn: { status: "failed" } } });
+  assert.equal(service.getStatus("public").phase, "failed");
+  assert.deepEqual(settled, ["public", "public"]);
 });

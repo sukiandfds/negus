@@ -10,3 +10,10 @@
 - 项目管理同步：新增 RESEARCH-002 条目并加入 docs/project-management/INDEX.md。
 - docs_commit：2969534d66d0cc341f3022fae62aa170873c6966
 - sync_status：synced
+
+## 2026-12-14 20:15 +08:00 · 质量审查（MCP 实测）
+
+- 状态：completed
+- 本次更新：2026-12-14 质量审查：调研文档在档；原涉及文件中的 web-ui/* 与旧 server 根路径已失效，更新为现行 windows/server 与 ui-feishu/shared 路径。
+- 用户影响：无功能变化；涉及文件已对齐现结构。
+- 证据：work/quality-review-20261214/report.md

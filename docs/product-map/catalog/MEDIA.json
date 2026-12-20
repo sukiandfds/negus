@@ -1,0 +1,1206 @@
+{
+  "domain": "MEDIA",
+  "title": "图片、附件与成果",
+  "capabilities": [
+    {
+      "id": "CAP-MEDIA-001",
+      "title": "选择、粘贴和上传附件",
+      "requirements": [
+        "docs/project-management/items/FEAT-003/item.md#chat-attachment-send-01",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "单聊和群聊",
+          "control": "附件按钮 → 选择文件",
+          "event": "onChange",
+          "file": "ui-feishu/shared/features/attachments/components/AttachmentDraft.tsx#L22",
+          "api": "POST /api/uploads/plan，PUT 返回的地址或 POST /api/uploads"
+        },
+        {
+          "page": "对话输入框",
+          "control": "粘贴文件",
+          "event": "onPaste",
+          "file": "ui-feishu/shared/features/conversations/components/MessageInput.tsx#L19"
+        },
+        {
+          "page": "群聊输入框",
+          "control": "添加附件",
+          "event": "draft.addFiles",
+          "file": "ui-feishu/shared/features/group-chat/components/GroupComposer.tsx#L117"
+        }
+      ],
+      "interaction": "选择后先显示草稿。支持摘要计算的 HTTPS 页面先请求上传计划，云端直传失败会提示重试，本机上传等提交信号。",
+      "mcp": [
+        {
+          "tool": "media_file",
+          "file": "windows/server/external-assistant/file-tools.mjs#L54",
+          "params": "attachment 含 name、mimeType、base64，每件最多 20 MiB",
+          "action": "file_upload"
+        }
+      ],
+      "business": [
+        {
+          "function": "uploadAttachment",
+          "file": "ui-feishu/shared/features/attachments/data/attachmentApi.ts#L5",
+          "data": "浏览器文件、提交信号和上传计划"
+        },
+        {
+          "function": "prepareUpload",
+          "file": "windows/server/external-assistant/file-tools.mjs#L19",
+          "data": "项目附件字节和摘要"
+        },
+        {
+          "function": "upload",
+          "file": "windows/server/media/media-service.mjs#L221",
+          "data": "上传流及文件元数据"
+        },
+        {
+          "function": "createMediaRoutes",
+          "file": "windows/server/media/routes.mjs#L3",
+          "data": "按来源和对象存储配置决定上传路径"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-002",
+        "CAP-MEDIA-003",
+        "CAP-MEDIA-004"
+      ],
+      "gaps": [
+        "file_upload 直接调用 media.upload，未经过网页的对象存储计划分流。"
+      ]
+    },
+    {
+      "id": "CAP-MEDIA-002",
+      "title": "移除草稿附件、取消上传和选择附带原图",
+      "requirements": [
+        "docs/project-management/items/FEAT-003/item.md#image-send-webp",
+        "docs/project-management/items/FEAT-003/item.md#chat-attachment-send-01"
+      ],
+      "entries": [
+        {
+          "page": "附件预览区",
+          "control": "移除附件、取消上传、勾选“原图”",
+          "event": "onRemove、onCancelUpload、onChange",
+          "file": "ui-feishu/shared/features/attachments/components/AttachmentDraft.tsx#L58-L77"
+        }
+      ],
+      "interaction": "移除单件或取消传输。图片可选择保留本地原件，恢复的已上传附件沿用已有文件。",
+      "mcp": [],
+      "business": [
+        {
+          "function": "canIncludeOriginal",
+          "file": "ui-feishu/shared/features/attachments/hooks/useAttachmentDraft.ts#L16",
+          "data": "有预览且仍持有本地 File 的草稿"
+        },
+        {
+          "function": "prepareImage",
+          "file": "ui-feishu/shared/features/attachments/data/imageUpload.ts#L40",
+          "data": "待编码的图片和取消信号"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-001",
+        "CAP-MEDIA-003",
+        "CAP-MEDIA-006"
+      ],
+      "gaps": [],
+      "kind": "设备本地行为"
+    },
+    {
+      "id": "CAP-MEDIA-003",
+      "title": "向对话发送附件或加入等候队列",
+      "requirements": [
+        "docs/project-management/items/FEAT-003/item.md#chat-attachment-send-01",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "对话输入框",
+          "control": "发送或插入发送",
+          "event": "onSend",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L207",
+          "api": "POST /api/session/message"
+        },
+        {
+          "page": "对话输入框",
+          "control": "加入等候队列",
+          "event": "onQueue",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L206",
+          "api": "POST /api/session/queue"
+        }
+      ],
+      "interaction": "先显示预览，上传结束后绑定文件编号。可只发附件，提交受理后按提交编号核对执行状态。",
+      "mcp": [
+        {
+          "tool": "conv_delivery",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L195",
+          "params": "thread、submissionId、attachment 或 files，合计最多 6 件",
+          "action": "message_submit"
+        },
+        {
+          "tool": "conv_delivery",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L200",
+          "params": "employee、attachment 或 files",
+          "action": "employee_message"
+        },
+        {
+          "tool": "conv_queue",
+          "file": "windows/server/external-assistant/conversation-tools.mjs#L197",
+          "params": "thread、attachment 或 files，可设 held",
+          "action": "queue_add"
+        }
+      ],
+      "business": [
+        {
+          "function": "prepareMessageAttachments",
+          "file": "ui-feishu/shared/features/attachments/hooks/useAttachmentDraft.ts#L170",
+          "data": "草稿预览和 finishUpload 回调"
+        },
+        {
+          "function": "externalMessages",
+          "file": "windows/server/external-assistant/messages.mjs#L22",
+          "data": "项目文件与消息提交记录"
+        },
+        {
+          "function": "resolveIncoming",
+          "file": "windows/server/media/cos-attachments.mjs#L79",
+          "data": "本地或云端附件编号"
+        },
+        {
+          "function": "deliverInput",
+          "file": "windows/server/conversations/conversation-input.mjs#L22",
+          "data": "本轮正文与解析后的附件"
+        },
+        {
+          "function": "createFollowUpQueueRoutes",
+          "file": "windows/server/follow-up-queue/routes.mjs#L15",
+          "data": "解析排队附件并按请求编号入队"
+        },
+        {
+          "function": "createConversationMessageRoutes",
+          "file": "windows/server/conversations/routes/conversation-message-routes.mjs#L9",
+          "data": "解析附件并提交到当前会话"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-001",
+        "CAP-MEDIA-002",
+        "CAP-CONV-004",
+        "CAP-CONV-006"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-MEDIA-004",
+      "title": "在群聊发送附件",
+      "requirements": [
+        "docs/project-management/items/FEAT-003/item.md#chat-attachment-send-01",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "群聊输入框",
+          "control": "添加附件 → 发送",
+          "event": "onSend",
+          "file": "ui-feishu/shared/features/group-chat/components/GroupComposer.tsx#L53",
+          "api": "POST /api/group/message"
+        }
+      ],
+      "interaction": "群内先显示发送中的消息，上传完成后按消息编号提交附件和引用。",
+      "mcp": [
+        {
+          "tool": "room_post",
+          "file": "windows/server/external-assistant/room-tools.mjs#L74",
+          "params": "room、files，可附 text、replyTo、mentions"
+        }
+      ],
+      "business": [
+        {
+          "function": "createGroupRoutes",
+          "file": "windows/server/group-chat/routes.mjs#L12",
+          "data": "解析群消息的 attachmentIds"
+        },
+        {
+          "function": "postGroupMessage",
+          "file": "windows/server/group-chat/sharing.mjs#L11",
+          "data": "群、发言身份、消息编号和附件"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-001",
+        "CAP-MEDIA-005"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-MEDIA-005",
+      "title": "查看附件读取状态和下载文件",
+      "requirements": [
+        "docs/project-management/items/FEAT-003/item.md#chat-attachment-card-01"
+      ],
+      "entries": [
+        {
+          "page": "消息正文",
+          "control": "附件卡 → 悬停状态或点击下载",
+          "event": "title、href",
+          "file": "ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L126-L140",
+          "api": "GET /api/media/:id?download=1"
+        },
+        {
+          "page": "群聊消息",
+          "control": "已发送附件卡",
+          "event": "groupSessionMessage",
+          "file": "ui-feishu/shared/features/group-chat/components/MessageTimeline.tsx#L39-L46",
+          "api": "GET /api/group/messages"
+        }
+      ],
+      "interaction": "卡片显示文件名和读取状态，有解析错误时悬停查看。下载保留文件名，助手按消息导出后分段读取。",
+      "mcp": [
+        {
+          "tool": "conv_delivery",
+          "file": "windows/server/external-assistant/history-tools.mjs#L148",
+          "params": "thread、message",
+          "action": "message_get"
+        },
+        {
+          "tool": "media_file",
+          "file": "windows/server/external-assistant/file-tools.mjs#L95",
+          "params": "thread 或 room，message，按 file 或 index 选择，format=original",
+          "action": "message_file_get"
+        },
+        {
+          "tool": "media_file",
+          "file": "windows/server/external-assistant/file-tools.mjs#L58",
+          "params": "file，offset 和 size 按字节，单段最多 65536 字节",
+          "action": "file_read"
+        }
+      ],
+      "business": [
+        {
+          "function": "Block",
+          "file": "ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L115",
+          "data": "文件内容块、readStatus 和 readError"
+        },
+        {
+          "function": "serve",
+          "file": "windows/server/media/media-service.mjs#L235",
+          "data": "媒体编号、预览规格与下载标记"
+        },
+        {
+          "function": "locate",
+          "file": "windows/server/external-assistant/file-tools.mjs#L34",
+          "data": "项目可读文件和版本摘要"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-006",
+        "CAP-MEDIA-009",
+        "CAP-MEDIA-010"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-MEDIA-006",
+      "title": "查看大图、保存 WebP 和下载原图",
+      "requirements": [
+        "docs/project-management/items/FEAT-003/item.md#image-controls",
+        "docs/project-management/items/FEAT-003/item.md#image-send-webp"
+      ],
+      "entries": [
+        {
+          "page": "对话正文",
+          "control": "图片缩略图",
+          "event": "openViewer",
+          "file": "ui-feishu/shared/features/conversations/rendering/RenderedImage.tsx#L111",
+          "api": "GET /api/media/:id?preview=display"
+        },
+        {
+          "page": "大图查看器",
+          "control": "保存图片、下载原图",
+          "event": "href",
+          "file": "ui-feishu/shared/features/conversations/rendering/RenderedImage.tsx#L155-L156",
+          "api": "GET /api/media/:id?preview=display&save=1 或 ?download=1"
+        }
+      ],
+      "interaction": "点击缩略图打开大图。只有 WebP 时隐藏原图下载，助手请求原件也会收到提示。",
+      "mcp": [
+        {
+          "tool": "media_file",
+          "file": "windows/server/external-assistant/file-tools.mjs#L95",
+          "params": "message、thread 或 room，图片默认 webp，可选 original",
+          "action": "message_file_get"
+        },
+        {
+          "tool": "media_file",
+          "file": "windows/server/external-assistant/file-tools.mjs#L58",
+          "params": "file，offset 和 size 按字节，单段最多 65536 字节",
+          "action": "file_read"
+        }
+      ],
+      "business": [
+        {
+          "function": "RenderedImage",
+          "file": "ui-feishu/shared/features/conversations/rendering/RenderedImage.tsx#L40",
+          "data": "缩略图、展示图和 webpOnly 标记"
+        },
+        {
+          "function": "serve",
+          "file": "windows/server/media/media-service.mjs#L235",
+          "data": "媒体编号、预览规格与下载标记"
+        },
+        {
+          "function": "displayImage",
+          "file": "windows/server/media/media-service.mjs#L311",
+          "data": "消息图片的展示版字节"
+        },
+        {
+          "function": "createPreview",
+          "file": "windows/server/media/media-service.mjs#L100",
+          "data": "两端共用的缩略图和展示图缓存"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-002",
+        "CAP-MEDIA-005",
+        "CAP-MEDIA-017",
+        "CAP-MEDIA-018",
+        "CAP-MEDIA-019"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-MEDIA-007",
+      "title": "阅读 Markdown、表格和折叠代码块",
+      "requirements": [
+        "docs/project-management/items/FEAT-003/item.md#content-preview"
+      ],
+      "entries": [
+        {
+          "page": "对话正文",
+          "control": "富文本、表格、代码块",
+          "event": "MarkdownContent、MarkdownCode",
+          "file": "ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L23-L49"
+        }
+      ],
+      "interaction": "按 GFM 渲染表格和链接，代码块按当前展示模式折叠或展开。Mermaid 代码块交给图表组件。",
+      "mcp": [],
+      "business": [
+        {
+          "function": "MarkdownContent",
+          "file": "ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L33",
+          "data": "Markdown 文本和消息上下文"
+        },
+        {
+          "function": "MarkdownCode",
+          "file": "ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L23",
+          "data": "代码节点与折叠选项"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-008",
+        "CAP-MEDIA-009",
+        "CAP-MEDIA-010"
+      ],
+      "gaps": [],
+      "kind": "纯展示"
+    },
+    {
+      "id": "CAP-MEDIA-008",
+      "title": "播放消息中的音频和视频",
+      "requirements": [
+        "docs/project-management/items/FEAT-003/item.md"
+      ],
+      "entries": [
+        {
+          "page": "消息正文",
+          "control": "音频或视频播放器",
+          "event": "controls",
+          "file": "ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L122-L123",
+          "api": "本地媒体 GET /api/media/:id"
+        }
+      ],
+      "interaction": "先加载元数据，使用浏览器播放、暂停和定位控件。",
+      "mcp": [
+        {
+          "tool": "media_file",
+          "action": "message_playback_get",
+          "file": "windows/server/external-assistant/history-tools.mjs",
+          "params": "project、thread、message"
+        }
+      ],
+      "business": [
+        {
+          "function": "Block",
+          "file": "ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L115",
+          "data": "audio 或 video 内容块的 source"
+        },
+        {
+          "function": "serve",
+          "file": "windows/server/media/media-service.mjs#L235",
+          "data": "媒体编号、预览规格与下载标记"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-005",
+        "CAP-MEDIA-007",
+        "CAP-MEDIA-010"
+      ],
+      "gaps": [],
+      "kind": "纯展示"
+    },
+    {
+      "id": "CAP-MEDIA-009",
+      "title": "打开消息正文引用的项目文件",
+      "requirements": [
+        "docs/project-management/items/FEAT-003/item.md#content-preview"
+      ],
+      "entries": [
+        {
+          "page": "对话正文",
+          "control": "点击 Markdown 本地文件链接",
+          "event": "urlTransform、href",
+          "file": "ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L39-L46",
+          "api": "GET /api/session/file?threadId=…&messageId=…&href=…"
+        }
+      ],
+      "interaction": "核对原消息确实引用该文件且实际路径位于会话项目内。文本和 HTML 源码按文本打开，PDF 可内嵌显示。",
+      "mcp": [
+        {
+          "tool": "media_file",
+          "action": "message_link_file_read",
+          "file": "windows/server/external-assistant/history-tools.mjs",
+          "params": "project、thread、message、href、offset、size"
+        }
+      ],
+      "business": [
+        {
+          "function": "resolveConversationFile",
+          "file": "windows/server/conversations/conversation-file.mjs#L9",
+          "data": "原消息链接、项目根目录与实际文件路径"
+        },
+        {
+          "function": "serve",
+          "file": "windows/server/media/media-service.mjs#L235",
+          "data": "媒体编号、预览规格与下载标记"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-005",
+        "CAP-MEDIA-007",
+        "CAP-MEDIA-015"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-MEDIA-010",
+      "title": "查看指定轮次的回复、图片与文件",
+      "requirements": [
+        "docs/project-management/items/FEAT-003/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "对话历史",
+          "control": "滚动至该轮助手回复",
+          "event": "ContentRenderer",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationView.tsx#L118",
+          "api": "GET /api/session"
+        }
+      ],
+      "interaction": "网页按消息展示正文和媒体。助手按协议轮次号或轮次号筛选助手消息，返回可读内容块。",
+      "mcp": [
+        {
+          "tool": "conv_queue",
+          "file": "windows/server/external-assistant/history-tools.mjs#L150",
+          "params": "thread、turn",
+          "action": "turn_outputs"
+        }
+      ],
+      "business": [
+        {
+          "function": "readHistory",
+          "file": "windows/server/external-assistant/history-tools.mjs#L16",
+          "data": "授权会话的消息历史"
+        },
+        {
+          "function": "ContentRenderer",
+          "file": "ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L147",
+          "data": "消息正文及有序内容块"
+        },
+        {
+          "function": "detail",
+          "file": "windows/server/external-assistant/history-tools.mjs#L125",
+          "data": "公开内容块和可读附件"
+        },
+        {
+          "function": "createConversationHistoryRoutes",
+          "file": "windows/server/conversations/routes/conversation-history-routes.mjs#L13",
+          "data": "两端读取的会话历史"
+        }
+      ],
+      "related": [
+        "CAP-CONV-002",
+        "CAP-MEDIA-005",
+        "CAP-MEDIA-006",
+        "CAP-MEDIA-007",
+        "CAP-MEDIA-008"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-MEDIA-011",
+      "title": "登记项目文件为成果",
+      "requirements": [
+        "docs/project-management/items/FEAT-007/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "按任务登记来源文件，计算文件摘要并创建首版。服务端另有 POST /api/artifacts/publish，可按群消息和创建者登记。",
+      "mcp": [
+        {
+          "tool": "media_artifact",
+          "file": "windows/server/external-assistant/output-tools.mjs#L48",
+          "params": "原动作=首次登记；task、file，可用 message 关联本助手在项目群的消息",
+          "action": "artifact_record"
+        }
+      ],
+      "business": [
+        {
+          "function": "createArtifactRoutes",
+          "file": "windows/server/artifacts/routes.mjs",
+          "data": "成果编号和请求参数"
+        },
+        {
+          "function": "publish",
+          "file": "windows/server/artifacts/artifact-service.mjs#L127",
+          "data": "任务、来源文件、作者、关联消息、既有成果和预期版本"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-001",
+        "CAP-MEDIA-012",
+        "CAP-MEDIA-013",
+        "CAP-SYS-015",
+        "CAP-SYS-017",
+        "CAP-MEDIA-022"
+      ],
+      "gaps": [
+        "当前网页没有直接选择任意项目文件登记成果的控件。持续事项只自动保存核验通过的草稿。"
+      ]
+    },
+    {
+      "id": "CAP-MEDIA-012",
+      "title": "提交成果新版本",
+      "requirements": [
+        "docs/project-management/items/FEAT-007/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "指定旧成果并核对同一任务和作者。成功后旧版标记为 superseded，版本冲突提示先读取新版。",
+      "mcp": [
+        {
+          "tool": "media_artifact",
+          "file": "windows/server/external-assistant/output-tools.mjs#L48",
+          "params": "原动作=新版本；task、file、previous，可指定 expectedVersion",
+          "action": "artifact_record"
+        }
+      ],
+      "business": [
+        {
+          "function": "createArtifactRoutes",
+          "file": "windows/server/artifacts/routes.mjs",
+          "data": "成果编号和请求参数"
+        },
+        {
+          "function": "records",
+          "file": "windows/server/external-assistant/project-data.mjs#L84",
+          "data": "按项目任务或群消息归属筛选成果及版本"
+        },
+        {
+          "function": "publish",
+          "file": "windows/server/artifacts/artifact-service.mjs#L127",
+          "data": "任务、来源文件、作者、关联消息、既有成果和预期版本"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-011",
+        "CAP-MEDIA-013",
+        "CAP-SYS-015",
+        "CAP-SYS-017"
+      ],
+      "gaps": [
+        "POST /api/artifacts/publish 支持 artifactId 和 expectedVersion，当前网页未提供选择旧成果提交新版的控件。"
+      ]
+    },
+    {
+      "id": "CAP-MEDIA-013",
+      "title": "查找成果、来源和版本记录",
+      "requirements": [
+        "docs/project-management/items/FEAT-007/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "外部助手项目活动",
+          "control": "选择项目 → 待审批事项",
+          "event": "setWaiting",
+          "file": "ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx#L36",
+          "api": "GET /api/external-assistant?waiting=…"
+        }
+      ],
+      "interaction": "待审批项可见当前版本。项目查询返回任务、关联消息、当前版本号及可见版本的文件和审核状态。",
+      "mcp": [
+        {
+          "tool": "media_artifact",
+          "file": "windows/server/external-assistant/tools.mjs#L181",
+          "params": "无业务筛选参数，按授权项目列出",
+          "action": "artifact_list"
+        }
+      ],
+      "business": [
+        {
+          "function": "records",
+          "file": "windows/server/external-assistant/project-data.mjs#L84",
+          "data": "按项目任务或群消息归属筛选成果及版本"
+        },
+        {
+          "function": "reviews",
+          "file": "windows/server/external-assistant/project-data.mjs#L85",
+          "data": "各成果当前版本的审核决定"
+        },
+        {
+          "function": "list",
+          "file": "windows/server/artifacts/artifact-service.mjs#L215",
+          "data": "成果集合，可按消息或任务筛选"
+        },
+        {
+          "function": "get",
+          "file": "windows/server/artifacts/artifact-service.mjs#L209",
+          "data": "成果编号"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-011",
+        "CAP-MEDIA-012",
+        "CAP-SYS-015",
+        "CAP-SYS-017",
+        "CAP-MEDIA-015"
+      ],
+      "gaps": [
+        "网页待审批列表仅列当前待审项。GET /api/artifacts 和 GET /api/artifacts/:id 已有路由，当前网页缺少完整版本浏览入口。"
+      ],
+      "authority": "在成果审批中，MCP 只可查询，批准或驳回由本人在网页确认。artifact_review 是活动事件名。"
+    },
+    {
+      "id": "CAP-MEDIA-015",
+      "title": "打开 HTML 网页成果和 PDF 文件",
+      "requirements": [
+        "docs/project-management/items/FEAT-008/item.md",
+        "docs/project-management/items/FEAT-007/item.md"
+      ],
+      "entries": [
+        {
+          "page": "对话正文",
+          "control": "点击已引用的项目 PDF 链接",
+          "event": "urlTransform",
+          "file": "ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L43-L46",
+          "api": "GET /api/session/file"
+        }
+      ],
+      "interaction": "PDF 可由浏览器内嵌打开。GET /api/artifacts/:id/open-html 校验当前 HTML 后重定向至 /artifact-preview/:ticket。助手选择对应格式的成果编号和版本，再读取文件。",
+      "mcp": [
+        {
+          "tool": "media_artifact",
+          "file": "windows/server/external-assistant/output-tools.mjs#L70",
+          "params": "artifact、version 默认当前版，format 为 html、pdf 或 original",
+          "action": "artifact_open"
+        },
+        {
+          "tool": "media_file",
+          "file": "windows/server/external-assistant/file-tools.mjs#L58",
+          "params": "file，offset 和 size 按字节，单段最多 65536 字节",
+          "action": "file_read"
+        }
+      ],
+      "business": [
+        {
+          "function": "createArtifactRoutes",
+          "file": "windows/server/artifacts/routes.mjs",
+          "data": "成果编号和请求参数"
+        },
+        {
+          "function": "previewForArtifact",
+          "file": "windows/server/artifacts/web-output-service.mjs#L182",
+          "data": "当前 HTML 成果和限时预览地址"
+        },
+        {
+          "function": "readPreview",
+          "file": "windows/server/artifacts/web-output-service.mjs#L195",
+          "data": "预览票据与 HTML 内容"
+        },
+        {
+          "function": "serve",
+          "file": "windows/server/media/media-service.mjs#L235",
+          "data": "媒体编号、预览规格与下载标记"
+        },
+        {
+          "function": "records",
+          "file": "windows/server/external-assistant/project-data.mjs#L84",
+          "data": "按项目任务或群消息归属筛选成果及版本"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-009",
+        "CAP-MEDIA-013",
+        "CAP-MEDIA-016"
+      ],
+      "gaps": [
+        "当前网页缺少成对的 HTML 和 PDF 成果预览控件。正文链接打开 HTML 源码，artifact_open 返回文件引用，均未使用网页成果预览票据。"
+      ]
+    },
+    {
+      "id": "CAP-MEDIA-016",
+      "title": "从报告生成 HTML 与 PDF 两件成果",
+      "requirements": [
+        "docs/project-management/items/FEAT-008/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "排版正文和文本附件，校验并发布 HTML，再从预览页渲染和发布 PDF。PDF 失败时保留 HTML，返回 pdf=failed。",
+      "mcp": [
+        {
+          "tool": "media_artifact",
+          "file": "windows/server/external-assistant/output-tools.mjs#L80",
+          "params": "task、brief、可选 sourceRefs 最多 4 件",
+          "action": "web_output_create"
+        }
+      ],
+      "business": [
+        {
+          "function": "reportHtml",
+          "file": "windows/server/external-assistant/output-tools.mjs#L25",
+          "data": "报告正文及项目文本文件"
+        },
+        {
+          "function": "completeJob",
+          "file": "windows/server/artifacts/web-output-service.mjs#L217",
+          "data": "网页作业、任务归属和 PDF 渲染结果"
+        },
+        {
+          "function": "publish",
+          "file": "windows/server/artifacts/artifact-service.mjs#L127",
+          "data": "任务、来源文件、作者、关联消息、既有成果和预期版本"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-011",
+        "CAP-MEDIA-015"
+      ],
+      "gaps": [
+        "当前网页没有直接提交报告生成双文件的控件。工具返回任务成果，未调用群消息发送流程。"
+      ]
+    },
+    {
+      "id": "CAP-MEDIA-017",
+      "title": "用自然语言生成图片",
+      "requirements": [
+        "docs/project-management/items/FEAT-015/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "对话输入框",
+          "control": "输入生图要求并发送",
+          "event": "onSend",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L207",
+          "api": "POST /api/session/message"
+        },
+        {
+          "page": "外部助手项目活动",
+          "control": "选择项目 → 待审批事项",
+          "event": "setWaiting",
+          "file": "ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx#L36",
+          "api": "GET /api/external-assistant?waiting=…"
+        }
+      ],
+      "interaction": "对话中按提示词生成，结果直接显示一次。项目任务经本人批准后返回文件和成果。",
+      "mcp": [
+        {
+          "tool": "model_catalog",
+          "file": "windows/server/external-assistant/output-tools.mjs#L97",
+          "params": "pricing 可选，读取模型和默认候选",
+          "action": "list_image_models"
+        },
+        {
+          "tool": "chat_image",
+          "file": "windows/server/image-generation/conversation-image-tools.mjs#L52",
+          "params": "prompt，可选 size、resolution、n（1 至 20）",
+          "action": "generate_image"
+        },
+        {
+          "tool": "project_image",
+          "file": "windows/server/external-assistant/output-tools.mjs#L121",
+          "params": "task、prompt，可选 size、resolution、count（1 至 4）",
+          "action": "image_generate"
+        }
+      ],
+      "business": [
+        {
+          "function": "registerConversationImageTools",
+          "file": "windows/server/image-generation/conversation-image-tools.mjs#L44",
+          "data": "原生会话工具上下文及图片参数"
+        },
+        {
+          "function": "createConfiguredImageClient",
+          "file": "windows/server/image-generation/configured-image-client.mjs",
+          "data": "配置的图片供应商、模型和输出目录"
+        },
+        {
+          "function": "toolImageBlocks",
+          "file": "windows/server/media/content-media.mjs#L56",
+          "data": "工具结果内的图片和媒体引用"
+        },
+        {
+          "function": "executeApproved",
+          "file": "windows/server/external-assistant/approval-tools.mjs#L50",
+          "data": "本人已批准的操作、项目授权和版本"
+        },
+        {
+          "function": "executeOutput",
+          "file": "windows/server/external-assistant/output-tools.mjs#L181",
+          "data": "复核素材与配置后执行项目请求"
+        },
+        {
+          "function": "publish",
+          "file": "windows/server/artifacts/artifact-service.mjs#L127",
+          "data": "任务、来源文件、作者、关联消息、既有成果和预期版本"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-006",
+        "CAP-MEDIA-011",
+        "CAP-MEDIA-018"
+      ],
+      "gaps": [
+        "对话工具与项目工具分别处理输出，数量上限和交付位置不同。"
+      ],
+      "kind": "业务操作",
+      "authority": "原生会话工具校验 nativeTools。项目工具先申请本人批准，再执行并登记成果。"
+    },
+    {
+      "id": "CAP-MEDIA-018",
+      "title": "按参考图顺序连续改图",
+      "requirements": [
+        "docs/project-management/items/FEAT-015/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "对话输入框",
+          "control": "附参考图或指明上次成图，发送修改要求",
+          "event": "onSend",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L207",
+          "api": "POST /api/session/message"
+        },
+        {
+          "page": "外部助手项目活动",
+          "control": "选择项目 → 待审批事项",
+          "event": "setWaiting",
+          "file": "ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx#L36",
+          "api": "GET /api/external-assistant?waiting=…"
+        }
+      ],
+      "interaction": "助手按指定顺序传入参考图，可选择构图参考序号。对话结果作为新图片展示，项目任务使用已登记的项目文件。",
+      "mcp": [
+        {
+          "tool": "chat_image",
+          "file": "windows/server/image-generation/conversation-image-tools.mjs#L54",
+          "params": "prompt、image_paths 1 至 16 项，可选 mask_path、aspect_source_image_index",
+          "action": "edit_image"
+        },
+        {
+          "tool": "project_image",
+          "file": "windows/server/external-assistant/output-tools.mjs#L123",
+          "params": "task、prompt、inputs 1 至 6 项，可选 aspect_source_image_index",
+          "action": "image_edit"
+        }
+      ],
+      "business": [
+        {
+          "function": "registerConversationImageTools",
+          "file": "windows/server/image-generation/conversation-image-tools.mjs#L44",
+          "data": "原生会话工具上下文及图片参数"
+        },
+        {
+          "function": "createConfiguredImageClient",
+          "file": "windows/server/image-generation/configured-image-client.mjs",
+          "data": "配置的图片供应商、模型和输出目录"
+        },
+        {
+          "function": "toolImageBlocks",
+          "file": "windows/server/media/content-media.mjs#L56",
+          "data": "工具结果内的图片和媒体引用"
+        },
+        {
+          "function": "executeApproved",
+          "file": "windows/server/external-assistant/approval-tools.mjs#L50",
+          "data": "本人已批准的操作、项目授权和版本"
+        },
+        {
+          "function": "executeOutput",
+          "file": "windows/server/external-assistant/output-tools.mjs#L181",
+          "data": "复核素材与配置后执行项目请求"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-003",
+        "CAP-MEDIA-006",
+        "CAP-MEDIA-017"
+      ],
+      "gaps": [
+        "对话使用图片路径并支持蒙版，项目工具只接收项目文件编号，参考图上限也不同。"
+      ],
+      "kind": "业务操作",
+      "authority": "原生会话工具校验 nativeTools。项目工具先申请本人批准，再执行并登记成果。"
+    },
+    {
+      "id": "CAP-MEDIA-019",
+      "title": "增加白边、预览和下载成品",
+      "requirements": [
+        "docs/project-management/items/FEAT-015/item.md"
+      ],
+      "entries": [
+        {
+          "page": "自制插件",
+          "control": "增加边框 → 选择图片 → 下载默认尺寸或原尺寸",
+          "event": "download",
+          "file": "negus-plugins/image-border/frontend/index.tsx#L248-L252"
+        },
+        {
+          "page": "对话输入框",
+          "control": "给已发送的图片增加边框",
+          "event": "onSend",
+          "file": "ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L207",
+          "api": "POST /api/session/message"
+        }
+      ],
+      "interaction": "网页本机预览后下载，原对话可直接引用已发送附件，自动显示成品。项目调用返回可读取的文件。",
+      "mcp": [
+        {
+          "tool": "image_border",
+          "file": "negus-plugins/image-border/mcp/index.mjs#L5",
+          "params": "file、size、optimize、high、midHigh、format、quality 为顶层参数"
+        }
+      ],
+      "business": [
+        {
+          "function": "renderBorderedImage",
+          "file": "negus-plugins/image-border/shared/border.mjs#L142",
+          "data": "图片、输出尺寸、细节和编码选项"
+        },
+        {
+          "function": "borderOutput",
+          "file": "negus-plugins/image-border/backend/index.mjs#L4",
+          "data": "输入图片字节和 Canvas 渲染参数"
+        },
+        {
+          "function": "toolImageBlocks",
+          "file": "windows/server/media/content-media.mjs#L56",
+          "data": "工具结果内的图片和媒体引用"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-006",
+        "CAP-MEDIA-018"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-MEDIA-020",
+      "title": "进入仿拍生图工作台并提交照片",
+      "requirements": [
+        "docs/project-management/items/FEAT-015/item.md#L116",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "个人工作台",
+          "control": "退出编辑 → 仿拍生图",
+          "event": "href",
+          "file": "ui-feishu/shared/features/desktop/EditableDesktop.tsx#L125",
+          "api": "GET /api/apps/lynn/"
+        },
+        {
+          "page": "外部助手项目活动",
+          "control": "选择项目 → 待审批事项",
+          "event": "setWaiting",
+          "file": "ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx#L36",
+          "api": "GET /api/external-assistant?waiting=…"
+        }
+      ],
+      "interaction": "进入独立工作台。项目请求获批后依次上传照片，再用素材编号、提示词、比例和分辨率创建任务，返回任务号。",
+      "mcp": [
+        {
+          "tool": "photo_job",
+          "file": "windows/server/external-assistant/output-tools.mjs#L125",
+          "params": "task、files 2 至 4 件，options 含 prompt、ratio、resolution",
+          "action": "photo_job_create"
+        }
+      ],
+      "business": [
+        {
+          "function": "executeApproved",
+          "file": "windows/server/external-assistant/approval-tools.mjs#L50",
+          "data": "本人已批准的操作、项目授权和版本"
+        },
+        {
+          "function": "executeOutput",
+          "file": "windows/server/external-assistant/output-tools.mjs#L181",
+          "data": "复核素材与配置后执行项目请求"
+        },
+        {
+          "function": "lynn",
+          "file": "windows/server/external-assistant/output-tools.mjs#L176",
+          "data": "工作台相对路径、请求体和可选配置快照"
+        },
+        {
+          "function": "createLynnWorkbenchRoutes",
+          "file": "windows/server/image-generation/lynn-workbench-routes.mjs#L9",
+          "data": "挂载独立工作台的 mobile-route，读取图片连接及模型目录"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-001",
+        "CAP-MEDIA-021"
+      ],
+      "gaps": [
+        "本仓库只挂载工作台。POST /api/apps/lynn/api/uploads 和 /api/apps/lynn/api/jobs 的表单控件与处理实现位于独立仓库。"
+      ],
+      "kind": "业务操作",
+      "authority": "项目工具在向工作台提交素材前请求本人批准。"
+    },
+    {
+      "id": "CAP-MEDIA-021",
+      "title": "查看仿拍任务状态并取得成品",
+      "requirements": [
+        "docs/project-management/items/FEAT-015/item.md#L116",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "个人工作台",
+          "control": "仿拍生图 → 进入独立工作台",
+          "event": "href",
+          "file": "ui-feishu/shared/features/desktop/EditableDesktop.tsx#L125",
+          "api": "GET /api/apps/lynn/"
+        }
+      ],
+      "interaction": "按任务号分别读取生成状态和保存状态。仅 state=ready 且 saveState=saved 时读取 PNG，存为项目文件供分段下载。",
+      "mcp": [
+        {
+          "tool": "photo_job",
+          "file": "windows/server/external-assistant/output-tools.mjs#L129",
+          "params": "job 为 UUID，须匹配本项目已执行的照片审批记录",
+          "action": "photo_job_get"
+        },
+        {
+          "tool": "media_file",
+          "file": "windows/server/external-assistant/file-tools.mjs#L58",
+          "params": "file，offset 和 size 按字节，单段最多 65536 字节",
+          "action": "file_read"
+        }
+      ],
+      "business": [
+        {
+          "function": "createLynnWorkbenchRoutes",
+          "file": "windows/server/image-generation/lynn-workbench-routes.mjs#L9",
+          "data": "挂载独立工作台的 mobile-route，读取图片连接及模型目录"
+        },
+        {
+          "function": "lynn",
+          "file": "windows/server/external-assistant/output-tools.mjs#L176",
+          "data": "GET /api/apps/lynn/api/jobs/:job 与 GET /api/apps/lynn/api/assets/:job.png"
+        },
+        {
+          "function": "saveImage",
+          "file": "windows/server/external-assistant/output-tools.mjs#L152",
+          "data": "工作台 PNG 字节及任务编号"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-005",
+        "CAP-MEDIA-020"
+      ],
+      "gaps": [
+        "GET /api/apps/lynn/api/jobs/:job 与 assets/:job.png 由独立应用处理。本仓库只可定位网页启动入口，助手查询还要求项目审批记录。"
+      ]
+    },
+    {
+      "id": "CAP-MEDIA-022",
+      "title": "自动登记并下载持续事项的核验成果",
+      "requirements": [
+        "docs/project-management/items/FEAT-028/item.md#L49",
+        "docs/project-management/items/FEAT-007/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "持续事项",
+          "control": "委派草稿 → 把核验通过的草稿保存为项目成果",
+          "event": "submit",
+          "file": "ui-feishu/shared/features/dot/OngoingDot.tsx#L142",
+          "api": "POST /api/dot/ongoing"
+        },
+        {
+          "page": "持续事项",
+          "control": "最新成果或历史结果 → 下载项目成果",
+          "event": "href",
+          "file": "ui-feishu/shared/features/dot/OngoingDot.tsx#L159-L165",
+          "api": "GET /api/media/:id"
+        }
+      ],
+      "interaction": "授权保存后，草稿通过核验才登记。按事项和子任务复用发布编号，最新成果与历史结果均可下载。",
+      "mcp": [
+        {
+          "tool": "dot_ongoing_create",
+          "file": "windows/server/dot/tools.mjs#L32",
+          "params": "delegation 和 saveArtifact 开启，按事项提供目标及来源"
+        },
+        {
+          "tool": "dot_ongoing_list",
+          "file": "windows/server/dot/tools.mjs#L21",
+          "params": "可按 project 和 item 查看成果"
+        },
+        {
+          "tool": "media_file",
+          "file": "windows/server/external-assistant/file-tools.mjs#L58",
+          "params": "file，offset 和 size 按字节，单段最多 65536 字节",
+          "action": "file_read"
+        }
+      ],
+      "business": [
+        {
+          "function": "createOngoingDot",
+          "file": "windows/server/dot/ongoing.mjs#L77",
+          "data": "核验结果、草稿任务和发布决定"
+        },
+        {
+          "function": "publish",
+          "file": "windows/server/artifacts/artifact-service.mjs#L127",
+          "data": "任务、来源文件、作者、关联消息、既有成果和预期版本"
+        },
+        {
+          "function": "serve",
+          "file": "windows/server/media/media-service.mjs#L235",
+          "data": "媒体编号、预览规格与下载标记"
+        }
+      ],
+      "related": [
+        "CAP-MEDIA-011",
+        "CAP-MEDIA-013"
+      ],
+      "gaps": []
+    }
+  ]
+}

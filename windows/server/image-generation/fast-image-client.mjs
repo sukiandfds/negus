@@ -1,103 +1,26 @@
+import { imageFetch } from "./image-network.mjs";
+import { defaultBaseUrl, defaultFastModel } from "./image-settings.mjs";
+import { outputFromBody, readImageResponse } from "./image-client-common.mjs";
+import { markImageModelError } from "./image-model-error.mjs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { normalizeImageModelSize } from "./image-contract.mjs";
-
-const defaultBaseUrl = "https://api.happyevering.xyz/v1";
-const defaultModel = "gpt-image-2.5-flare";
-
-const dimensionsFromDataUrl = (url) => {
-  if (!url.startsWith("data:image/png")) return {};
-  try {
-    const comma = url.indexOf(",");
-    const bytes = Buffer.from(url.slice(comma + 1), "base64");
-    if (bytes.length >= 24 && bytes.toString("ascii", 1, 4) === "PNG") return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
-  } catch {}
-  return {};
-};
-
-const providerError = (status, body) => {
-  const code = body?.error?.code || body?.code || "";
-  const message = body?.error?.message || body?.message || `HTTP ${status}`;
-  return new Error(`Fast image request failed (${status}${code ? `, ${code}` : ""}): ${message}`);
-};
+import { isSunburstOrFlare, normalizeImageModelSize } from "./image-contract.mjs";
 
 const normalizeRequestSize = (value, model) => {
   const text = String(value || "").trim();
   const resolutionRatio = /^(1K|2K|4K):(.+)$/iu.exec(text);
-  if (!resolutionRatio || !/^gpt-image-2\.5-(?:sunburst|flare)$/u.test(model || "")) return value;
+  if (!resolutionRatio || !isSunburstOrFlare(model)) return value;
   return normalizeImageModelSize(resolutionRatio[2], resolutionRatio[1].toUpperCase(), model);
-};
-
-const jsonResponse = async (response) => {
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw providerError(response.status, body);
-  return body;
-};
-
-const outputFromBody = (body) => {
-  const found = new Map();
-  const add = (url, value = {}, parent = {}) => {
-    if (typeof url !== "string") return;
-    const normalized = url.startsWith("data:image/") || /^https?:\/\//u.test(url) ? url : `data:image/png;base64,${url}`;
-    found.set(normalized, {
-      url: normalized,
-      mimeType: value.mimeType || parent.mimeType || (normalized.startsWith("data:image/") ? normalized.slice(5, normalized.indexOf(";")) : "image/png"),
-      width: value.width || parent.width || dimensionsFromDataUrl(normalized).width,
-      height: value.height || parent.height || dimensionsFromDataUrl(normalized).height,
-    });
-  };
-  const visit = (value, parent = {}) => {
-    if (Array.isArray(value)) { value.forEach((item) => visit(item, parent)); return; }
-    if (!value || typeof value !== "object") return;
-    for (const [key, child] of Object.entries(value)) {
-      if ((key === "url" || key === "image_url" || key === "imageUrl") && typeof child === "string") {
-        add(child, value, parent);
-      } else if (key === "b64_json" && typeof child === "string") {
-        add(child, value, parent);
-      } else if (child && typeof child === "object") visit(child, value);
-    }
-  };
-  visit(body);
-  return [...found.values()];
-};
-
-const readSse = async (response) => {
-  if (!response.body) throw new Error("Fast image stream returned no response body");
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let final = null;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
-      const frames = buffer.split(/\r?\n\r?\n/u);
-      buffer = frames.pop() || "";
-      for (const frame of frames) {
-        const data = frame.split(/\r?\n/u).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trim()).join("\n");
-        if (!data || data === "[DONE]") continue;
-        const payload = JSON.parse(data);
-        if (payload?.error) throw new Error(payload.error.message || "Fast image stream failed");
-        // The provider has returned both a top-level URL event and OpenAI-shaped
-        // completion events with the final URL nested under data[].
-        if (payload?.url || outputFromBody(payload).length || payload?.type === "image_generation.completed") final = payload;
-      }
-      if (done) break;
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-  if (!final) throw new Error("Fast image stream ended without a final URL");
-  return final;
 };
 
 export const createFastImageClient = ({
   apiKey = process.env.NEGUS_IMAGE_API_KEY || process.env.LYNN_IMAGE_API_KEY || "",
   baseUrl = process.env.NEGUS_IMAGE_BASE_URL || process.env.LYNN_IMAGE_BASE_URL || defaultBaseUrl,
-  model = process.env.NEGUS_FAST_IMAGE_MODEL || defaultModel,
+  model = process.env.NEGUS_FAST_IMAGE_MODEL || defaultFastModel,
   timeoutMs = Number(process.env.NEGUS_FAST_IMAGE_TIMEOUT_MS || 300_000),
+  awaitOutput = false,
   outputDirectory = process.env.NEGUS_IMAGE_OUTPUT_DIR || "",
-  fetchImpl = fetch,
+  fetchImpl = imageFetch,
 } = {}) => {
   const root = baseUrl.replace(/\/+$/u, "");
   const call = async (endpoint, init) => {
@@ -107,31 +30,48 @@ export const createFastImageClient = ({
       headers: { Authorization: `Bearer ${apiKey}`, ...(init.headers || {}) },
       signal: AbortSignal.timeout(timeoutMs),
     });
-    return response.headers.get("content-type")?.toLowerCase().includes("text/event-stream")
-      ? readSse(response)
-      : jsonResponse(response);
+    return readImageResponse(response, "Fast");
   };
 
   const finish = async (body, startedAt, responseAt, prefix = "generated") => {
     const outputs = body?.url ? [body] : outputFromBody(body);
-    if (!outputs.length) throw new Error(body?.error?.message || body?.message || "Provider returned no image URL");
+    if (!outputs.length) throw markImageModelError(new Error(body?.error?.message || body?.message || "Provider returned no image URL"), body?.error?.code, body?.error?.message || body?.message);
     const outputsWithPaths = outputs.map(({ url, mimeType, width, height }, index) => ({
       url,
       mimeType,
-      ...(outputDirectory ? { path: path.join(outputDirectory, `${prefix}-${Date.now()}${outputs.length > 1 ? `-${index + 1}` : ""}.png`) } : {}),
+      saveState: outputDirectory ? "pending" : "failed",
+      ...(outputDirectory ? { pendingPath: path.join(outputDirectory, `${prefix}-${Date.now()}${outputs.length > 1 ? `-${index + 1}` : ""}.png`) } : {}),
       ...(mimeType ? { mimeType } : {}),
       ...(width ? { width } : {}),
       ...(height ? { height } : {}),
     }));
     for (const output of outputsWithPaths) {
-      if (!output.path) continue;
-      if (output.url.startsWith("data:")) {
-        await materializeWithRetry(output.url, output.path).catch((error) => {
-          process.stderr.write(`[negus-image] background_save_failed path=${output.path} error=${error.message}\n`);
+      const outputPath = output.pendingPath;
+      if (!outputPath) continue;
+      const save = materializeWithRetry(output.url, outputPath);
+      if (awaitOutput) {
+        try {
+          await save;
+          output.path = outputPath;
+          output.saveState = "saved";
+        } catch (error) {
+          output.saveState = "failed";
+          output.saveError = error instanceof Error ? error.message : String(error);
+        }
+      }
+      else {
+        output.saveState = "saving";
+        const background = save.then(() => {
+          output.path = outputPath;
+          output.saveState = "saved";
+        }).catch((error) => {
+          output.saveState = "failed";
+          output.saveError = error instanceof Error ? error.message : String(error);
+          process.stderr.write(`[negus-image] background_save_failed path=${outputPath} error=${error.message}\n`);
         });
-      } else void materializeWithRetry(output.url, output.path).catch((error) => {
-        process.stderr.write(`[negus-image] background_save_failed path=${output.path} error=${error.message}\n`);
-      });
+        if (output.url.startsWith("data:")) await background;
+      }
+      delete output.pendingPath;
     }
     return {
       model: body.model || model,
@@ -141,22 +81,30 @@ export const createFastImageClient = ({
     };
   };
 
-  const generate = async ({ prompt, size, n = 1, quality, complexity, resolution, targetSize, stream = false, model: selectedModel } = {}) => {
-    const startedAt = Date.now();
+  const fields = ({ model: selectedModel, prompt, size, resolution, targetSize, n = 1, quality, complexity, stream }) => {
     const requestModel = selectedModel || model;
+    const requestedSize = resolution && /^\d+:\d+$/.test(size) ? resolution + ":" + size : size;
+    return {
+      model: requestModel, prompt, size: normalizeRequestSize(requestedSize, requestModel),
+      target_size: targetSize, n, quality, complexity, response_format: "url", ...(stream ? { stream: true } : {}),
+    };
+  };
+
+  const generate = async (args = {}) => {
+    const startedAt = Date.now();
     const body = await call("/images/generations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: requestModel, prompt, size: normalizeRequestSize(resolution && /^\d+:\d+$/.test(size) ? resolution + ":" + size : size, requestModel), target_size: targetSize, n, quality, complexity, response_format: "url", ...(stream ? { stream: true } : {}) }),
+      body: JSON.stringify(fields(args)),
     });
     return finish(body, startedAt, Date.now(), "generated");
   };
 
-  const edit = async ({ prompt, imagePaths, size, n = 1, quality, complexity, resolution, targetSize, maskPath, stream = false, model: selectedModel } = {}) => {
+  const edit = async (args = {}) => {
     const startedAt = Date.now();
-    const requestModel = selectedModel || model;
+    const { imagePaths, maskPath } = args;
     const form = new FormData();
-    for (const [key, value] of Object.entries({ model: requestModel, prompt, size: normalizeRequestSize(resolution && /^\d+:\d+$/.test(size) ? resolution + ":" + size : size, requestModel), target_size: targetSize, n, quality, complexity, response_format: "url", ...(stream ? { stream: true } : {}) })) {
+    for (const [key, value] of Object.entries(fields(args))) {
       if (value !== undefined && value !== "") form.append(key, String(value));
     }
     for (const imagePath of imagePaths || []) form.append("image", new Blob([await fs.readFile(imagePath)]), path.basename(imagePath));

@@ -1,3 +1,4 @@
+import type { BodyPreview } from "../../conversations/model/types";
 import type { ExecutionPhase } from "../../execution/model/types";
 
 export type ProjectKind = "personal" | "employee" | "other" | string;
@@ -32,6 +33,10 @@ export interface DirectoryProject {
 }
 
 export interface DirectoryConversation {
+  role?: string;
+  createdBy?: 'user' | 'assistant';
+  creatorName?: string;
+  cachedPreview?: BodyPreview;
   nativeSubagent?: boolean;
   parentThreadId?: string | null;
   id: string;
@@ -42,8 +47,6 @@ export interface DirectoryConversation {
   main?: boolean;
   updatedAt?: string | null;
   lastActivityAt?: string | null;
-  latestMessage?: string;
-  latestMessageAt?: string | null;
   messageCount?: number | null;
   archived?: boolean;
   status?: ProjectRuntimeStatus | null;

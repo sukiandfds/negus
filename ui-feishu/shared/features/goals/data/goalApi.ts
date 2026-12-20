@@ -1,6 +1,6 @@
 import { currentConversationId } from "../../../shared/api/conversationScope";
 import { deleteJson, postJson } from "../../../shared/api/http";
-import type { GoalResponse, GoalStatus } from "../model/types";
+import type { GoalResponse, GoalStatus, ThreadGoal } from "../model/types";
 
 export const goalApi = {
   set: (threadId: string, patch: {
@@ -14,9 +14,11 @@ export const goalApi = {
     { threadId, ...patch, ...(conversationId ? { conversationId } : {}) },
     signal,
   ),
-  clear: (threadId: string, signal?: AbortSignal, conversationId = currentConversationId()) => deleteJson<GoalResponse>(
+  clear: (threadId: string, signal?: AbortSignal, conversationId = currentConversationId(),
+    completion?: ThreadGoal, preserveCompletion = false) => deleteJson<GoalResponse>(
     "/api/session/goal",
-    { threadId, ...(conversationId ? { conversationId } : {}) },
+    { threadId, ...(conversationId ? { conversationId } : {}), preserveCompletion,
+      ...(completion && { completion: { createdAt: completion.createdAt, updatedAt: completion.updatedAt } }) },
     signal,
   ),
 };

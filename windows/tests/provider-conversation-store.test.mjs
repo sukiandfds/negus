@@ -3,9 +3,28 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createProviderConversationStore } from "../server/provider-conversation-store.mjs";
-import { createJsonlConversationStore } from "../server/jsonl-conversation-store.mjs";
-import { createBackgroundTaskService } from '../server/background-tasks/service.mjs';
+import { createProviderConversationStore as createStoreUnderTest } from "../server/conversations/provider-conversation-store.mjs";
+import { createJsonlConversationStore } from "../server/conversations/jsonl-conversation-store.mjs";
+import { createBackgroundTaskService } from '../server/tasks/background-service.mjs';
+
+const createProviderConversationStore = options => createStoreUnderTest({
+  historyFor: id => {
+    const source = id === 'current' ? options.current : options.createStore(id, id);
+    return { ...source, getSessionResumeInfo: source?.getSessionResumeInfo || (async (_id, options) => options?.historyFile ? { path: options.historyFile } : null) };
+  },
+  ...options,
+});
+
+const routingFixture = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-routing-defaults-'));
+const previousInstallRoot = process.env.NEGUS_INSTALL_ROOT;
+process.env.NEGUS_INSTALL_ROOT = routingFixture;
+await fs.mkdir(path.join(routingFixture, 'runtime'));
+await fs.writeFile(path.join(routingFixture, 'runtime/model-defaults.json'), JSON.stringify({ providerId: 'ccswitch_deepseek', model: 'deepseek-flash', effort: 'high' }));
+test.after(async () => {
+  if (previousInstallRoot === undefined) delete process.env.NEGUS_INSTALL_ROOT;
+  else process.env.NEGUS_INSTALL_ROOT = previousInstallRoot;
+  await fs.rm(routingFixture, { recursive: true, force: true });
+});
 
 test('source revision follows the compacted continuation rollout', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-provider-revision-'));
@@ -243,22 +262,22 @@ test("channel switching preserves the thread and sends only the next user messag
     assert.equal((await restored.listSessions())[0].title, "手动标题");
     await restored.updateModel(next.threadId, "grok-4.5");
     assert.equal(calls.at(-1).providerId, "fusheng-grok");
-    assert.equal(sessions.size, 1);
+    assert.equal((await restored.listSessions()).length, 1);
     const back = await restored.updateModel(next.threadId, "gpt-6-astra", {allowProviderSwitch:true});
     assert.equal(back.modelProvider, "current");
     assert.equal(back.threadId, 'original');
-    assert.equal(sessions.size, 1);
+    assert.equal((await restored.listSessions()).length, 1);
     await restored.sendMessage('original', '切回后继续');
     assert.equal(calls.at(-1).providerId, 'current');
     assert.equal((await restored.findSession(next.threadId)).model, "gpt-6-astra");
     sessions.get("original").messages = [{role:"user",text:"x".repeat(100001)}];
     await restored.updateModel("original", "grok-4.6", {allowProviderSwitch:true});
-    assert.equal(sessions.size, 1);
-    const failing = createProviderConversationStore({ ...options, createStore: () => ({ ...store('fusheng-grok'), resumeProviderSession: async () => { throw Error('resume failed'); } }) });
+    assert.equal((await restored.listSessions()).length, 1);
+    const failing = createProviderConversationStore({ ...options, createStore: () => ({ ...store('fusheng-grok'), createSession: async () => { throw Error('start failed'); } }) });
     const sendsBeforeFailure = calls.filter((call) => call.text).length;
-    await assert.rejects(failing.sendMessage('original', '失败时不能发送'), /resume failed/);
+    await assert.rejects(failing.sendMessage('original', '失败时不能发送'), /start failed/);
     assert.equal(calls.filter((call) => call.text).length, sendsBeforeFailure);
-    assert.equal(sessions.size, 1);
+    assert.equal((await restored.listSessions()).length, 1);
   } finally { await fs.rm(root, { recursive:true, force:true }); }
 });
 
@@ -267,8 +286,8 @@ test("sorts a switched channel by the latest assistant reply instead of the stal
   const rollout = path.join(root, "rollout.jsonl");
   await fs.writeFile(rollout, `${JSON.stringify({ type: "session_meta", payload: { id: "original" } })}\n${JSON.stringify({
     timestamp: "2026-09-23T02:45:20.909Z",
-    type: "response_item",
-    payload: { type: "message", role: "assistant", phase: "final_answer", content: [{ type: "output_text", text: "done" }] },
+    type: "event_msg",
+    payload: { type: "agent_message", phase: "final_answer", message: "done" },
   })}\n`, "utf8");
   const stale = {
     threadId: "original",
@@ -280,7 +299,7 @@ test("sorts a switched channel by the latest assistant reply instead of the stal
   };
   const store = (providerId) => ({
     findSession: async () => stale,
-    createSession: async () => stale,
+    createSession: async () => ({ ...stale, threadId: 'fresh-id' }),
     sendMessage: async () => {},
     updateModel: async () => ({ model: "gpt-6-astra" }),
     getSessionResumeInfo: async () => ({ path: rollout, cwd: root, model: "gpt-6-astra", summary: stale }),
@@ -401,7 +420,7 @@ test("failed sends keep the current choice but preserve the last completed setti
     const context = await service.getRuntimeContext("thread");
     assert.equal(context.model, "gpt-bad");
     assert.equal(context.reasoningEffort, "low");
-    assert.deepEqual(context.lastSuccessfulSettings, { model: "gpt-good", reasoningEffort: "high" });
+    assert.deepEqual(context.lastSuccessfulSettings, { model: "gpt-good", reasoningEffort: "high", providerName: "current", modelProviderId: "current" });
     const restarted = createProviderConversationStore(options);
     assert.deepEqual((await restarted.getRuntimeContext("thread")).lastSuccessfulSettings, context.lastSuccessfulSettings);
     fail = false;
@@ -433,7 +452,7 @@ test("imports the previous successful model from history instead of the latest f
       providers: {}, stateFile: path.join(root, "routes.json"),
     });
     assert.deepEqual((await service.getRuntimeContext("thread")).lastSuccessfulSettings, {
-      model: "good", reasoningEffort: "high",
+      model: "good", reasoningEffort: "high", providerName: "current", modelProviderId: "current",
     });
   } finally {
     await fs.rm(root, { recursive: true, force: true });
@@ -497,7 +516,7 @@ test('assistant background creation records the actual provider, model and effor
   assert.equal(route.summary.threadId, 'background');
 });
 
-test('new user conversation with an empty route starts on DeepSeek Flash High', async t => {
+test('new user conversation with an empty route starts on the saved Negus selection', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-user-default-route-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const stateFile = path.join(root, 'routes.json');
@@ -921,9 +940,29 @@ test('runtime model wins over stale resume metadata when restoring a copied thre
   assert.equal(saved.activeModel, 'deepseek-flash');
   assert.equal(saved.runtimeModel, 'deepseek-flash');
   assert.equal(saved.resumeInfo.model, 'deepseek-flash');
-  assert.deepEqual(saved.lastSuccessfulSettings, { model: 'deepseek::deepseek-flash', reasoningEffort: 'none' });
+  assert.deepEqual(saved.lastSuccessfulSettings, { model: 'deepseek::gpt-6.1-sol', reasoningEffort: 'medium' }, 'runtime repair must not rewrite the last successful response');
   const normalFork = JSON.parse(await fs.readFile(stateFile, 'utf8'))[normalForkId];
   assert.equal(normalFork.activeModel, undefined);
   assert.equal(normalFork.resumeInfo.model, 'deepseek-flash');
   assert.deepEqual(normalFork.lastSuccessfulSettings, { model: 'deepseek::deepseek-flash', reasoningEffort: 'none' });
+});
+
+test('a retired provider cannot hide saved history or live rows from another provider', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-retired-list-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  let channelCalls = 0;
+  const touchChannel = async () => { channelCalls++; throw Error('offline'); };
+  const service = createStoreUnderTest({ stateFile: path.join(root, 'routes.json'), current: {},
+    providers: { getClient: touchChannel, isProviderConfigured: touchChannel }, createStore: touchChannel,
+    historyFor: id => ({ listSessions: async (_source, archived) => archived ? [] : id === 'current'
+      ? [{ threadId: 'desktop' }] : id === 'vip' ? [{ threadId: 'healthy', title: 'updated' }] : [] }),
+  });
+  for (const [id, provider, archived] of [['old', 'retired', false], ['filed', 'retired', true], ['healthy', 'vip', false]]) {
+    await service.registerSession({ threadId: id, archived, source: 'codex' }, provider, 'model');
+  }
+  const rows = await service.listSessions('all', false);
+  assert.deepEqual(rows.map(row => row.threadId).sort(), ['desktop', 'healthy', 'old']);
+  assert.equal(rows.find(row => row.threadId === 'healthy').title, 'updated');
+  assert.ok((await service.listSessions('all', true)).some(row => row.threadId === 'filed'));
+  assert.equal(channelCalls, 0);
 });

@@ -6,8 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import TOML from '@iarna/toml';
-import { resolveCodexCommand } from '../windows/server/app-server-client.mjs';
-import { neutralModelInstructions } from '../windows/server/model-catalog.mjs';
+import { resolveCodexCommand } from '../windows/server/execution/app-server-client.mjs';
+import { neutralModelInstructions } from '../windows/server/models/model-catalog.mjs';
 
 const home = path.join(os.homedir(), '.codex');
 const configPath = path.join(home, 'config.toml');
@@ -20,7 +20,7 @@ if (config.model_catalog_json) {
   const previous = JSON.parse(await fs.readFile(config.model_catalog_json.replace(/^~(?=\/)/u, os.homedir()), 'utf8'));
   catalog.models.push(...previous.models.filter(model => !catalog.models.some(item => item.slug === model.slug)));
 }
-const deepseek = JSON.parse(await fs.readFile(new URL('../windows/server/deepseek-models.json', import.meta.url), 'utf8'));
+const deepseek = JSON.parse(await fs.readFile(new URL('../windows/server/models/deepseek-models.json', import.meta.url), 'utf8'));
 const template = catalog.models.find(model => model.slug === 'gpt-6.1-sol');
 if (!template?.base_instructions) throw new Error('Codex common instructions unavailable; configuration unchanged');
 for (const metadata of deepseek.models) {

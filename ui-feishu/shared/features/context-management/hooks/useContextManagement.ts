@@ -38,7 +38,9 @@ export function useContextManagement(threadId: string, store: ConversationStore)
     if (event.compactionRevision != null && current.compactionRevision != null && event.compactionRevision < current.compactionRevision) return;
     if (!newerCompaction && ['completed', 'failed'].includes(current.phase) && ['queued', 'compacting'].includes(event.phase)) return;
     if (!newerCompaction && current.updatedAt && event.updatedAt && Date.parse(event.updatedAt) < Date.parse(current.updatedAt)) return;
-    event = { ...event, compactionRevision: event.compactionRevision ?? current.compactionRevision,
+    event = { ...event,
+      lastSuccessfulSettings: event.lastSuccessfulSettings === undefined ? current.lastSuccessfulSettings : event.lastSuccessfulSettings,
+      compactionRevision: event.compactionRevision ?? current.compactionRevision,
       usageSourceRevision: current.usageSourceRevision };
     const keepSettings = Boolean(current.selectedSettings || store.synced.has(event.threadId) || store.modelChoices.has(event.threadId));
     const completed = event.phase === "completed" && current.phase !== "completed";
@@ -59,10 +61,11 @@ export function useContextManagement(threadId: string, store: ConversationStore)
   }, [store]);
 
   const compact = useCallback(async () => {
-    if (!threadId || store.get(threadId).contextStatus.phase === "compacting") return false;
-    const previous = store.get(threadId).contextStatus;
+    const { contextStatus: previous, executionStatus } = store.get(threadId);
+    if (!threadId || ["queued", "compacting"].includes(previous.phase)) return false;
     const startedAt = new Date().toISOString();
-    setStatus({ ...previous, phase: "compacting", message: "正在压缩上下文", compactionUpdatedAt: startedAt });
+    setStatus({ ...previous, phase: executionStatus.active ? "queued" : "compacting",
+      message: executionStatus.active ? "当前任务完成后压缩" : "正在压缩上下文", compactionUpdatedAt: startedAt });
     try {
       handleEvent(await contextApi.compact(threadId));
       return true;

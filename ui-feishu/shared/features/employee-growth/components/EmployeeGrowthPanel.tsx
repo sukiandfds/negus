@@ -7,10 +7,10 @@ import styles from "./EmployeeGrowthPanel.module.css";
 const categoryLabels: Record<string, string> = { fact: "事实记忆", rule: "规则建议", skill: "Skill 建议" };
 const statusLabels: Record<string, string> = { ready: "待审批", pending: "处理中", approved: "已生效", disabled: "已停用", rejected: "已拒绝", failed: "保存失败" };
 
-function Proposal({ proposal, busy, onApprove, onReject, onDisable, onDelete }: { proposal: GrowthProposal; busy: boolean; onApprove: () => void; onReject: () => void; onDisable: () => void; onDelete: () => void }) {
+function Proposal({ proposal, current, busy, onApprove, onReject, onDisable, onDelete }: { proposal: GrowthProposal; current: boolean; busy: boolean; onApprove: () => void; onReject: () => void; onDisable: () => void; onDelete: () => void }) {
   const actionable = proposal.status === "ready" || proposal.status === "failed";
   return (
-    <article className={styles.proposal} data-status={proposal.status}>
+    <article className={styles.proposal} data-status={proposal.status} aria-current={current || undefined}>
       <div className={styles.proposalHeader}><strong>{categoryLabels[proposal.category] || proposal.category}</strong><span>{statusLabels[proposal.status] || proposal.status}</span></div>
       {proposal.title ? <h4>{proposal.title}</h4> : null}
       <p>{proposal.content}</p>
@@ -33,6 +33,10 @@ function Proposal({ proposal, busy, onApprove, onReject, onDisable, onDelete }: 
 export function EmployeeGrowthPanel({ employeeId }: { employeeId: string }) {
   const [text, setText] = useState("");
   const growth = useEmployeeGrowth(employeeId);
+  const query = new URLSearchParams(location.search);
+  const focused = query.get('details') === 'growth' && query.get('agent') === employeeId ? query.get('proposal') : null;
+  const target = growth.proposals.find(proposal=>proposal.id===focused);
+  const proposals = target ? [target,...growth.proposals.filter(proposal=>proposal!==target)] : growth.proposals;
   if (!employeeId) return null;
   return (
     <section className={styles.panel} aria-label="记忆与能力">
@@ -44,7 +48,7 @@ export function EmployeeGrowthPanel({ employeeId }: { employeeId: string }) {
       {growth.facts.length ? <div className={styles.facts}><strong>已记录事实</strong>{growth.facts.slice(-3).map((fact) => <p key={fact.id}>{fact.text}</p>)}</div> : null}
       {growth.error ? <p className={styles.empty}>{growth.error}</p> : null}
       {!growth.loading && !growth.error && !growth.facts.length && !growth.proposals.length ? <p className={styles.empty}>本次暂无新的成长记录</p> : null}
-      {growth.proposals.map((proposal) => <Proposal key={proposal.id} proposal={proposal} busy={Boolean(growth.busyId)} onApprove={() => void growth.approve(proposal.id)} onReject={() => void growth.reject(proposal.id)} onDisable={() => void growth.change(proposal.id, "disable-rule")} onDelete={() => void growth.change(proposal.id, "delete-rule")} />)}
+      {proposals.map((proposal) => <Proposal key={proposal.id} proposal={proposal} current={proposal.id===focused} busy={Boolean(growth.busyId)} onApprove={() => void growth.approve(proposal.id)} onReject={() => void growth.reject(proposal.id)} onDisable={() => void growth.change(proposal.id, "disable-rule")} onDelete={() => void growth.change(proposal.id, "delete-rule")} />)}
     </section>
   );
 }

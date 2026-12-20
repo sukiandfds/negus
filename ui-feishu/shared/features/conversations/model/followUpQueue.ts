@@ -9,6 +9,7 @@ export interface FollowUpQueueItem {
   id: string;
   threadId: string;
   submissionId: string;
+  modelSettings?: { model: string; reasoningEffort: string };
   dispatchSubmissionId?: string;
   text: string;
   attachmentIds: string[];

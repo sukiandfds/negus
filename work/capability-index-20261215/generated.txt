@@ -1,0 +1,54 @@
+Negus 能力索引 74438f6ce04d436f
+网页入口｜用途｜MCP 工具 → action。直接调用 mcp__negus__ 后接工具名，按需读详细手册。已列出的操作无需先搜索工具、入口、手册或实现。
+查询结果按原编号核对，直接使用返回的 url。执行与回传分别说明。只在授权范围内读取。
+仿拍｜创建仿拍任务，查询进度和获取结果｜photo_job → photo_job_create、photo_job_get
+增加边框｜给现有图片加白边，用网页同款裁剪、旋转和细节参数在本机确定性处理。preview 默认 JPEG 82，成品默认 JPEG 100，可选 PNG。 在原对话可使用消息里对应的附件编号，成品自动显示。｜image_border
+对话→公开链接｜读取公开 HTTPS 文本，使用无查询参数的公开页面地址｜public_source_read
+对话→生图｜在对话中直接编辑或生成图片｜chat_image → edit_image、generate_image
+对话→电脑操控｜查看电脑控制权限、截图、打开网址、点击、按键、滚动和输入文字｜computer_control → computer_click、computer_open_url、computer_permissions、computer_press_key、computer_screenshot、computer_scroll、computer_type_text
+对话→附件｜读取和上传文件，导出消息附件｜media_file → file_read、file_upload、message_file_get
+对话输入框→模型｜查询渠道、模型、图片模型、模型基准测试及默认设置｜model_catalog → channel_list、list_image_models、model_benchmark_list、model_list
+工作台→布局｜查看和设置个人工作区布局、组件及偏好｜workspace_personal → workspace_layout_get、workspace_preference_get、workspace_preference_set、workspace_tile_set
+消息→员工→后台任务｜从来源对话创建、委派、追加和查询后台任务，报告进度｜source_task → create_background_task、delegate_task、followup_background_task、list_tasks、report_background_progress
+消息→员工｜查看员工目录、状态和成长记录，打开主对话、设置模型或提议规则｜employee → employee_growth_get、employee_list、employee_model_set、employee_open、employee_rule_propose、employee_status
+消息→安全输入｜在当前 Negus 对话打开私密凭据输入框，请只描述所需凭据。｜request_secret_input
+消息→审批｜查询审批记录，提交各类审批和本人操作请求｜approval → approval_list、approval_request、channel_cleanup_request、channel_delete_request、cloud_change_request、conversation_review、conversation_revert_request、data_delete_request、deployment_request、disable_rule_request、employee_confirm_request、employee_rule_remove_request、external_send_request、goal_clear_request、image_config_delete_request、maintenance_request、repository_change_request、owner_action_request
+消息→对话详情｜管理对话、上下文、模型、目标、话题和用户画像。｜conv_session → context_compact、context_get、context_policy_set、conversation_archive_set、conversation_copy、conversation_create、conversation_details、conversation_effort_set、conversation_fork、conversation_model_set、conversation_rename、conversation_search、conversation_summarize、conversation_transfer、conversation_list、goal_get、goal_set、topic_list、topic_get、topic_draft_put、profile_candidates、profile_rules、profile_propose
+消息→对话输入框｜收发消息、管理队列、查询执行进度和中断轮次。｜conv_delivery → activity_list、employee_message、execution_get、message_copy、message_get、message_list、queue_add、queue_dispatch、queue_edit、queue_list、queue_move、queue_remove、queue_retry、submission_get、turn_interrupt、turn_outputs、workspace_tile_message
+消息→提问卡片｜查询和回答普通业务问题。｜conv_question → question_answer、question_get
+消息→群聊｜以本助手身份发布内部通知，可引用本项目任务；通知不唤醒员工。｜room_notice
+消息→群聊｜以本助手身份发送内部群消息。可附项目文件，点名员工或使用群选择器；按消息编号在 task_list 查看任务。｜room_post
+消息→群聊｜修改群内员工的模型和思考强度。｜room_model_set
+消息→群聊｜修改自建群名称、成员名单或归档状态。｜room_update
+消息→群聊｜停止本项目指定群内的讨论。｜room_interrupt
+消息→群聊｜列出项目群、创建者和群链接，指定群编号查看员工及在线状态。｜room_list
+消息→群聊｜只编辑本助手自己的群消息。｜room_message_edit
+消息→群聊｜在负责人的同一条群状态中立即发布重要风险、需要用户决定的具体问题或无法继续的阻塞。用一两句说清影响和需要用户做什么。普通排查和进度留在任务详情。｜publish_group_notice
+消息→群聊｜在项目中新建群聊，名称和员工均可省略。｜room_create
+消息→群聊｜将员工已完成的回复按原署名分享到群。跨项目须本人审批。｜room_share
+消息→群聊｜把选中的群消息以本助手署名转发到群或对话。跨项目须本人审批。｜room_forward
+消息→群聊｜按群和员工、员工会话或消息编号查看可分享的群。｜room_share_targets
+消息→群聊｜更新本助手自己的在线状态。｜room_presence
+消息→群聊｜查看群成员和历史，按日期或序号定位，使用 next 向前翻页或 after 续读。｜room_messages
+消息→转发｜查询转发目标并转发对话或消息。｜conv_forward → conversation_forward、forward_targets、message_forward
+设置→Cloudflare｜查看 Cloudflare 连接状态，发现并调用可用工具｜cfg_cloudflare → cloudflare_call、cloudflare_discover、cloudflare_status
+设置→Codex｜查看和设置 Codex 实验功能与技能｜cfg_codex → codex_experiment_list、codex_experiment_set、codex_skill_list、codex_skill_set
+设置→模型渠道｜刷新渠道目录，发现、探测和测试渠道，设置渠道标签、模型及默认值｜cfg_channel → channel_catalog_refresh、channel_discover、channel_label_set、channel_model_set、channel_probe、channel_test、model_defaults_set
+设置→生图｜查看、探测、选择和更新图片生成配置｜cfg_image → image_config_list、image_config_probe、image_config_select、image_config_update
+设置→系统状态｜查看系统状态、版本、诊断、事件、外部活动、仓库、计划、分享链接、线程驻留和工作区任务｜system_view → diagnostics_list、events_read、external_activity_list、repository_get、schedule_list、share_link、system_status、thread_residency、version_get、workspace_current_tasks、workspace_get
+设置→设备｜查看电脑能力、接入状态和用量，管理网页更新｜instance_admin → computer_capabilities、ingress_status、usage_get、web_update
+设置→连接｜列出云资源，查看连接状态并测试连接｜cfg_connection → cloud_resource_list、connection_status、connection_test
+项目→任务｜登记和查询项目任务，查看进度与修复差异，核对状态、重新投递结果或停止任务｜project_task → repair_diff、task_get、task_list、task_progress_list、task_reconcile、task_redeliver、task_register、task_stop
+项目→图片｜申请编辑或生成项目图片｜project_image → image_edit、image_generate
+项目→成果｜列出、打开和登记项目成果，创建网页报告｜media_artifact → artifact_list、artifact_open、artifact_record、web_output_create
+项目→派工｜创建项目任务和修复任务，委派、追加任务或汇报结果｜project_assignment → repair_task_create、task_create、task_delegate、task_followup、task_report
+项目→详情｜查询指定项目的基本信息、项目记忆、条目及详情、进度、状态、活动和页面草稿。｜project_read → project_activity、project_drafts、project_entries、project_entry_get、project_get、project_memory_get、project_progress、project_status
+项目｜列出本人已授权的项目｜project_list
+项目｜在项目管理中创建页面草稿｜project_draft_create
+项目｜置顶项目、会话或群｜project_pin
+以下常用读取已加载。用 functions.exec 时直接执行下列调用，替换参数值。第一步就是业务读取，禁止先查 ALL_TOOLS、读手册、查代码或查本地文件。其他客户端直接用对应 MCP 工具和参数。
+项目→任务｜读取项目任务，可按来源或执行对话、群、消息或任务编号筛选。｜text((await tools.mcp__negus__project_task({"action":"task_list","project":"项目编号"})).content)
+项目→任务｜已知所属项目和任务编号时，按 project、task 一次读取状态、结果、错误、原链接、投递与进度｜text((await tools.mcp__negus__project_task({"action":"task_get","project":"项目编号","task":"原任务编号"})).content)
+消息→员工｜列出授权范围内的员工和主对话｜text((await tools.mcp__negus__employee({"action":"employee_list"})).content)
+消息→员工→后台任务｜员工对话查可见的同事任务进度，直接传 taskIds（原编号数组），一次读取 tasks 的 state、result、error 和原任务 url。delivery 单列回传状态。仅查可委派的在册员工时传 delegatesOnly: true，只返回 delegates（编号、姓名、职责）。外部助手使用项目任务查询。｜text((await tools.mcp__negus__source_task({"action":"list_tasks","taskIds":["原任务编号"]})).content)
+仅给任务编号时先一次传入这些编号。按同一条返回记录作答。每个任务单独一行链接，固定写法 [打开原任务](/?thread=实际线程号&agent=实际员工号&conversation=实际对话号)，括号内完整照抄返回的 url。群任务沿用返回的群链接。

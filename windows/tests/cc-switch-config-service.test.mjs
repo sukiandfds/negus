@@ -6,11 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { operateSharedDatabase } from '../server/shared-config-database.mjs';
-import { createCcSwitchConfigService } from '../server/cc-switch-config-service.mjs';
-import { createModelProviderService } from '../server/model-provider-service.mjs';
-import { createFushengUsageService } from '../server/fusheng-usage-service.mjs';
-import { createSystemRoutes } from '../server/routes/system-routes.mjs';
+import { operateSharedDatabase } from '../server/models/shared-config-database.mjs';
+import { createCcSwitchConfigService } from '../server/models/cc-switch-config-service.mjs';
+import { createModelProviderService } from '../server/models/model-provider-service.mjs';
+import { createFushengUsageService } from '../server/usage-monitor/fusheng-usage-service.mjs';
+import { createSystemRoutes } from '../server/http/system-routes.mjs';
 
 test('shared database round trip preserves metadata and selection; backs up; never returns keys', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-cc-switch-'));
@@ -39,6 +39,22 @@ test('shared database round trip preserves metadata and selection; backs up; nev
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
+test('restoring a saved model keeps its name on either channel; an empty selection uses the active default', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-restore-model-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const entry = { id: 'ccswitch_sample', displayName: 'Sample', baseUrl: 'https://example.invalid/v1',
+    key: 'fixture', defaultModel: 'B', models: [{ model: 'B' }] };
+  const service = createModelProviderService({ projectRoot: root, currentApiConfiguration: async () => entry,
+    sharedConfig: { runtimeProviders: async () => [entry] } });
+  t.after(() => service.close());
+  await service.refreshShared();
+  for (const modelProviderId of ['current', entry.id]) {
+    assert.equal(service.resolveRoute({ modelProviderId, model: 'A', allowRetired: true }).model, 'A');
+
+  }
+  assert.equal(service.resolveRoute({ modelProviderId: entry.id }).model, 'B');
+});
+
 test('same model on two channels has unique selection and routes to requested provider', async () => {
   const saves = [];
   const service = createModelProviderService({ currentApiConfiguration: async () => null, projectRoot: process.cwd(),
@@ -46,7 +62,8 @@ test('same model on two channels has unique selection and routes to requested pr
     sharedConfig: { runtimeProviders: async () => ['a', 'b'].map((id) => ({ id: `ccswitch_${id}`, displayName: id,
       baseUrl: 'https://example.com/v1', defaultModel: 'gpt-test', key: 'secret', models: [{ model: 'gpt-test' }] })) },
   });
-  const models = await service.listModels([]);
+  const models = await service.listModels([{ model: 'gpt-test' }]);
+  assert.ok(!models.some(entry => entry.modelProviderId === 'current'));
   assert.ok(models.some((entry) => entry.model === 'ccswitch_a::gpt-test'));
   assert.ok(models.some((entry) => entry.model === 'ccswitch_b::gpt-test'));
   assert.equal(service.resolveRoute({ model: 'ccswitch_b::gpt-test' }).modelProviderId, 'ccswitch_b');
@@ -76,10 +93,11 @@ test('supplier ratio uses the actual token name and rejects ambiguous or foreign
 });
 
 test('channel catalog is handled independently of any selected conversation', async () => {
-  const route = createSystemRoutes({ projectRoot: process.cwd(), modelProviders: { sharedConfig: { list: async () => [{ id: 'sale', priceRatio: 0.13 }] } } });
+  const route = createSystemRoutes({ projectRoot: process.cwd(), modelProviders: { providers: () => [{ id: 'current', displayName: 'runtime' }], sharedConfig: { list: async () => [{ id: 'sale', priceRatio: 0.13 }] } } });
   let payload;
   const response = { setHeader() {}, writeHead() {}, end(value) { payload = JSON.parse(value); } };
   assert.equal(await route({ method: 'GET' }, response, new URL('http://localhost/api/model-channels')), true);
+  assert.deepEqual(payload.channels.map(row => row.id), ['sale']);
   assert.equal(payload.channels[0].priceRatio, 0.13);
 });
 
@@ -220,11 +238,7 @@ test('shared model refresh and isolated command auth use same DB without credent
   assert.ok(toml.includes(process.execPath));
   assert.ok(toml.includes(database));
   assert.ok(!toml.includes('powershell') && !toml.includes(input.apiKey));
-  const current = createModelProviderService({ currentApiConfiguration: async () => null, projectRoot: root,
-    sharedConfig: { runtimeProviders: async () => { throw Error('unrelated broken integration'); } } });
-  await current.refreshProviderModels('current');
-  assert.ok((await current.listModels([{ model: 'gpt-current' }])).some(m => m.model === 'gpt-current' && m.available));
-  current.close();
+
 });
 
 test("provider IDs reject path traversal, TOML injection and truncation collisions", () => {
@@ -236,12 +250,33 @@ test("provider IDs reject path traversal, TOML injection and truncation collisio
   service.close();
 });
 
+test('model test requires a completed streaming reply and reports upstream 503', async () => {
+  const { createProviderProbe } = await import('../server/models/provider-probe.mjs');
+  const draft = { action: 'test', model: 'chosen' };
+  const run = response => createProviderProbe({
+    resolveDraft: async () => ({ baseUrl: 'https://supplier.test/v1', key: 'fixture' }),
+    fetchImpl: async (_, options) => {
+      assert.equal(JSON.parse(options.body).stream, true);
+      return response;
+    },
+  })(draft);
+  const stream = body => new Response(body, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } });
+  const delta = 'data: {"type":"response.output_text.delta","delta":"OK"}\r\n\r\n';
+  const response = { status: 'completed', output: [
+    { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'OK' }] },
+  ] };
+  const done = JSON.stringify({ type: 'response.completed', response });
+  assert.equal((await run(stream(delta + 'data: ' + done + '\n\ndata: [DONE]\n\n'))).usable, true);
+  await assert.rejects(run(stream(delta)), /提前结束/);
+  await assert.rejects(run(new Response(null, { status: 503 })), /503.*chosen/);
+});
+
 test('draft discovery and model test save a usable shared Codex configuration without changing the original', async t => {
   const { database, service } = await fixture(t);
   const original = await service.save({ name: 'Original', baseUrl: 'https://supplier.test/v1', apiKey: 'old-secret', model: 'gpt-original' });
   const activeDb = new DatabaseSync(database); activeDb.exec('UPDATE providers SET is_current=1'); activeDb.close();
   const before = await fs.readFile(database);
-  const { createProviderProbe } = await import('../server/provider-probe.mjs');
+  const { createProviderProbe } = await import('../server/models/provider-probe.mjs');
   const calls = [];
   let failed = false, incomplete = false;
   const probe = createProviderProbe({ resolveDraft: service.resolveDraft, fetchImpl: async (url, options) => {
@@ -295,7 +330,7 @@ test('optional fields, inherited copy key and explicit clearing round trip witho
 });
 test('shared defaults survive a second client and empty selection resets them', async t => {
  const { database } = await fixture(t);
- const {createModelDefaultsStore}=await import('../server/model-defaults-store.mjs');
+ const {createModelDefaultsStore}=await import('../server/models/model-defaults-store.mjs');
  const file=path.join(path.dirname(database),'defaults.json'), a=createModelDefaultsStore(file), b=createModelDefaultsStore(file);
  await a.save({providerId:'current',model:'gpt-test',effort:''});
  assert.equal((await b.read()).model,'gpt-test');

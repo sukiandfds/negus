@@ -1,0 +1,1511 @@
+{
+  "domain": "SYS",
+  "title": "工作台、系统与数据",
+  "capabilities": [
+    {
+      "id": "CAP-SYS-001",
+      "title": "查看设备连接和服务状态",
+      "requirements": [
+        "docs/project-management/items/FEAT-009/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "设置 · 设备与更新",
+          "control": "设备连接",
+          "event": "DeviceStatus",
+          "file": "ui-feishu/shared/features/device/SystemPanel.tsx",
+          "api": "GET /api/device"
+        }
+      ],
+      "interaction": "网页显示设备名称和连接状态。助手读取设备名称、启动时间与网页版本。",
+      "mcp": [
+        {
+          "tool": "system_view",
+          "action": "system_status",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "createSystemRoutes",
+          "file": "windows/server/http/system-routes.mjs",
+          "data": "服务设备信息"
+        },
+        {
+          "function": "createWebVersionReader",
+          "file": "windows/server/app-update/web-version.mjs",
+          "data": "网页构建标识与构建时间"
+        }
+      ],
+      "related": [
+        "CAP-SYS-002",
+        "CAP-SYS-004"
+      ],
+      "gaps": [
+        "工具固定返回 health=ready，网页连接指示随实时连接变化。"
+      ]
+    },
+    {
+      "id": "CAP-SYS-002",
+      "title": "检查网页版本",
+      "requirements": [
+        "docs/project-management/items/FEAT-009/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "网页",
+          "control": "启动或恢复连接时检查更新",
+          "event": "fetchWebVersion",
+          "file": "ui-feishu/shared/features/app-update/hooks/useAppUpdate.ts",
+          "api": "GET /api/version"
+        }
+      ],
+      "interaction": "比较构建版本，发现更新后显示通知。",
+      "mcp": [
+        {
+          "tool": "system_view",
+          "action": "version_get",
+          "file": "windows/server/external-assistant/tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "createWebVersionReader",
+          "file": "windows/server/app-update/web-version.mjs",
+          "data": "网页构建标识与构建时间"
+        },
+        {
+          "function": "createVersionRoutes",
+          "file": "windows/server/app-update/routes.mjs",
+          "data": "当前网页版本"
+        }
+      ],
+      "related": [
+        "CAP-SYS-003"
+      ],
+      "gaps": [
+        "version_get 只返回 buildId 和 builtAt，缺少后端版本和变更日志。"
+      ]
+    },
+    {
+      "id": "CAP-SYS-003",
+      "title": "查看“网页已更新”公告并刷新",
+      "requirements": [
+        "docs/project-management/items/FEAT-009/item.md"
+      ],
+      "entries": [
+        {
+          "page": "网页已更新",
+          "control": "刷新网页",
+          "event": "update.applyUpdate",
+          "file": "ui-feishu/shared/features/app-update/components/AppUpdateNotice.tsx"
+        }
+      ],
+      "interaction": "有新版时可立即刷新，也可等页面空闲自动刷新。助手发出检查通知，已连接网页收到后重新查询版本。",
+      "mcp": [
+        {
+          "tool": "instance_admin",
+          "action": "web_update",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "useAppUpdate",
+          "file": "ui-feishu/shared/features/app-update/hooks/useAppUpdate.ts",
+          "data": "当前构建、服务工作线程及页面空闲状态"
+        },
+        {
+          "function": "externalTools",
+          "file": "windows/server/external-assistant/tools.mjs",
+          "data": "成功写操作广播 feature_changed"
+        }
+      ],
+      "related": [
+        "CAP-SYS-002"
+      ],
+      "gaps": [
+        "工具回执 accepted 只代表已受理检查，不表示各网页已刷新。"
+      ],
+      "authority": "工具限个人主项目。"
+    },
+    {
+      "id": "CAP-SYS-004",
+      "title": "刷新会话驻留状态",
+      "requirements": [
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "消息列表",
+          "control": "刷新会话",
+          "event": "residency.refresh",
+          "file": "ui-feishu/shared/features/project-directory/components/ConversationList.tsx",
+          "api": "GET /api/thread-residency"
+        }
+      ],
+      "interaction": "按已载入内存的线程标记会话，助手结果限项目内对话。",
+      "mcp": [
+        {
+          "tool": "system_view",
+          "action": "thread_residency",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "readLoadedThreads",
+          "file": "windows/server/http/request-handler.mjs",
+          "data": "模型渠道已加载的线程编号"
+        }
+      ],
+      "related": [
+        "CAP-SYS-001"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-SYS-005",
+      "title": "按项目续读外部助手活动",
+      "requirements": [
+        "docs/project-management/items/FEAT-026/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "设置 · 外部助手活动",
+          "control": "查看范围 → 活动时间线",
+          "event": "setProject",
+          "file": "ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx",
+          "api": "GET /api/external-assistant?project=…&after=…"
+        }
+      ],
+      "interaction": "按范围查看调用人、工具、时间、状态和调用编号。按游标继续读取。",
+      "mcp": [
+        {
+          "tool": "system_view",
+          "action": "events_read",
+          "file": "windows/server/external-assistant/system-tools.mjs",
+          "params": "after、limit"
+        },
+        {
+          "tool": "system_view",
+          "action": "external_activity_list",
+          "file": "windows/server/external-assistant/tools.mjs",
+          "params": "after"
+        }
+      ],
+      "business": [
+        {
+          "function": "projectEvents",
+          "file": "windows/server/external-assistant/project-events.mjs",
+          "data": "按项目和游标读取调用及结果",
+          "persistence": "runtime/project-activity/"
+        }
+      ],
+      "related": [
+        "CAP-SYS-006",
+        "CAP-SYS-007",
+        "CAP-SYS-015"
+      ],
+      "gaps": [
+        "两个工具都调用 events.list，只有 events_read 提供 limit 参数。"
+      ]
+    },
+    {
+      "id": "CAP-SYS-006",
+      "title": "查看调用异常与拒绝记录",
+      "requirements": [
+        "docs/project-management/items/FEAT-026/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "外部助手活动",
+          "control": "活动时间线 → 项目或接入与目录查询",
+          "event": "setProject",
+          "file": "ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx",
+          "api": "GET /api/external-assistant?project=…"
+        }
+      ],
+      "interaction": "网页逐条查看状态。助手合并项目失败、中断、拒绝及本人接入拒绝记录。",
+      "mcp": [
+        {
+          "tool": "system_view",
+          "action": "diagnostics_list",
+          "file": "windows/server/external-assistant/system-tools.mjs",
+          "params": "after，可续读诊断游标"
+        }
+      ],
+      "business": [
+        {
+          "function": "diagnostics",
+          "file": "windows/server/external-assistant/system-tools.mjs",
+          "data": "项目事件与 @access 中当前调用者的拒绝事件"
+        },
+        {
+          "function": "projectEvents",
+          "file": "windows/server/external-assistant/project-events.mjs",
+          "data": "按项目和游标读取调用及结果",
+          "persistence": "runtime/project-activity/"
+        }
+      ],
+      "related": [
+        "CAP-SYS-005"
+      ],
+      "gaps": [
+        "网页没有同一异常筛选视图，工具仅支持游标，未提供时间段和类型参数。"
+      ]
+    },
+    {
+      "id": "CAP-SYS-007",
+      "title": "记录功能使用和操作结果",
+      "requirements": [
+        "docs/project-management/items/FEAT-026/item.md"
+      ],
+      "entries": [
+        {
+          "page": "对话详情 · 活动",
+          "control": "展开话题",
+          "event": "recordUse",
+          "file": "ui-feishu/shared/features/status-panel/StatusPanel.tsx",
+          "api": "POST /api/feature-use"
+        }
+      ],
+      "interaction": "展开话题等客户端操作按功能名上报，服务端同时记录请求和执行结果。",
+      "mcp": [
+        {
+          "tool": "system_view",
+          "action": "feature_use",
+          "file": "windows/server/external-assistant/tools.mjs",
+          "params": "project、feature（展开话题用 topic_get）"
+        }
+      ],
+      "business": [
+        {
+          "function": "featureUsage",
+          "file": "windows/server/http/feature-usage.mjs",
+          "data": "客户端动作、请求及完成状态"
+        }
+      ],
+      "related": [
+        "CAP-SYS-005",
+        "CAP-SYS-006"
+      ],
+      "gaps": [
+        "网页没有全量使用记录浏览控件，注册工具也没有全量查询入口。项目活动只覆盖部分操作。"
+      ]
+    },
+    {
+      "id": "CAP-SYS-008",
+      "title": "查看当前任务与目标进度",
+      "requirements": [
+        "docs/project-management/items/FEAT-023/item.md",
+        "docs/project-management/items/FEAT-018/item.md"
+      ],
+      "entries": [
+        {
+          "page": "工作台",
+          "control": "当前任务 → 任务列表／刷新当前任务",
+          "event": "onClick",
+          "file": "ui-feishu/shared/features/desktop/CurrentTasksWidget.tsx",
+          "api": "GET /api/session/goal"
+        }
+      ],
+      "interaction": "查看执行状态、目标及最近任务预览，点任务行进入关联会话。",
+      "mcp": [
+        {
+          "tool": "system_view",
+          "action": "workspace_current_tasks",
+          "file": "windows/server/external-assistant/desktop-tools.mjs"
+        },
+        {
+          "tool": "system_view",
+          "action": "workspace_get",
+          "file": "windows/server/external-assistant/workspace-tools.mjs",
+          "params": "项目任务与关联计划"
+        }
+      ],
+      "business": [
+        {
+          "function": "collectCurrentTasks",
+          "file": "windows/server/desktop/currentTasks.mjs",
+          "data": "项目目录、线程执行状态和目标"
+        },
+        {
+          "function": "registerWorkspaceTools",
+          "file": "windows/server/external-assistant/workspace-tools.mjs",
+          "data": "项目任务和关联日程"
+        }
+      ],
+      "related": [
+        "CAP-SYS-009",
+        "CAP-SYS-010"
+      ],
+      "gaps": [
+        "workspace_get 汇总项目任务和计划，未按当前任务组件规则生成预览。"
+      ]
+    },
+    {
+      "id": "CAP-SYS-009",
+      "title": "查看自动化任务和执行记录",
+      "requirements": [
+        "docs/project-management/items/FEAT-023/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "工作台",
+          "control": "自动化任务 → 查看全部与执行记录",
+          "event": "open",
+          "file": "ui-feishu/shared/features/desktop/AutomationsWidget.tsx",
+          "api": "GET /api/desktop/automations"
+        },
+        {
+          "page": "对话详情",
+          "control": "查看全部日程",
+          "event": "select",
+          "file": "ui-feishu/shared/features/status-panel/StatusPanel.tsx",
+          "api": "GET /api/session/status-panel?section=schedules"
+        }
+      ],
+      "interaction": "查看任务、日程和执行记录，可刷新或按启用状态筛选。助手按授权项目或线程筛选。",
+      "mcp": [
+        {
+          "tool": "system_view",
+          "action": "schedule_list",
+          "file": "windows/server/external-assistant/workspace-tools.mjs",
+          "params": "thread 可选"
+        }
+      ],
+      "business": [
+        {
+          "function": "readDesktopAutomations",
+          "file": "windows/server/desktop/desktop-automations.mjs",
+          "data": "桌面自动化数据"
+        },
+        {
+          "function": "scopeDesktopAutomations",
+          "file": "windows/server/desktop/desktop-automations.mjs",
+          "data": "项目绑定的线程范围"
+        }
+      ],
+      "related": [
+        "CAP-SYS-008"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-SYS-010",
+      "title": "查看与编辑工作台布局",
+      "requirements": [
+        "docs/project-management/items/FEAT-023/item.md"
+      ],
+      "entries": [
+        {
+          "page": "工作台",
+          "control": "编辑布局／完成编辑",
+          "event": "setEditing",
+          "file": "ui-feishu/shared/features/desktop/WorkspacePanel.tsx",
+          "api": "GET /api/desktop/workspace"
+        },
+        {
+          "page": "工作台 · 编辑布局",
+          "control": "框选、移动、缩放、固定、移除组件",
+          "event": "onPointerDown、workspace.update、workspace.remove",
+          "file": "ui-feishu/shared/features/desktop/EditableDesktop.tsx",
+          "api": "POST /api/desktop/workspace"
+        }
+      ],
+      "interaction": "读取组件和布局版本，新增区域或修改位置、尺寸、内容及固定状态。版本过期时需重读布局。",
+      "mcp": [
+        {
+          "tool": "workspace_personal",
+          "action": "workspace_layout_get",
+          "file": "windows/server/external-assistant/desktop-tools.mjs"
+        },
+        {
+          "tool": "workspace_personal",
+          "action": "workspace_tile_set",
+          "file": "windows/server/external-assistant/desktop-tools.mjs",
+          "params": "revision、id、changes 或 remove"
+        }
+      ],
+      "business": [
+        {
+          "function": "editTile",
+          "file": "windows/server/desktop/layout.mjs",
+          "data": "组件列表和修改内容"
+        },
+        {
+          "function": "createWorkspaceRoutes",
+          "file": "windows/server/desktop/workspace.mjs",
+          "data": "按 key 和 scope 读取或按 revision 保存",
+          "persistence": "runtime/desktop-workspace.json"
+        }
+      ],
+      "related": [
+        "CAP-SYS-011",
+        "CAP-SYS-012"
+      ],
+      "gaps": [],
+      "authority": "助手仅操作个人主项目布局。"
+    },
+    {
+      "id": "CAP-SYS-011",
+      "title": "针对工作台区域发送需求",
+      "requirements": [
+        "docs/project-management/items/FEAT-023/item.md"
+      ],
+      "entries": [
+        {
+          "page": "工作台",
+          "control": "组件菜单 → 针对该区域对话 → 发送",
+          "event": "submit",
+          "file": "ui-feishu/shared/features/desktop/WorkspacePanel.tsx"
+        }
+      ],
+      "interaction": "选中区域后编辑草稿，发送时附带区域信息并交给真实会话。取消退出编辑。",
+      "mcp": [
+        {
+          "tool": "conv_delivery",
+          "action": "workspace_tile_message",
+          "file": "windows/server/external-assistant/desktop-tools.mjs",
+          "params": "id、revision、thread、text"
+        }
+      ],
+      "business": [
+        {
+          "function": "tileMessage",
+          "file": "windows/server/desktop/layout.mjs",
+          "data": "选中组件与输入正文"
+        },
+        {
+          "function": "registerDesktopTools",
+          "file": "windows/server/external-assistant/desktop-tools.mjs",
+          "data": "校验布局版本及目标会话后调用 museMessages.submit"
+        }
+      ],
+      "related": [
+        "CAP-SYS-010"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-SYS-012",
+      "title": "读取和保存个人显示偏好",
+      "requirements": [
+        "docs/project-management/items/FEAT-023/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "消息列表",
+          "control": "全部会话／来自用户／来自助手／员工会话",
+          "event": "onOriginsChange",
+          "file": "ui-feishu/shared/features/project-directory/components/ConversationList.tsx",
+          "api": "/api/desktop/workspace"
+        },
+        {
+          "page": "模型能力榜",
+          "control": "隐藏模型",
+          "event": "persistModels",
+          "file": "ui-feishu/shared/features/intelligence-efficiency/components/IntelligenceEfficiencyControl.tsx",
+          "api": "/api/desktop/workspace"
+        },
+        {
+          "page": "项目状态",
+          "control": "展开项目进度条目",
+          "event": "useWorkspacePreference",
+          "file": "ui-feishu/shared/features/project-status/ProjectStatusControl.tsx",
+          "api": "/api/desktop/workspace"
+        }
+      ],
+      "interaction": "读取偏好和版本，按版本保存来源筛选、隐藏模型或项目展开项。",
+      "mcp": [
+        {
+          "tool": "workspace_personal",
+          "action": "workspace_preference_get",
+          "file": "windows/server/external-assistant/desktop-tools.mjs",
+          "params": "key 为 origins、hiddenModels 或 expanded"
+        },
+        {
+          "tool": "workspace_personal",
+          "action": "workspace_preference_set",
+          "file": "windows/server/external-assistant/desktop-tools.mjs",
+          "params": "key、value、revision"
+        }
+      ],
+      "business": [
+        {
+          "function": "createWorkspaceRoutes",
+          "file": "windows/server/desktop/workspace.mjs",
+          "data": "按 key 和 scope 读取或按 revision 保存",
+          "persistence": "runtime/desktop-workspace.json"
+        }
+      ],
+      "related": [
+        "CAP-SYS-010"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-SYS-013",
+      "title": "检查电脑组件和系统权限",
+      "requirements": [
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "检查本机自动化组件是否安装及辅助功能、屏幕录制权限。查询权限不会弹出授权提示。",
+      "mcp": [
+        {
+          "tool": "instance_admin",
+          "action": "computer_capabilities",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        },
+        {
+          "tool": "computer_control",
+          "action": "computer_permissions",
+          "file": "windows/server/computer-control/computer-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "registerSystemTools",
+          "file": "windows/server/external-assistant/system-tools.mjs",
+          "data": "本机辅助程序是否存在及 permissions 返回值"
+        },
+        {
+          "function": "nativeCommand",
+          "file": "windows/server/computer-control/computer-tools.mjs",
+          "data": "macOS 辅助程序权限状态"
+        }
+      ],
+      "related": [
+        "CAP-SYS-014"
+      ],
+      "gaps": [
+        "网页设备连接面板没有电脑权限检查控件。两入口均通过 nativeCommand 调用同一组件。"
+      ],
+      "authority": "computer_capabilities 限个人主项目，computer_permissions 要求 Negus 会话运行身份。"
+    },
+    {
+      "id": "CAP-SYS-014",
+      "title": "使用本机屏幕和键鼠操作",
+      "requirements": [
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "按工具分别截取主屏、点击、输入、按键、滚动或打开网址。锁屏时拒绝这些操作。",
+      "mcp": [
+        {
+          "tool": "computer_control",
+          "action": "computer_screenshot",
+          "file": "windows/server/computer-control/computer-tools.mjs"
+        },
+        {
+          "tool": "computer_control",
+          "action": "computer_click",
+          "file": "windows/server/computer-control/computer-tools.mjs"
+        },
+        {
+          "tool": "computer_control",
+          "action": "computer_type_text",
+          "file": "windows/server/computer-control/computer-tools.mjs"
+        },
+        {
+          "tool": "computer_control",
+          "action": "computer_press_key",
+          "file": "windows/server/computer-control/computer-tools.mjs"
+        },
+        {
+          "tool": "computer_control",
+          "action": "computer_scroll",
+          "file": "windows/server/computer-control/computer-tools.mjs"
+        },
+        {
+          "tool": "computer_control",
+          "action": "computer_open_url",
+          "file": "windows/server/computer-control/computer-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "registerComputerTools",
+          "file": "windows/server/computer-control/computer-tools.mjs",
+          "data": "调用身份和授权范围"
+        },
+        {
+          "function": "nativeCommand",
+          "file": "windows/server/computer-control/computer-tools.mjs",
+          "data": "本机锁屏状态与系统辅助程序"
+        }
+      ],
+      "related": [
+        "CAP-SYS-013"
+      ],
+      "gaps": [
+        "网页没有对应实机操作面板。"
+      ],
+      "authority": "仅限 Negus 会话运行身份，逐次核验授权。"
+    },
+    {
+      "id": "CAP-SYS-015",
+      "title": "查看审批收件箱和处理结果",
+      "requirements": [
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "外部助手活动",
+          "control": "查看范围 → 等待本人审批",
+          "event": "setProject",
+          "file": "ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx",
+          "api": "GET /api/external-assistant?waiting=…"
+        }
+      ],
+      "interaction": "选项目查看待处理的成果和操作。助手默认查询待审项，也可按编号查已结束的申请。",
+      "mcp": [
+        {
+          "tool": "approval",
+          "action": "approval_list",
+          "file": "windows/server/external-assistant/tools.mjs",
+          "params": "id 或 pendingOnly"
+        }
+      ],
+      "business": [
+        {
+          "function": "list",
+          "file": "windows/server/external-assistant/approvals.mjs",
+          "data": "根据项目审批事件还原申请、决定和执行结果"
+        },
+        {
+          "function": "reviews",
+          "file": "windows/server/external-assistant/project-data.mjs#L85",
+          "data": "项目成果的当前版本和审核决定"
+        }
+      ],
+      "related": [
+        "CAP-SYS-005",
+        "CAP-SYS-016",
+        "CAP-SYS-017"
+      ],
+      "gaps": [
+        "网页收件箱只列待审项，已处理记录需查看活动时间线。"
+      ]
+    },
+    {
+      "id": "CAP-SYS-016",
+      "title": "提交操作提案或请求本人办理",
+      "requirements": [
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "提交指定操作、对象、版本和原因，或请本人在原功能办理并确认。用申请编号查询处理进度。",
+      "mcp": [
+        {
+          "tool": "approval",
+          "action": "approval_request",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "params": "operation、target、revision、reason，operation 限预设提案类型"
+        },
+        {
+          "tool": "approval",
+          "action": "owner_action_request",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "params": "target 为公开对象，ownerAction=review 请求本人处理审批"
+        }
+      ],
+      "business": [
+        {
+          "function": "request",
+          "file": "windows/server/external-assistant/approvals.mjs",
+          "data": "项目、发起身份、申请编号及目标版本生成的提案指纹",
+          "persistence": "项目审批事件"
+        }
+      ],
+      "related": [
+        "CAP-SYS-015",
+        "CAP-SYS-017",
+        "CAP-SYS-023",
+        "CAP-SYS-024",
+        "CAP-SYS-025",
+        "CAP-SYS-026"
+      ],
+      "gaps": [
+        "网页仅提供收件和决定入口，没有对应的提案提交控件。"
+      ],
+      "authority": "本人办理请求由本人确认完成或驳回。"
+    },
+    {
+      "id": "CAP-SYS-017",
+      "title": "本人批准、驳回或确认已完成",
+      "requirements": [
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "外部助手活动",
+          "control": "等待本人审批 → 批准／驳回／本人已完成",
+          "event": "act(review)",
+          "file": "ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx",
+          "api": "POST /api/external-assistant"
+        }
+      ],
+      "interaction": "确认后按指纹核对操作申请，成果按版本审核。带执行计划的申请获批后另记执行结果，执行失败时页面提示检查项目活动和对象版本。",
+      "mcp": [],
+      "business": [
+        {
+          "function": "externalRoutes",
+          "file": "windows/server/external-assistant/routes.mjs",
+          "data": "本人身份、成果版本或操作指纹"
+        },
+        {
+          "function": "decide",
+          "file": "windows/server/external-assistant/approvals.mjs",
+          "data": "待审状态、决定和执行计划"
+        },
+        {
+          "function": "executeApproved",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "data": "复核授权和对象版本后执行已支持的操作"
+        }
+      ],
+      "related": [
+        "CAP-SYS-015",
+        "CAP-SYS-016"
+      ],
+      "gaps": [
+        "注册工具只支持请求和查询，未开放代本人决定的动作。"
+      ],
+      "authority": "仅本人在网页确认，已批准和执行成功分别记录。"
+    },
+    {
+      "id": "CAP-SYS-018",
+      "title": "查看和展开话题记录及周期总结",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/对话详情.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "对话详情 · 活动",
+          "control": "话题记录 → 展开／收起",
+          "event": "disclosure",
+          "file": "ui-feishu/shared/features/status-panel/StatusPanel.tsx",
+          "api": "GET /api/session/status-panel?section=topics&threadId=…"
+        }
+      ],
+      "interaction": "按日期浏览已发布话题，展开单条或周期总结查看需求、进度和结果。",
+      "mcp": [
+        {
+          "tool": "conv_context",
+          "action": "topic_list",
+          "file": "windows/server/external-assistant/conversation-tools.mjs",
+          "params": "thread"
+        },
+        {
+          "tool": "conv_context",
+          "action": "topic_get",
+          "file": "windows/server/external-assistant/conversation-tools.mjs",
+          "params": "thread、topic"
+        }
+      ],
+      "business": [
+        {
+          "function": "statusPanelRoute",
+          "file": "windows/server/status-panel/route.mjs",
+          "data": "对话授权和话题分区"
+        },
+        {
+          "function": "readTopics",
+          "file": "windows/server/status-panel/topics.mjs",
+          "data": "已存话题与当前日期的周期投影"
+        }
+      ],
+      "related": [
+        "CAP-SYS-019",
+        "CAP-SYS-020"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-SYS-019",
+      "title": "记录或更新进行中轮次的话题草稿",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/对话详情.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "按线程和轮次写入标题、主线与摘要，可携带话题编号。写入返回 draft，轮次成功后才进入话题记录。",
+      "mcp": [
+        {
+          "tool": "conv_context",
+          "action": "topic_draft_put",
+          "file": "windows/server/external-assistant/workspace-tools.mjs",
+          "params": "thread、turn、topic 可选、title、mainline、summary"
+        }
+      ],
+      "business": [
+        {
+          "function": "topicWriter",
+          "file": "windows/server/status-panel/topics.mjs",
+          "data": "当前轮次草稿及发布状态"
+        },
+        {
+          "function": "put",
+          "file": "windows/server/status-panel/topics.mjs",
+          "data": "线程、轮次和话题内容"
+        }
+      ],
+      "related": [
+        "CAP-SYS-018",
+        "CAP-SYS-021"
+      ],
+      "gaps": [
+        "网页展示发布结果，没有手工编辑该草稿的控件。"
+      ],
+      "authority": "限调用助手本人拥有的活跃轮次。"
+    },
+    {
+      "id": "CAP-SYS-020",
+      "title": "查看画像候选和已生效规则",
+      "requirements": [
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "按对话的已发布话题和轮次筛选候选。规则列表只返回 approved 候选中的规则及来源。",
+      "mcp": [
+        {
+          "tool": "conv_context",
+          "action": "profile_candidates",
+          "file": "windows/server/external-assistant/workspace-tools.mjs",
+          "params": "thread"
+        },
+        {
+          "tool": "conv_context",
+          "action": "profile_rules",
+          "file": "windows/server/external-assistant/workspace-tools.mjs",
+          "params": "thread"
+        }
+      ],
+      "business": [
+        {
+          "function": "listProfileCandidates",
+          "file": "windows/server/settings/profile-service.mjs",
+          "data": "画像候选状态与话题、轮次关联"
+        },
+        {
+          "function": "candidates",
+          "file": "windows/server/external-assistant/workspace-tools.mjs",
+          "data": "已存话题编号及轮次集合"
+        }
+      ],
+      "related": [
+        "CAP-SYS-018",
+        "CAP-SYS-021",
+        "CAP-SYS-022"
+      ],
+      "gaps": [
+        "GET /api/session/profile-candidates 按全局状态读取，网页未接入。MCP 按对话筛选，规则列表只含候选来源。"
+      ]
+    },
+    {
+      "id": "CAP-SYS-021",
+      "title": "提交画像候选",
+      "requirements": [
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "临时偏好返回 skipped。长期规则经去重后尝试写入，超出容量时留在待处理队列。",
+      "mcp": [
+        {
+          "tool": "conv_context",
+          "action": "profile_propose",
+          "file": "windows/server/external-assistant/workspace-tools.mjs",
+          "params": "thread、topic、turn、rule、reference 可选"
+        }
+      ],
+      "business": [
+        {
+          "function": "addProfileCandidate",
+          "file": "windows/server/settings/profile-service.mjs",
+          "data": "候选规则、话题来源和画像容量",
+          "persistence": "USER_PROFILE.md 和候选记录"
+        }
+      ],
+      "related": [
+        "CAP-SYS-019",
+        "CAP-SYS-020",
+        "CAP-SYS-022"
+      ],
+      "gaps": [
+        "网页没有直接提交候选的控件。"
+      ],
+      "authority": "话题已发布且对应轮次属于当前助手。"
+    },
+    {
+      "id": "CAP-SYS-022",
+      "title": "处理待审画像候选",
+      "requirements": [
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "请求本人处理候选。服务端按候选编号批准或驳回，批准时仍超出容量会返回 409。",
+      "mcp": [
+        {
+          "tool": "approval",
+          "action": "owner_action_request",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "params": "ownerAction=profile_review，target 为公开候选标识"
+        }
+      ],
+      "business": [
+        {
+          "function": "request",
+          "file": "windows/server/external-assistant/approvals.mjs",
+          "data": "项目、发起身份、申请编号及目标版本生成的提案指纹",
+          "persistence": "项目审批事件"
+        },
+        {
+          "function": "approveProfileCandidate",
+          "file": "windows/server/settings/profile-service.mjs",
+          "data": "待处理候选和画像容量"
+        },
+        {
+          "function": "rejectProfileCandidate",
+          "file": "windows/server/settings/profile-service.mjs",
+          "data": "待处理候选编号"
+        }
+      ],
+      "related": [
+        "CAP-SYS-020",
+        "CAP-SYS-021",
+        "CAP-SYS-017"
+      ],
+      "gaps": [
+        "POST /api/session/profile-candidates 提供 approve 和 reject，网页没有对应控件。本人办理请求只登记反馈，不会调用候选处理接口。"
+      ]
+    },
+    {
+      "id": "CAP-SYS-023",
+      "title": "申请发布、部署或回退",
+      "requirements": [
+        "docs/project-management/items/FEAT-009/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "提交发布对象、版本和理由。批准只登记决定，实际部署或回退由本人执行。",
+      "mcp": [
+        {
+          "tool": "approval_config",
+          "action": "deployment_request",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "params": "target、revision、reason"
+        }
+      ],
+      "business": [
+        {
+          "function": "request",
+          "file": "windows/server/external-assistant/approvals.mjs",
+          "data": "项目、发起身份、申请编号及目标版本生成的提案指纹",
+          "persistence": "项目审批事件"
+        },
+        {
+          "function": "registerApprovals",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "data": "提案类型 deployment，不携带执行计划"
+        }
+      ],
+      "related": [
+        "CAP-SYS-016",
+        "CAP-SYS-017"
+      ],
+      "gaps": [
+        "网页仅提供收件和决定入口，没有对应的提案提交控件。"
+      ],
+      "authority": "申请与实际执行分开，审批状态只记录本人决定。"
+    },
+    {
+      "id": "CAP-SYS-024",
+      "title": "申请重启或维护服务",
+      "requirements": [
+        "docs/project-management/items/FEAT-009/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "在目标和原因中写明重启或维护要求。审批记录不触发服务重启，也不切换维护窗口。",
+      "mcp": [
+        {
+          "tool": "approval_config",
+          "action": "maintenance_request",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "params": "target、revision、reason"
+        }
+      ],
+      "business": [
+        {
+          "function": "request",
+          "file": "windows/server/external-assistant/approvals.mjs",
+          "data": "项目、发起身份、申请编号及目标版本生成的提案指纹",
+          "persistence": "项目审批事件"
+        },
+        {
+          "function": "registerApprovals",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "data": "提案类型 maintenance，不携带执行计划"
+        }
+      ],
+      "related": [
+        "CAP-SYS-016",
+        "CAP-SYS-017"
+      ],
+      "gaps": [
+        "网页仅提供收件和决定入口，没有对应的提案提交控件。",
+        "注册表没有独立重启工具，maintenance_request 没有重启、时长或模式参数。"
+      ],
+      "authority": "申请与实际执行分开，审批状态只记录本人决定。"
+    },
+    {
+      "id": "CAP-SYS-025",
+      "title": "申请删除指定数据",
+      "requirements": [
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "指定对象及版本，目标拒绝星号通配。批准后仍需本人实际删除。",
+      "mcp": [
+        {
+          "tool": "approval",
+          "action": "data_delete_request",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "params": "target、revision、reason"
+        }
+      ],
+      "business": [
+        {
+          "function": "request",
+          "file": "windows/server/external-assistant/approvals.mjs",
+          "data": "项目、发起身份、申请编号及目标版本生成的提案指纹",
+          "persistence": "项目审批事件"
+        },
+        {
+          "function": "registerApprovals",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "data": "提案类型 data_delete，不携带执行计划"
+        }
+      ],
+      "related": [
+        "CAP-SYS-016",
+        "CAP-SYS-017"
+      ],
+      "gaps": [
+        "网页仅提供收件和决定入口，没有对应的提案提交控件。"
+      ],
+      "authority": "申请与实际执行分开，审批状态只记录本人决定。"
+    },
+    {
+      "id": "CAP-SYS-026",
+      "title": "申请仓库变更或推送",
+      "requirements": [
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "指定仓库变更目标和版本，批准后仍需本人操作仓库。",
+      "mcp": [
+        {
+          "tool": "approval_config",
+          "action": "repository_change_request",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "params": "target、revision、reason"
+        }
+      ],
+      "business": [
+        {
+          "function": "request",
+          "file": "windows/server/external-assistant/approvals.mjs",
+          "data": "项目、发起身份、申请编号及目标版本生成的提案指纹",
+          "persistence": "项目审批事件"
+        },
+        {
+          "function": "registerApprovals",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "data": "提案类型 repository_change，不携带执行计划"
+        }
+      ],
+      "related": [
+        "CAP-SYS-016",
+        "CAP-SYS-017",
+        "CAP-SYS-028"
+      ],
+      "gaps": [
+        "网页仅提供收件和决定入口，没有对应的提案提交控件。"
+      ],
+      "authority": "申请与实际执行分开，审批状态只记录本人决定。"
+    },
+    {
+      "id": "CAP-SYS-027",
+      "title": "创建项目代码修复任务",
+      "requirements": [
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "提交修复说明，可指定员工。默认要求建议和待审差异，apply=true 时请求实际修改。返回任务编号和启动信息。",
+      "mcp": [
+        {
+          "tool": "project_assignment",
+          "action": "repair_task_create",
+          "file": "windows/server/external-assistant/task-commands.mjs",
+          "params": "brief、employee、apply、sourceText"
+        }
+      ],
+      "business": [
+        {
+          "function": "assign",
+          "file": "windows/server/external-assistant/task-commands.mjs",
+          "data": "修复标记、执行配置和来源身份"
+        },
+        {
+          "function": "createAssistantTask",
+          "file": "windows/server/tasks/assistant-work.mjs",
+          "data": "后台任务及派工来源"
+        }
+      ],
+      "related": [
+        "CAP-SYS-028",
+        "CAP-SYS-026"
+      ],
+      "gaps": [
+        "网页没有对应的专用修复建单控件。"
+      ],
+      "authority": "修改范围限授权项目，启动回执与完成结果分开。"
+    },
+    {
+      "id": "CAP-SYS-028",
+      "title": "查看修复任务结果和代码差异",
+      "requirements": [
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "对话详情 · 活动",
+          "control": "展开关联后台任务",
+          "event": "details",
+          "file": "ui-feishu/shared/features/status-panel/StatusPanel.tsx",
+          "api": "GET /api/session/status-panel?section=tasks"
+        }
+      ],
+      "interaction": "网页展开任务查看结果或错误。助手按修复任务编号读取状态、结果正文、修改请求标记和错误。",
+      "mcp": [
+        {
+          "tool": "project_task",
+          "action": "repair_diff",
+          "file": "windows/server/external-assistant/task-commands.mjs",
+          "params": "task"
+        }
+      ],
+      "business": [
+        {
+          "function": "resolveTask",
+          "file": "windows/server/external-assistant/project-data.mjs",
+          "data": "项目内的修复任务"
+        },
+        {
+          "function": "taskRows",
+          "file": "windows/server/status-panel/resources.mjs",
+          "data": "来源或执行线程关联的后台任务结果"
+        }
+      ],
+      "related": [
+        "CAP-SYS-027",
+        "CAP-SYS-026",
+        "CAP-SYS-029"
+      ],
+      "gaps": [
+        "repair_diff 只返回任务文本中的建议或差异，没有 revision 参数、独立代码比较和结构化检查结果。网页使用通用任务结果控件。"
+      ]
+    },
+    {
+      "id": "CAP-SYS-029",
+      "title": "查询项目分支和近期提交",
+      "requirements": [
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "按项目读取当前分支与近期提交编号、日期和标题，缺少仓库时返回 repository=false。",
+      "mcp": [
+        {
+          "tool": "system_view",
+          "action": "repository_get",
+          "file": "windows/server/external-assistant/system-tools.mjs",
+          "params": "limit 为 1 至 50"
+        }
+      ],
+      "business": [
+        {
+          "function": "registerSystemTools",
+          "file": "windows/server/external-assistant/system-tools.mjs",
+          "data": "项目根目录的 Git 分支和提交记录"
+        }
+      ],
+      "related": [
+        "CAP-SYS-026",
+        "CAP-SYS-028"
+      ],
+      "gaps": [
+        "网页未找到同一提交列表控件，工具不返回提交间差异。",
+        "repository_get 只读取分支和近期提交，未返回原对外助手操作清单要求的 PR 状态和检查结果。"
+      ]
+    },
+    {
+      "id": "CAP-SYS-030",
+      "title": "打开 Dot 工作简报（本阶段未展开）",
+      "requirements": [
+        "docs/project-management/items/FEAT-028/item.md"
+      ],
+      "entries": [
+        {
+          "page": "主导航",
+          "control": "Dot",
+          "event": "section === dot",
+          "file": "ui-feishu/src/FeishuApp.tsx",
+          "api": "GET /api/dot/briefing"
+        }
+      ],
+      "interaction": "进入 Dot 查看工作简报。本阶段仅登记入口，内部操作暂缓展开。",
+      "mcp": [
+        {
+          "tool": "dot_briefing",
+          "file": "windows/server/dot/tools.mjs",
+          "params": "project、updatesOnly 可选"
+        }
+      ],
+      "business": [
+        {
+          "function": "createDotRoutes",
+          "file": "windows/server/dot/routes.mjs",
+          "data": "简报请求"
+        },
+        {
+          "function": "briefing",
+          "file": "windows/server/dot/briefing.mjs",
+          "data": "可见项目的简报数据"
+        }
+      ],
+      "related": [
+        "CAP-SYS-008"
+      ],
+      "gaps": []
+    },
+    {
+      "id": "CAP-SYS-031",
+      "title": "展开当前轮次的执行活动",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/对话详情.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "对话正文",
+          "control": "执行状态栏 → 展开／收起",
+          "event": "setExpanded",
+          "file": "ui-feishu/shared/features/execution/components/ExecutionTimeline.tsx",
+          "api": "GET /api/session"
+        }
+      ],
+      "interaction": "打开对话后展开执行状态栏查看步骤。展开只切换显示，助手按对话读取当前活动，空时返回空列表。",
+      "mcp": [
+        {
+          "tool": "conv_queue",
+          "action": "activity_list",
+          "file": "windows/server/external-assistant/conversation-tools.mjs",
+          "params": "thread"
+        }
+      ],
+      "business": [
+        {
+          "function": "createConversationHistoryRoutes",
+          "file": "windows/server/conversations/routes/conversation-history-routes.mjs",
+          "data": "加载会话时返回执行状态"
+        },
+        {
+          "function": "getStatus",
+          "file": "windows/server/execution/execution-tracker.mjs",
+          "data": "按线程读取当前状态中的 activities"
+        }
+      ],
+      "related": [
+        "CAP-CONV-005",
+        "CAP-SYS-018"
+      ],
+      "gaps": [],
+      "authority": "限已授权对话。"
+    },
+    {
+      "id": "CAP-SYS-032",
+      "title": "查看公网入口配置和连接进程状态",
+      "requirements": [
+        "docs/project-management/items/FEAT-006/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "读取公网主机名是否已配置，并检查记录的进程是否在运行。结果不代表公网地址可访问。",
+      "mcp": [
+        {
+          "tool": "instance_admin",
+          "action": "ingress_status",
+          "file": "windows/server/external-assistant/system-tools.mjs"
+        }
+      ],
+      "business": [
+        {
+          "function": "registerSystemTools",
+          "file": "windows/server/external-assistant/system-tools.mjs",
+          "data": "检查 runtime/negus-tunnel.json 的 hostname 和 pid，返回 configured 和 running"
+        },
+        {
+          "function": "readJsonFile",
+          "file": "windows/server/persistence/json-file.mjs",
+          "data": "读取本实例的隧道状态文件"
+        }
+      ],
+      "related": [
+        "CAP-SYS-001"
+      ],
+      "gaps": [
+        "网页没有同时查询这两项状态的控件和对应业务路由。"
+      ],
+      "authority": "限个人主项目。"
+    },
+    {
+      "id": "CAP-SYS-033",
+      "title": "查看和刷新钱包用量、余额与分组倍率",
+      "requirements": [
+        "docs/project-management/items/FEAT-011/item.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [
+        {
+          "page": "标题栏",
+          "control": "钱包 → 刷新用量",
+          "event": "toggleDetails、onRefresh",
+          "file": "ui-feishu/shared/features/usage-monitor/components/UsageSummaryControl.tsx",
+          "api": "GET /api/usage/fusheng?refresh=1"
+        }
+      ],
+      "interaction": "打开钱包或点击刷新时查询一次，查看今日金额、请求数、Token、余额、历史用量、分组倍率和更新时间。",
+      "mcp": [
+        {
+          "tool": "instance_admin",
+          "action": "usage_get",
+          "file": "windows/server/external-assistant/tools.mjs",
+          "params": "refresh 可选，true 时强制刷新"
+        }
+      ],
+      "business": [
+        {
+          "function": "createUsageRoutes",
+          "file": "windows/server/usage-monitor/routes.mjs",
+          "data": "将 refresh=1 转为 force"
+        },
+        {
+          "function": "read",
+          "file": "windows/server/usage-monitor/fusheng-usage-service.mjs",
+          "data": "网页和助手共用 fushengUsage.read 读取用量快照"
+        }
+      ],
+      "related": [
+        "CAP-CFG-020"
+      ],
+      "gaps": [],
+      "authority": "助手仅可查询个人主项目。"
+    },
+    {
+      "id": "CAP-SYS-034",
+      "title": "获取授权对象的站内链接",
+      "requirements": [
+        "docs/project-management/items/FEAT-001/从链接进入到最新内容.md",
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "返回对话、群聊或任务对话的相对地址。不指定对象时返回首页，同时指定多个对象会报错。",
+      "mcp": [
+        {
+          "tool": "system_view",
+          "action": "share_link",
+          "file": "windows/server/external-assistant/tools.mjs",
+          "params": "thread、room、task 至多选一"
+        }
+      ],
+      "business": [
+        {
+          "function": "externalTools",
+          "file": "windows/server/external-assistant/tools.mjs",
+          "data": "校验对象归属和任务来源，返回 href"
+        },
+        {
+          "function": "chatUrl",
+          "file": "windows/server/conversations/links.mjs",
+          "data": "对话 /?thread=…"
+        },
+        {
+          "function": "groupUrl",
+          "file": "windows/server/conversations/links.mjs",
+          "data": "群聊 /?view=group&roomId=…"
+        },
+        {
+          "function": "taskChatUrl",
+          "file": "windows/server/conversations/links.mjs",
+          "data": "按任务运行线程或任务线程生成对话地址"
+        }
+      ],
+      "related": [
+        "CAP-CONV-002"
+      ],
+      "gaps": [
+        "网页可打开目标地址，没有统一生成这三类站内链接的控件或接口。"
+      ],
+      "authority": "仅限授权对象，任务须来自助手且有对话记录。访问者使用自己的 Negus 登录，链接不授予访问权限。"
+    },
+    {
+      "id": "CAP-SYS-035",
+      "title": "申请由本人对外发送",
+      "requirements": [
+        "docs/project-management/items/FEAT-025/item.md"
+      ],
+      "entries": [],
+      "interaction": "助手提交发送目标、版本和理由。本人在外部助手活动中批准或驳回，批准后由本人实际发送。",
+      "mcp": [
+        {
+          "tool": "approval",
+          "action": "external_send_request",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "params": "target、revision、reason、requestId"
+        }
+      ],
+      "business": [
+        {
+          "function": "registerApprovals",
+          "file": "windows/server/external-assistant/approval-tools.mjs",
+          "data": "注册 external_send 提案，不附自动执行计划"
+        },
+        {
+          "function": "request",
+          "file": "windows/server/external-assistant/approvals.mjs",
+          "data": "按项目、申请身份和目标版本记录审批事件及指纹"
+        }
+      ],
+      "related": [
+        "CAP-SYS-015",
+        "CAP-SYS-016",
+        "CAP-SYS-017"
+      ],
+      "gaps": [
+        "网页没有同名申请控件。收件和决定入口见 CAP-SYS-015、CAP-SYS-017，决定经 POST /api/external-assistant 提交。"
+      ],
+      "authority": "仅本人决定并执行发送。审批通过只记录决定。"
+    }
+  ]
+}

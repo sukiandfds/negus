@@ -1,0 +1,162 @@
+@keyframes ui-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ui-spin { to { transform: rotate(360deg); } }
+@keyframes ui-dialog-in {
+  from { opacity: 0; transform: translateY(6px) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes ui-menu-in {
+  from { opacity: 0; transform: translateY(var(--menu-offset, 3px)) scale(.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Component rules override these defaults regardless of chunk loading order. */
+@layer controls {
+  .ui-scroll, .contacts-scroll {
+    overscroll-behavior-y: none;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-scrollbar) transparent;
+    transition: scrollbar-color var(--duration-fast) var(--ease-out);
+  }
+  .ui-scroll:hover, .contacts-scroll:hover { scrollbar-color: var(--color-scrollbar-hover) transparent; }
+  .ui-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .icon-button, .ui-icon, .ui-tool {
+    display: grid;
+    place-items: center;
+    width: var(--control-icon-button-size);
+    height: var(--control-icon-button-size);
+    flex: 0 0 var(--control-icon-button-size);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-small);
+    background: transparent;
+    color: var(--color-text-secondary);
+    transition: var(--control-transition), transform var(--duration-press) var(--ease-out);
+  }
+  .ui-icon svg { width: 16px; height: 16px; }
+  .ui-icon:hover:not(:disabled) { background: var(--color-surface-hover); color: var(--color-text); }
+  .ui-icon:disabled { opacity: .45; }
+  .icon-button:active:not(:disabled), .ui-icon:active:not(:disabled), button.ui-tool:active:not(:disabled) {
+    transform: scale(var(--press-scale-small));
+  }
+  :is(.ui-tool, .ui-trigger):where(:not(:disabled)):is(:hover, :focus-visible) { background: var(--color-control-hover); color: var(--color-text); }
+  :is(.ui-tool, .ui-trigger):is([aria-expanded="true"], [aria-pressed="true"]) { background: var(--color-surface-active); color: var(--color-accent); }
+
+  .ui-primary, .ui-submit button {
+    border: 0;
+    border-radius: var(--radius-small);
+    background: var(--color-text);
+    color: var(--color-bg);
+    font-size: var(--text-label);
+    font-weight: var(--weight-semibold);
+    transition: transform var(--duration-press) var(--ease-out), opacity var(--duration-fast) var(--ease-out);
+  }
+  .ui-primary:active:not(:disabled), .ui-submit button:active:not(:disabled), .ui-modal button:active:not(:disabled) { transform: scale(var(--press-scale)); }
+
+  .ui-trigger {
+    display: inline-flex;
+    height: var(--control-text-height);
+    align-items: center;
+    gap: 5px;
+    border: 0;
+    border-radius: var(--control-radius);
+    padding: 0 7px;
+    background: transparent;
+    color: var(--color-text-muted);
+    font-size: var(--text-label);
+    font-weight: var(--weight-medium);
+    line-height: 1;
+    white-space: nowrap;
+    transition: var(--control-transition);
+  }
+  .ui-trigger span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .ui-tool svg, .ui-trigger svg { width: var(--control-icon-size); height: var(--control-icon-size); flex: none; stroke-width: 1.9; }
+  .ui-glass, .ui-menu {
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-medium);
+    background: var(--material-bg);
+    -webkit-backdrop-filter: var(--material-blur);
+    backdrop-filter: var(--material-blur);
+  }
+  .ui-menu, .ui-dropdown {
+    box-shadow: var(--shadow-menu);
+    animation: ui-menu-in var(--duration-menu) var(--ease-out);
+  }
+  .ui-menu {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    z-index: 12;
+    display: grid;
+    max-width: calc(100vw - 48px);
+  }
+  .ui-menu select {
+    height: 30px;
+    border-radius: var(--radius-small);
+    padding: 0 6px;
+    background: var(--color-surface-soft);
+    color: var(--color-text);
+    font-size: var(--text-label);
+  }
+  @media (max-width: 760px) {
+    .ui-trigger { height: var(--control-touch-text-height); padding: 0 4px; font-size: var(--text-caption); color: var(--color-text-secondary); }
+    .ui-trigger svg { width: 13px; height: 13px; }
+    .ui-tool { width: var(--control-touch-icon-button-size); height: var(--control-touch-icon-button-size); flex-basis: var(--control-touch-icon-button-size); }
+  }
+
+  .ui-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    background: rgb(0 0 0 / 56%);
+  }
+  .ui-backdrop, .ui-modal::backdrop { animation: ui-fade var(--duration-medium) var(--ease-out); }
+  .ui-dialog, .ui-modal[open] { animation: ui-dialog-in var(--duration-overlay) var(--ease-spring); }
+  .ui-dialog, .ui-modal { border-radius: var(--radius-large); box-shadow: var(--shadow-dialog); }
+  .ui-dialog {
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface-soft);
+  }
+  .ui-dialog header { display: flex; align-items: flex-start; gap: 12px; }
+  .ui-dialog header h2 { margin: 0; color: var(--color-text); font-size: var(--text-title); font-weight: var(--weight-semibold); }
+  .ui-dialog header p { margin: 5px 0 0; color: var(--color-text-muted); font-size: var(--text-label); }
+  .ui-sheet { width: min(var(--sheet-width), 100%); }
+  @media (max-width: 560px) {
+    .ui-backdrop { align-items: end; padding: 0; }
+    .ui-sheet { width: 100%; border-width: 1px 0 0; border-radius: var(--radius-medium) var(--radius-medium) 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  }
+
+  .ui-modal {
+    width: min(420px, calc(100vw - 32px));
+    padding: 20px;
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface);
+    color: var(--color-text);
+  }
+  .ui-modal button {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-small);
+    padding: 8px 12px;
+    background: var(--color-surface-hover);
+    color: var(--color-text);
+    transition: background var(--duration-fast) var(--ease-out), transform var(--duration-press) var(--ease-out);
+  }
+  .ui-modal button:disabled { opacity: .5; }
+  .ui-modal :is(input, select), .ui-fields :is(input, select, textarea), .ui-input {
+    width: 100%;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-small);
+    padding: 10px;
+    background: var(--color-surface);
+    color: var(--color-text);
+  }
+}
