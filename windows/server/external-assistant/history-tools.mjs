@@ -188,6 +188,8 @@ export function registerHistoryTools({ deps, register, select, id, thread, prote
     const visibleModelSwitch = message => modelSwitchNotice(message?.modelSwitch,
       message?.modelSwitchState || (message?.deliveryState === 'failed' ? 'failed' : undefined));
     const notices = new Set(executionNotices(status));
+    const context = deps.contextManagement?.getStatus?.(a.thread);
+    if (context?.phase === 'failed' && context.message) notices.add(context.message);
     if (status?.interruptionReason === 'serviceRestart' && status.label) notices.add(status.label);
     const failureFields = row => row?.state === 'failed' ? { state:'failed', error:row.reason,
       systemNotice:row.reason, failure:select(row,fields) } :

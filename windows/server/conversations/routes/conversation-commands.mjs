@@ -146,7 +146,7 @@ export function createConversationCommands({ projectRoot, museMessages, conversa
         return true;
       }
       const binding = await authorize();
-      if (binding) throw Object.assign(new Error("员工对话请在员工详情中切换模型"), { statusCode: 409 });
+      if (isEmployeeDirectBinding(binding)) throw Object.assign(new Error("员工对话请在员工详情中切换模型"), { statusCode: 409 });
       if (execution.getStatus(threadId).active) throw Object.assign(new Error("当前任务运行中，请完成后再切换配置"), { statusCode: 409 });
       const reasoningEffort = String(body.reasoningEffort || "").trim();
       const requestId = String(body.requestId || "").trim().slice(0, 160);

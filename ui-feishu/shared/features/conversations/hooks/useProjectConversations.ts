@@ -202,10 +202,12 @@ export function useProjectConversations(shared?: SharedCatalog & { store: Conver
     [catalog.forkSession, execution.status.active, execution.status.turnId, selection.selectedIdRef, selection.session?.archived]
   );
 
-  const queueMessage = async (text: string, attachments: MediaFile[] = [], finishUpload?: (id: string) => Promise<MediaFile[]>) => {
+  const queueMessage = async (text: string, attachments: MediaFile[] = [], finishUpload?: (id: string) => Promise<MediaFile[]>, preparedThread?: string) => {
     const messageText = text.trim();
-    if ((!messageText && !attachments.length) || !(await prepareSend(true))) return false;
-    const settings = { model: visibleModel, reasoningEffort: visibleEffort };
+    if ((!messageText && !attachments.length) || !(preparedThread || await prepareSend(true))) return false;
+    const continued = model.continueChoice.current === selection.selectedId;
+    model.continueChoice.current = "";
+    const settings = { model: visibleModel, reasoningEffort: visibleEffort, ...(continued && { continueCurrent: true }) };
     return followUpQueue.enqueue(messageText, attachments, selection.selectedId, settings, finishUpload, waitForThread);
   };
 

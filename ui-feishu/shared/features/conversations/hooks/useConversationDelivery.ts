@@ -160,14 +160,14 @@ export function useConversationDelivery(
     continueChoice.current = "";
     const choice = draft || (requestedThreadId === selection.selectedId ? openedSettings : undefined);
     let modelSettings: SubmissionModelSettings | undefined = retry ? retry.sendModelSettings : current.executionStatus.active ? undefined : choice;
-    if (!retry && continued && modelSettings) modelSettings = { ...modelSettings, continueCurrent: true };
+    if (continued && modelSettings) modelSettings = { ...modelSettings, continueCurrent: true };
     const retryModel = retry?.modelSwitch || "";
     const provider = (modelSettings?.continueCurrent || current.session?.conversationKind === "direct")
       && (current.session?.modelProviderId || currentProvider());
     const switchingProvider = Boolean(
       provider && modelSettings?.model && !current.executionStatus.active && provider !== providerOf(modelSettings.model)
     );
-    const scope = conversationScope;
+    const scope = requestedThreadId === selection.selectedId ? conversationScope : "";
     let threadId = requestedThreadId;
     const submissionId = existingSubmissionId || createSubmissionId();
     beginLatencySend(requestedThreadId,submissionId);
@@ -298,6 +298,12 @@ export function useConversationDelivery(
           return result.status === "accepted";
         }
         if (result.status === "failed") message = { ...message, deliveryState: "failed", turnId: result.turnId || message.turnId, sendModelSettings: result.modelSettings || message.sendModelSettings };
+      }
+      if (message.deliveryState === "failed") {
+        const threadId = selection.selectedId;
+        const settings = draftSettingsRef.current.get(threadId) || message.sendModelSettings || openedSettings;
+        if (settings && !await model.prepareSend(false, settings)) return false;
+        message = { ...message, sendModelSettings: settings };
       }
       return await sendDirectMessage(message.text, attachmentsFromMessage(message), { retry: message });
     } finally {

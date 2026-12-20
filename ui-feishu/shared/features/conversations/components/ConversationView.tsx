@@ -15,6 +15,7 @@ import type { ContentSyncState, SessionDetail, SessionMessage } from "../model/t
 import { MessageActions } from "./MessageActions";
 import { CollapsedMarkdown, ContentRenderer } from "../rendering/ContentRenderer";
 import { presentConversationMessage } from "../rendering/heartbeatMessage";
+import { executionNotices } from "../../execution/model/notices";
 import { ExecutionNotice, ExecutionTimeline } from "../../execution/components/ExecutionTimeline";
 import { modelSwitchNotice } from "../model/providerSwitchText";
 import type { ExecutionStatus } from "../../execution/model/types";
@@ -203,6 +204,7 @@ interface ConversationViewProps {
   contentSyncState: ContentSyncState;
   loadingOlder: boolean;
   error: string;
+  preparationError?: string;
   listAvailable: boolean;
   executionStatus: ExecutionStatus;
   contextStatus: ContextStatus;
@@ -243,6 +245,7 @@ export function ConversationView({
   contentSyncState,
   loadingOlder,
   error,
+  preparationError,
   listAvailable,
   executionStatus,
   contextStatus,
@@ -319,7 +322,7 @@ export function ConversationView({
     ...(transcript.placeholder ? [{
       id: "message:execution-placeholder",
       message: { ...transcript.placeholder, authorName: assistantName,
-        createdAt: liveMain ? undefined : executionAnchor?.createdAt || (executionMatchesSession ? executionStatus.startedAt || undefined : undefined) },
+        createdAt: liveMain ? undefined : (completedExecution && executionStatus.updatedAt) || executionAnchor?.createdAt || executionStatus.startedAt || undefined },
       streaming: false,
       execution: true,
       executionPlaceholder: true,
@@ -330,6 +333,22 @@ export function ConversationView({
     if (liveMain && a.executionPlaceholder !== b.executionPlaceholder) return a.executionPlaceholder ? 1 : -1;
     return compareMessageTime(a.message, b.message);
   }).concat(queueRows.filter(row => row.waiting));
+  // A failed submission can already have several assistant messages. Place its notice after the last one.
+  const notices = new Map<string, string>();
+  const lastByTurn = new Map<string, string>();
+  const reported = visibleItems.some(item => item.execution) ? executionNotices(executionStatus) : [];
+  for (const item of visibleItems) {
+    const turn = item.message.protocolTurnId || item.message.turnId;
+    if (turn) lastByTurn.set(turn, item.id);
+  }
+  for (const { message, id } of visibleItems) {
+    if (message.deliveryState !== "failed" || message.modelSwitchState === "failed") continue;
+    const turn = message.protocolTurnId || message.turnId;
+    const reason = message.deliveryError || "发送失败";
+    if (turn && turn === executionStatus.turnId && reported.includes(reason)) continue;
+    notices.set((turn && lastByTurn.get(turn)) || id, reason);
+  }
+  const contextError = contextStatus.threadId === session?.threadId && contextStatus.phase === "failed" && contextStatus.message;
   const goalMessageId = completedGoalMessageId(visibleItems.map(item => {
     const message = item.message;
     return message.turnId === executionStatus.turnId && executionStatus.phase === "completed"
@@ -417,14 +436,10 @@ export function ConversationView({
               <Fragment key={item.message.role === "user" ? `message:${messageListKey(item.message, queueRowIds)}` : item.id}>
                 <div data-message-id={item.message.id}>
                   {selectedMessages && !item.executionPlaceholder && forwardableMessage(item.message).text.trim() ? <label className={styles.selectMessage}><input type="checkbox" aria-label={`选择消息 ${item.message.id}`} checked={selectedMessages.has(item.id)} onChange={() => onSelectMessage?.(item.id)} />选择</label> : null}
-                  <Message saved={!item.local} queued={item.waiting} actions={item.content}
+                  <Message saved={!item.local} queued={item.waiting} actions={item.content} failureReported
                         message={item.message}
                         assistantId={assistantId}
                         liveTurnId={liveMain ? executionStatus.turnId : undefined}
-                        failureReported={showExecution && Boolean(executionStatus.turnId)
-                          && executionStatus.turnId === (item.message.protocolTurnId || item.message.turnId)
-                          && (executionStatus.phase === "failed" || executionStatus.phase === "systemError")
-                          && Boolean(executionStatus.detail || executionStatus.notices?.length)}
                         onSelect={!selectedMessages && !item.executionPlaceholder && forwardableMessage(item.message).text.trim() ? () => onSelectMessage?.(item.id) : undefined}
                         onQuote={!session.archived && onQuoteMessage ? () => onQuoteMessage(item.message) : undefined}
                         completedGoal={item.message.id === goalMessageId ? completedGoal : null}
@@ -450,9 +465,13 @@ export function ConversationView({
                         executionPlaceholder={item.executionPlaceholder}
                       />
                 </div>
+                {notices.has(item.id) ? <ExecutionNotice text={notices.get(item.id)!} /> : null}
                 {item.message.modelSwitch ? <ModelSwitchNotice message={item.message} /> : null}
               </Fragment>
             ))}
+            {contextError && !reported.includes(contextError) && ![...notices.values()].includes(contextError)
+              ? <ExecutionNotice text={contextError} /> : null}
+            {preparationError ? <ExecutionNotice text={preparationError} /> : null}
             <OccupationNotice scope={session.threadId} messages={messages} />
             {queue}
           </>

@@ -107,7 +107,7 @@ export function createProviderModels({
   };
 
   const updateModel = async (id, model, {
-    reasoningEffort = "", allowRetired = false, continueSubmission = "", modelProviderId, modelChange, initialOnly = false, allowProviderSwitch = true, requireContinue = false, selectionSubmission = "", restorePrevious = false,
+    reasoningEffort = "", allowRetired = false, continueSubmission = "", modelProviderId, modelChange, initialOnly = false, requireContinue = false, selectionSubmission = "", restorePrevious = false,
   } = {}) => {
     await ready();
     if (initialOnly && !routes[id]?.unboundCopy) return;
@@ -116,8 +116,6 @@ export function createProviderModels({
       await providers.refreshShared?.().catch((error) => { if (model.includes('::')) throw error; });
       const target = resolveModelSwitch(providers, { model, allowRetired, modelProviderId, reasoningEffort });
       const sourceProviderId = owner(id);
-      if (!allowProviderSwitch && target.modelProviderId !== sourceProviderId)
-        throw Object.assign(Error("任务对话须使用原渠道"), { statusCode: 409 });
       if (requireContinue && target.modelProviderId !== sourceProviderId && !routes[id]?.unboundCopy && !continueSubmission)
         throw Object.assign(Error("当前对话的配置已变化，请重新打开对话后确认切换"), { statusCode: 409 });
       await requireConfigured(target.modelProviderId);

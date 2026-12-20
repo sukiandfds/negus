@@ -123,6 +123,11 @@ export const createProviderConversationStore = ({ current, providers, createStor
     return publicId === id ? event : publicId
       ? { ...event, params: { ...event.params, threadId: publicId } } : null;
   };
+  service.taskModelSettings = id => {
+    const route = routes[id];
+    if (!route?.selectionSubmission && !route?.historySegments && !route?.switchNotices && !route?.pendingProviderId) return;
+    return { model: route.model, modelProviderId: route.pendingProviderId || owner(id), reasoningEffort: route.reasoningEffort || "" };
+  };
   service.taskMetadata = id => ({
     archived: Boolean(routes[id]?.summary?.archived),
     ...(routes[id]?.manualTitle && {title:routes[id].manualTitle}),

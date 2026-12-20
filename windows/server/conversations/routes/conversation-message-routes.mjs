@@ -42,17 +42,18 @@ export const createConversationMessageRoutes = (context) => {
     if (modelSettings?.initialOnly && (!employeeDirect || modelSettings.continueCurrent)) {
       throw Object.assign(Error("首次员工模型设置与当前对话不匹配"), { statusCode: 400 });
     }
-    const modelPolicy = { allowProviderSwitch: binding?.conversationKind !== "task", requireContinue: true };
+    const modelPolicy = { requireContinue: true };
     const submissionId = submissionIdFor(body.submissionId, threadId, request.externalActor, museMessages) || randomUUID();
     const messageId = optimisticMessageId(submissionId);
     const createdAt = new Date().toISOString();
-    const fingerprint = JSON.stringify({
+    const fingerprintFor = modelSettings => JSON.stringify({
       threadId,
       conversationId,
       text,
       attachmentIds: Array.isArray(body.attachmentIds) ? body.attachmentIds : [],
       ...(modelSettings && { modelSettings }),
     });
+    const fingerprint = fingerprintFor(modelSettings);
     const replay = ({body, statusCode}) => {
       request.featureReplayed = true;
       sendJson(response, {...body, replayed:true}, statusCode);
@@ -60,7 +61,11 @@ export const createConversationMessageRoutes = (context) => {
     };
     const queued = followUpQueue?.findSubmission?.(threadId, submissionId);
     let entry = queued || submissionStore?.get(submissionId);
-    if (entry) assertSameRequest(entry, fingerprint);
+    const retryUnaccepted = body.retryUnaccepted === true;
+    if (!queued && retryUnaccepted && entry?.state === "failed" && entry.delivery && !request.externalActor) {
+      // A rejected send can be retried on another channel. Keep the original content and identity.
+      assertSameRequest(entry, fingerprintFor(entry.delivery.modelSettings));
+    } else if (entry) assertSameRequest(entry, fingerprint);
     if (!queued && entry?.state === "pending" && !inFlightSubmissions.has(submissionId)) {
       await recover(submissionId, binding);
       entry = submissionStore.get(submissionId);
@@ -70,7 +75,6 @@ export const createConversationMessageRoutes = (context) => {
       assertSameRequest(cached, fingerprint);
       return replay(await cached.promise);
     }
-    const retryUnaccepted = body.retryUnaccepted === true;
     if (entry && (queued || !retryUnaccepted || entry.state !== "failed")) {
       const result = resolveStoredSubmission(entry);
       if (queued) result.body.itemId = queued.id;
@@ -90,7 +94,7 @@ export const createConversationMessageRoutes = (context) => {
     const run = async () => {
       const status = execution.getStatus(threadId);
       const publicFiles = attachments.map(publicAttachment);
-      if (followUpQueue?.isCompacting?.(threadId)) {
+      if (followUpQueue?.isCompacting?.(threadId) || (status.active && modelSettings?.continueCurrent && followUpQueue)) {
         const item = await followUpQueue.enqueue({threadId, submissionId, text, fingerprint, explicit:true,
           attachmentIds:attachments.map(file => file.id), attachments:publicFiles, stableDispatchId:submissionId, modelSettings, modelPolicy});
         return {statusCode:202,body:{threadId,submissionId,itemId:item?.id,status:"pending"}};

@@ -1,5 +1,11 @@
 import { readStateFile, isRecord, writeJsonFileAtomic } from "../persistence/json-file.mjs";
+import { modelFailure } from "../models/model-execution-records.mjs";
 import { verifiedContextWindow } from '../models/model-catalog.mjs';
+
+function compactionFailure(error) {
+  const failure = modelFailure(error);
+  return failure.code === "execution_failed" ? "上下文压缩失败" : failure.reason;
+}
 
 const DEFAULT_THRESHOLD = 80;
 const MIN_THRESHOLD = 50;
@@ -109,11 +115,9 @@ export const createContextManagementService = async ({
       const latest = statusFor(threadId);
       const isCurrent = latest.phase === "compacting" && latest.compactionRevision === started.compactionRevision;
       onError(threadId, error, { current: isCurrent, compactionRevision: started.compactionRevision });
-      if (isCurrent) publish(threadId, {
-        phase: "failed",
-        message: error instanceof Error ? error.message : String(error),
-      });
-      throw error;
+      const message = compactionFailure(error);
+      if (isCurrent) publish(threadId, { phase: "failed", message });
+      throw Object.assign(Error(message), { statusCode: error?.statusCode });
     }
   };
 
@@ -237,7 +241,7 @@ export const createContextManagementService = async ({
       if (ownTurn && (method === "turn/completed" || (method === "error" && !params.willRetry))) {
         const completed = params.turn?.status === "completed";
         const error = params.turn?.status === "interrupted" ? "上下文压缩已中断"
-          : params.error?.message || params.turn?.error?.message || "上下文压缩失败";
+          : compactionFailure(params.error || params.turn?.error);
         publish(threadId, { phase: completed ? "completed" : "failed", message: completed ? "上下文压缩完成" : error });
         broadcast({ type: "sessions_changed", threadId });
         return;

@@ -296,6 +296,7 @@ export function ChatWorkspace({
               contentSyncState={c.contentSyncState}
               loadingOlder={c.loadingOlder}
               error={c.sessionError}
+              preparationError={c.sendPreparationError}
               listAvailable={initialReady && !c.listError}
               executionStatus={c.executionStatus}
               contextStatus={c.contextStatus}
@@ -362,10 +363,10 @@ export function ChatWorkspace({
                   modelsLoading={state.modelsLoading}
                   modelChanging={state.modelChanging}
                   modelError={state.modelError}
-                  sendPreparationError={state.sendPreparationError}
                   onPrepareSend={state.prepareSend}
                   onSend={state.sendMessage}
                   onQueue={state.queueMessage}
+                  queueProviderSwitch={state.queueProviderSwitch}
                   queueing={state.queueBusy}
                   editingMessage={state.editingMessage}
                   onCancelEdit={state.cancelEditMessage}

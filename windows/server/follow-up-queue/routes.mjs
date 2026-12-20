@@ -1,6 +1,6 @@
 import { submissionIdFor } from "../conversations/conversation-input.mjs";
 import { resolveIncoming } from "../media/cos-attachments.mjs";
-import { isReasoningEffort } from '../models/reasoning-efforts.mjs';
+import { readSubmissionModelSettings } from '../conversations/submission-model-settings.mjs';
 import { createHash, randomUUID } from "node:crypto";
 import { latencyNow } from "../ops-latency/clock.mjs";
 import { readJson, sendJson } from "../http/request-utils.mjs";
@@ -46,16 +46,13 @@ export const createFollowUpQueueRoutes = ({ queue, media, museMessages }) => asy
       sendJson(response, { error: "message is too long" }, 413);
       return true;
     }
-    const modelSettings = body.modelSettings;
-    if (modelSettings !== undefined && (!modelSettings || typeof modelSettings.model !== "string"
-      || !modelSettings.model || modelSettings.model.length > 240
-      || typeof modelSettings.reasoningEffort !== "string"
-      || !isReasoningEffort(modelSettings.reasoningEffort) || modelSettings.continueCurrent !== undefined || modelSettings.initialOnly !== undefined)) {
+    const modelSettings = readSubmissionModelSettings(body.modelSettings);
+    if (body.modelSettings?.initialOnly !== undefined) {
       sendJson(response, { error: "排队消息的模型设置无效" }, 400);
       return true;
     }
     const fingerprint = createHash("sha256").update(JSON.stringify([threadId, text, attachmentIds,
-      modelSettings?.model, modelSettings?.reasoningEffort])).digest("hex");
+      modelSettings?.model, modelSettings?.reasoningEffort, ...(modelSettings?.continueCurrent ? [true] : [])])).digest("hex");
     const submissionId = submissionIdFor(body.submissionId, threadId, request.externalActor, museMessages) || randomUUID();
     const item = await queue.enqueue({
       explicit: true, latencyBrowser:request.externalActor ? null : body.latency, latencyReceivedAt:receivedAt,

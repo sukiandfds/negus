@@ -80,7 +80,7 @@ export const createFollowUpQueueService = ({
         broadcastQueue(threadId, "queued");
         return store.find(threadId, item.id);
       }
-      if (!item.modelPolicy || !item.modelSettings?.continueCurrent) await conversations.assertQueuedModel?.(threadId, item.modelSettings);
+      if (!item.modelSettings?.continueCurrent) await conversations.assertQueuedModel?.(threadId, item.modelSettings);
       if (item.restartTurnId && !canContinue(execution.getStatus(threadId), item.restartTurnId)) {
         store.complete(threadId, item.id);
         await store.flush();
@@ -177,12 +177,13 @@ export const createFollowUpQueueService = ({
       return null;
     }
     const stopped = !compacted && isStopped(status);
-    const ready = store.list(threadId).filter(item => canDispatch(item, stopped));
+    const ready = store.list(threadId).filter(item => canDispatch(item,
+      stopped && !(status.phase === "failed" && item.modelSettings?.continueCurrent)));
     if (!ready.length) return null;
     // A turn has one model and one author. Never merge internal triggers or
     // delegated work into a user's input. Keep incompatible turns in queue order.
     const group = item => JSON.stringify([item.modelSettings?.model, item.modelSettings?.reasoningEffort,
-      item.modelSettings?.continueCurrent, item.modelSettings?.initialOnly, item.modelPolicy?.allowProviderSwitch !== false]);
+      item.modelSettings?.continueCurrent, item.modelSettings?.initialOnly]);
     const first = ready[0];
     const separate = item => item.restartTurnId || item.submissionId.startsWith("muse-") || actorFor(item);
     const boundary = ready.findIndex(item => separate(item) || group(item) !== group(first));
@@ -202,7 +203,7 @@ export const createFollowUpQueueService = ({
       if (existing) return { ...publicItem(existing), replayed: true };
       if (prior?.state === "accepted") return null;
     }
-    if (!input.restartTurnId && (!input.modelPolicy || !modelSettings?.continueCurrent)) await conversations.assertQueuedModel?.(threadId, modelSettings);
+    if (!input.restartTurnId && !modelSettings?.continueCurrent) await conversations.assertQueuedModel?.(threadId, modelSettings);
     if (input.restartTurnId && !canContinue(execution.getStatus(threadId), input.restartTurnId)) return null;
     const resumeStopped = explicit && !held && isStopped(execution.getStatus(threadId));
     const item = store.enqueue({ ...input, resumeStopped });
@@ -269,7 +270,7 @@ export const createFollowUpQueueService = ({
   const sendNow = async (threadId, itemId, options) => withThreadLock(threadId, async () => {
     const status = execution.getStatus(threadId);
     const waiting = store.find(threadId,itemId);
-    if (waiting && isCompacting(threadId)) {
+    if (waiting && (isCompacting(threadId) || (status.active && waiting.modelSettings?.continueCurrent))) {
       if (waiting.held && options?.releaseHeld) return release(threadId,itemId);
       return publicItem(waiting);
     }

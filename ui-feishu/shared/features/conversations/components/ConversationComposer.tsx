@@ -46,11 +46,11 @@ interface ConversationComposerProps {
   modelsLoading: boolean;
   modelChanging: boolean;
   modelError: string;
-  sendPreparationError?: string;
   onPrepareSend?: (queue: boolean) => Promise<string | false>;
   onSend: (text: string, attachments?: MediaFile[], preparedThread?: string, finishUpload?: (submissionId: string) => Promise<MediaFile[]>) => Promise<boolean>;
-  onQueue: (text: string, attachments?: MediaFile[], finishUpload?: (id: string) => Promise<MediaFile[]>) => Promise<boolean>;
+  onQueue: (text: string, attachments?: MediaFile[], finishUpload?: (id: string) => Promise<MediaFile[]>, preparedThread?: string) => Promise<boolean>;
   queueing: boolean;
+  queueProviderSwitch?: boolean;
   editingMessage: SessionMessage | null;
   onCancelEdit: () => void;
   onInterrupt: () => Promise<boolean>;
@@ -74,7 +74,7 @@ export function ConversationComposer({
   connected, selected, archived, status, contextStatus,
   shownModel, shownEffort,
   models, modelsLoading, modelChanging, modelError,
-  inserting, onSend, onPrepareSend, sendPreparationError, onQueue, queueing,
+  inserting, onSend, onPrepareSend, onQueue, queueing, queueProviderSwitch,
   editingMessage, onCancelEdit,
   onInterrupt, onReview, goal: nativeGoal, goalBusy, goalError, onChangeGoalStatus, onClearGoal, onSetGoal, onEditGoal,
   onCompactContext, onAutoCompactThresholdChange, onModelChange,
@@ -99,7 +99,7 @@ export function ConversationComposer({
   const [withdrawing, setWithdrawing] = useState(false);
   const inputDisabled = sendingDraft || withdrawing || !selected || archived || queueing || draft.uploading || goalBusy;
   const editing = Boolean(editingMessage);
-  const sendToQueue = (queueNext || contextStatus.phase === "compacting") && !editing;
+  const sendToQueue = (queueNext || queueProviderSwitch || contextStatus.phase === "compacting") && !editing;
   const sendLabel = editing ? "重新发送" : sendToQueue ? "加入等候队列" : status.active ? "插入发送" : "发送";
   const inheritedAttachments = editingMessage?.blocks?.flatMap((block) => (
     "file" in block && block.file ? [block.file] : []
@@ -204,7 +204,7 @@ export function ConversationComposer({
       const preparedThread = !goalMatch && onPrepareSend ? await onPrepareSend(sendToQueue) : undefined;
       if (preparedThread === false) return;
       const send = async (files: MediaFile[], finish?: (id: string) => Promise<MediaFile[]>) => {
-        const accepted = sendToQueue ? await onQueue(messageText, files, finish)
+        const accepted = sendToQueue ? await onQueue(messageText, files, finish, preparedThread || undefined)
           : await onSend(messageText, files, preparedThread || undefined, finish);
         if (accepted && sendToQueue) setQueueNext(false);
         return accepted;
@@ -288,9 +288,8 @@ export function ConversationComposer({
           onRemove={draft.removeFile}
         />
         <label className={styles.srOnly} htmlFor={promptId}>给 Codex 发送指令</label>
-        {sendPreparationError ? <small role="alert">{sendPreparationError}</small> : null}
         <QuoteDraft quote={quote} onClear={() => setQuote(null)} />
-        {(contextStatus.phase === "failed" || contextStatus.phase === "completed") && contextStatus.message
+        {contextStatus.phase === "completed" && contextStatus.message
           ? <div className={styles.editingBar} role="status">{contextStatus.message}</div> : null}
         {sendToQueue ? <div className={styles.editingBar} role="status">消息将进入等候队列</div> : null}
         <MessageInput

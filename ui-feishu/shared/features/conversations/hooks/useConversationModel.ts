@@ -25,6 +25,7 @@ export function useConversationModel(
     reasoningEffort: string;
     providerName: string;
     requestId: string;
+    canCopy: boolean;
   } | null>(null);
   const switchResponse = useRef<((id: string | false) => void) | null>(null);
   const continueChoice = useRef("");
@@ -38,7 +39,7 @@ export function useConversationModel(
   const successfulSettings = contextManagement.status.threadId === selection.selectedId
     ? contextManagement.status.lastSuccessfulSettings : undefined;
   const task = selection.session?.conversationKind === "task" ? selection.session : undefined;
-  const employeeDirect = selection.session?.conversationKind === "direct" || Boolean(new URLSearchParams(window.location.search).get("agent"));
+  const employeeDirect = selection.session?.conversationKind === "direct" || (!selection.session && Boolean(new URLSearchParams(window.location.search).get("agent")));
   const pending = isPendingThread(selection.selectedId);
   const loadingHistory = !pending && !task && successfulSettings === undefined && Boolean(selection.selectedId);
   const emptyChoice = selection.session?.explicitInitialModel && !selection.session.messages.length
@@ -94,24 +95,24 @@ export function useConversationModel(
 
   const providerOf = (model: string) => providerIdForModel(modelManager.models, model);
   const currentProvider = () => (selection.session?.modelProviderId || providerIdForModel(modelManager.models, persistedModel));
-  const crossProvider = Boolean(!pending && !task && !selection.session?.unboundCopy && visibleModel && currentProvider() && providerOf(visibleModel) !== currentProvider());
-  const prepareSend = async (queue = false): Promise<string | false> => {
+  const switchesProvider = (model: string) => Boolean(!pending && !selection.session?.unboundCopy && model && providerOf(model) !== currentProvider());
+  const crossProvider = switchesProvider(visibleModel);
+  const prepareSend = async (queue = false, retrySettings?: SubmissionModelSettings): Promise<string | false> => {
     const threadId = selection.selectedIdRef.current;
     if (!threadId || threadId !== selection.selectedId || switchResponse.current) return false;
+    continueChoice.current = "";
     setSendPreparationError(null);
     const fail = (message: string) => { setSendPreparationError({ threadId, message }); return false as const; };
-    if (!visibleModel && !pending && !task) return fail("正在读取上次使用的模型，请稍后发送或先选择模型");
-    if (isPendingThread(threadId) || !crossProvider) return threadId;
-    if (status.active) return fail("当前任务运行中，请完成后再发送到其他配置");
-    if (queue) return fail("切换配置需要先退出等候队列模式，再点击发送");
-    if (employeeDirect) return threadId;
-    if (editingMessageRef.current) return fail("请先退出编辑，再发送到其他配置");
-    const entry = modelManager.models.find(item => item.model === visibleModel);
+    const model = retrySettings?.model || visibleModel;
+    if (!model && !pending && !task) return fail("正在读取上次使用的模型，请稍后发送或先选择模型");
+    if (employeeDirect || !switchesProvider(model)) return threadId;
+    const entry = modelManager.models.find(item => item.model === model);
     return new Promise(resolve => {
       switchResponse.current = resolve;
       setProviderSwitchError("");
-      setProviderSwitch({ threadId, title: selection.session?.title || "当前对话", model: visibleModel,
-        reasoningEffort: visibleEffort, providerName: entry?.providerDisplayName || providerOf(visibleModel), requestId: createSubmissionId() });
+      setProviderSwitch({ threadId, title: selection.session?.title || "当前对话", model,
+        canCopy: !queue && !status.active && !editingMessageRef.current && !retrySettings,
+        reasoningEffort: retrySettings?.reasoningEffort ?? visibleEffort, providerName: entry?.providerDisplayName || providerOf(model), requestId: createSubmissionId() });
     });
   };
 
@@ -181,6 +182,7 @@ export function useConversationModel(
     controls: {
       providerSwitch, providerSwitchBusy, providerSwitchError,
       confirmProviderSwitch, continueProviderSwitch, cancelProviderSwitch,
+      queueProviderSwitch: crossProvider && status.active,
       visibleModel, visibleEffort, models: modelManager.models, modelsLoading: modelManager.loading,
       modelChanging: false, modelError: modelManager.error, changeModel,
       changeReasoningEffort: (reasoningEffort: string) => changeModel(visibleModel, reasoningEffort),

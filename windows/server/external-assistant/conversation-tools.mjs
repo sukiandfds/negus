@@ -199,9 +199,9 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   }
   if (museMessages && followUpQueue) register('message_submit','向对话发送，accepted 表示已受理，使用 submission_get 核对执行，retryUnaccepted 可重试未被接收的原提交。'+limits,
     {thread:id,submissionId:id,retryUnaccepted:z.boolean().optional(),modelSettings:submissionModels,...message},send,false,true);
-  register('queue_add','追加消息，held 为真时等待显式发送。可指定排队模型与思考强度。'+limits,
+  register('queue_add','追加消息，held 为真时等待显式发送。可指定排队模型与思考强度，确认跨渠道接续时传 continueCurrent=true。'+limits,
     {thread:id,held:z.boolean().default(false),...message,
-      modelSettings:z.strictObject({model:id,reasoningEffort:z.string().refine(isReasoningEffort)}).optional()},(a,...args)=>send({...a,queued:true},...args),false,true);
+      modelSettings:z.strictObject({model:id,reasoningEffort:z.string().refine(isReasoningEffort),continueCurrent:z.boolean().optional()}).optional()},(a,...args)=>send({...a,queued:true},...args),false,true);
   register('employee_message','向已打开的员工主对话发送留言。'+limits,
     {employee:id,modelSettings:submissionModels,...message},send,false,true);
   function queueAction(name,desc,schema,action) {

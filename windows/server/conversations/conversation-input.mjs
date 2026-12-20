@@ -56,7 +56,6 @@ export async function deliverInput(context, status, input) {
     }
     if (!status.active) {
       appliedSettings = await applySubmissionModel({ conversations, employee }, threadId, modelSettings, {
-        allowProviderSwitch: modelPolicy?.allowProviderSwitch !== false,
         requireContinue: modelPolicy?.requireContinue === true,
         allowRetired: modelPolicy?.allowRetired === true,
         selectionSubmission: submissionId,

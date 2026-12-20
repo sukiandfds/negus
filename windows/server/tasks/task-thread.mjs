@@ -1,3 +1,4 @@
+import { taskModelSettings } from "./task-startup.mjs";
 import { createHash } from 'node:crypto';
 import { backgroundToolConfig, executionPolicy, turnExecutionPolicy } from '../execution/execution-policy.mjs';
 import { conversationPrompt, workerInstructions } from '../conversations/conversation-prompt.mjs';
@@ -34,7 +35,7 @@ export function taskConversationOptions({ thread, task, binding, registry, tools
     ? { ...backgroundToolConfig, ...backgroundConversationMcp?.(thread, task, employee) }
     : tools.config(`conversation:${thread.id}`);
   const developerInstructions = employee ? instructions(employee, task) : conversationPrompt('', workerInstructions);
-  const effort = (task?.background && (task.reasoningEffort || task.runtime?.reasoningEffort)) || employee?.reasoningEffort;
+  const effort = (task?.background && taskModelSettings(task).reasoningEffort) || employee?.reasoningEffort;
   return {
     reloadToolsWhenIdle: Boolean(config['mcp_servers.negus']),
     resume: { ...executionPolicy, developerInstructions, config },

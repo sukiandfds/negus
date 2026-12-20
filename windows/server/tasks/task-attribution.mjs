@@ -94,7 +94,9 @@ export function createTaskAttribution({ conversations, registry, bindings, tasks
 
   const taskSummary = session => {
     const route = backgroundForThread?.(session.threadId);
-    return route?.model ? { ...session, conversationKind: 'task', ...route } : session;
+    if (!route?.model) return session;
+    const settings = conversations.taskModelSettings?.(session.threadId) || route;
+    return { ...session, conversationKind: 'task', ...settings };
   };
 
   const decorateTaskSession = (threadId, session) => {

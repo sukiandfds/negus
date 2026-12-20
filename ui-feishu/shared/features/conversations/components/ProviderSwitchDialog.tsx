@@ -26,7 +26,8 @@ export function ProviderSwitchDialog({ c }: { c: ConversationState }) {
           <X />
         </button>
       </header>
-      <p>继续在当前会话中发送，或带着完整上下文创建新对话。</p>
+      <p>{c.providerSwitch.canCopy ? "继续在当前会话中发送，或带着完整上下文创建新对话。"
+        : c.executionStatus.active ? "当前轮次结束后，使用新配置发送。" : "使用新配置在当前会话中发送。"}</p>
       <p className={dialogStyles.source}>
         目标配置：{c.providerSwitch.providerName} · {c.providerSwitch.model.split('::').at(-1)}
       </p>
@@ -36,14 +37,12 @@ export function ProviderSwitchDialog({ c }: { c: ConversationState }) {
         </p>
       ) : null}
       <footer>
-        {!c.session?.conversationKind && (
-          <button type="button" disabled={c.providerSwitchBusy} onClick={c.continueProviderSwitch}>
-            继续当前会话
-          </button>
-        )}
-        <button type="button" disabled={c.providerSwitchBusy} onClick={() => void c.confirmProviderSwitch()}>
-          {c.providerSwitchBusy ? '正在创建…' : '创建新对话'}
+        <button type="button" disabled={c.providerSwitchBusy} onClick={c.continueProviderSwitch}>
+          继续当前会话
         </button>
+        {c.providerSwitch.canCopy && <button type="button" disabled={c.providerSwitchBusy} onClick={() => void c.confirmProviderSwitch()}>
+          {c.providerSwitchBusy ? '正在创建…' : '创建新对话'}
+        </button>}
         <button type="button" disabled={c.providerSwitchBusy} onClick={() => c.cancelProviderSwitch()}>
           取消
         </button>

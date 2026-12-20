@@ -31,8 +31,8 @@ export const createConversationSettingsRoutes = ({ conversations, execution, fol
       if (typeof body.reasoningEffort === "string") settings.reasoningEffort = body.reasoningEffort;
       const result = await updateConversationModel({
         conversations, employee: direct ? { id: binding.agentId, runtime: employeeRuntime } : null,
-      }, threadId, settings, { modelChange, allowProviderSwitch: binding?.conversationKind !== "task",
-        continueSubmission: !binding && typeof body.continueSubmission === "string" ? body.continueSubmission.slice(0, 120) : "",
+      }, threadId, settings, { modelChange,
+        continueSubmission: !direct && typeof body.continueSubmission === "string" ? body.continueSubmission.slice(0, 120) : "",
       });
       const selectedId = result.threadId || threadId;
       publishThreadEvent(selectedId, { type: "sessions_changed", threadId: selectedId });
