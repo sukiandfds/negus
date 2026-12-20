@@ -15,11 +15,12 @@ writeFileSync(path.join(home,'.codex/negus-models.json'),JSON.stringify({models:
 const records = createModelExecutionRecords(path.join(home,'test.sqlite'));
 const profile = {mainThreadId:'employee',model:'gpt-6.3-astra',modelProviderId:'current',reasoningEffort:'low'};
 records.active({...profile,threadId:'employee',turnId:'a',submissionId:'a'});
+records.recordOutput('employee','a');
 records.terminal('employee','a',null,{completed:true});
 records.active({...profile,model:'gpt-6.2-sol',threadId:'employee',turnId:'b',submissionId:'b'});
 records.terminal('employee','b',new Error('failed'),{failed:true});
 const context = employeeContext(profile,null,await employeeSelection(profile,records));
-records.rememberSuccess('ordinary',{model:'ccswitch_test::gpt-6.3-astra',reasoningEffort:''});
+records.rememberSuccess('ordinary',{model:'ccswitch_test::gpt-6.3-astra',reasoningEffort:'low'});
 records.rememberSuccess('explicit',{model:'gpt-6.3-astra',reasoningEffort:'high'});
 records.close();
 const ordinary = records.lastSuccess('ordinary');
@@ -44,7 +45,9 @@ try {
     acceptSavedDefaults({providerId:'current',model:'gpt-6.2-sol',effort:'medium',archivedProviderIds:[]});
     const root=createRoot(document.querySelector('#root'));
     function App({id,context}){
-      const {controls:c}=useConversationModel({selectedId:id,selectedIdRef:{current:id},loadingSession:!context,session:id==='unknown'?null:{conversationKind:id==='employee'?'direct':'ordinary'},store:{synced:new Set(context?[id]:[])}},{},{ready:!!context,status:{threadId:id,...context}},{active:false},{current:null},'');
+      const session=id==='unknown'?null:{conversationKind:id==='employee'?'direct':'ordinary',messages:[],
+        model:'gpt-6.3-astra',reasoningEffort:'low',explicitInitialModel:id==='chosen'};
+      const {controls:c}=useConversationModel({selectedId:id,composerKey:id,selectedIdRef:{current:id},loadingSession:!context,session,store:{synced:new Set(context?[id]:[])}},{},{ready:!!context,status:{threadId:id,...context}},{active:false},{current:null},'');
       return h(ModelSettingsControl,{models:c.models,currentModel:c.visibleModel,currentEffort:c.visibleEffort,onModelChange:c.changeModel});
     }
     window.show=(id,context)=>root.render(h(App,{id,context}));
@@ -59,5 +62,7 @@ try {
   assert.doesNotMatch(pending,/Sol/);
   assert.match(saved,/Astra · Low/);
   assert.match(normal,/Astra · Low/);
+  assert.match(await show('chosen',{lastSuccessfulSettings:null}),/Astra · Low/);
+  assert.match(await show('default',{lastSuccessfulSettings:null}),/Sol/);
   assert.match(await show('employee',{lastSuccessfulSettings:null}),/Sol/);
 }finally{await browser.close();await vite.close();rmSync(home,{recursive:true,force:true})}

@@ -3,6 +3,15 @@ import { isReasoningEffort } from '../models/reasoning-efforts.mjs';
 import { assistantSource, projectThread } from './project-data.mjs';
 import { runTaskAction } from '../tasks/task-routes.mjs';
 import { taskChatUrl } from '../conversations/links.mjs';
+import { taskModelSettings } from '../tasks/task-startup.mjs';
+
+export function inheritedSettings(tasks, ctx, input) {
+  if (!input.inheritModel || input.model || input.modelProviderId) return {};
+  const source = ctx.taskId && tasks?.taskTarget?.(ctx.taskId)?.task;
+  const route = source && taskModelSettings(source);
+  if (!route?.model || !route.modelProviderId) throw Object.assign(Error('缺少来源任务的执行模型，请明确指定模型'), { statusCode: 400, publicWorkError: true });
+  return route;
+}
 
 export function registerTaskCommands({
   deps, register, records, select, id, employees, write, request, resolveTask, services, workError,
@@ -13,7 +22,7 @@ export function registerTaskCommands({
     effort: z.string().refine(isReasoningEffort).optional(),
   };
   const brief = z.string().trim().min(1).max(16000);
-  const assignment = { ...settings, brief, title: z.string().trim().min(1).max(120).optional(),
+  const assignment = { ...settings, inheritModel: z.boolean().optional(), brief, title: z.string().trim().min(1).max(120).optional(),
     acceptance: z.string().trim().min(1).max(4000).optional() };
   function employeeTask(p, taskId) {
     const { task, service } = resolveTask(p, taskId);
@@ -52,11 +61,13 @@ export function registerTaskCommands({
         : '请根据所附原文给出供本人审阅的修改建议和统一 diff。只能提供建议和待执行检查；缺少源码时列出缺失的文件。'),
       a.sourceText && '待分析源码：\n' + a.sourceText,
     ].filter(Boolean).join('\n');
+    const inherited = followup ? taskModelSettings(parent) : inheritedSettings(tasks, ctx, a);
     const task = await tasks.createAssistantTask({
       source: origin, agentId, requestId: request(p, ctx, action), parentTaskId: parentId, followup,
-      title, instructions, model: a.model || (followup && parent.model) || '',
-      modelProviderId: a.modelProviderId || (followup && parent.modelProviderId) || '',
-      reasoningEffort: a.effort || (followup && parent.reasoningEffort) || '',
+      waitForResult: a.waitForResult,
+      title, instructions, model: a.model || inherited.model || '',
+      modelProviderId: a.modelProviderId || inherited.modelProviderId || '',
+      reasoningEffort: a.effort || inherited.reasoningEffort || '',
     });
     const { startup } = task;
     return {

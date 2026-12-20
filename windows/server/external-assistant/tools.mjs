@@ -5,7 +5,7 @@ import { registerConversationImageTools } from '../image-generation/conversation
 import { registerHandoffTools } from './handoff-tools.mjs';
 import { plugins } from '../plugins.mjs';
 import { registerRoomTools } from './room-tools.mjs';
-import { registerTaskCommands } from './task-commands.mjs';
+import { inheritedSettings, registerTaskCommands } from './task-commands.mjs';
 import { registerConversationTools } from './conversation-tools.mjs';
 import { registerWorkspaceTools } from './workspace-tools.mjs';
 import { registerLatencyTools } from '../ops-latency/routes.mjs';
@@ -147,6 +147,12 @@ export function externalTools(deps) {
           } else if (args.employee && (name.startsWith('employee_') || name === 'disable_rule_request')) {
             matches = projects.filter(item => item.employeeId === args.employee);
           }
+          if (!p && !matches.length && original.taskId && args.project &&
+              ['artifact_list','artifact_record','web_output_create','file_upload','file_read'].includes(name)) {
+            const named = projects.filter(item => item.name === args.project);
+            const task = deps.tasks?.taskById?.(original.taskId);
+            if (named.length === 1 && named[0].projectId === (task?.workProjectId || task?.source?.projectId)) matches = named;
+          }
           if (matches.length === 1) {
             p = matches[0];
             args = { ...args, project: p.projectId };
@@ -181,10 +187,12 @@ export function externalTools(deps) {
           try { return await run(args,p,projects,ctx); }
           finally { mcpStage('mcp_action_end'); }
         };
-        let result = write && deps.receipts && !options.ownReceipt && !nativeAttachment && name !== 'queue_add' ? await deps.receipts(name,args,ctx,invoke) : await invoke();
+        // Waiting changes delivery only. Reuse the same approval when retrying with another wait preference.
+        const { waitForDecision, ...receiptArgs } = args;
+        let result = write && deps.receipts && !options.ownReceipt && !nativeAttachment && name !== 'queue_add' ? await deps.receipts(name,receiptArgs,ctx,invoke) : await invoke();
         if (result?.kind === 'action' && result.state === 'pending' && deps.approvals?.wait && original.runtime) {
           deps.broadcast?.({type:'feature_changed',feature:name});
-          result = await deps.approvals.wait(p.projectId,result,ctx.signal);
+          result = await deps.approvals.wait(p.projectId,result,ctx.signal,waitForDecision);
         }
         stage = 'access_after_action';
         await checkIdentity();
@@ -246,8 +254,12 @@ export function externalTools(deps) {
         if (ledger?.invokeHandoff) return ledger.invokeHandoff(source, { action, ...input });
         if (input.sourceTask || !deps.runtimeOperations?.handoff) throw workError('请指定正在协作的群任务编号');
       }
-      if (deps.runtimeOperations?.handoff && !input.project && !input.taskIds)
-        return deps.runtimeOperations.handoff({ action, ...input });
+      if (deps.runtimeOperations?.handoff && !input.project && !input.taskIds) {
+        const receipt = await deps.runtimeOperations.handoff({ action, ...inheritedSettings(deps.tasks, ctx, input), ...input });
+        if (!input.waitForResult) return receipt;
+        return { ...select(receipt, ['id','state','result','error','nextStatusCheckAt']),
+          startup: select(receipt.startup, ['confirmed','state','threadId','turnId','model','modelProviderId','reasoningEffort','error']) };
+      }
       const projects = directory?.list ? await projectsFor(directory) : [];
       if (action === 'followup' || action === 'delegate' || action === 'background') {
         const parent = input.taskId && projects.find(item => data.ownedTasks(item).some(task => task.id === input.taskId));
@@ -256,6 +268,7 @@ export function externalTools(deps) {
         if (!project) throw workError(input.taskId ? '未找到任务' : '请指定工作项目编号');
         const run = assign(parent ? 'task_followup' : 'task_create');
         return run({ task: input.taskId, employee: input.agentId, title: input.title, brief: input.instructions,
+          inheritModel: input.inheritModel, waitForResult: input.waitForResult,
           model: input.model, modelProviderId: input.modelProviderId, effort: input.reasoningEffort }, project, projects, ctx);
       }
       const result = {};

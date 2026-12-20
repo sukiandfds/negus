@@ -117,6 +117,27 @@ test('development MCP with temporary project data', {timeout:180000}, async t=>{
     const data=await call('message_link_file_read',{...source,href:'sample.md'});
     assert.match(Buffer.from(data.content,'base64').toString(),/隔离项目文件/);
   });
+  await check('文本成果归属当前任务，修订沿用原任务并校验版本',async()=>{
+    const attachment={name:'memo.txt',mimeType:'text/plain',text:'第一版'};
+    const args={attachment,requestId:randomUUID()};
+    await write('artifact_record',{attachment},/任务编号/);
+    session.taskId=task;
+    const first=await write('artifact_record',{...args,project:'隔离项目'});
+    assert.equal(first.task,task);
+    assert.equal(first.status,'ready');
+    assert.equal((await write('artifact_record',args)).artifact,first.artifact);
+    session.taskId=ids.failedTask;
+    const next={previous:first.artifact,expectedVersion:1,attachment:{...attachment,mimeType:first.mimeType,text:'第二版'}};
+    assert.match(first.mimeType,/charset=utf-8/);
+    const second=await write('artifact_record',next);
+    delete session.taskId;
+    assert.equal(second.task,task);
+    assert.equal(second.version,2);
+    assert.equal((await read(first.file)).toString(),'第一版');
+    assert.equal((await read(second.file)).toString(),'第二版');
+    await write('artifact_record',next,/状态|版本|冲突/);
+    await write('artifact_record',{...next,file:first.file},/请选择/);
+  });
   await check('MEDIA-011/012/013 publish, version, list and read back',async()=>{
     const upload=async text=>write('file_upload',{attachment:{name:'sample.txt',mimeType:'text/plain',base64:Buffer.from(text).toString('base64')}});
     const first=await write('artifact_record',{task,file:(await upload('version one')).file});
@@ -133,7 +154,10 @@ test('development MCP with temporary project data', {timeout:180000}, async t=>{
   });
   await check('MEDIA-015/016 render HTML and actual PDF, read both files',async t=>{
     try{await findEdgeBinary();}catch{return t.skip('Chromium not installed');}
-    const result=await write('web_output_create',{task,brief:'Acceptance report 1216'});
+    session.taskId=task;
+    const result=await write('web_output_create',{brief:'Acceptance report 1216'});
+    delete session.taskId;
+    assert.equal(result.task,task);
     assert.equal(result.pdf,'ready');
     for(const format of ['html','pdf']){
       const item=result.outputs.find(x=>x.mimeType.includes(format));

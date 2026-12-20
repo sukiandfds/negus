@@ -42,11 +42,12 @@ test('MCP assistant result ' + mode, { timeout: 10000 }, async t => {
     modelProviders: { modelEvents: { events }, providers: () => [{ id: 'fixture', displayName: 'Fixture', models: [{ model: 'test' }] }],
       isProviderConfigured: async () => true, resolveRoute: route => route, getClient: async route => ({
         subscribe: () => () => {},
-        async request(method, { threadId }) {
+        async request(method, { threadId, additionalContext }) {
           if (method === 'thread/read' && !threadId.startsWith('child-')) assert.equal(route.modelProviderId, 'origin');
           if (method === 'thread/read' || method === 'thread/resume')
             return { thread: { id: threadId, turns: history.get(threadId) || [] } };
           if (method === 'turn/start') {
+            assert.ok(additionalContext['negus.project'].value.endsWith(project.projectId));
             runs++;
             return { turn: { id: 'turn-' + runs, status: 'completed', items: [{ type: 'agentMessage', text: 'fixture result' }] } };
           }

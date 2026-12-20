@@ -35,7 +35,7 @@
     {
       "name": "source_task",
       "web": "消息→员工→后台任务",
-      "description": "来源对话派工、追踪与汇报。仅 startup.confirmed=true 报已启动，否则报 startup.state 和 startup.error。重试沿用 requestId，新单换号。",
+      "description": "另开后台任务直接用 create_background_task，省略 project。要求沿用本任务模型和强度传 inheritModel=true，等结果传 waitForResult=true。简短交办。原样转达时只输出 result 字符串本身。仅 startup.confirmed=true 报已启动。重试沿用 requestId，新单换号。",
       "actions": [
         {
           "name": "create_background_task",
@@ -63,7 +63,7 @@
     {
       "name": "project_assignment",
       "web": "项目→派工",
-      "description": "创建项目任务和修复任务，委派、追加任务或汇报结果",
+      "description": "创建项目任务和修复任务，委派、追加任务或汇报结果。要求沿用本任务模型和强度传 inheritModel=true。",
       "actions": [
         {
           "name": "repair_task_create",

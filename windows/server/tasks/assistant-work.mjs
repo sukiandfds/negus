@@ -55,6 +55,7 @@ export function assistantTaskOperations({ kernel, modelProviders, registry }) {
         kind: 'assistant', requestKey, title, instructions, agentId, agentName: employee?.name || selection.model, parentTaskId,
         conversationId: 'task-' + requestKey, lane: settings.followup ? kernel.get(parentTaskId)?.lane : requestKey,
         background: true, suppressContinuation: true, workProjectId: source.projectId, source,
+        ...(settings.waitForResult && { waitForResult: true }),
         ...selection,
       });
       return taskStartupReceipt(kernel, task);

@@ -1,4 +1,6 @@
 import { isReasoningEffort } from "../models/reasoning-efforts.mjs";
+import { chatUrl } from '../conversations/links.mjs';
+import { inheritedSettings } from './task-commands.mjs';
 import { conversationBinding } from './project-data.mjs';
 import { canSend } from './submission-access.mjs';
 import { invoke } from './invoke.mjs';
@@ -25,18 +27,19 @@ function modelSelectionResponse(selection) {
 }
 
 export function registerModelTools({ deps, register, select, id, workError, thread, conversations }) {
-  const defaults = async () => {
+  const defaults = async (summaryOnly = false) => {
     const configured = await deps.modelDefaults?.read();
-    if (!deps.modelProviders) return { configured: configured || null, executionFallback: null };
+    if (summaryOnly || !deps.modelProviders) return { configured: configured || null, executionFallback: null };
     try { return { configured, executionFallback: modelDefaultsFromRoute(await backgroundTaskRoute(deps.modelProviders)) }; }
     catch { return { configured, executionFallback: null, fallbackStatus: 'unavailable' }; }
   };
   const meaning = 'isCurrent 表示 CC Switch 占用，codexInUse 表示 Codex 运行环境占用，isDefault 表示渠道内默认。Negus 默认看 defaults.configured，执行回退看 defaults.executionFallback。';
-  register('model_list','按 summary 报全目录及默认设置。includeUnavailable 仅控制明细。',
-    {includeUnavailable:z.boolean().optional()},async a=>{
+  register('model_list','渠道、数量、型号和新对话默认设置用 summary=true。查模型支持的思考档位用 summary=false 读取 models[].supportedReasoningEfforts。includeUnavailable 仅控制明细。',
+    {includeUnavailable:z.boolean().optional(),summary:z.boolean().optional()},async a=>{
       const rows = await conversations.listModels();
-      const settings = await defaults();
+      const settings = await defaults(a.summary);
       const {summary,models} = modelCatalog(rows,settings.configured,a.includeUnavailable);
+      if (a.summary) return {summary};
       return {summary,meaning,defaults:settings,models:models.map(m=>({
         ...select(m,['id','model','modelProviderId','displayName','providerDisplayName','available','experimental','description','isDefault']),
         supportedReasoningEfforts:(m.supportedReasoningEfforts || []).map(e=>select(e,['reasoningEffort','description']))}))};
@@ -50,7 +53,7 @@ export function registerModelTools({ deps, register, select, id, workError, thre
         ...deps.modelProviders.channelAvailability(modelProviderId)};
     })};
   });
-  if (deps.modelDefaults) register('model_defaults_get','读取与前端相同的已配置默认值及实际执行回退',{},defaults);
+  if (deps.modelDefaults) register('model_defaults_get','读取与前端相同的已配置默认值及实际执行回退',{},()=>defaults());
   const selectionFor = async (p,t) => {
     if (p.employeeId && p.mainThreadId===t) return deps.employeeRuntime.getModelSelection(p.employeeId);
     const binding = deps.agentConversationStore?.findByRuntimeSession?.('codex',t);
@@ -76,14 +79,17 @@ export function registerModelTools({ deps, register, select, id, workError, thre
       });
       return modelSelectionResponse(selection);
     },false,true,{requestId:id.optional()});
-  register('conversation_create','新对话默认标题，不传 title，用 conversation_rename 改名。省略模型用默认配置。',
-    {model:id.optional(),modelProviderId:id.optional(),effort:z.string().refine(isReasoningEffort).optional()},async(a,p,_,ctx)=>{
+  register('conversation_create','新建空对话可传 title，省略用默认标题。已有对话用 conversation_rename。沿用本任务模型及强度传 inheritModel=true。url 是完整站内链接，直接用于 Markdown，不补域名。',
+    {title:z.string().trim().min(1).max(120).optional(),inheritModel:z.boolean().optional(),
+      model:id.optional(),modelProviderId:id.optional(),effort:z.string().refine(isReasoningEffort).optional()},async(a,p,_,ctx)=>{
       if (!p.root) throw workError('项目缺少工作目录，请先配置项目目录');
-      const model = a.model && a.modelProviderId ? providerModel(a) : a.model;
+      const route = { ...inheritedSettings(deps.tasks,ctx,a), ...a };
+      const model = route.model && route.modelProviderId ? providerModel(route) : route.model;
       const session = await invoke(deps.conversationRoutes,'/api/session',{creationCallId:ctx.callId,
-        externalActor:ctx.actor,body:{model,projectRoot:p.root,projectId:p.projectId,modelProviderId:a.modelProviderId,reasoningEffort:a.effort},
+        externalActor:ctx.actor,body:{model,title:a.title,projectRoot:p.root,projectId:p.projectId,
+          modelProviderId:route.modelProviderId,reasoningEffort:a.effort || route.reasoningEffort},
       });
       return {...select(session,['threadId','title','createdBy','creatorName','archived','reasoningEffort']),projectId:p.projectId,
-        model:a.model || session.model,modelProviderId:a.modelProviderId || session.modelProviderId || session.modelProvider};
+        url:chatUrl(session),model:route.model || session.model,modelProviderId:route.modelProviderId || session.modelProviderId || session.modelProvider};
     },false,true,{requestId:id.optional()});
 }

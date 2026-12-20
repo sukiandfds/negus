@@ -51,6 +51,8 @@ test('原审批等待决定、超时保留原单，晚到的决定覆盖旧回�
   const p={projectId:'local'};
   const ctx={actor:'研发',credentialId:'unit',callId:randomUUID(),requestId:'once'};
   const item=await inbox.request(p,ctx,{operation:'image_generate',target:'image',revision:'1',summary:'测试'});
+  assert.equal((await inbox.wait('local',item,undefined,false)).waitState,'submitted');
+  assert.equal((await events.history('local')).some(r=>r.tool==='approval_wait'),false);
   const timeout=await inbox.wait('local',item);
   assert.equal(timeout.waitState,'timeout');
   assert.equal(timeout.state,'pending');
@@ -58,6 +60,7 @@ test('原审批等待决定、超时保留原单，晚到的决定覆盖旧回�
   await inbox.decide('local',item.id,item.fingerprint,'reject');
   assert.equal((await waiting).state,'rejected');
   assert.equal((await inbox.wait('local',item)).state,'rejected');
+  assert.equal((await inbox.wait('local',item,undefined,false)).state,'rejected');
   assert.equal((await inbox.list('local')).length,1);
   assert.equal((await events.history('local')).find(r=>r.tool==='approval_wait').callId,ctx.callId);
 });
@@ -90,6 +93,16 @@ test('后台对话出图经白边、读取、登记、重新打开，原编号�
     assert.ok(!result.isError,result.content[0].text);
     return result.structuredContent||JSON.parse(result.content[0].text);
   }
+  const attachment={name:'memo.txt',mimeType:'text/plain',text:'蓝伞🌂'};
+  const memo=await call('media_file',{action:'file_upload',project:'p',attachment,requestId:'memo'});
+  const args={action:'file_read',file:memo.file,project:'p'};
+  const first=await call('media_file',{...args,encoding:'utf8',size:7});
+  assert.equal(first.content,'蓝伞');
+  assert.equal(first.next,6);
+  const last=await call('media_file',{...args,encoding:'utf8',offset:first.next});
+  assert.equal(last.content,'🌂');
+  assert.equal(last.next,null);
+  assert.equal((await call('media_file',args)).content,Buffer.from(attachment.text).toString('base64'));
   const result=await call('chat_image',{action:'generate_image',prompt:'蓝色'});
   const file=result.outputs[0].file;
   assert.ok(file && result.callId);
@@ -106,6 +119,13 @@ test('后台对话出图经白边、读取、登记、重新打开，原编号�
   const pending = await call('approval',{action:'owner_action_request',project:'p',ownerAction:'review',target:'本次测试图片',requestId:'only-once'},'approval');
   assert.equal(pending.state,'pending',JSON.stringify(pending));
   assert.equal(pending.waitState,'timeout');
+  const proposal={action:'maintenance_request',project:'p',target:'服务',revision:'1',reason:'演练',requestId:'submit'};
+  const submitted=await call('approval_config',{...proposal,waitForDecision:false},'approval');
+  assert.equal(submitted.waitState,'submitted');
+  assert.equal(submitted.state,'pending');
+  const replay=await call('approval_config',proposal,'approval');
+  assert.equal(replay.id,submitted.id);
+  assert.equal(replay.waitState,'timeout');
   const {items}=await call('approval',{action:'approval_list',project:'p',id:pending.id},'approval');
   assert.equal(items[0].state,'pending');
 });

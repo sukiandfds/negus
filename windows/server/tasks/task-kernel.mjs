@@ -1,5 +1,6 @@
 import { hasRecoveryEvidence, maxReconciliationFailures, pendingDelivery, reconcileState, recoverTasks } from './task-recovery.mjs';
 import { createTaskTree } from './task-tree.mjs';
+import { taskModelSettings } from './task-startup.mjs';
 import { turnOutcomes as terminalStates } from "../execution/protocol.mjs";
 import { createStateWriter, readJsonFile } from '../persistence/json-file.mjs';
 import { randomUUID } from 'node:crypto';
@@ -23,16 +24,11 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
   let scheduled = false;
   let hold = state.releaseHold || '';
   const running = new Map();
-  const startWaiters = new Map();
   const delivering = new Set();
   const notifications = new Set();
   const emit = event => {
     try { log(event); } catch {}
     try { broadcast({ type: 'tasks_changed', ...event }); } catch {}
-    if (['task_started', 'task_resumed', 'task_terminal'].includes(event.event)) {
-      for (const resolve of startWaiters.get(event.taskId) || []) resolve();
-      startWaiters.delete(event.taskId);
-    }
   };
   let byId, byThread, tree, followups;
   const taskTree = () => (tree ??= createTaskTree(state.tasks));
@@ -53,9 +49,14 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
     byId ??= new Map(state.tasks.map(task => [task.id, task]));
     return byId.get(id);
   };
-  const tasksForThread = threadId => {
+  const threadTasks = threadId => {
     byThread ??= Map.groupBy(state.tasks, task => task.runtime?.threadId);
-    return copy(byThread.get(threadId) || []);
+    return byThread.get(threadId) || [];
+  };
+  const tasksForThread = threadId => copy(threadTasks(threadId));
+  const backgroundForThread = threadId => {
+    const task = threadTasks(threadId).findLast(task => task.background);
+    return task && taskModelSettings(task);
   };
   // Directory, routing and status views do not need prompts, progress or results.
   const summaries = () => state.tasks.map(task => ({
@@ -359,23 +360,20 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
     schedule();
     return task;
   };
-  const waitForStart = async (id, timeoutMs = 15000) => {
+  const waitForStart = async (id, timeoutMs = 15000, waitForResult = false) => {
     const current = find(id);
     if (!current) throw fail('任务不存在', 404);
-    const settled = task => task.state === 'running' || terminalStates.has(task.state);
+    const settled = task => (!waitForResult && task.state === 'running') || terminalStates.has(task.state);
     if (settled(current)) return copy(current);
     await new Promise(resolve => {
       const finish = () => {
         clearTimeout(timer);
-        startWaiters.get(id)?.delete(finish);
-        if (!startWaiters.get(id)?.size) startWaiters.delete(id);
+        commitListeners.delete(check);
         resolve();
       };
-      // Keep this timer referenced: a caller is awaiting it, and it is bounded and cleared on start/terminal.
+      const check = () => { if (settled(find(id))) finish(); };
       const timer = setTimeout(finish, Math.max(0, Number(timeoutMs) || 0));
-      const waiters = startWaiters.get(id) || new Set();
-      waiters.add(finish);
-      startWaiters.set(id, waiters);
+      commitListeners.add(check);
     });
     return copy(find(id));
   };
@@ -517,7 +515,7 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
     releaseTurns: () => copy(state.tasks.filter(eligible).map(task => task.runtime)),
     enqueue, delegate, waitForStart, recordInput, recordProgress, acceptInput, cancelInput, linkInput, attributeFollowup, cancel,
     onTaskCommit: notify => {commitListeners.add(notify);return ()=>commitListeners.delete(notify);},
-    summaries, tasksForThread, hasFollowup,
+    summaries, tasksForThread, backgroundForThread, hasFollowup,
     pendingFollowups: () => copy(state.tasks.filter(task => task.background && task.kind !== 'followup'
       && task.runtime.threadId && !task.cancelRequested && task.inputs?.some(pendingFollowup))),
     children: id => taskTree().directChildren(id),

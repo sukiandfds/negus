@@ -12,8 +12,9 @@ export function registerHandoffTools(register, operations) {
       modelProviderId: z.string().min(1).optional(), model: z.string().min(1).optional(), reasoningEffort: z.string().min(1).optional() }),
   }, 'delegate');
   define('create_background_task', {
-    description: '授权后独立后台执行。按路由依次尝试首选渠道、同模型其他渠道、其他模型，实选见任务记录。model 可填配置名取默认模型，仅明确指定配置才传 modelProviderId，勿自行填 current。结果自动回到本对话。普通对话五分钟内自动核对，阶段回传后顺延，终态回传后停止核对。',
+    description: '独立后台执行。要求沿用本任务模型和强度时传 inheritModel=true。要求等结果时传 waitForResult=true，短任务直接返回结果，超时自动回传。实选见 startup。',
     fields: ({ project: z.string().trim().min(1).max(240).optional(), requestId: z.string().min(1), title: z.string().min(1), instructions: z.string().min(1),
+      inheritModel: z.boolean().optional(), waitForResult: z.boolean().optional(),
       modelProviderId: z.string().min(1).optional(), model: z.string().min(1).optional(), reasoningEffort: z.string().min(1).optional() }),
   }, 'background');
   define('followup_background_task', {

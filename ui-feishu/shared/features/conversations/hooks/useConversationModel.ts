@@ -41,18 +41,20 @@ export function useConversationModel(
   const employeeDirect = selection.session?.conversationKind === "direct" || Boolean(new URLSearchParams(window.location.search).get("agent"));
   const pending = isPendingThread(selection.selectedId);
   const loadingHistory = !pending && !task && successfulSettings === undefined && Boolean(selection.selectedId);
-  const savedModel = task ? task.model || recordedModel : successfulSettings?.model;
-  const provider = task ? task.modelProviderId : successfulSettings?.modelProviderId;
+  const emptyChoice = selection.session?.explicitInitialModel && !selection.session.messages.length
+    && !selection.session.hasMore ? selection.session : undefined;
+  const saved = task || successfulSettings || emptyChoice;
+  const savedModel = saved?.model || (task && recordedModel);
+  const provider = saved?.modelProviderId;
   const persistedModel = savedModel && provider && provider !== "current" && !savedModel.includes("::")
     ? provider + "::" + savedModel : savedModel || "";
   const initialModel = persistedModel || (pending && selection.session?.model)
     || (!loadingHistory && !task && resolveVisibleModel(modelManager.models, modelDefaults, "", ""));
-  const key = selection.composerKey;
+  const key = task ? `task:${selection.composerKey}:${persistedModel}:${task.reasoningEffort}` : selection.composerKey;
   const [opened, setOpened] = useState<{ key: string; model: string; reasoningEffort: string }>();
   // Freeze the initial choice for this composer, including the pending-to-created transition.
   const initial = opened?.key === key ? opened : undefined;
   if (!initial && initialModel && selection.session && (pending || task || successfulSettings || contextManagement.ready)) {
-    const saved = task || successfulSettings;
     const reasoningEffort = saved ? saved.reasoningEffort || "" : modelDefaults.effort;
     setOpened({ key, model: initialModel, reasoningEffort });
   } else if (opened && !initial) setOpened(undefined);

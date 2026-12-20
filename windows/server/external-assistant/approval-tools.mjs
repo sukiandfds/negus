@@ -96,6 +96,7 @@ export async function executeApproved(deps,plan) {
 }
 
 export function registerApprovals({deps,register,thread,id,workError}) {
+  const waitForDecision = z.boolean().optional().describe('只需提交回执时传 false，默认等待本人决定');
   const ownerActions={
     review:'处理待审批事项',assistant_issue:'发放助手接入令牌',assistant_revoke:'撤销助手接入令牌',
     credentials_view:'本人查看凭证',credentials_update:'本人更新凭证',
@@ -106,7 +107,7 @@ export function registerApprovals({deps,register,thread,id,workError}) {
     employee_rule_review:'处理员工规则提案',profile_review:'处理画像提案',
   };
   register('owner_action_request','请求本人在 Negus 操作。target 仅填公开对象名或编号，严禁提交凭证、令牌和验证码。使用 approval_list(id) 查本人反馈。',
-    {action:z.enum(Object.keys(ownerActions)),target:z.string().trim().min(1).max(160)},async(a,p,_,ctx)=>{
+    {waitForDecision,action:z.enum(Object.keys(ownerActions)),target:z.string().trim().min(1).max(160)},async(a,p,_,ctx)=>{
       if (/[:/]\/|[?&=\r\n]|\b(?:sk-|Bearer\s)/i.test(a.target)) throw workError('仅填写公开对象名称或编号');
       const result=await deps.requestApproval(p,ctx,{operation:a.action,target:a.target,revision:'manual',
         summary:ownerActions[a.action],manual:true});
@@ -114,7 +115,7 @@ export function registerApprovals({deps,register,thread,id,workError}) {
     },false,true);
   const reason=z.string().trim().min(1).max(360);
   const target=id.refine(value=>!value.includes('*') && value!=='.' && value!=='..');
-  const request=(name,description,schema,build)=>register(name,description,{...schema,reason},async(a,p,_,ctx)=>{
+  const request=(name,description,schema,build)=>register(name,description,{...schema,reason,waitForDecision},async(a,p,_,ctx)=>{
     const plan=await build(a,p);
     return deps.requestApproval(p,ctx,{...plan,summary:description+' · '+a.reason});
   },false,true);

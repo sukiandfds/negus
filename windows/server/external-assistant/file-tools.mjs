@@ -13,15 +13,21 @@ export const attachmentInput = z.strictObject({
   mimeType:z.string().max(120).regex(/^[\w.+-]+\/[\w.+-]+$/u),
   base64:z.string().min(4).max(Math.ceil(maxUploadBytes / 3) * 4),
 });
+export const textInput = z.strictObject({
+  name:attachmentInput.shape.name,
+  mimeType:z.string().max(120).regex(/^text\/[\w.+-]+(?:;\s*charset=utf-8)?$/i),
+  text:z.string().min(1).max(maxUploadBytes),
+});
 function projectUpload(bytes, name, mimeType, media, protectedValues) {
   if (protectedValues.some(s=>bytes.includes(Buffer.from(s)))) throw denied();
   const sha256=createHash('sha256').update(bytes).digest('hex');
   return { name,mimeType,sha256,size:bytes.length,upload:signal=>media.upload([bytes],{name,mimeType,digest:sha256,signal}) };
 }
 
-export function prepareUpload({name,mimeType,base64},media,protectedValues,workError) {
-  const bytes = Buffer.from(base64,'base64');
-  if (!bytes.length || bytes.length > maxUploadBytes || bytes.toString('base64')!==base64)
+export function prepareUpload({name,mimeType,base64,text},media,protectedValues,workError) {
+  const bytes = text === undefined ? Buffer.from(base64,'base64') : Buffer.from(text);
+  if (bytes.length > maxUploadBytes) throw workError('原文件最大 20 MiB');
+  if (!bytes.length || (base64 !== undefined && bytes.toString('base64')!==base64))
     throw workError('附件须为标准 base64，原文件最大 20 MiB');
   return projectUpload(bytes,name,mimeType,media,protectedValues);
 }
@@ -82,21 +88,37 @@ export function registerFileTools({ deps, register, id, media, protectedValues, 
     return {files:attachments.map(item=>item.id)};
   });
   register('file_upload','上传不超过 20 MiB 的项目文件；图片可提交预览版本或随本次上传选择原件',{
-    attachment:attachmentInput,includeOriginal:z.boolean().optional(),original:attachmentInput.optional(),
+    attachment:z.union([attachmentInput,textInput]),includeOriginal:z.boolean().optional(),original:attachmentInput.optional(),
   },async (a,p,_,ctx)=>{
     if (a.includeOriginal && (!a.original?.mimeType.startsWith('image/') || !a.attachment.mimeType.startsWith('image/')))
       throw workError('附带原图时请提供本次选择的原始图片；已上传的附件按原编号复用');
-    const upload=prepareUpload(selectDraftImage(a.original,a.attachment,a.includeOriginal),media,protectedValues,workError);
+    const file=selectDraftImage(a.original,a.attachment,a.includeOriginal);
+    const upload=prepareUpload(file,media,protectedValues,workError);
     return deps.storeUpload(p,upload,ctx.signal);
   },false,true);
-  register('file_read','按 file 分段读取。对话生图、白边成品省略 project，项目文件传 project。核对图片可只读前 32 字节。',{file:id,offset:z.number().int().nonnegative().default(0),size:z.number().int().min(1).max(65536).default(32768)},async(a,p,_,ctx)=>{
+  register('file_read','按 file 分段读取。对话生图、白边成品省略 project，项目文件传 project。核对图片可只读前 32 字节。',{
+    encoding:z.enum(['base64','utf8']).default('base64'),
+    file:id,offset:z.number().int().nonnegative().default(0),size:z.number().int().min(1).max(65536).default(32768)},async(a,p,_,ctx)=>{
+    function chunk(bytes,mime,size) {
+      const encoding=a.encoding;
+      let content;
+      if (encoding==='utf8') {
+        try {
+          const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+          content=decoder.decode(bytes,{stream:a.offset+bytes.length<size});
+        } catch {
+          throw workError('请从 UTF-8 字符边界读取文本，二进制文件用 base64');
+        }
+        if (!content && bytes.length) throw workError('请至少读取 4 字节以容纳完整字符');
+      } else content=bytes.toString('base64');
+      const end=a.offset+(encoding==='utf8' ? Buffer.byteLength(content) : bytes.length);
+      return {content,encoding,mime,size,next:end<size?end:null};
+    }
     if (ctx.outputKey && !p) {
       const chat = deps.chatPluginAttachments;
       const { bytes } = await chat.readAttachment(ctx.outputKey, ctx.credentialId);
       const { mimeType } = chat.checkAttachment(ctx.outputKey,ctx.credentialId);
-      const end = a.offset + a.size;
-      return {content:bytes.subarray(a.offset,end).toString('base64'),encoding:'base64',mime:mimeType,
-        size:bytes.length,next:end<bytes.length?end:null};
+      return chunk(bytes.subarray(a.offset,a.offset+a.size),mimeType,bytes.length);
     }
     if (!p) throw workError('请传项目文件所属的 project，或本次对话生图、白边回执的 file');
     const {entry,version}=deps.locate(p,a.file);
@@ -112,7 +134,7 @@ export function registerFileTools({ deps, register, id, media, protectedValues, 
         tail=overlap?window.subarray(-overlap):Buffer.alloc(0);
       }
       if(hash.digest('hex')!==version.sha256 || (await handle.stat()).ctimeMs!==stat.ctimeMs)throw denied();
-      return {content:buf.subarray(0,bytesRead).toString('base64'),encoding:'base64',mime:entry.mimeType,size:stat.size,next:a.offset+bytesRead<stat.size?a.offset+bytesRead:null};
+      return chunk(buf.subarray(0,bytesRead),entry.mimeType,stat.size);
     }finally{await handle.close();}
   },false,false,{nativeAttachment:true});
 }

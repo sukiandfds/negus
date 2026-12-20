@@ -31,9 +31,26 @@ export function createResultDelivery({ taskById, recordInput, closing, releaseDi
       const marker = `[Negus任务结果 ${task.id}]`;
       const acknowledged = async () => {
         const history = await client.request('thread/read', { threadId: source.threadId, includeTurns: true });
-        return history.thread?.turns?.some(turn => turn.items?.some(item => item.type === 'userMessage' && JSON.stringify(item.content || []).includes(marker)));
+        return history.thread?.turns?.some(turn => turn.items?.some(item => {
+          if (item.type === 'userMessage') return JSON.stringify(item.content || []).includes(marker);
+          if (!task.waitForResult || item.type !== 'mcpToolCall' || item.tool !== 'source_task') return false;
+          return item.result?.content?.some(part => {
+            if (!part.text?.includes(task.id)) return false;
+            try {
+              const receipt = JSON.parse(part.text);
+              const result = receipt.task ?? receipt;
+              return result.id === task.id && result.state === task.state;
+            } catch { return false; }
+          });
+        }));
       };
-      if (await acknowledged()) return { acknowledged: true, threadId: source.threadId };
+      // The terminal commit wakes the waiting tool and delivery together. Allow the source
+      // to persist the tool response before falling back to the normal notification.
+      const delays = task.waitForResult && !retryRequested ? [100, 300, 800] : [0];
+      for (const delay of delays) {
+        if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+        if (await acknowledged()) return { acknowledged: true, threadId: source.threadId };
+      }
       const parentTask = () => taskById(task.assistantFollowup?.sourceTaskId || task.parentTaskId);
       const sourceRestarted = () => {
         const status = execution.getStatus(source.threadId);

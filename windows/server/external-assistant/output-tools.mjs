@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { maxUploadBytes } from '../media/attachment-limits.mjs';
 import { imageSize } from 'image-size';
+import { prepareUpload, textInput } from './file-tools.mjs';
 import { denied } from './access.mjs';
 import { assistantSource, projectData } from './project-data.mjs';
 import { createImageService } from '../image-generation/image-service.mjs';
@@ -37,20 +38,26 @@ section{white-space:pre-wrap}section+section{border-top:1px solid #ccc;margin-to
 </head><body>${sections.map(text => '<section>' + escapeText(text) + '</section>').join('')}</body></html>`;
 }
 
-export function registerOutputTools({ deps, register, id, records, workError, resolveTask, rooms }) {
+export function registerOutputTools({ deps, register, id, records, media, protectedValues, workError, resolveTask, rooms }) {
   const write = (name, desc, fields, run) => register(name, desc, fields, run, false, true);
   const find = (p, artifact) => {
     const row = records(p).find(a => a.id === artifact);
     if (!row) throw denied();
     return row;
   };
+  function outputTask(p, taskId) {
+    if (!taskId) throw workError('请指定成果所属的任务编号');
+    return resolveTask(p, taskId);
+  }
   write('artifact_record', '登记项目文件或为本助手的成果提交新版，可关联本人在本项目群发布的消息。', {
-    task: id, file: id, message: id.optional(), previous: id.optional(), expectedVersion: z.int().positive().optional(),
+    task: id.optional(), file: id.optional(), attachment: textInput.optional(),
+    message: id.optional(), previous: id.optional(), expectedVersion: z.int().positive().optional(),
   }, async (a, p, _, ctx) => {
-    const { roomId } = resolveTask(p, a.task);
-    const identity = author(p, a.task, ctx.actor);
+    if (Boolean(a.file) === Boolean(a.attachment)) throw workError('请选择已有文件编号或直接提交文本附件');
     const previous = a.previous && find(p, a.previous);
-    if (previous && (previous.taskId !== a.task || previous.createdByAgent !== identity.createdByAgent
+    const { roomId, task } = outputTask(p, a.task ?? previous?.taskId ?? ctx.taskId);
+    const identity = author(p, task.id, ctx.actor);
+    if (previous && (previous.taskId !== task.id || previous.createdByAgent !== identity.createdByAgent
       || (a.message && previous.messageId && previous.messageId !== a.message))) throw denied();
     const messageId = a.message || previous?.messageId;
     let room;
@@ -61,7 +68,10 @@ export function registerOutputTools({ deps, register, id, records, workError, re
       if (!room) throw denied();
     }
     let mediaId = a.file;
-    if (ctx.outputKey) {
+    if (a.attachment) {
+      const upload = prepareUpload(a.attachment,media,protectedValues,workError);
+      mediaId = (await deps.storeUpload(p,upload,ctx.signal)).file;
+    } else if (ctx.outputKey) {
       const chat = deps.chatPluginAttachments;
       const { name, bytes } = await chat.readAttachment(ctx.outputKey,ctx.credentialId);
       const { mimeType } = chat.checkAttachment(ctx.outputKey,ctx.credentialId);
@@ -69,7 +79,7 @@ export function registerOutputTools({ deps, register, id, records, workError, re
     } else await deps.readFile(p, a.file);
     const artifact = await deps.artifacts.publish({ ...identity, room, messageId, mediaId,
       artifactId: a.previous, expectedVersion: a.expectedVersion ?? previous?.currentVersion });
-    return resource(artifact);
+    return { ...resource(artifact), task:task.id, status:artifact.status };
   });
   register('artifact_open', '打开指定成果版本，返回可用 file_read 读取的项目文件编号。', {
     artifact: id, version: z.int().positive().optional(), format: z.enum(['html','pdf','original']).default('original'),
@@ -82,10 +92,10 @@ export function registerOutputTools({ deps, register, id, records, workError, re
     return { resource: resource({ ...chosen, id: item.id }) };
   });
   write('web_output_create', '将报告正文和可选文本附件排版为网页和 PDF，返回两件成果编号。', {
-    task: id, brief: z.string().trim().min(1).max(160000), sourceRefs: z.array(id).max(4).default([]),
+    task: id.optional(), brief: z.string().trim().min(1).max(160000), sourceRefs: z.array(id).max(4).default([]),
   }, async (a, p, _, ctx) => {
-    resolveTask(p, a.task);
-    const identity = author(p, a.task, ctx.actor);
+    const { task } = outputTask(p, a.task ?? ctx.taskId);
+    const identity = author(p, task.id, ctx.actor);
     const html = await reportHtml(deps, p, a);
     if (Buffer.byteLength(html) > 5 * 1024 * 1024) throw workError('网页超过 5 MiB，请缩短正文或附件');
     const service = deps.webOutputs;
@@ -93,7 +103,7 @@ export function registerOutputTools({ deps, register, id, records, workError, re
     try {
       await fs.writeFile(job.htmlFile, html, { flag: 'wx', mode: 0o600 });
       const { artifacts, pdfError } = await service.completeJob({ job, ...identity });
-      return { task: a.task, outputs: artifacts.map(resource), pdf: pdfError ? 'failed' : 'ready' };
+      return { task: task.id, outputs: artifacts.map(resource), pdf: pdfError ? 'failed' : 'ready' };
     } finally { service.abandonJob(job.jobId); }
   });
 

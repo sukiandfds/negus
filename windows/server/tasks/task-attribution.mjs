@@ -27,7 +27,7 @@ const mapMessages = (session, decorate) => ({
   ...(Array.isArray(session.upserts) ? { upserts: session.upserts.map(decorate) } : {}),
 });
 
-export function createTaskAttribution({ conversations, registry, bindings, tasksForThread, original }) {
+export function createTaskAttribution({ conversations, registry, bindings, tasksForThread, original, backgroundForThread }) {
   const nativeResolver = createNativeSubagentResolver({ registry, employeeConversations: bindings });
 
   function* attributedInputs(threadId) {
@@ -92,11 +92,16 @@ export function createTaskAttribution({ conversations, registry, bindings, tasks
     })).digest('hex').slice(0, 16);
   };
 
+  const taskSummary = session => {
+    const route = backgroundForThread?.(session.threadId);
+    return route?.model ? { ...session, conversationKind: 'task', ...route } : session;
+  };
+
   const decorateTaskSession = (threadId, session) => {
     if (!session) return session;
     const actors = new Map();
     for (const input of attributedInputs(threadId)) actors.set(input.submissionId, input.actor);
-    return mapMessages(session, message => {
+    return mapMessages(taskSummary(session), message => {
       if (message.role !== 'user') return message;
       const submissionId = submissionIdOf(message);
       const actor = actors.get(submissionId) || original.actorFor?.(threadId, submissionId);
@@ -124,5 +129,5 @@ export function createTaskAttribution({ conversations, registry, bindings, tasks
     };
   };
 
-  return { decorateTaskSession, decorateConversationSession, taskReports, sourceActorFor, actorRevisionFor };
+  return { taskSummary, decorateTaskSession, decorateConversationSession, taskReports, sourceActorFor, actorRevisionFor };
 }

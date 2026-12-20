@@ -52,6 +52,7 @@ export interface SessionMessage {
 export type BodyPreview = Pick<SessionMessage, "role" | "text" | "authorId" | "authorName" | "displaySourceAgentId">;
 
 export interface SessionSummary {
+  explicitInitialModel?: boolean;
   directoryProjectId?: string;
   unboundCopy?: boolean;
   nativeSubagent?: boolean;

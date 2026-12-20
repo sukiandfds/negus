@@ -126,7 +126,7 @@
     {
       "name": "model_catalog",
       "web": "对话输入框→模型",
-      "description": "查询渠道、模型、图片模型、模型基准测试及默认设置",
+      "description": "查对话模型用 model_list。可选渠道、数量、型号、新对话默认模型及默认强度用 summary=true 一次查齐。查某模型支持的思考档位用 summary=false，直接读 supportedReasoningEfforts。另可查渠道状态、图片模型和基准测试。",
       "actions": [
         {
           "name": "channel_list",
@@ -146,7 +146,7 @@
         },
         {
           "name": "model_list",
-          "tool": "model_list", "tip": "先取项目编号，再按 model_list 的 summary 原样报数量、渠道、型号及默认值。"
+          "tool": "model_list", "tip": "用当前项目编号。新对话默认值看 summary.default，按模型编号的 :: 前缀匹配 providers 中的渠道名。查实际执行回退才需 model_defaults_get。"
         }
       ]
     }

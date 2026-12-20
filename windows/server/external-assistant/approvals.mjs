@@ -55,8 +55,15 @@ export function approvalInbox(events,deps) {
     });
   }
   // Subscribe before checking the persisted decision, including for a replayed receipt.
-  async function wait(project, receipt, signal) {
+  async function wait(project, receipt, signal, waitForDecision = true) {
     const { id } = receipt;
+    const current = async () => (await list(project)).find(row => row.id === id);
+    if (!waitForDecision) {
+      signal?.throwIfAborted();
+      const item = await current();
+      if (!item) throw denied();
+      return { ...receipt, ...item, waitState:item.state === 'pending' ? 'submitted' : 'decided' };
+    }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), deps.approvalWaitMs ?? 30000);
     const wake = () => controller.abort();
@@ -64,7 +71,6 @@ export function approvalInbox(events,deps) {
     signal?.addEventListener('abort', wake, {once:true});
     try {
       signal?.throwIfAborted();
-      const current = async () => (await list(project)).find(row => row.id === id);
       let item = await current();
       if (!item) throw denied();
       const waiting = row => row.state === 'pending' || (row.state === 'approved' && row.executable

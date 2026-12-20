@@ -3,7 +3,7 @@
     {
       "name": "system_view",
       "web": "设置→系统状态",
-      "description": "查看系统状态、版本、诊断、事件、外部活动、仓库、计划、分享链接、线程驻留和工作区任务",
+      "description": "system_status 一次返回服务健康状态、网页版本和构建时间。查看版本、诊断、事件、外部活动、仓库、计划、分享链接、线程驻留和工作区任务",
       "actions": [
         { "name": "assistant_latency_list", "tool": "assistant_latency_list" },
         { "name": "feature_use", "tool": "feature_use", "tip": "展开话题使用 topic_get，预览图片使用 image_view，只记录已实际执行的动作。" },
@@ -138,7 +138,7 @@
     {
       "name": "approval",
       "web": "消息→审批",
-      "description": "查询审批记录，提交各类审批和本人操作请求",
+      "description": "查询审批记录，提交各类审批和本人操作请求。只提交时传 waitForDecision=false，直接用回执 id 和 state",
       "actions": [
         { "name": "approval_list", "tool": "approval_list" },
         { "name": "approval_open", "tool": "approval_open" },
@@ -160,7 +160,7 @@
     {
       "name": "approval_config",
       "web": "消息→审批",
-      "description": "申请修改渠道、云资源、配置、规则、仓库或发布维护",
+      "description": "维护审批用 maintenance_request，发布用 deployment_request。只提交时传 waitForDecision=false，直接用回执 id 和 state。也可申请渠道、云资源、配置、规则或仓库变更",
       "actions": [
         { "name": "channel_cleanup_request", "tool": "channel_cleanup_request" },
         { "name": "channel_delete_request", "tool": "channel_delete_request" },

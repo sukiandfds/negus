@@ -10,6 +10,9 @@ test('MCP model summary matches the full UI catalog and defaults with either det
   const expected = (await f.api('/api/model-defaults')).body;
   const list = await f.call('model_list',{project});
   const {summary,models} = list;
+  const compact = await f.call('model_list',{project,summary:true});
+  assert.deepEqual(compact.summary,summary);
+  assert.equal(compact.models,undefined);
   const all = await f.call('model_list',{project,includeUnavailable:true});
   const channels = await f.call('channel_list',{project});
   for (const result of [list,channels]) {

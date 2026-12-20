@@ -168,6 +168,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     const conversationId = handoffConversationId(source.id, input.requestId);
     const handoff = { requestId: input.requestId, agentId, background, title: input.title, instructions: input.instructions,
       ...selection,
+      ...(background && input.waitForResult && { waitForResult: true }),
       conversationId, lane: conversationId, suppressContinuation: true,
       source: handoffSource(source) };
     let task;
@@ -284,12 +285,15 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     const parent = task.source?.action === 'task_delegate' && kernel.get(task.parentTaskId);
     const additionalContext = parent
       ? { 'negus.parent': { kind: 'application', value: [parent.instructions, parent.result].filter(Boolean).join('\n') } }
-      : task.source?.action === 'task_followup' ? museMessages.turnContext(threadId) : undefined;
+      : task.source?.action === 'task_followup' ? museMessages.turnContext(threadId) : {};
+    if (targetRoot) additionalContext['negus.project'] = {
+      kind: 'application', value: '回忆某个标题下的约定、旧消息或讨论时，默认先用 conversation_list 按标题过滤，再用 message_list 读取。只总结原文事实。用户未指定本地资料时，不遍历磁盘找聊天内容。当前任务所属项目编号（project）：' + task.source.projectId,
+    };
     return { client, threadId, modelExecution, previousTurnIds, ...watch,
       ...(monitor ? { startFields: () => ({ panelCheck: { next: Date.now() + checkWindow } }) } : {}),
       input: [{ type: 'text', text: task.instructions, text_elements: [] }],
       turnOptions: { cwd: employee.projectRoot, ...turnExecutionPolicy, developerInstructions: taskInstructions,
-        ...(additionalContext && { additionalContext }),
+        ...(Object.keys(additionalContext).length && { additionalContext }),
         clientUserMessageId: task.id, ...(employee.reasoningEffort ? { effort: employee.reasoningEffort } : {}) } };
   } });
   const belongs = thread => kernel?.tasksForThread(thread.id).find(task => task.kind !== 'external');
@@ -305,7 +309,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
   });
   const visibleProviderTasks = threadId => providerTasks(threadId).filter(task => task.conversationId !== task.source?.roomId);
   const attribution = createTaskAttribution({
-    conversations, registry, bindings, original,
+    conversations, registry, bindings, original, backgroundForThread: id => kernel.backgroundForThread(id),
     tasksForThread: threadId => [...kernel.tasksForThread(threadId), ...providerTasks(threadId)],
   });
   const delivery = createResultDelivery({

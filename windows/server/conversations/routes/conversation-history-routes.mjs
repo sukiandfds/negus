@@ -74,11 +74,19 @@ export const createConversationHistoryRoutes = options => {
       return true;
     }
     const summarize = museMessages?.summaries?.();
-    sendJson(response, visibleSessions.map(({ messages, file, ...summary }) => summarize ? summarize(summary) : summary));
+    sendJson(response, visibleSessions.map(({ messages, file, ...summary }) => {
+      const row = agentTasks?.taskSummary?.(summary) ?? summary;
+      return summarize ? summarize(row) : row;
+    }));
     return true;
   }
   if (url.pathname === "/api/session" && request.method === "POST") {
     const body = await readJson(request);
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    if (body.title !== undefined && (!title || title.length > 120)) {
+      sendJson(response, { error: "标题应为 1 至 120 个字符" }, 400);
+      return true;
+    }
     if (body.reasoningEffort !== undefined && !isReasoningEffort(body.reasoningEffort)) {
       sendJson(response, { error: "无效的思考等级" }, 400);
       return true;
@@ -89,7 +97,8 @@ export const createConversationHistoryRoutes = options => {
         String(body.model || "").trim(),
         String(body.projectRoot || "").trim(),
         String(body.modelProviderId || "").trim(),
-        { ...creatorFor(request.externalActor), directoryProjectId: String(body.projectId || "").trim(), persistEmptyThread: true, reasoningEffort: body.reasoningEffort },
+        { ...creatorFor(request.externalActor), ...(title && { title }), directoryProjectId: String(body.projectId || "").trim(),
+          persistEmptyThread: true, reasoningEffort: body.reasoningEffort },
       );
     } catch (error) {
       if (!error.message?.includes("failed to migrate state DB")) throw error;

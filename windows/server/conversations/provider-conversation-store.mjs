@@ -68,6 +68,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
       createdBy: route?.createdBy || session.createdBy,
       creatorName: route?.creatorName || session.creatorName,
       ...(route?.manualTitle && { title: route.manualTitle }),
+      ...(route?.explicitInitialModel && { explicitInitialModel: true }),
       model: route?.model || session.model || "",
       modelProviderId: route?.pendingProviderId || owner(session.threadId),
       reasoningEffort: route?.reasoningEffort || session.reasoningEffort || "",
@@ -263,6 +264,7 @@ export const createProviderConversationStore = ({ current, providers, createStor
       qualifyModel(route.modelProviderId,effectiveModel),
       {
         ...(options.title && { manualTitle:options.title }),
+        ...(hasExplicitRoute && !options.managed && { explicitInitialModel: true }),
         ...(options.directoryProjectId && { directoryProjectId: options.directoryProjectId }),
         createdBy: options.createdBy === 'assistant' ? 'assistant' : 'user', creatorName:options.creatorName, lastSuccessfulSettings: null,
         ...(sessionOptions.reasoningEffort ? { reasoningEffort: sessionOptions.reasoningEffort } : {}) });
