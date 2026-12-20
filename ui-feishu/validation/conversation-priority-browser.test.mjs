@@ -47,11 +47,11 @@ await page.route('**/api/**', async route => {
 
 try {
   await page.goto('http://127.0.0.1:5201/?thread=t0');
-  await page.waitForFunction(() => true);
-  for (let attempt = 0; attempt < 80 && !calls.includes('t9'); attempt++) await page.waitForTimeout(25);
+
+  for (let attempt = 0; attempt < 80 && !calls.includes('t11'); attempt++) await page.waitForTimeout(25);
   assert.ok(calls.includes('t9'));
-  await page.waitForTimeout(300);
-  assert.deepEqual([...new Set(calls)].sort(), summaries.slice(0, 10).map(item => item.threadId).sort());
+  assert.equal(calls[0], 't0');
+  assert.deepEqual([...new Set(calls)].sort(), summaries.map(item => item.threadId).sort());
   assert.ok(peak <= 4, `peak concurrency ${peak}`);
   releaseFirst();
   await page.waitForFunction(() => document.querySelector('button[aria-label="刷新会话"]')?.getAttribute('aria-busy') === 'false');

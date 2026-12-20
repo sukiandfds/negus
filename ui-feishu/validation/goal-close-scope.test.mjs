@@ -9,7 +9,7 @@ test('cold-open blocked employee goal: close sends correct binding before any go
  const js=await build({stdin:{resolveDir:new URL('..',import.meta.url).pathname,loader:'tsx',contents:`
  import React from 'react';import{createRoot}from'react-dom/client';import{useThreadGoal}from'./shared/features/goals/hooks/useThreadGoal';import{GoalControl}from'./shared/features/goals/components/GoalControl';
  let goal={threadId:'emp',status:'blocked',objective:'工作目标',updatedAt:100,timeUsedSeconds:0,tokensUsed:0};
- const store={get:()=>({goal}),update:(_,v)=>{goal=v.goal},committed:new Map(),synced:new Set(),dismissedGoals:new Map()};
+ const store={get:()=>({goal}),request:async()=>true,update:(_,v)=>{goal=v.goal},committed:new Map(),synced:new Set(),dismissedGoals:new Map()};
  function Panel(){const s=useThreadGoal('emp',store);window.emitGoal=next=>s.handleEvent({type:'goal_status',threadId:'emp',goal:next});return s.goal?<GoalControl {...s} onClear={()=>s.clear()}/>:<span>普通对话</span>}
  createRoot(document.body.appendChild(document.createElement('main'))).render(<Panel/>);`},bundle:true,jsx:'automatic',write:false,loader:{'.module.css':'empty'},define:{'process.env.NODE_ENV':'"production"'}});
  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});t.after(()=>browser.close());
@@ -18,7 +18,7 @@ test('cold-open blocked employee goal: close sends correct binding before any go
  return r.fulfill({contentType:'text/html',body:'<!doctype html><body></body>'});});
  await page.goto('http://localhost/?thread=emp&conversation=agent-1');await page.addScriptTag({content:js.outputFiles[0].text});
  await page.getByRole('button',{name:'清除目标'}).click();await page.getByText('普通对话').waitFor({timeout:3000});
- assert.deepEqual(received,{threadId:'emp',conversationId:'agent-1'});
+ assert.deepEqual(received,{threadId:'emp',conversationId:'agent-1',preserveCompletion:false});
  await page.setViewportSize({width:390,height:844});
  const active={threadId:'emp',objective:'自动续跑',status:'active',createdAt:100,updatedAt:101,timeUsedSeconds:1};
  await page.evaluate(value=>window.emitGoal(value),active);
@@ -29,6 +29,8 @@ test('cold-open blocked employee goal: close sends correct binding before any go
  await page.getByText('2 分 33 秒').waitFor({timeout:2000});
  await page.getByRole('button',{name:'关闭目标提示'}).click({timeout:2000});
  await page.getByText('普通对话').waitFor({timeout:2000});
+ assert.deepEqual(received,{threadId:'emp',conversationId:'agent-1',preserveCompletion:false,
+   completion:{createdAt:active.createdAt,updatedAt:active.updatedAt}});
 });
 
 test('restart interrupts an automatic goal turn without disabling a later resume',async t=>{

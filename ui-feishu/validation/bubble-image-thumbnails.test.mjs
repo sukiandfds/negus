@@ -20,7 +20,7 @@ const loaded = { exports: {} };
 new Function('module', 'exports', 'require', bundle.outputFiles[0].text)(loaded, loaded.exports, require);
 const { ContentRenderer, createElement, renderToStaticMarkup } = loaded.exports;
 
-test('image file cards retain download actions without requesting previews in initial markup', () => {
+test('image deliveries share thumbnails while ordinary files retain download actions', () => {
   const html = renderToStaticMarkup(createElement(ContentRenderer, {
     threadId: 'thread-A',
     message: {
@@ -36,7 +36,7 @@ test('image file cards retain download actions without requesting previews in in
   assert.match(html, /aria-label="查看大图：edited-1\.png"/);
   assert.match(html, /aria-label="查看大图：edited-2\.png"/);
   assert.doesNotMatch(html, /<(?:img|link)\b[^>]*\/api\/media\/|preview=1/);
-  assert.match(html, /aria-label="下载 edited-1\.png"/);
-  assert.match(html, /aria-label="下载 edited-2\.png"/);
+  assert.doesNotMatch(html, /aria-label="下载 edited-|>edited-[12]\.png</);
+  assert.equal((html.match(/<a /g) || []).length, 1);
   assert.match(html, /aria-label="下载 report\.pdf"/);
 });

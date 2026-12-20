@@ -70,19 +70,42 @@ export async function runningSource() {
   if(owner.status!==200 || owner.body?.root!==root || owner.body?.pid!==cfg.state?.pid || !active?.id || !active.entryScript || active.entryScript!==cfg.state?.entryScript || !alive(cfg.state.pid) ||
     probe.status!==200 || !probe.body?.buildId) throw Error('请先核对运行中的后端快照与网页版本，未生成审核范围');
   const buildId=probe.body.buildId;
-  const history=await readJson(path.join(runtime,'frontend-release.json'));
-  const release=await readJson(path.join(active.directory,'release.json'));
-  const bundled=await readJson(path.join(active.directory,'ui-feishu/dist/version.json'));
-  const inventory=history?.state==='published' && history.version?.buildId===buildId && history.backendId===active.id
-    ? history.source : history?.state==='rolled-back' && history.actual?.buildId===buildId && history.backendId===active.id && history.restoredSource ? history.restoredSource : bundled?.buildId===buildId ? release?.source : null;
+  const inventory = await publishedSource(active, buildId);
   if(!inventory?.files || !inventory.head) throw Error('运行版本 '+active.id+' / '+buildId+' 缺少匹配的源码清单；须经受控整包重建建立基线');
   return {releaseId:active.id,buildId,inventory};
 }
+export async function publishedSource(active, buildId) {
+  if (!active?.directory || !buildId) return null;
+  const history = await readJson(path.join(runtime, 'frontend-release.json'));
+  if (history?.backendId === active.id) {
+    if (history.state === 'published' && history.version?.buildId === buildId && history.source) return history.source;
+    if (history.state === 'rolled-back' && history.actual?.buildId === buildId && history.restoredSource) return history.restoredSource;
+  }
+  const bundled = await readJson(path.join(active.directory, 'ui-feishu/dist/version.json'));
+  if (bundled?.buildId !== buildId) return null;
+  return (await readJson(path.join(active.directory, 'release.json')))?.source;
+}
+
+function changedFiles(previous, next) {
+  return sorted(new Set([...Object.keys(previous), ...Object.keys(next)]))
+    .filter(file => previous[file] !== next[file]);
+}
+
+export function releaseChanges(buildId, previous, next) {
+  if (!previous?.files || !next?.files) return null;
+  const changes = { baselineBuildId: buildId, added: [], modified: [], deleted: [] };
+  for (const file of changedFiles(previous.files, next.files)) {
+    if (!Object.hasOwn(previous.files, file)) changes.added.push(file);
+    else if (!Object.hasOwn(next.files, file)) changes.deleted.push(file);
+    else changes.modified.push(file);
+  }
+  return changes;
+}
+
 export const sourceVersion=(baseline,source)=>hash([baseline,source.head,source.files]);
 export async function reviewedScope(copyTo) {
   const baseline=await runningSource(), source=await sourceInventory(copyTo);
-  const files=sorted(new Set([...Object.keys(baseline.inventory.files),...Object.keys(source.files)]))
-    .filter(f=>source.files[f]!==baseline.inventory.files[f]);
+  const files = changedFiles(baseline.inventory.files, source.files);
   const live={releaseId:baseline.releaseId,buildId:baseline.buildId};
   return {source,scope:{head:source.head,files,baseline:live,version:sourceVersion(live,source)}};
 }

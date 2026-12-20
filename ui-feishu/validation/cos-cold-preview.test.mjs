@@ -53,7 +53,6 @@ async function bundle(before) {
 
 const current = await bundle();
 const before = process.env.NEGUS_IMAGE_BASELINE && await bundle(process.env.NEGUS_IMAGE_BASELINE);
-const layoutBefore = process.env.NEGUS_IMAGE_LAYOUT_BASELINE && await bundle(process.env.NEGUS_IMAGE_LAYOUT_BASELINE);
 const html = '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>main{height:220px;overflow:auto} body{margin:0}</style><link rel="stylesheet" href="/fixture.css"><main></main><script src="/fixture.js"></script>';
 const id = 'a'.repeat(32), otherId = 'b'.repeat(32);
 const path = '/api/media/' + id, other = '/api/media/' + otherId;
@@ -191,34 +190,34 @@ test('旧来源响应被丢弃，屏外停止轮询，缩略图失败时大图�
   assert.ok(!requests.includes(pair.thumbnail) && !requests.includes(pair.display));
 });
 
-test('桌面和窄屏的单图、多图与图片文件卡边界框沿用旧布局', {skip:!layoutBefore}, async t => {
-  const rows = [path, Array.from({length:6}, (_,i) => '/api/media/' + (i+1).toString(16).padStart(32,'0')),
-    {type:'file',source:path,file:{name:'sample',mimeType:'image/webp',width:320,height:160}}];
-  for (const width of [1280,390]) {
-    const boxes = [];
-    for (const asset of [layoutBefore,current]) {
-      const {page} = await mockPage(t,width,{plan:()=>({})},asset);
-      const result = [];
-      for (let i=0;i<rows.length;i++) {
-        await render(page,rows[i],false,'layout-'+i);
-        const controls = page.locator('main button');
-        await controls.first().waitFor({state:'attached',timeout:2000});
-        await scroll(page,1500);
-        await page.waitForFunction(() => {
-          const images = [...document.querySelectorAll('main button img')];
-          return images.length === document.querySelectorAll('main button').length && images.every(img => img.naturalWidth > 0);
-        }, null, {timeout:2500});
-        result.push(await controls.evaluateAll(nodes => nodes.map(node => {
-          const row = node.parentElement.getBoundingClientRect();
-          const rect = node.getBoundingClientRect();
-          return [rect.x-row.x,rect.y-row.y,rect.width,rect.height];
-        })));
-      }
-      boxes.push(result);
-      await page.close();
+for (const width of [1280, 390]) test(`${width}px 单图和混合交付只显示等比缩略图`, async t => {
+  const { page } = await mockPage(t, width, { plan: () => ({}) });
+  const file = { type: 'file', source: path, file: { name: 'sample.webp', mimeType: 'image/webp', width: 320, height: 160 } };
+  for (const row of [[file], [path, file, other, file]]) {
+    await render(page, row, false, 'layout-' + row.length);
+    const buttons = page.locator('main button');
+    await buttons.first().waitFor({ state: 'attached' });
+    await scroll(page, 1500);
+    await page.waitForFunction(count => {
+      const images = [...document.querySelectorAll('main button img')];
+      return images.length === count && images.every(img => img.naturalWidth && img.clientHeight === 50);
+    }, row.length, { timeout: 2500 });
+    assert.equal(await page.locator('main a').count(), 0);
+    assert.equal(await page.getByText('sample.webp', { exact: true }).count(), 0);
+    const boxes = await buttons.evaluateAll(nodes => nodes.map(node => {
+      const { width, height, top, right } = node.getBoundingClientRect();
+      return { width, height, top, right };
+    }));
+    assert.equal(boxes.length, row.length);
+    for (const box of boxes) {
+      assert.equal(box.width, 100);
+      assert.equal(box.height, 50);
+      assert.ok(box.right <= width);
     }
-    assert.deepEqual(boxes[1],boxes[0]);
-    t.diagnostic(`${width}px: ${JSON.stringify(boxes[1])}`);
+    if (row.length > 1) {
+      assert.equal(boxes[0].top, boxes[1].top);
+      assert.equal(boxes.at(-1).top > boxes[0].top, width === 390);
+    }
   }
 });
 

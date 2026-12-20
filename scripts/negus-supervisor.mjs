@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { once } from "node:events";
 import { root, runtime, config, http, readJson, writeJson, withLock, spawnDetached, report, alive } from "./negus-service-common.mjs";
 import { checkBackend, startBackend, stopOwnedBackend, stopWhenIdle, resumeReleaseTasks } from "./negus-backend.mjs";
-import { sourceInventory, sourceVersion } from "./negus-reviewed-source.mjs";
+import { publishedSource, releaseChanges, sourceInventory, sourceVersion } from "./negus-reviewed-source.mjs";
 import { retainFrontend } from "./negus-frontend-retention.mjs";
 import { publishBuild, validateBuild } from "./negus-frontend.mjs";
 import { snapshotRelease, verifyRelease, releaseStateFile } from "./negus-releases.mjs";
@@ -79,8 +79,10 @@ export const initializeManagedRelease = async () => {
 export const runReleaseJob = async (job, { beforeStop, progress } = {}) => {
   const cfg = await config();
   if ((cfg.state?.pid || null) !== job.expectedPid) throw new Error("Backend PID changed after scheduling; restart cancelled.");
-  await verifyRelease(job.candidate);
-  await verifyRelease(job.fallback);
+  const candidateManifest = await verifyRelease(job.candidate);
+  const fallbackManifest = await verifyRelease(job.fallback);
+  const buildId = (await readJson(path.join(cfg.webRoot, "version.json")))?.buildId;
+  const baseline = await publishedSource(job.fallback, buildId);
   const health = await checkBackend(cfg);
   if (health.state !== "healthy" && health.state !== "absent") throw new Error("Backend health/ownership uncertain; production was not stopped.");
   // Durable fallback pointer is written BEFORE stopping the old service. If
@@ -107,7 +109,11 @@ export const runReleaseJob = async (job, { beforeStop, progress } = {}) => {
           liveVersion.body?.buildId !== version.buildId) throw new Error("Release health validation failed.");
       return { pid: started.pid || cfg.state?.pid, buildId: version.buildId };
     },
-    saveActive: (active, previous) => writeJson(releaseStateFile, { active, previous, at: new Date().toISOString() }),
+    saveActive: (active, previous) => {
+      const manifest = active.id === job.candidate.id ? candidateManifest : fallbackManifest;
+      const changes = releaseChanges(buildId, baseline, manifest.source);
+      return writeJson(releaseStateFile, { active, previous, changes, at: new Date().toISOString() });
+    },
     record,
   });
   if (result.state === "started") await retainFrontend(path.join(job.candidate.directory, "ui-feishu/dist"), cfg.webRoot);

@@ -29,7 +29,7 @@ test("accepted compaction reports asynchronous quota failure without treating re
   assert.equal(service.getStatus("thread-1").phase, "compacting");
   service.handleProtocolMessage({ method: "error", params: { threadId: "thread-1", error, willRetry: false } });
   assert.equal(service.getStatus("thread-1").phase, "failed");
-  assert.equal(events.at(-1).message, error.message);
+  assert.equal(events.filter(event => event.type === "context_status").at(-1).message, error.message);
   await service.requestCompaction("thread-1");
   service.handleProtocolMessage({ method: "turn/completed", params: { threadId: "thread-1", turn: { status: "failed", error } } });
   assert.equal(service.getStatus("thread-1").message, error.message);
@@ -43,6 +43,24 @@ test("compaction settles on native turn completion or interruption without a com
     service.handleProtocolMessage({ method: "turn/completed", params: { threadId: "thread-1", turn: { status } } });
     assert.equal(service.getStatus("thread-1").phase, status === "completed" ? "completed" : "failed");
   }
+  await service.close();
+});
+
+test("an unrelated goal turn cannot release a pending compaction", async () => {
+  const { service } = await createService();
+  await service.requestCompaction("t");
+  service.handleProtocolMessage({ method: "item/started", params: {
+    threadId: "t", turnId: "compact", item: { type: "contextCompaction" },
+  } });
+  const finish = id => service.handleProtocolMessage({
+    method: "turn/completed", params: { threadId: "t", turn: { id, status: "interrupted" } },
+  });
+  finish("goal");
+  assert.equal(service.getStatus("t").phase, "compacting");
+  finish("compact");
+  assert.equal(service.getStatus("t").phase, "failed");
+  service.clearNotice("t");
+  assert.equal(service.getStatus("t").phase, "idle");
   await service.close();
 });
 
@@ -314,9 +332,10 @@ test('production compaction error adapter preserves execution for stale requests
     if (scenario === 'own-failure') {
       assert.equal(service.getStatus('t').phase, 'failed');
       assert.equal(service.getStatus('t').compactionRevision, 2);
-      assert.equal(execution.getStatus('t').phase, 'failed');
-      assert.ok(JSON.stringify(execution.getStatus('t')).includes(error.message));
-      assert.ok(executionEvents.length > broadcasts); assert.equal(logs.length, 0);
+      assert.equal(service.getStatus('t').message, error.message);
+      assert.deepEqual(execution.getStatus('t'), beforeExecution);
+      assert.equal(executionEvents.length, broadcasts);
+      assert.equal(logs.length, 0);
     } else {
       assert.deepEqual(execution.getStatus('t'), beforeExecution, 'phase/error/updatedAt unchanged');
       assert.equal(executionEvents.length, broadcasts, 'no execution broadcast');
@@ -339,8 +358,8 @@ test('production compaction error adapter preserves execution for stale requests
       assert.deepEqual(errors.at(-1).meta, { current: true, compactionRevision: 5 });
       assert.equal(service.getStatus('t').compactionRevision, 6);
       assert.equal(service.getStatus('t').phase, 'failed');
-      assert.equal(execution.getStatus('t').phase, 'failed');
-      assert.ok(JSON.stringify(execution.getStatus('t')).includes(currentError.message));
+      assert.equal(service.getStatus('t').message, currentError.message);
+      assert.deepEqual(execution.getStatus('t'), beforeExecution);
     }
     await service.close();
   }

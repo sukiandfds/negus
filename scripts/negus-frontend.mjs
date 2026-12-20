@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { withSourceSnapshot } from "./negus-reviewed-source.mjs";
+import { publishedSource, releaseChanges, withSourceSnapshot } from "./negus-reviewed-source.mjs";
 import { retainFrontend } from "./negus-frontend-retention.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -82,9 +82,12 @@ export const runFrontendRelease = async (cfg, action, beforePublish = async () =
     if (!previous || !path.resolve(previous).startsWith(path.join(runtime, "frontend-backups") + path.sep)) {
       throw new Error("No valid previous frontend release.");
     }
+    const current = await readJson(path.join(cfg.webRoot, "version.json"));
     await publishBuild(previous, cfg.webRoot);
     const version = await validateBuild(cfg.webRoot);
-    await writeJson(history, { ...prior, state: "rolled-back", actual: version });
+    const changes = prior.state === "published" && prior.version?.buildId === current?.buildId
+      ? releaseChanges(current?.buildId, prior.source, prior.restoredSource) : null;
+    await writeJson(history, { ...prior, state: "rolled-back", actual: version, changes });
     await reportFrontend({ state: "rolled-back", version });
     return;
   }
@@ -95,10 +98,10 @@ export const runFrontendRelease = async (cfg, action, beforePublish = async () =
   });
   const fallback = await validateBuild(cfg.webRoot); // Preserve a known complete recovery copy.
 
-  const backendId=(await readJson(path.join(runtime,"negus-release-state.json")))?.active?.id;
-  const priorHistory = await readJson(history);
-  const restoredSource = priorHistory?.backendId === backendId && priorHistory?.version?.buildId === fallback.buildId
-    ? priorHistory.source : undefined;
+  const active = (await readJson(path.join(runtime, "negus-release-state.json")))?.active;
+  const backendId = active?.id;
+  const restoredSource = await publishedSource(active, fallback.buildId);
+  const changes = releaseChanges(fallback.buildId, restoredSource, source);
   previous = path.join(runtime, "frontend-backups", String(Date.now()));
   try {
     await fs.mkdir(path.dirname(previous), { recursive: true });
@@ -133,7 +136,7 @@ export const runFrontendRelease = async (cfg, action, beforePublish = async () =
     await reportFrontend(result);
     return result;
   }
-  await writeJson(history, { previous, candidate: stage, state: "published", version, backendId, source, restoredSource });
+  await writeJson(history, { previous, candidate: stage, state: "published", version, backendId, source, restoredSource, changes });
   await retainFrontend(stage, cfg.webRoot);
   const result = { state: "published", version, backendRestarted: false, browserReloaded: false };
   await reportFrontend(result);
