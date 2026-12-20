@@ -3,6 +3,7 @@ import { bufferEarlyEvent, turnIdFromMessage } from "../execution/early-events.m
 import { turnCompletion, waitingPhaseFor } from "../execution/protocol.mjs";
 import { nativeThreadId } from "./employee-model.mjs";
 import { textFromItem } from "../conversations/content-blocks.mjs";
+import { isRestartContinuation } from "../conversations/message-identity.mjs";
 import { updateTopicFromEvent } from "../status-panel/topics.mjs";
 import { hasModelOutput, finalModelError, modelFailure } from "../models/model-execution-records.mjs";
 import { publicMessage } from "./sessions.mjs";
@@ -37,18 +38,20 @@ export function employeeEvents({
   const subscribeClient = (runtimeClient) => {
     if (!runtimeClient || clientSubscriptions.has(runtimeClient)) return;
     const unsubscribeProtocol = runtimeClient.subscribe(message => {
+      // Settle execution before releasing a queue blocked on this turn.
+      handleProtocolMessage(message);
       // The default client's bootstrap already forwards context events.
       if (runtimeClient !== defaultClient) {
         const publicMessage = publicProtocolMessage(message);
         const threadId = publicMessage?.params?.threadId;
         const method = publicMessage?.method;
         if (threadEmployees.has(threadId) && (method === "thread/compacted"
-            || (method === "item/completed" && publicMessage.params.item?.type === "contextCompaction")
+            || method === "turn/started"
+            || (["item/started", "item/completed"].includes(method) && publicMessage.params.item?.type === "contextCompaction")
             || method === "turn/completed" || method === "error")) {
           onContextProtocolMessage?.(publicMessage);
         }
       }
-      handleProtocolMessage(message);
     });
     const unsubscribeHealth = runtimeClient.subscribeHealth?.((event) => {
       if (event?.phase === "exited") handleClientExit(runtimeClient);
@@ -161,6 +164,7 @@ export function employeeEvents({
     const { params } = message;
     const item = params.item;
     if (!item || !["userMessage", "agentMessage"].includes(item.type)) return;
+    if (item.type === "userMessage" && isRestartContinuation(item)) return;
     if (item.type === "agentMessage" && item.phase && item.phase !== "final_answer") return;
     void conversationStore.recordRuntimeEvent(message).then(() => {
       execution?.publishThreadEvent?.(threadId, { type: "sessions_changed", threadId });

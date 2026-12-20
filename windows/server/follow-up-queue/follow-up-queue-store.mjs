@@ -1,3 +1,5 @@
+import { messageBlocks } from "../conversations/conversation-copy.mjs";
+import { submissionIdOf } from "../conversations/message-identity.mjs";
 import { randomUUID } from "node:crypto";
 import { writeJsonFileAtomic, readStateFileSync, isRecord } from "../persistence/json-file.mjs";
 
@@ -36,12 +38,15 @@ const normalizeItem = (threadId, item, index = 0) => {
 
 export const createFollowUpQueueStore = ({ stateFile = "" } = {}) => {
   const queues = new Map();
+  // One native submission per turn. Keep its original bubble boundaries across restarts.
+  const batches = new Map();
   let persistTimer;
   let persistChain = Promise.resolve();
 
   if (stateFile) {
     const stored = readStateFileSync(stateFile, { queues: [] },
       state => Array.isArray(state.queues) || isRecord(state.queues));
+    for (const [thread, entries] of stored.batches || []) batches.set(thread, new Map(entries));
     const entries = Array.isArray(stored.queues) ? stored.queues : Object.entries(stored.queues);
     for (const entry of entries) {
       const threadId = Array.isArray(entry) ? String(entry[0] || "") : String(entry?.threadId || "");
@@ -53,6 +58,7 @@ export const createFollowUpQueueStore = ({ stateFile = "" } = {}) => {
 
   const snapshot = () => ({
     version: 1,
+    batches: [...batches].map(([thread, entries]) => [thread, [...entries]]),
     queues: [...queues.entries()].map(([threadId, items]) => ({ threadId, items })),
   });
 
@@ -187,6 +193,28 @@ export const createFollowUpQueueStore = ({ stateFile = "" } = {}) => {
 
   const complete = (threadId, itemId) => remove(threadId, itemId, { allowDispatching: true });
 
+  const setBatch = (thread, submission, parts) => {
+    const entries = batches.get(thread) || new Map();
+    if (parts) entries.set(submission, parts);
+    else entries.delete(submission);
+    if (entries.size) batches.set(thread, entries);
+    else batches.delete(thread);
+    schedulePersist();
+  };
+  const expandMessages = (thread, messages) => {
+    const entries = batches.get(thread);
+    if (!entries) return messages;
+    return messages.flatMap(message => {
+      const parts = message.role === "user" && entries.get(submissionIdOf(message));
+      if (!parts) return [message];
+      return parts.map((part, index) => {
+        const id = index ? message.id + ":" + part.submissionId : message.id;
+        // Sorting and anchor lookup need the individual IDs. Build blocks only on page projection.
+        return { ...message, ...part, id, get blocks() { return messageBlocks({ ...part, id }); } };
+      });
+    });
+  };
+
   const threadIds = () => [...queues.keys()];
 
   const close = async () => {
@@ -196,6 +224,10 @@ export const createFollowUpQueueStore = ({ stateFile = "" } = {}) => {
 
   return {
     flush: persist,
+    setBatch,
+    expandMessages,
+    hasBatches: thread => batches.has(thread),
+    batchFor: (thread, submission) => batches.get(thread)?.get(submission),
     list,
     find,
     findBySubmissionId,

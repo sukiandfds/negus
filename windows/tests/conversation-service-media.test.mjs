@@ -273,7 +273,7 @@ test("keeps migrated legacy records readable but removes them from the active se
   await fs.writeFile(output, Buffer.from([1, 2, 3]));
   const runStore = createImageGenerationRunStore({
     stateFile: path.join(root, "runs.json"),
-    media: { register: () => ({ id: "media", name: "original.png", mimeType: "image/png", url: "/api/media/media" }) },
+    media: { reference: () => ({ id: "media", name: "original.png", mimeType: "image/png", url: "/api/media/media" }) },
   });
   await runStore.create({
     runId: "legacy-run",
@@ -295,4 +295,37 @@ test("keeps migrated legacy records readable but removes them from the active se
   assert.equal((await runStore.listSessions()).length, 0);
   assert.equal((await runStore.list("legacy-thread")).length, 2);
   await runStore.close();
+});
+
+
+test('image-only history checks revisions without materializing media and paginates through an image anchor', async () => {
+  const rows = Array.from({length:31}, (_,i)=>({id:`image${i}`,role:'assistant',text:`result ${i}`,createdAt:new Date(1000*i).toISOString()}));
+  let reads=0;
+  const service=createConversationService({primary:{findSession:async()=>null,getSourceRevision:async()=>null},
+    supplementalMessages:{revision:async()=> 'version',list:async()=>{reads++;return rows}}});
+  const version=await service.getSourceRevision('thread');
+  assert.ok(version);
+  assert.equal(reads,0);
+  const first=await service.findSession('thread','all',{limit:5});
+  assert.equal(first.sourceRevision,version);
+  assert.equal(first.messages.length,5);
+  const earlier=await service.findSession('thread','all',{limit:20,beforeMessageId:first.messages[0].id});
+  assert.deepEqual([...earlier.messages,...first.messages],rows.slice(-25));
+});
+
+
+test('task attribution pages include reports across the boundary without repeated messages', async () => {
+  const {readAttributedSession}=await import('../server/tasks/task-attribution.mjs');
+  const messages=Array.from({length:35},(_,i)=>({id:`m${i}`,text:`text${i}`,turnId:'one',role:'assistant',createdAt:new Date(1000*i).toISOString()}));
+  const reports=[{id:'report',text:'report',role:'assistant',turnId:'one',createdAt:new Date(30500).toISOString()}];
+  const read=page=>readAttributedSession({findSession:async()=>({messages})},{taskReports:()=>reports},'task','all',page,'task');
+  let page=await read({limit:5});
+  const all=[...page.messages];
+  assert.equal(all.length,5);
+  while (page.hasMore) {
+    page=await read({limit:20,beforeMessageId:all[0].id});
+    assert.ok(page.messages.length && all.length<36);
+    all.unshift(...page.messages);
+  }
+  assert.deepEqual(all.map(m=>m.id),[...messages.slice(0,31),...reports,...messages.slice(31)].map(m=>m.id));
 });

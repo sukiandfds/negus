@@ -77,7 +77,7 @@ test('decimal model names and every shared resume/fork path lose only fixed iden
   } finally { await fs.rm(path.dirname(file),{recursive:true,force:true}); }
 });
 
-test('DeepSeek effective context follows official capacity and native 95 percent budget', async () => {
+test('DeepSeek effective context follows official capacity and native 95 percent budget', async t => {
   const { verifiedContextWindow, sharedModelCatalogArguments } = await import('../server/models/model-catalog.mjs');
   assert.equal(verifiedContextWindow('ccswitch_deepseek::deepseek-flash'), 996147);
   assert.equal(verifiedContextWindow('deepseek-v4-pro'), 996147);
@@ -86,13 +86,26 @@ test('DeepSeek effective context follows official capacity and native 95 percent
   const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   try {
     process.env.HOME = process.env.USERPROFILE = home;
-    assert.deepEqual(sharedModelCatalogArguments(), []);
+    assert.deepEqual(await sharedModelCatalogArguments(home), []);
     const codexHome = path.join(home, '.codex');
     const catalog = path.join(codexHome, 'negus-models.json');
     await fs.mkdir(codexHome, { recursive: true });
     await fs.writeFile(path.join(codexHome, 'config.toml'), '');
+    const original = JSON.stringify({ models: [{ slug: 'gpt', tool_mode: 'code_mode_only', supports_search_tool: true, shell_type: 'unified_exec' }, { slug: 'deepseek', shell_type: 'shell_command' }] });
+    await fs.writeFile(catalog, original);
+    const copy = path.join(home, 'runtime', 'negus-models.json');
+    const writes = t.mock.method(fs, 'rename');
+    const start = () => Promise.all(Array.from({ length: 16 }, () => sharedModelCatalogArguments(home)));
+    for (const args of await start()) assert.deepEqual(args, ['-c', `model_catalog_json=${JSON.stringify(copy)}`]);
+    assert.equal(await fs.readFile(catalog, 'utf8'), original);
+    assert.deepEqual(JSON.parse(await fs.readFile(copy, 'utf8')).models, JSON.parse(original).models.map(model =>
+      ({ ...model, tool_mode: null, supports_search_tool: false })));
+    await start();
+    assert.equal(writes.mock.callCount(), 1);
     await fs.writeFile(catalog, '{"models":[]}');
-    assert.deepEqual(sharedModelCatalogArguments(), ['-c', `model_catalog_json=${JSON.stringify(catalog)}`]);
+    await start();
+    assert.equal(writes.mock.callCount(), 2);
+    assert.deepEqual(JSON.parse(await fs.readFile(copy)), {models:[]});
   } finally {
     for (const [key, value] of Object.entries(saved)) value === undefined ? delete process.env[key] : process.env[key] = value;
     await fs.rm(home, { recursive: true, force: true });

@@ -27,16 +27,16 @@ export async function shareOrigin(deps, a, p, projects) {
   const matches = c => a.thread ? c.threadId === a.thread : c.conversationId === a.conversationId;
   const owner = projects.find(project => project.conversations.some(matches));
   const row = owner?.conversations.find(matches);
-  if (!row || (row.targetProjectId || owner.projectId) !== p.projectId) throw missingProjectThread(a.thread);
+  if (!row) throw missingProjectThread(a.thread);
   const binding = await deps.agentConversationStore.resolve({ conversationId: a.conversationId, threadId: a.thread });
-  if (binding.runtimeSessionId !== row.threadId || (binding.targetProjectId || owner.projectId) !== p.projectId) throw denied();
+  if (binding.runtimeSessionId !== row.threadId) throw denied();
   return { binding, owner: owner.projectId };
 }
 
 export function transferTarget(deps, projects, a) {
   if (Boolean(a.targetRoom) === Boolean(a.targetThread)) throw denied();
-  const projectId = a.targetProject || (a.targetRoom && deps.roomDirectory.get(a.targetRoom)?.info().projectId);
-  const project = projects.find(p => projectId ? p.projectId === projectId : p.conversations.some(c => c.threadId === a.targetThread));
+  const projectId = a.targetRoom && deps.roomDirectory.get(a.targetRoom)?.info().projectId;
+  const project = projects.find(p => a.targetRoom ? p.projectId === projectId : p.conversations.some(c => c.threadId === a.targetThread && (!c.targetProjectId || c.targetProjectId === p.projectId)));
   if (!project) throw denied();
   if (a.targetRoom) {
     const room = projectRoom(deps, project.projectId, a.targetRoom);
@@ -44,7 +44,7 @@ export function transferTarget(deps, projects, a) {
     return { project, room };
   }
   const thread = project.conversations.find(c => c.threadId === a.targetThread);
-  if (!canSend(thread, project.projectId)) throw denied();
+  if (!canSend(thread)) throw denied();
   return { project, thread };
 }
 
@@ -104,18 +104,14 @@ async function deliver(deps, operation, params, prepared, ctx) {
 
 export async function transfer(deps, operation, p, projects, params, ctx) {
   const prepared = await prepare(deps, operation, p, projects, params);
-  const { project, target, revision } = prepared;
-  if (project.projectId === p.projectId) return deliver(deps, operation, params, prepared, ctx);
-  params.targetProject = project.projectId;
-  return deps.requestApproval(p, ctx, { operation, target, revision, params,
-    summary: `从 ${p.name} 跨项目${operation === 'room_share' ? '分享员工原文' : '转发'} ${params.messages?.length || 1} 条消息 · ${params.sourceRoom || params.thread || params.conversationId}` });
+  return deliver(deps, operation, params, prepared, ctx);
 }
 
 // The approval binds source text, author, recipient and roster. Never copy a
 // freshly edited message or send under the identity of the approving user.
 export async function executeRoomTransfer(deps, plan) {
   const { operation, params, projectId, actor, credentialId, callId, revision } = plan;
-  const projects = await projectsFor(deps.directory,id=>id===projectId || id===params.targetProject);
+  const projects = await projectsFor(deps.directory);
   const p = projects.find(project => project.projectId === projectId);
   if (!p) throw denied();
   const prepared = await prepare(deps, operation, p, projects, params);

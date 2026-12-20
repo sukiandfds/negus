@@ -624,7 +624,7 @@
         {
           "tool": "project_task",
           "action": "task_stop",
-          "file": "windows/server/external-assistant/task-commands.mjs#L132",
+          "file": "windows/server/external-assistant/task-commands.mjs#L124",
           "params": "task"
         }
       ],
@@ -857,7 +857,7 @@
       "interaction": "本人停用后规则状态为 disabled。助手以规则编号申请停用，批准时复核原版本。",
       "mcp": [
         {
-          "tool": "approval",
+          "tool": "approval_config",
           "action": "disable_rule_request",
           "file": "windows/server/external-assistant/approval-tools.mjs#L138",
           "params": "employee、rule、reason"
@@ -904,7 +904,7 @@
       "interaction": "本人删除后记录标为 deleted。助手提出移除申请，批准时核对规则摘要。",
       "mcp": [
         {
-          "tool": "approval",
+          "tool": "approval_config",
           "action": "employee_rule_remove_request",
           "file": "windows/server/external-assistant/approval-tools.mjs#L138",
           "params": "employee、rule、reason"

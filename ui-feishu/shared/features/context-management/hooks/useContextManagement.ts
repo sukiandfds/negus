@@ -61,10 +61,11 @@ export function useContextManagement(threadId: string, store: ConversationStore)
   }, [store]);
 
   const compact = useCallback(async () => {
-    if (!threadId || store.get(threadId).contextStatus.phase === "compacting") return false;
-    const previous = store.get(threadId).contextStatus;
+    const { contextStatus: previous, executionStatus } = store.get(threadId);
+    if (!threadId || ["queued", "compacting"].includes(previous.phase)) return false;
     const startedAt = new Date().toISOString();
-    setStatus({ ...previous, phase: "compacting", message: "正在压缩上下文", compactionUpdatedAt: startedAt });
+    setStatus({ ...previous, phase: executionStatus.active ? "queued" : "compacting",
+      message: executionStatus.active ? "当前任务完成后压缩" : "正在压缩上下文", compactionUpdatedAt: startedAt });
     try {
       handleEvent(await contextApi.compact(threadId));
       return true;

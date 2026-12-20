@@ -53,7 +53,7 @@ export function createDot({ projectRoot, directory, tasks, roomDirectory, multiA
 
   async function visible(scope, { onlyFollowed, scheduled }) {
     const { follows } = await load();
-    const projects = scope.projects ?? await projectsFor(directory, () => true);
+    const projects = scope.projects ?? await projectsFor(directory);
     const projectIds = new Set(projects.map(project => project.projectId));
     const employeeNames = new Map(projects.filter(p => p.employeeId).map(p => [p.employeeId, p.name]));
     const assistant = projects.find(p => p.employeeId === 'negus-assistant');

@@ -109,11 +109,18 @@ export function createProviderHistory({
   // FEAT-001: history owns reads; obtaining a sender belongs only to explicit actions.
   const readHistory = async (providerId, threadId, source, options) =>
     (await historyFor(providerId)).findSession(threadId, source, options);
-  const historyInfo = async (id, providerId) => {
+  const historyInfo = async (id, providerId, { ordinaryOnly = false } = {}) => {
     await routesLoaded;
-    if (routes[id]?.historySegments)
-      return readDirectHistory(readHistory, routes[id].historySegments, activeSegment(id), 'all', { metadataOnly: true });
-    return (await historyFor(providerId || owner(id))).getSessionResumeInfo(id, { readOnly: true, historyFile: routes[id]?.resumeInfo?.path });
+    const route = routes[id];
+    if (ordinaryOnly && (route?.historySegments || route?.unboundCopy || nativeId(id) !== id || publicThreadIdForNative(id) !== id)) return null;
+    if (route?.historySegments)
+      return readDirectHistory(readHistory, route.historySegments, activeSegment(id), 'all', { metadataOnly: true });
+    return (await historyFor(providerId || owner(id))).getSessionResumeInfo(id, { readOnly: true, ordinaryOnly, historyFile: route?.resumeInfo?.path });
+  };
+  // Targeted directory lookups use the same provider route and validated header.
+  history.getDirectoryHistoryInfo = async id => {
+    const info = await historyInfo(id, undefined, { ordinaryOnly: true });
+    return info ? decorate({ ...info, threadId: id, title: info.name }) : null;
   };
   history.getPanelHistoryInfo = historyInfo;
   history.getCopySource = async id => {
@@ -132,7 +139,11 @@ export function createProviderHistory({
     const fresh = route?.summary && !route.resumeInfo && !route.historySegments &&
       (route.lastSuccessfulSettings === null || readyStores.get(owner(id))?.isFreshSession?.(nativeId(id)));
     const allowEmpty = fresh || records?.some(row => row.state === 'failed' && row.text !== undefined);
-    const recent = options.before === undefined && options.cursor === undefined && !options.beforeMessageId;
+    // Failure placeholders still need the complete submission set to avoid resurrecting an old send.
+    if (options.messageId && (fresh || records?.some(row => row.state === 'failed' && row.submissionId && !row.taskId))) {
+      return history.findSession(id, source, { readOnly: options.readOnly });
+    }
+    const recent = !options.messageId && options.before === undefined && options.cursor === undefined && !options.beforeMessageId;
     try {
       session = routes[id]?.historySegments
         ? { ...routes[id].summary, ...await readDirectHistory(readHistory, routes[id].historySegments, activeSegment(id), source, options), threadId: id,

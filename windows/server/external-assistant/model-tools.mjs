@@ -2,6 +2,7 @@ import { isReasoningEffort } from "../models/reasoning-efforts.mjs";
 import { conversationBinding } from './project-data.mjs';
 import { canSend } from './submission-access.mjs';
 import { invoke } from './invoke.mjs';
+import { modelCatalog } from '../models/model-catalog.mjs';
 import { qualifyModel } from '../models/provider-sessions.mjs';
 import { z } from 'zod';
 import { denied } from './access.mjs';
@@ -24,19 +25,25 @@ function modelSelectionResponse(selection) {
 }
 
 export function registerModelTools({ deps, register, select, id, workError, thread, conversations }) {
-  const models=async()=>(await conversations.listModels())
-    .map(m=>({...select(m,['id','model','modelProviderId','displayName','providerDisplayName','available','experimental','description','isDefault']),
-      supportedReasoningEfforts:(m.supportedReasoningEfforts || []).map(e=>select(e,['reasoningEffort','description']))}));
   const defaults = async () => {
     const configured = await deps.modelDefaults?.read();
     if (!deps.modelProviders) return { configured: configured || null, executionFallback: null };
     try { return { configured, executionFallback: modelDefaultsFromRoute(await backgroundTaskRoute(deps.modelProviders)) }; }
     catch { return { configured, executionFallback: null, fallbackStatus: 'unavailable' }; }
   };
-  register('model_list','查看 Negus 当前可选的配置、模型和默认值，可包含停用模型',{includeUnavailable:z.boolean().optional()},async a=>({models:(await models()).filter(m=>a.includeUnavailable || m.available!==false),defaults:await defaults()}));
-  if (deps.modelProviders?.channelAvailability) register('channel_list','查看渠道可用状态和停用原因（不读取余额或凭证）',{refresh:z.boolean().optional()},async a=>{
+  const meaning = 'isCurrent 表示 CC Switch 占用，codexInUse 表示 Codex 运行环境占用，isDefault 表示渠道内默认。Negus 默认看 defaults.configured，执行回退看 defaults.executionFallback。';
+  register('model_list','按 summary 报全目录及默认设置。includeUnavailable 仅控制明细。',
+    {includeUnavailable:z.boolean().optional()},async a=>{
+      const rows = await conversations.listModels();
+      const settings = await defaults();
+      const {summary,models} = modelCatalog(rows,settings.configured,a.includeUnavailable);
+      return {summary,meaning,defaults:settings,models:models.map(m=>({
+        ...select(m,['id','model','modelProviderId','displayName','providerDisplayName','available','experimental','description','isDefault']),
+        supportedReasoningEfforts:(m.supportedReasoningEfforts || []).map(e=>select(e,['reasoningEffort','description']))}))};
+    });
+  if (deps.modelProviders?.channelAvailability) register('channel_list','查看渠道可用状态和停用原因（不读取余额或凭证）。'+meaning,{refresh:z.boolean().optional()},async a=>{
     const {channels,pricing}=await invoke(deps.channelRoutes,'/api/model-channels',{query:{refresh:a.refresh?'1':undefined}});
-    return {pricing,channels:channels.map(row=>{
+    return {pricing,meaning,defaults:await defaults(),channels:channels.map(row=>{
       const modelProviderId=row.owner==='shared'?'ccswitch_'+row.id:row.id;
       return {modelProviderId,...select(row,['name','owner','configured','model','multiplier','version','isCurrent',
           'switchable','priceRatio','priceGroup','ratioSource','reasoningEffort','codexInUse']),
@@ -61,7 +68,7 @@ export function registerModelTools({ deps, register, select, id, workError, thre
   register('conversation_model_set','为会话选择模型、渠道及思考强度，按返回的 threadId 继续对话',
     {thread:id,model:id,modelProviderId:id,effort:id.optional()},async(a,p,_,ctx)=>{
       const target = thread(p,a.thread);
-      if (!canSend(target,p.projectId)) throw denied();
+      if (!canSend(target)) throw denied();
       const selection = await invoke(deps.conversationRoutes,'/api/session/model',{
         externalActor:ctx.actor,
         modelChange:{callId:ctx.callId,actor:ctx.actor,credentialId:ctx.credentialId,project:p.projectId,title:target.title || ''},
@@ -69,14 +76,14 @@ export function registerModelTools({ deps, register, select, id, workError, thre
       });
       return modelSelectionResponse(selection);
     },false,true,{requestId:id.optional()});
-  register('conversation_create','在当前项目中新建普通对话，可省略模型使用默认配置',
+  register('conversation_create','新对话默认标题，不传 title，用 conversation_rename 改名。省略模型用默认配置。',
     {model:id.optional(),modelProviderId:id.optional(),effort:z.string().refine(isReasoningEffort).optional()},async(a,p,_,ctx)=>{
       if (!p.root) throw workError('项目缺少工作目录，请先配置项目目录');
       const model = a.model && a.modelProviderId ? providerModel(a) : a.model;
-      const session = await invoke(deps.conversationRoutes,'/api/session',{
+      const session = await invoke(deps.conversationRoutes,'/api/session',{creationCallId:ctx.callId,
         externalActor:ctx.actor,body:{model,projectRoot:p.root,projectId:p.projectId,modelProviderId:a.modelProviderId,reasoningEffort:a.effort},
       });
-      return {...select(session,['threadId','title','createdBy','creatorName']),projectId:p.projectId,
+      return {...select(session,['threadId','title','createdBy','creatorName','archived','reasoningEffort']),projectId:p.projectId,
         model:a.model || session.model,modelProviderId:a.modelProviderId || session.modelProviderId || session.modelProvider};
     },false,true,{requestId:id.optional()});
 }

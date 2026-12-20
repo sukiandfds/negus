@@ -19,7 +19,7 @@ export function createChatPluginAttachments(media) {
     if (entry?.signature !== grant.signature) throw workError('对话中的原图已失效，请重新发送原图。');
     return entry;
   };
-  const grant = (file, actor) => {
+  const grant = (file, actor, key = randomBytes(16).toString('hex')) => {
     const [entry] = media.resolveMany([file.id]);
     if (!entry || !entry.mimeType.startsWith('image/') || !entry.signature || entry.path !== file.path) return null;
     const now = Date.now();
@@ -28,7 +28,6 @@ export function createChatPluginAttachments(media) {
       handles.delete(key);
     }
     if (handles.size >= 1024) handles.delete(handles.keys().next().value);
-    const key = randomBytes(16).toString('hex');
     handles.set(key, { id: entry.id, signature: entry.signature, actor, until: now + handleTtl });
     return key;
   };
@@ -58,6 +57,14 @@ export function createChatPluginAttachments(media) {
   };
   const state = {
     grant,
+    grantOutput(entry, actor) {
+      const [file] = media.resolveMany([entry.id]);
+      return file && grant(file, actor, actor + ':' + file.id) ? file.id : null;
+    },
+    outputKey(file, actor) {
+      const key = actor + ':' + file;
+      return handles.has(key) ? key : null;
+    },
     ...deps,
     checkAttachment: resolve,
     close() {

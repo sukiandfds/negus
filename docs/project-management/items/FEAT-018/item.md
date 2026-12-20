@@ -20,6 +20,10 @@ last_user_visible_change: 单聊直接设置原生目标，输入框上方同步
 
 # Codex 原生 Goal 目标模式入口
 
+## 2026-12-20 达成提示与历史
+
+沿用用户手动关闭达成提示的定义。执行事件记录目标达成轮次及最终回复编号，网页按编号定位。自动清理原生目标时保留达成记录，手动关闭或替换目标后清除。历史目标气泡保留提交时的内容。涉及 execution/state、execution-tracker、会话读取与目标路由、useThreadGoal 和 completedGoal。源码交接，另行审查与验收。
+
 ## 当前交付
 
 以 [FEAT-018](../../../negus-knowledge/features/feature-records/FEAT-018-system-goal-orchestration.md) 为唯一完整来源。单聊直接调用原生目标并同步状态，定向回归及独立真实浏览器链路通过。正式服务安全重启及真实 HTTP/SSE 验收已通过；富文本与回复达成提示已验证。严格体验未验证边界见功能档案；未提交。

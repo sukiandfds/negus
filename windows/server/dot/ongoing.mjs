@@ -90,7 +90,7 @@ export async function createOngoingDot({ projectRoot, directory, tasks, executio
   const rowFor = id => saved.items.find(row => row.id === id);
   const time = () => iso(now());
   const owner = { kind: 'owner', actor: 'user' };
-  const available = scope => scope.projects ?? projectsFor(directory, () => true);
+  const available = scope => scope.projects ?? projectsFor(directory);
   const publicRow = row => {
     const { source, run, actions, fingerprint, requestId, ...result } = row;
     return { ...result, lastCheckAt: scanned.has(row.id) ? iso(scanned.get(row.id)) : row.lastCheckAt, source: { kind: source.kind, actor: source.actor, turnId: source.turnId },
@@ -576,7 +576,7 @@ export async function createOngoingDot({ projectRoot, directory, tasks, executio
         // Revoke even while a job is running or in backoff. Never wait for a model reply to revoke.
         let project;
         try {
-          directorySnapshot ??= await projectsFor(directory, () => true);
+          directorySnapshot ??= await projectsFor(directory);
           project = await authorize(row, directorySnapshot);
         } catch (cause) {
           busy?.controller.abort();

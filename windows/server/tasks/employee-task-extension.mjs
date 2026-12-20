@@ -40,7 +40,6 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     return {};
   };
   const handoffOperations = taskId => ({
-    allowsHandoff: name => name !== 'publish_group_notice',
     handoff: input => (taskTarget(taskId).ledger?.invokeHandoff || invokeHandoff)(taskId, input),
   });
   const log = event => console.log(JSON.stringify({ scope: 'negus-tasks', channel: 'employee', at: new Date().toISOString(), ...event }));
@@ -111,6 +110,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
   }, invoke: (scope, input) => invokeHandoff(scope, input) });
   async function invokeHandoff(scope, input) {
     if (kernel.releaseHold() && input.action !== 'list') throw Object.assign(Error('发布期间暂停派发'), { statusCode: 503 });
+    if (input.action === 'groupNotice') throw Object.assign(Error('请指定正在协作的群任务编号'), { statusCode: 409 });
     const employeeScope = scope.startsWith('employee:');
     const ordinary = scope.startsWith('ordinary:');
     // Reading a fresh conversation has no persistent parent until its first dispatch.

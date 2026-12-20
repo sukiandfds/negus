@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { writeJsonFileAtomic } from '../persistence/json-file.mjs';
 import TOML from '@iarna/toml';
 import { zstdDecompressSync } from 'node:zlib';
 
@@ -17,23 +18,49 @@ const sharedModelCatalogFile = () => {
   return catalog && fs.existsSync(catalog) ? catalog : '';
 };
 
-export const sharedModelCatalogArguments = () => {
-  const catalog = sharedModelCatalogFile();
-  return catalog ? ['-c', `model_catalog_json=${JSON.stringify(catalog)}`] : [];
+const modelSlug = model => String(model || '').split('::').at(-1);
+
+export function modelCatalog(rows, configured, includeUnavailable) {
+  const available = rows.filter(row => row.available !== false);
+  const providers = Array.from(Map.groupBy(rows, row => row.modelProviderId), ([modelProviderId, group]) => ({
+    modelProviderId, name: group[0].providerDisplayName, available: group[0].available !== false,
+    count: group.length, models: group.map(row => modelSlug(row.model)),
+  }));
+  return { summary: { total: rows.length, available: available.length, unavailable: rows.length - available.length,
+    providers, default: configured && { model: configured.model, effort: configured.effort } },
+    models: includeUnavailable ? rows : available };
+}
+
+let cachedCatalog;
+function sharedCatalog() {
+  const file = sharedModelCatalogFile();
+  if (!file) return;
+  const { mtimeMs, size } = fs.statSync(file);
+  if (cachedCatalog?.file !== file || cachedCatalog.mtimeMs !== mtimeMs || cachedCatalog.size !== size) {
+    const catalog = JSON.parse(fs.readFileSync(file, 'utf8'));
+    for (const model of catalog.models) Object.assign(model, { tool_mode: null, supports_search_tool: false });
+    cachedCatalog = { file, mtimeMs, size, catalog, entries: new Map(catalog.models.map(entry => [entry.slug, entry])) };
+  }
+  return cachedCatalog;
+}
+
+const copies = new Map();
+export const sharedModelCatalogArguments = async root => {
+  const source = sharedCatalog();
+  if (!source) return [];
+  const file = path.join(root, 'runtime', 'negus-models.json');
+  const ready = (copies.get(file) ?? Promise.resolve()).then(async previous => {
+    if (previous !== source || !fs.existsSync(file)) await writeJsonFileAtomic(file, source.catalog, { space: 0, mode: 0o600 });
+    return source;
+  });
+  copies.set(file, ready.catch(() => undefined));
+  await ready;
+  return ['-c', `model_catalog_json=${JSON.stringify(file)}`];
 };
 
-const modelSlug = model => String(model || '').split('::').at(-1);
-let cachedCatalog;
 function catalogEntry(model) {
   try {
-    const file = sharedModelCatalogFile();
-    if (!file) return;
-    const { mtimeMs } = fs.statSync(file);
-    if (cachedCatalog?.file !== file || cachedCatalog.mtimeMs !== mtimeMs) {
-      const { models } = JSON.parse(fs.readFileSync(file, 'utf8'));
-      cachedCatalog = { file, mtimeMs, entries: new Map(models.map(entry => [entry.slug, entry])) };
-    }
-    return cachedCatalog.entries.get(modelSlug(model));
+    return sharedCatalog()?.entries.get(modelSlug(model));
   } catch {
     // A missing or unreadable catalog must not prevent opening saved conversations.
     return undefined;

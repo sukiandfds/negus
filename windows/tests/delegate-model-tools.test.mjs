@@ -12,7 +12,6 @@ function fixture() {
     tools[name] = { schema: z.object({ ...fields, requestId }), run };
   }
   registerHandoffTools(register, {
-    allowsHandoff: name => name === 'delegate_task',
     handoff: input => calls.push(input),
   });
   return { tools, calls };

@@ -13,7 +13,7 @@ import { toolCall } from './fixtures/mcp-call.mjs';
 import { createTaskRoutes } from '../server/tasks/task-routes.mjs';
 import { until } from './fixtures/dot-fixture.mjs';
 
-async function groupFixture(t, assignments = [], { recoverChild = false } = {}) {
+async function groupFixture(t, assignments = [], { recoverChild = false, targetProject = 'fixture' } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), 'negus-source-task-group-'));
   const previousRoot = process.env.NEGUS_INSTALL_ROOT;
   process.env.NEGUS_INSTALL_ROOT = root;
@@ -106,7 +106,7 @@ async function groupFixture(t, assignments = [], { recoverChild = false } = {}) 
   const authorization = Promise.withResolvers();
   const byTask = new Map();
   const target = await createGroupRoomStore({ stateFile: path.join(root, 'target.json'), roomId: 'target',
-    project: '隔离群', projectId: 'fixture', agentDefinitions: [] });
+    project: '隔离群', projectId: targetProject, agentDefinitions: [] });
   t.after(() => target.close());
   const locate = id => ({ room, target })[id];
   const roomDirectory = { get: locate, require: locate, list: () => [room.info(), target.info()] };
@@ -135,7 +135,7 @@ async function groupFixture(t, assignments = [], { recoverChild = false } = {}) 
   };
   const web = createGroupRoutes({ groupRoom: room, roomDirectory, multiAgentDirectory });
   routes = externalRoutes({ projectRoot: root, roomDirectory, multiAgentDirectory, conversations: {}, events: { append: async (_, e) => audit.push(e) },
-    directory: { list: async () => ({ projects: [{ projectId: 'fixture', root, conversations: [] }] }) } });
+    directory: { list: async () => ({ projects: [...new Set(['fixture', targetProject])].map(projectId => ({ projectId, root, conversations: [] })) }) } });
   const modelProviders = { providers: () => [{ id: 'fixture', defaultModel: 'test', models: [{ model: 'test' }] }],
     isProviderConfigured: async () => true, resolveRoute: value => value, getClient: async () => native };
   service = await createGroupTaskService({ stateRoot: root, room, projectRoot: root, projectFor: () => root,
@@ -456,8 +456,8 @@ test('group MCP delegates from background to an employee outside the room and pl
   await f.delivered(backend.task.id);
 });
 
-test('group MCP edits across authors and shares outside the roster; web reads the same records', { timeout: 10000 }, async t => {
-  const f = await groupFixture(t);
+test('group MCP edits across authors and shares across projects outside the roster; web reads the same records', { timeout: 10000 }, async t => {
+  const f = await groupFixture(t, [], { targetProject: 'other' });
   const edited = await f.action('room_message_edit', { room: 'room', message: f.request.id,
     requestId: 'edit-1', expectedText: f.request.text, text: '修订内容' });
   const webEdit = (await f.webSnapshot()).messages.find(row => row.id === f.request.id);
@@ -468,10 +468,15 @@ test('group MCP edits across authors and shares outside the roster; web reads th
   const original = await f.room.addMessage({ type: 'agent', authorId: 'owner', authorName: '负责人', agentId: 'owner', text: '分享原文' });
   const request = { sourceRoom: 'room', targetRoom: 'target', message: original.id, requestId: 'share-1' };
   const { rooms } = await f.action('room_share_targets', { sourceRoom: 'room', message: original.id });
-  assert.ok(rooms.some(room => room.id === 'target'));
-  const { message: copied } = await f.action('room_share', request);
+  const target = rooms.find(room => room.id === 'target');
+  assert.equal(target.projectId, 'other');
+  assert.equal('requiresApproval' in target, false);
+  const receipt = await f.action('room_share', request);
+  assert.equal(receipt.approval, undefined);
+  const copied = receipt.message;
   const webCopy = (await f.webSnapshot('target')).messages.find(row => row.id === copied.id);
   assert.equal(copied.authorId, 'owner');
+  assert.equal(webCopy.authorId, original.authorId);
   assert.equal(webCopy.text, original.text);
   assert.equal(webCopy.sharedBy.id, copied.sharedBy.id);
   assert.notEqual(copied.sharedBy.id, copied.authorId);

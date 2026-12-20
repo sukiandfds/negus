@@ -7,6 +7,12 @@ export const optimisticSubmissionId = id => isOptimisticId(id) ? id.slice(prefix
 export const submissionIdOf = value => value.submissionId || value.clientMessageId
   || value.clientUserMessageId || value.client_user_message_id || value.clientId || value.client_id
   || (value.role === "user" ? optimisticSubmissionId(value.id) : "");
+export const isRestartContinuation = value => {
+  const id = typeof value === "string" ? value : submissionIdOf(value || {});
+  return id.startsWith("restart:");
+};
+export const isRestartContinuationMessage = message =>
+  message?.role === "user" && isRestartContinuation(message);
 
 export const protocolUserSubmission = item => item?.type === "userMessage" ? submissionIdOf(item) : "";
 export const containsSubmittedInput = (items, submissionId) =>

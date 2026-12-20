@@ -73,7 +73,18 @@ export function createCosAttachments({ bucket, region, origin, secretId, secretK
     if (!jobs.has(id)) jobs.set(id, receive(id, media).finally(() => jobs.delete(id)));
     return jobs.get(id);
   }
-  return { origin, plan, resolve };
+  function previewKey(id, signature, display) {
+    return "views/" + mac("sha256", secretKey, [id, signature, display ? 2048 : 320].join(":")) + ".webp";
+  }
+  async function putPreview(key, bytes) {
+    const result = await fetch(signed("PUT", key, bytes.length), {
+      method: "PUT", body: bytes, redirect: "error", signal: AbortSignal.timeout(15000),
+      headers: { "Content-Type": "image/webp", "Cache-Control": "private, max-age=300", "x-cos-acl": "private" },
+    });
+    await result.body?.cancel();
+    if (!result.ok) throw Error("COS WebP PUT " + result.status);
+  }
+  return { origin, plan, resolve, previewKey, putPreview, previewUrl: key => signed("GET", key) };
 }
 
 export async function resolveIncoming(media, ids) {

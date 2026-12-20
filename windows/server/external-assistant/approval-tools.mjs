@@ -30,7 +30,7 @@ async function checkRemoval(deps,operation,id,revision) {
 }
 const binding = (p,t) => {
   const row=p.conversations.find(c=>c.threadId===t);
-  if (!row || row.targetProjectId && row.targetProjectId!==p.projectId) throw denied();
+  if (!row) throw denied();
   return conversationBinding(p,row);
 };
 export async function versionFor(deps,p,operation,params) {
@@ -55,7 +55,7 @@ export async function versionFor(deps,p,operation,params) {
 // Called exclusively after the owner has claimed the exact fingerprint in the review panel.
 export async function executeApproved(deps,plan) {
   const {projectId,operation,revision,params,actor}=plan;
-  const [p] = await projectsFor(deps.directory,id=>id===projectId);
+  const p = (await projectsFor(deps.directory)).find(item => item.projectId === projectId);
   if (!p) throw denied();
   if (operation === 'room_share' || operation === 'room_forward') return executeRoomTransfer(deps, plan);
   if (['message_forward','conversation_forward'].includes(operation)) return executeForward(deps,plan);

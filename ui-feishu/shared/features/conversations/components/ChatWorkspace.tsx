@@ -354,6 +354,7 @@ export function ChatWorkspace({
                   selected={Boolean(state.selectedId)}
                   archived={Boolean(state.session?.archived)}
                   status={state.executionStatus}
+                  inserting={state.executionStatus.active && state.sending && state.session?.conversationKind === 'direct'}
                   contextStatus={state.contextStatus}
                   shownModel={state.visibleModel}
                   shownEffort={state.visibleEffort}

@@ -1,3 +1,4 @@
+import { createHash as hashRunRevision } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { readStateFile, writeJsonFileAtomic } from "../persistence/json-file.mjs";
@@ -53,7 +54,7 @@ const assistantMessageFrom = async (record, media) => {
   for (const output of record.outputs) {
     try {
       await fs.access(output.path);
-      files.push(media.register(output.path, {
+      files.push(media.reference(output.path, {
         name: path.basename(output.path),
         mimeType: output.mimeType,
         dimensions: { width: output.width, height: output.height },
@@ -175,6 +176,13 @@ export const createImageGenerationRunStore = ({ stateFile = "", media }) => {
     return records.get(runId) || null;
   });
 
+  const revisionOf = selected => selected.length ? hashRunRevision('sha256').update(JSON.stringify(selected)).digest('hex') : '';
+  const revision = threadId => run(async () => {
+    await load();
+    const selected = [...records.values()].filter(record => record.threadId === threadId);
+    return revisionOf(selected);
+  });
+
   const list = (threadId) => run(async () => {
     await load();
     const selected = [...records.values()]
@@ -198,6 +206,7 @@ export const createImageGenerationRunStore = ({ stateFile = "", media }) => {
     return [...byThread.entries()]
       .filter(([, selected]) => selected.some((record) => !record.migratedToThreadId))
       .map(([threadId, selected]) => {
+      const imageRevision = revisionOf(selected);
       selected.sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt));
       const latest = selected.at(-1);
       const outputCount = latest.outputs?.length || 0;
@@ -209,7 +218,7 @@ export const createImageGenerationRunStore = ({ stateFile = "", media }) => {
           ? `Negus Image ${latest.status === "unknown" ? "任务状态无法确认" : "生成失败"}：${latest.error || "未知错误"}`
           : "Negus Image 正在生成图片...";
       return {
-        threadId,
+        threadId, imageRevision,
         source: "codex",
         title: latest.text.slice(0, 80) || "Negus Image",
         updatedAt: latest.updatedAt || latest.createdAt,
@@ -277,6 +286,7 @@ export const createImageGenerationRunStore = ({ stateFile = "", media }) => {
     }),
     fail: (runId, error) => update(runId, { status: "failed", error: safeText(error, 1000) }),
     get,
+    revision,
     list,
     listSessions,
     migrationContext,

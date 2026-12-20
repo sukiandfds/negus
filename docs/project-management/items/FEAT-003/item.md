@@ -187,6 +187,16 @@ related: [FEAT-001, FEAT-002]
 
 2026-12-12 · “产品分析”10:44 回复，用户原话：“看看这个问题，图片显示两次。”“可以快速完成修改直接上线”。补充 12 月 6 日的图片单次展示规则：同一回复中工具预览与正式图片附件内容一致时仅保留正式附件，支持放大、下载；独立预览和不同内容的图片保留。历史合并入口为 windows/server/jsonl-conversation-store.mjs，沿用 ContentRenderer 既有附件卡。
 
+2026-12-18 · 气泡图片缩略图（`IMG-BUBBLE-THUMB-01`）：用户原话：“我的要求是，消息气泡中是很小很小的缩略图，点开之后就是正常的WebP格式，然后可以点击保存，保存就是WebP格式，点击下载原图就是原图的格式。很难理解吗？现在是这样子吗？确认一下。”“甚至不用单独一个很小很小的缩略图，只要把我们的WebP转成显示的就可以。” 2026-12-19 用户纠正：“看一下现在消息气泡中图片展示的问题，又误解我之前的意思”。
+
+当前有效定义：消息气泡中只显示约 100 像素的小缩略图，保持原图比例；用户发送图片和助手通过 `::file` 交付的图片都直接复用同一套图片缩略图渲染。缩略图请求已有 320 像素 WebP 预览缓存（`preview=1`），点开后再加载 2048 像素 WebP 大图（`preview=display`）；大图底部“保存图片”保存 WebP，“下载原图”下载原格式原件。气泡内不再为图片套用文件卡、文件名或单独下载按钮，普通文件卡保持原样。此条修正 2026-12-06 图片文件卡的展示形态，保留单次展示、大图查看与下载能力。
+
+前端文件：`ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx`（`isImageContent`、`toImageBlock`、`MessageBody`）、`ContentRenderer.module.css`（`.imageGallery*`）、`RenderedImage.tsx`（缩略图用 `preview=1`，大图用 `preview=display`）；媒体服务沿用 `windows/server/media/media-service.mjs` 的已有 320 像素 WebP 预览缓存、2048 像素 `preview=display` 与 `download=1`。
+
+2026-12-19 · 图片加载速度纠正：用户原话：“现在对话中的图片加载为什么这么慢？我们之前的速度优化的还在吗？？？？” 原因：12-18 的缩略图改动把气泡图片地址从 320 像素 WebP 预览（`preview=1`）改成了 2048 像素大图 WebP（`preview=display`），绕过了之前的缩略图缓存。同一对话 39 张图实测：320 像素缩略图合计 234,142 字节，大图合计 10,347,796 字节，约 44.2 倍。现已恢复快路径：气泡只请求 `preview=1`，点击后才请求 `preview=display`；“保存图片”仍为 WebP，“下载原图”仍为原格式。
+
+验收（2026-12-19）：隔离实际组件在桌面和 390px 宽度验证 2:3、3:2、1:1 四图；缩略图分别为 67×100、100×67、100×100，无图片文件卡，普通 PDF 文件卡不变；点击前只请求 `preview=1`，点击后才请求 `preview=display`，按钮为“保存图片”“下载原图”。线上原对话 `01a2281b-f7a8-78c2-94cc-fe10a0a6ebbf` 实测旧四张仿拍图缩略图为 67×100，无文件卡，点击前无 `preview=display` 请求，点开为 2048 像素 WebP；媒体接口返回 WebP 与原件。前端已发布 `feishu-mxtyft8c`，后端未重启。
+
 <a id="image-send-webp"></a>
 ### 2026-12-12 · 用户与 Negus 发送图片：默认 WebP，可选原图
 
@@ -251,3 +261,13 @@ related: [FEAT-001, FEAT-002]
 - **涉及文件：** windows/server/media/{media-service,cos-attachments,attachment-content-service}.mjs；windows/server/conversations/{content-blocks,content-preview,attachment-input}.mjs；windows/server/external-assistant/{file-tools,history-tools}.mjs；ui-feishu/shared/features/attachments/*；ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx；ui-feishu/shared/components/MermaidBlock.tsx。
 - **共用与差异：** MCP file_upload/message_submit 调 media-service 与 conversations/routes；附件展示共用同一 content-blocks 数据。
 - **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
+
+### 2026-12-19 · 公网对话图片查看加速
+
+用户原话：“让公网看图时，气泡缩略图（320px WebP）和点开后的 WebP 大图（最大 2048px）优先从腾讯云 COS/CDN 加载；用户上传图片、助手生成传回的图片和历史图片都覆盖，未命中 COS 时回退本机 `/api/media`。”
+
+- 用户体验评价（2026-12-19） 公网点开助手图片等待过久，曾出现缩略图 60 秒未显示。
+- 网页 RenderedImage、usePreviewUrls 经受保护的 POST /api/media/previews 批量取短期签名，点击才请求大图。保存 WebP、下载原件沿用本机入口。MCP message_file_get、file_read 继续与网页共用 media-service.mjs 的媒体登记、createPreview 和原件。preview-mirror.mjs 异步预热，cos-attachments.mjs 复用 FEAT-006 私有桶临时目录。历史上传恢复时跳过批量预热，查看时补齐。
+- 助手检查代码评价（2026-12-19） 定向测试共 10 项通过（服务/COS 2 项、冷启动与首屏浏览器 7 项、气泡回归 1 项），含 MCP 与网页同一媒体逐字节对照。隔离 Chrome 页面、隔离签名接口、真实上海 COS，预热命中后 1086×1448 和 3072×4096 两图点击到解码后下一帧分别 251、270 ms，缩略图加大图分别 250542、613022 字节。COS 断开后本机两档均 200。原公网两条样本地址返回 404，缺同图旧版耗时。
+
+2026-12-19 冷启动补验（IMG-20261219-COLD-01）。用户要求“任一链接就绪就更新对应 URL”。usePreviewUrls 在 15 秒窗口按 1、1.5、2 秒退避，双档就绪或卸载后停止；`/api/media/previews` 未返回前先显示本机缩略图和大图，COS 链接返回后再替换，避免首屏被慢隧道阻塞。7 项冷启动/首屏浏览器用例、2 项服务/COS 用例及 1 项气泡回归通过。隔离仿拍图连续两次 warming 后同页切换，上海 COS 两档均为 200 WebP，分别 3272、247270 字节。已受控发布：后端 release `1797658217657-a9470667` / PID 33805，前端 `feishu-mxtzaf8k`；公网 `/api/media/previews` 返回上海 COS 签名地址，1086×1448 仿拍图缩略图 5,954 B、大图 432,336 B，点击到清晰显示 361 ms。

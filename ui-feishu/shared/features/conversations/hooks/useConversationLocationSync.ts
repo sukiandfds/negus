@@ -22,8 +22,8 @@ export function useConversationLocationSync(
     const params = new URLSearchParams(window.location.search);
     const requestedArchived = params.get("archived") === "1";
     if (requestedArchived !== catalog.archivedView) {
-      await catalog.setArchiveViewMode(requestedArchived);
-      return;
+      await catalog.setArchiveViewMode(requestedArchived, params.has("message"));
+      if (!params.has("message")) return;
     }
     const requestedId = params.get("thread") || "";
     const currentId = selection.selectedIdRef.current;
@@ -31,7 +31,7 @@ export function useConversationLocationSync(
       if (currentId) selection.clearSelection();
     } else if (requestedId !== currentId) {
       await selection.adoptSelection(requestedId);
-    } else {
+    } else if (!params.has("message")) {
       await selection.loadSession(requestedId);
     }
     await catalog.refreshSessions();
@@ -48,10 +48,11 @@ export function useConversationLocationSync(
   const syncLocationRef = useRef(syncLocation);
   syncLocationRef.current = syncLocation;
   const locationKeyRef = useRef("");
-  locationKeyRef.current = conversationLocationKey();
+
 
   useEffect(() => {
     if (!enabled) return;
+    locationKeyRef.current = conversationLocationKey();
     const handleNavigation = () => {
       const nextLocationKey = conversationLocationKey();
       if (nextLocationKey === locationKeyRef.current) return;

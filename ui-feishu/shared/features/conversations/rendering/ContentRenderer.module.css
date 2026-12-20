@@ -83,7 +83,7 @@
 .imageThumbnail {
   display: inline-flex;
   max-width: 100%;
-  max-height: min(44vh, 320px);
+  max-height: 100px;
   align-items: center;
   justify-content: center;
   margin: 6px 6px 6px 0;
@@ -102,51 +102,29 @@
   width: 100%;
   max-width: 100%;
   height: 100%;
-  max-height: min(44vh, 320px);
+  max-height: 100px;
   object-fit: contain;
 }
 .imagePending,
-.imageReady,
 .imageFailed {
   width: min(100%, 100px);
   aspect-ratio: 1 / 1;
 }
-.imagePending {
-  visibility: hidden;
+.imageReady img {
+  width: auto;
+  height: auto;
+  max-width: 100px;
 }
 .imageGallery {
-  display: grid;
-  width: min(100%, 520px);
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
   margin: 6px 0;
 }
-.imageGallerySingle {
-  display: block;
-  width: min(100%, 100px);
-}
-.imageGallery .imageThumbnail {
-  width: 100%;
-  max-height: none;
-  margin: 0;
-}
-.imageGallery .imageThumbnail img {
-  max-height: none;
-}
-.imageGallery .galleryImage img {
-  object-fit: cover;
-}
-.imageGallery .singleImage {
-  width: 100%;
-  height: auto;
-  aspect-ratio: auto;
-}
-.imageGallery .singleImage img {
-  width: 100%;
-  height: auto;
-  max-height: 100px;
-  object-fit: contain;
-}
+.imageGallery .imageThumbnail { margin: 0; }
+.imageThumbnail { position: relative; }
+.imageThumbnail img.thumbnailLoading { position: absolute; inset: 0; visibility: hidden; }
 .imageError {
   display: flex;
   min-height: 92px;
@@ -170,10 +148,19 @@
   padding: max(54px, calc(env(safe-area-inset-top) + 42px)) max(12px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   cursor: zoom-out;
 }
-.imageViewer > img {
+.viewerImage {
+  display: grid;
+  grid-area: 1 / 1;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  color: #fff;
+  cursor: default;
+}
+.viewerImage img {
   display: block;
   width: auto;
-  grid-area: 1 / 1;
   min-height: 0;
   min-width: 0;
   max-width: 100%;

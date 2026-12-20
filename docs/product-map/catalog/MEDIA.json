@@ -145,7 +145,7 @@
           "action": "employee_message"
         },
         {
-          "tool": "conv_delivery",
+          "tool": "conv_queue",
           "file": "windows/server/external-assistant/conversation-tools.mjs#L197",
           "params": "thread、attachment 或 files，可设 held",
           "action": "queue_add"
@@ -511,7 +511,7 @@
       "interaction": "网页按消息展示正文和媒体。助手按协议轮次号或轮次号筛选助手消息，返回可读内容块。",
       "mcp": [
         {
-          "tool": "conv_delivery",
+          "tool": "conv_queue",
           "file": "windows/server/external-assistant/history-tools.mjs#L150",
           "params": "thread、turn",
           "action": "turn_outputs"
@@ -666,7 +666,7 @@
         },
         {
           "function": "reviews",
-          "file": "windows/server/external-assistant/project-data.mjs#L91",
+          "file": "windows/server/external-assistant/project-data.mjs#L85",
           "data": "各成果当前版本的审核决定"
         },
         {
@@ -853,7 +853,7 @@
         },
         {
           "function": "createConfiguredImageClient",
-          "file": "windows/server/image-generation/configured-image-client.mjs#L11",
+          "file": "windows/server/image-generation/configured-image-client.mjs",
           "data": "配置的图片供应商、模型和输出目录"
         },
         {
@@ -934,7 +934,7 @@
         },
         {
           "function": "createConfiguredImageClient",
-          "file": "windows/server/image-generation/configured-image-client.mjs#L11",
+          "file": "windows/server/image-generation/configured-image-client.mjs",
           "data": "配置的图片供应商、模型和输出目录"
         },
         {

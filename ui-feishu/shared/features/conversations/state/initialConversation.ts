@@ -18,7 +18,7 @@ export const readInitialConversationState = (): InitialConversationState => {
   const snapshot = readConversationSnapshot();
   const params = new URLSearchParams(window.location.search);
   const archivedView = params.get("archived") === "1";
-  const selectedId = archivedView ? "" : params.get("thread")
+  const selectedId = archivedView && !params.has("message") ? "" : params.get("thread")
     || snapshot?.selectedId
     || "";
   const cachedEntries = snapshot ? [

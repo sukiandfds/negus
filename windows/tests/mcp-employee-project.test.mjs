@@ -16,7 +16,7 @@ import { externalAccess } from '../server/external-assistant/access.mjs';
 import { externalRoutes } from '../server/external-assistant/routes.mjs';
 import { sendJson } from '../server/http/request-utils.mjs';
 
-test('employee queries distinguish a visible project mismatch from a blind lookup', async t => {
+test('employee queries resolve exact employees across projects and reject unknown IDs', async t => {
   const projectRoot = await mkdtemp(path.join(os.tmpdir(), 'negus-mcp-employee-'));
   const close = [() => rm(projectRoot, { recursive: true, force: true })];
   t.after(async () => { for (const cleanup of close.reverse()) await cleanup(); });
@@ -85,14 +85,11 @@ test('employee queries distinguish a visible project mismatch from a blind looku
           assert.deepEqual(result.proposals, page.proposals);
         }
       }
-      const unknown = { isError: true, error: '对象编号与当前项目不匹配或不存在' };
-      const otherProject = { isError: true, error: '此员工属于另一个项目，请用 employee_list 核对项目与员工编号。' };
-      assert.deepEqual(await call('project-alpha', 'private'), otherProject);
+      const unknown = { isError: true, error: '对象不存在或已删除' };
       assert.deepEqual(await call('project-alpha', 'missing'), unknown);
-      assert.deepEqual(await call('project-private', 'beta'), otherProject);
-      assert.deepEqual(await call('project-alpha', 'beta'), {
-        isError: true, error: '此员工属于另一个项目，请用 employee_list 核对项目与员工编号。',
-      });
+      for (const id of ['private','beta']) {
+        assert.deepEqual(await call('project-alpha', id), await call('project-' + id, id));
+      }
     });
   }
 });

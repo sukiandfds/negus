@@ -65,15 +65,14 @@ export function registerDesktopTools({ deps, register, id, select, workError }) 
     const {value,revision} = await get(p,'tiles');
     if (a.revision !== revision) throw workError('工作台已更新，请重读布局版本');
     const tile = value.find(t => t.id === a.id);
-    if (!tile || !canSend(p.conversations.find(c=>c.threadId===a.thread),p.projectId)) throw denied();
+    if (!tile || !canSend(p.conversations.find(c=>c.threadId===a.thread))) throw denied();
     return deps.museMessages.submit({project:p.projectId,thread:a.thread,text:tileMessage(tile,a.text),
       submissionId:ctx.requestId},ctx,deps);
   },false,true);
 
   register('workspace_current_tasks','按工作台规则查看当前项目的执行、目标和最近三项预览。',{},async(_,p) => {
     const statuses = {}, goals = {}, unavailable = [];
-    const queue = p.conversations.filter(c => c.threadId && !c.archived && !c.pendingOpen
-      && (!c.targetProjectId || c.targetProjectId === p.projectId));
+    const queue = p.conversations.filter(c => c.threadId && !c.archived && !c.pendingOpen);
     const conversations = [...queue];
     await Promise.all(Array.from({length:Math.min(3,queue.length)},async() => {
       while (queue.length) {

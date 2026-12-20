@@ -4,6 +4,29 @@ import { modelWorkflow, migrationTargets, vip } from './model-workflow.fixture.m
 import { selectTaskRoute } from '../server/tasks/model-policy.mjs';
 import { createNativeTaskRuntime } from '../server/tasks/native-task-runtime.mjs';
 
+test('MCP model summary matches the full UI catalog and defaults with either detail filter', async t => {
+  const f = await modelWorkflow(t), project = 'worker-1';
+  const rows = (await f.api('/api/models')).body;
+  const expected = (await f.api('/api/model-defaults')).body;
+  const list = await f.call('model_list',{project});
+  const {summary,models} = list;
+  const all = await f.call('model_list',{project,includeUnavailable:true});
+  const channels = await f.call('channel_list',{project});
+  for (const result of [list,channels]) {
+    assert.deepEqual(result.defaults.configured,expected);
+    assert.match(result.meaning,/isCurrent.*CC Switch.*codexInUse.*defaults.configured/);
+  }
+  assert.deepEqual(summary,all.summary);
+  assert.deepEqual(summary.default,{model:expected.model,effort:expected.effort});
+  assert.equal(summary.total,rows.length);
+  assert.equal(summary.available,models.length);
+  assert.equal(summary.unavailable,rows.length-models.length);
+  assert.deepEqual(all.models.map(m=>m.model),rows.map(m=>m.model));
+  assert.deepEqual(summary.providers.flatMap(p => p.models.map(m => [p.modelProviderId,p.name,p.available,m])),
+    rows.map(r => [r.modelProviderId,r.providerDisplayName,r.available,r.model.split('::').at(-1)]));
+  for (const p of summary.providers) assert.equal(p.count,p.models.length);
+});
+
 test('A–D: live submission 402 without turn, durable read, same-channel retry after restart', async t => {
   const f=await modelWorkflow(t), id=f.ids['fixture-1'], project='worker-1', other=f.ids['fixture-0'];
   const identity=f.registry.require('fixture-1').conversationId;

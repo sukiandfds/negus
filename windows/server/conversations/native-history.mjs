@@ -178,39 +178,63 @@ export function createNativeHistory({
     return result.thread;
   };
 
-  const readNativeSession = async (threadId, source = "all", { before, cursor, limit } = {}) => {
+  // Native pages consist of whole turns. Keep the page start and boundary ID when a turn spans the cut.
+  const readMessagePage = async (threadId, limit, cursor, beforeMessageId) => {
+    let start = cursor, anchor = beforeMessageId, size = limit;
+    if (cursor?.startsWith('messages:')) {
+      try {
+        [start, anchor, size] = JSON.parse(cursor.slice(9));
+        if (!(start === null || typeof start === 'string') || !anchor || typeof anchor !== 'string'
+          || !Number.isSafeInteger(size) || size < 1 || size > 200) throw new Error();
+      } catch { throw Object.assign(new Error('历史分页位置已变化，请刷新对话后重试'), { statusCode: 409 }); }
+    }
+    const seen = new Set();
+    let messages = [];
+    do {
+      if (seen.has(start)) throw Object.assign(new Error('历史分页游标重复，请刷新对话后重试'), { statusCode: 409 });
+      seen.add(start);
+      const page = await readRecentThreadPage({ client, threadId, limit: size, cursor: start, registerMedia });
+      const end = anchor ? page.messages.findIndex(item => item.id === anchor || item.itemId === anchor) : page.messages.length;
+      if (end >= 0) {
+        anchor = null;
+        const offset = Math.max(0, end - (limit - messages.length));
+        messages = [...page.messages.slice(offset, end), ...messages];
+        if (offset) return { messages, nextCursor: 'messages:' + JSON.stringify([start ?? null, messages[0].id, size]) };
+        if (messages.length >= limit) return { messages, nextCursor: page.nextCursor };
+      }
+      start = page.nextCursor;
+    } while (start);
+    if (anchor) throw Object.assign(new Error('历史分页位置已变化，请刷新对话后重试'), { statusCode: 409 });
+    return { messages, nextCursor: null };
+  };
+
+  const readNativeSession = async (threadId, source = "all", { before, beforeMessageId, cursor, limit } = {}) => {
     await loadAutoTitles();
     const cached = threadCache.get(threadId);
     if (cached && source !== "all" && sourceFromThread(cached) !== source) return null;
 
     // A bounded native page avoids expanding the complete rollout history for the common Web request.
     // Numeric `before` remains the legacy JSONL/app-server fallback contract.
-    if (pagedRead({ before, cursor, limit })) {
+    if (beforeMessageId || pagedRead({ before, cursor, limit })) {
       let thread;
       try {
         thread = await assertAccessibleThread(await readThreadMetadata(threadId));
         if (source !== "all" && sourceFromThread(thread) !== source) return null;
-        const page = await readRecentThreadPage({
-          client,
-          threadId,
-          limit,
-          cursor,
-          registerMedia,
-        });
+        const page = await readMessagePage(threadId, limit || 60, cursor, beforeMessageId);
         const session = detailFromMessages(thread, page.messages, {
           messageCount: null,
           hasMore: Boolean(page.nextCursor),
           nextCursor: page.nextCursor,
           preferMessageUpdatedAt: before === undefined && cursor === undefined,
         });
-        if (!cursor && !session.messages.length) {
-          const fallback = await historyFallback?.(threadId, source, { before, cursor, limit });
+        if (!cursor && !beforeMessageId && !session.messages.length) {
+          const fallback = await historyFallback?.(threadId, source, { before, beforeMessageId, cursor, limit });
           if (fallback) return fallback;
         }
         return session;
       } catch (error) {
         if (cursor !== undefined || error?.statusCode === 403 || !threadNotLoaded(error)) throw error;
-        const fallback = await historyFallback?.(threadId, source, { before, cursor, limit });
+        const fallback = await historyFallback?.(threadId, source, { before, beforeMessageId, cursor, limit });
         if (fallback) return fallback;
         if (thread) return detailFromMessages(thread, [], { messageCount: 0 });
         throw error;
@@ -238,7 +262,7 @@ export function createNativeHistory({
       return detailFromMessages(threadCache.get(threadId), [], { messageCount: 0 });
     }
     // Paged history is already read-only; never expand it into a complete rollout.
-    if (pagedRead(options)) {
+    if (options.beforeMessageId || pagedRead(options)) {
       return readNativeSession(threadId, source, options);
     }
     let session;

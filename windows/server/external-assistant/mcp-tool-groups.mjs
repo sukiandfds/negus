@@ -12,7 +12,6 @@ const mapping = z.strictObject({
       name: identifier,
       tool: identifier,
       tip: identifier.optional(),
-      common: z.record(identifier, z.union([identifier, z.array(identifier)])).optional(),
       fields: z.record(identifier, identifier).optional(),
     })),
   })),
@@ -52,6 +51,13 @@ function loadGroups() {
   return groups;
 }
 
+export function signature(name, schema) {
+  const fields = Object.keys(schema.shape).filter(key => key !== 'action');
+  const required = fields.filter(key => !schema.shape[key].isOptional());
+  const args = required.length ? required : fields.slice(0, 2).map(key => key + '?');
+  return args.length ? name + '(' + args.join(',') + ')' : name;
+}
+
 function actionSchema({ name, tool, fields = {}, schema, description }) {
   const aliases = new Map();
   for (const [external, original] of Object.entries(fields)) {
@@ -86,16 +92,9 @@ export function createToolGroups(expose) {
       const actions = group.actions.filter(action => action.execute);
       if (!actions.length) continue;
       const byName = new Map(actions.map(action => [action.name, action]));
-      const schemas = actions.map(actionSchema);
-      const schema = z.discriminatedUnion('action', schemas);
-      if (describe) {
-        for (const [index, action] of actions.entries()) {
-          if (action.common) schemas[index].parse({ action: action.name, ...action.common });
-        }
-        describe(group, actions);
-      }
-      const description = group.description + ' 可用 action：' + [...byName.keys()].join('、');
-      expose(group.name, description, schema, actions.some(action => action.write),
+      const schema = z.discriminatedUnion('action', actions.map(actionSchema));
+      describe?.(group, schema.options.map((s, i) => signature(actions[i].name, s)).join(' '), actions);
+      expose(group.name, group.description, schema, actions.some(action => action.write),
         ({ action, ...args }, context) => {
           const { fields, execute } = byName.get(action);
           if (!fields) return execute(args,context);

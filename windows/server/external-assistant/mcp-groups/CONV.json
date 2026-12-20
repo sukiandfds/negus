@@ -3,12 +3,9 @@
     {
       "name": "conv_session",
       "web": "消息→对话详情",
-      "description": "管理对话、上下文、模型、目标、话题和用户画像。",
+      "description": "管理对话、模型、推理强度和分支。",
       "actions": [
-        { "name": "context_compact", "tool": "context_compact" },
-        { "name": "context_get", "tool": "context_get" },
-        { "name": "context_policy_set", "tool": "context_policy_set" },
-        { "name": "conversation_archive_set", "tool": "conversation_archive_set" },
+        { "name": "conversation_archive_set", "tool": "conversation_archive_set", "tip": "改名、归档成功回执即保存结果，按 threadId 核对 title、archived 即可，无需再查详情或列表。" },
         { "name": "conversation_copy", "tool": "conversation_copy" },
         { "name": "conversation_create", "tool": "conversation_create" },
         { "name": "conversation_details", "tool": "conversation_details" },
@@ -18,9 +15,19 @@
         { "name": "conversation_model_set", "tool": "conversation_model_set" },
         { "name": "conversation_rename", "tool": "conversation_rename" },
         { "name": "conversation_search", "tool": "conversation_search" },
-        { "name": "conversation_summarize", "tool": "conversation_summarize" },
         { "name": "conversation_transfer", "tool": "conversation_transfer" },
-        { "name": "conversation_list", "tool": "conversation_list" },
+        { "name": "conversation_list", "tool": "conversation_list" }
+      ]
+    },
+    {
+      "name": "conv_context",
+      "web": "消息→对话详情",
+      "description": "管理上下文、摘要、目标、话题和用户画像。",
+      "actions": [
+        { "name": "context_compact", "tool": "context_compact" },
+        { "name": "context_get", "tool": "context_get" },
+        { "name": "context_policy_set", "tool": "context_policy_set" },
+        { "name": "conversation_summarize", "tool": "conversation_summarize" },
         { "name": "goal_get", "tool": "goal_get" },
         { "name": "goal_set", "tool": "goal_set" },
         { "name": "topic_list", "tool": "topic_list" },
@@ -34,15 +41,24 @@
     {
       "name": "conv_delivery",
       "web": "消息→对话输入框",
-      "description": "收发消息、管理队列、查询执行进度和中断轮次。",
+      "description": "收发对话、员工和工作台消息，查询提交结果。",
       "actions": [
-        { "name": "activity_list", "tool": "activity_list" },
         { "name": "employee_message", "tool": "employee_message" },
-        { "name": "execution_get", "tool": "execution_get" },
         { "name": "message_copy", "tool": "message_copy" },
         { "name": "message_get", "tool": "message_get" },
         { "name": "message_list", "tool": "message_list" },
         { "name": "message_submit", "tool": "message_submit" },
+        { "name": "submission_get", "tool": "submission_get" },
+        { "name": "workspace_tile_message", "tool": "workspace_tile_message" }
+      ]
+    },
+    {
+      "name": "conv_queue",
+      "web": "消息→对话输入框",
+      "description": "管理队列、查询执行进度和中断轮次。",
+      "actions": [
+        { "name": "activity_list", "tool": "activity_list" },
+        { "name": "execution_get", "tool": "execution_get" },
         { "name": "queue_add", "tool": "queue_add" },
         { "name": "queue_dispatch", "tool": "queue_dispatch" },
         { "name": "queue_edit", "tool": "queue_edit" },
@@ -50,10 +66,8 @@
         { "name": "queue_move", "tool": "queue_move" },
         { "name": "queue_remove", "tool": "queue_remove" },
         { "name": "queue_retry", "tool": "queue_retry" },
-        { "name": "submission_get", "tool": "submission_get" },
         { "name": "turn_interrupt", "tool": "turn_interrupt" },
-        { "name": "turn_outputs", "tool": "turn_outputs" },
-        { "name": "workspace_tile_message", "tool": "workspace_tile_message" }
+        { "name": "turn_outputs", "tool": "turn_outputs" }
       ]
     },
     {

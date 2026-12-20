@@ -2090,3 +2090,11 @@ B2 定向测试修正：总监核对受保护的 `ConversationView.tsx` 本就�
 - **涉及文件：** windows/server/conversations/routes/conversation-message-routes.mjs；windows/server/conversations/routes/conversation-history-routes.mjs；windows/server/conversations/routes/conversation-commands.mjs；windows/server/conversations/routes/conversation-interaction-routes.mjs；windows/server/conversations/routes/conversation-settings-routes.mjs；windows/server/conversations/conversation-service.mjs；windows/server/conversations/app-server-conversation-store.mjs；windows/server/conversations/provider-conversation-store.mjs；windows/server/conversations/jsonl-conversation-store.mjs；windows/server/conversations/native-resume.mjs；windows/server/conversations/conversation-prompt.mjs；windows/server/execution/execution-tracker.mjs；windows/server/external-assistant/{conversation-tools,history-tools,messages}.mjs；ui-feishu/src/FeishuApp.tsx；ui-feishu/shared/features/conversations/{components/ChatWorkspace.tsx,components/ConversationView.tsx,components/ConversationComposer.tsx,hooks/useProjectConversations.ts,hooks/useConversationCatalog.ts,state/conversationStore.ts}。
 - **共用与差异：** MCP 经 invoke() 调网页 /api/session/* 路由与 conversation-service。目录曾分别组装，排序差异见列表专题。
 - **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
+
+### 2026-12-19 员工主对话运行中插入发送（CHAT-INSERT-1219）
+
+用户反馈“排序时不时异常，然后显示错误的信息，信息也发不出去”。本次要求“运行状态卡不压在较新的用户指令上方”。仅员工主对话运行期间，替代 11 月 2 日的运行提示跟随旧过程回复位置规则。11 月 3 日的消息真实时间、服务端校时与等候队列顺序继续有效。
+
+用户在输入框点“插入发送”或按回车，原消息立即出现，回执前显示发送图标并保留下条输入，受理显示勾号，失败沿用原原因和重试。运行卡在最新正文之后、等候队列之前，保留整轮耗时。新回复按正文时间接入。网页与 MCP 沿用同一发送及回执记录，未改提交、队列或模型逻辑。
+
+涉及 ChatWorkspace、ConversationComposer、ConversationView 及样式、liveTranscript。隔离 Chrome 从员工主对话连续追加四条，1280×844 和 390×844 均核对延迟回执、明确拒绝、过程及最终回复、刷新前后顺序与 MCP message_list。使用隔离模型与事件，见 ui-feishu/validation/employee-insert-browser.test.mjs。仅本地验证，未发布，待审查。

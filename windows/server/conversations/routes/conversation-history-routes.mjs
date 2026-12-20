@@ -1,3 +1,6 @@
+import { mergedHistoryPage } from "../conversation-service.mjs";
+import { randomUUID } from "node:crypto";
+import { isVisibleTaskMessage } from "../content-preview.mjs";
 import { isReasoningEffort } from "../../models/reasoning-efforts.mjs";
 import { creatorFor } from '../../external-assistant/messages.mjs';
 import { createConversationCommands } from './conversation-commands.mjs';
@@ -13,7 +16,7 @@ export async function searchConversations({ conversations, museMessages }, term,
 export const createConversationHistoryRoutes = options => {
   const { museMessages, conversations, execution, followUpQueue, contextManagement, media, agentConversationStore,
     employeeRuntime, roomDirectory, agentTasks, modelProviders, submissionStore, authorizeAgentThread, isEmployeeDirectBinding,
-    sessionSource, readAgentSession, readOrdinarySession, publicUserInputRequest } = options;
+    sessionSource, readAgentSession, readOrdinarySession, pendingQuestion } = options;
   const commands = createConversationCommands(options);
   return async (request, response, url) => {
   if (url.pathname === "/api/session/file" && request.method === "GET") {
@@ -80,12 +83,21 @@ export const createConversationHistoryRoutes = options => {
       sendJson(response, { error: "无效的思考等级" }, 400);
       return true;
     }
-    const session = await conversations.createSession(
-      String(body.model || "").trim(),
-      String(body.projectRoot || "").trim(),
-      String(body.modelProviderId || "").trim(),
-      { ...creatorFor(request.externalActor), directoryProjectId: String(body.projectId || "").trim(), persistEmptyThread: true, reasoningEffort: body.reasoningEffort },
-    );
+    let session;
+    try {
+      session = await conversations.createSession(
+        String(body.model || "").trim(),
+        String(body.projectRoot || "").trim(),
+        String(body.modelProviderId || "").trim(),
+        { ...creatorFor(request.externalActor), directoryProjectId: String(body.projectId || "").trim(), persistEmptyThread: true, reasoningEffort: body.reasoningEffort },
+      );
+    } catch (error) {
+      if (!error.message?.includes("failed to migrate state DB")) throw error;
+      const callId = request.creationCallId || randomUUID();
+      console.error("[session/create]", callId, error);
+      const message = `会话数据库迁移失败，请联系维护人员按调用编号 ${callId} 检查数据库结构和迁移记录后再创建。`;
+      throw Object.assign(new Error(message), { statusCode: 500, publicWorkError: true });
+    }
     options.publishThreadEvent(session.threadId, { type: "sessions_changed", threadId: session.threadId });
     sendJson(response, session, 201);
     return true;
@@ -94,11 +106,13 @@ export const createConversationHistoryRoutes = options => {
     const threadId = url.searchParams.get("threadId") || "";
     const conversationId = url.searchParams.get("conversationId") || "";
     const source = url.searchParams.get("source") || "all";
-    const pagination = paginationFrom(url);
+    const messageId = url.searchParams.get("messageId");
+    const pagination = messageId ? { readOnly: true } : paginationFrom(url);
     if (request.externalActor) pagination.readOnly = true;
-    if (url.searchParams.get("beforeMessageId")) pagination.beforeMessageId = url.searchParams.get("beforeMessageId");
+    if (!messageId && url.searchParams.get("beforeMessageId")) pagination.beforeMessageId = url.searchParams.get("beforeMessageId");
     const binding = await authorizeAgentThread({ threadId, conversationId, allowGroup: true });
-    const view = url.searchParams.get("view") === "1";
+    const view = !messageId && url.searchParams.get("view") === "1";
+    if (messageId && !binding) pagination.messageId = messageId;
     const requestedRevision = view ? url.searchParams.get("sourceRevision") : null;
     const revisionSource = sessionSource(binding);
     const actor = view ? Promise.resolve(agentTasks?.actorRevisionFor?.(threadId)) : null;
@@ -123,20 +137,31 @@ export const createConversationHistoryRoutes = options => {
           ? employeeRuntime.readSession(binding.agentId, { ...pagination, readOnly: true })
           : readAgentSession(binding, source, pagination)
         : readOrdinarySession(threadId, source, pagination);
-      let session = await (museMessages?.read ? museMessages.read(threadId,pagination,read) : read(pagination));
+      // A page boundary can itself be a goal or one part of a queued turn.
+      const goals = execution.goalMessages?.(threadId) || [];
+      const merged = goals.length > 0 || followUpQueue?.hasBatches?.(threadId);
+      const page = merged ? { readOnly: pagination.readOnly } : pagination;
+      let session = await (museMessages?.read ? museMessages.read(threadId, page, read) : read(page));
       if (session && execution.completeSession) session = execution.completeSession(session,
-        !url.searchParams.has("before") && !url.searchParams.has("cursor") && !url.searchParams.has("beforeMessageId"));
+        merged || (!session.messageLookup && pagination.before == null && !pagination.cursor && !pagination.beforeMessageId));
       if (!session) throw Object.assign(new Error("session not found"), { statusCode: 404 });
       if (museMessages && !museMessages.read) session=museMessages.decorate(threadId,session);
       if (view) bodyRevision = session.sourceRevision
         ? combineRevision(session.sourceRevision, await actor) : await initialRevision;
+      if (merged) {
+        const expanded = followUpQueue?.expandMessages?.(threadId, session.messages) ?? session.messages;
+        session = mergedHistoryPage({ ...session, messages: [] }, [...expanded, ...goals], pagination, { visibleOnly: true, messageId });
+      }
       const settings = new Map(submissionStore?.deliveryForThread?.(threadId)
         .filter(entry => entry.delivery.modelSettings).map(entry => [entry.result?.body?.submissionId || entry.submissionId, entry.delivery.modelSettings]));
       if (settings.size && Array.isArray(session.messages)) session = { ...session, messages: session.messages.map(message => {
         const choice = message.deliveryState === "failed" && settings.get(message.submissionId);
         return choice ? { ...message, sendModelSettings: choice } : message;
       }) };
-      return session;
+      if (!messageId) return session;
+      const { messageLookup, ...result } = session;
+      if (merged) return result;
+      return { ...result, messages: session.messages.filter(message => message.id === messageId && isVisibleTaskMessage(message)) };
     };
     if (view) {
       const ready = {}, errors = {};
@@ -146,8 +171,14 @@ export const createConversationHistoryRoutes = options => {
       await Promise.all([
         capture('session', readBody),
         capture('context', () => contextManagement.load(threadId)),
-        capture('goal', async () => (await revisionSource.getGoal(threadId)).goal),
-        capture('input', async () => publicUserInputRequest(await revisionSource.getPendingUserInput(threadId))),
+        capture('goal', async () => {
+          const { goal } = await revisionSource.getGoal(threadId);
+          const saved = execution.completedGoal?.(threadId);
+          if (!goal) return saved ? { ...saved, cleared: true } : null;
+          if (goal.status !== 'complete' || saved?.createdAt !== goal.createdAt) return goal;
+          return { ...saved, ...goal };
+        }),
+        capture('input', () => pendingQuestion(revisionSource, threadId)),
         initialRevision,
       ]);
       if (errors.session) throw Object.assign(new Error(errors.session.message), { statusCode: errors.session.statusCode });
@@ -167,7 +198,7 @@ export const createConversationHistoryRoutes = options => {
           state:entry.state, error:entry.error }));
       sendJson(response, { ...ready, status: execution.getStatus(threadId), queue,
         ...(deliveryMessages.length && { deliveryMessages }),
-        sourceRevision: changed ? bodyRevision ?? null : finalRevision, historyFormatVersion: 5,
+        sourceRevision: changed ? bodyRevision ?? null : finalRevision, historyFormatVersion: 6,
         ...(changed && { refreshBody: true }),
         ...(Object.keys(errors).length && { detailErrors: errors }) });
       return true;

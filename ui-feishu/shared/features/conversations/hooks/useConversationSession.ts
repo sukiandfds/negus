@@ -1,6 +1,7 @@
 import { isOptimisticId } from "../../../../../windows/server/conversations/message-identity.mjs";
 import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import type { InitialConversationState } from '../state/initialConversation';
+import { readHistoryCache } from '../data/conversationSnapshot';
 import { conversationApi } from '../data/conversationApi';
 import { mergeMessageList } from '../state/conversationMerge';
 import { isPendingThread } from '../model/pendingThread';
@@ -26,22 +27,39 @@ export function useConversationSession(initial: InitialConversationState, shared
 
   const loadSession = useCallback(async (id: string, options: { older?: boolean; retry?: boolean; recovery?: boolean; prefetch?: boolean; conversationId?: string } = {}) => {
     if (!id || isPendingThread(id)) return false;
-    if (!options.older) { if (options.recovery) store.freshBodies.add(id); return store.request(id); }
-    const cached = store.get(id, false).session;
+    if (!options.older) return store.request(id);
+    // Only a committed page owns the cursor. Live bubbles may precede its first row.
+    const cached = store.committed.get(id)?.session;
     if (!cached?.hasMore || (!cached.nextCursor && cached.nextBefore == null) || olderRequests.current.has(id)) return false;
     const controller = new AbortController();
     olderRequests.current.set(id, controller);
     setLoadingOlder(true);
     try {
-      const first = cached.messages.find(message => !isOptimisticId(message.id));
-      const localHistory = !cached.conversationKind || cached.conversationKind === 'task';
-      const beforeMessageId = localHistory ? first?.itemId || first?.id : undefined;
-      const response = await conversationApi.session(id, { beforeMessageId, cursor: beforeMessageId ? undefined : cached.nextCursor || undefined,
-        before: cached.nextCursor ? undefined : cached.nextBefore ?? undefined }, controller.signal, options.conversationId);
+      const revision = store.bodyRevisions.get(id) || 0;
+      const unchanged = () => (store.bodyRevisions.get(id) || 0) === revision
+        && store.committed.get(id)?.session?.sourceRevision === cached.sourceRevision;
+      if (store.previewOnly.has(id)) {
+        const local = await readHistoryCache(id);
+        if (unchanged() && local && !local.partial && cached.sourceRevision && local.session.sourceRevision === cached.sourceRevision
+          && local.session.messages.length > cached.messages.length) {
+          store.restoreHistory(id, local.session, false, revision);
+          if (!store.previewOnly.has(id)) return true;
+        }
+      }
+      const response = await conversationApi.older(id, cached, controller.signal, options.conversationId);
       if (controller.signal.aborted || !('messages' in response)) return false;
-      const current = store.get(id, false).session;
-      if (current) store.update(id, { session: { ...current, hasMore: response.hasMore, nextBefore: response.nextBefore,
-        nextCursor: response.nextCursor, messages: mergeMessageList(response.messages, current.messages) } });
+      const current = store.committed.get(id)?.session;
+      if (!current?.hasMore) return false;
+      // The preview can move while this page is in flight. Reuse only the
+      // verified prefix up to the overlapping row, never an edited-away tail.
+      const boundary = current.messages.find(message => !isOptimisticId(message.id));
+      const overlap = cached.messages.findIndex(message => message.id === boundary?.id);
+      if (overlap < 0) return false;
+      const prefix = [...response.messages, ...cached.messages.slice(0, overlap)];
+      store.previewOnly.delete(id);
+      store.update(id, { session: { ...current, hasMore: response.hasMore, nextBefore: response.nextBefore,
+        nextCursor: response.nextCursor, messages: mergeMessageList(prefix, current.messages) } });
+      if (store.dirty.has(id)) store.invalidate(id);
       return true;
     } catch (reason) {
       if (!controller.signal.aborted) { store.errors.set(id, presentConversationError(reason)); store.notify(); }
@@ -53,6 +71,7 @@ export function useConversationSession(initial: InitialConversationState, shared
   }, [store]);
   const updateRoute = useCallback((id: string) => {
     const params = new URLSearchParams(window.location.search);
+    if (params.get('thread') !== id) params.delete('message');
     if (id && !isPendingThread(id)) params.set('thread', id); else params.delete('thread');
     for (const key of ['agent', 'employee', 'employeeId', 'conversation']) params.delete(key);
     const query = params.toString();

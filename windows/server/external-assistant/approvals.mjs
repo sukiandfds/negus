@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { EventEmitter } from 'node:events';
 import { denied } from './access.mjs';
 import { readJsonFile, writeJsonFileAtomic } from '../persistence/json-file.mjs';
 import { executeApproved } from './approval-tools.mjs';
@@ -7,6 +8,7 @@ import { executeApproved } from './approval-tools.mjs';
 const digest = value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 export function approvalInbox(events,deps) {
+  const changes = new EventEmitter();
   let pending=Promise.resolve();
   function serialize(fn) {
     const job=pending.then(fn);
@@ -52,6 +54,36 @@ export function approvalInbox(events,deps) {
       return {id:callId,...approval,state:'pending',kind:'action'};
     });
   }
+  // Subscribe before checking the persisted decision, including for a replayed receipt.
+  async function wait(project, receipt, signal) {
+    const { id } = receipt;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), deps.approvalWaitMs ?? 30000);
+    const wake = () => controller.abort();
+    changes.once(id, wake);
+    signal?.addEventListener('abort', wake, {once:true});
+    try {
+      signal?.throwIfAborted();
+      const current = async () => (await list(project)).find(row => row.id === id);
+      let item = await current();
+      if (!item) throw denied();
+      const waiting = row => row.state === 'pending' || (row.state === 'approved' && row.executable
+        && !['completed','failed'].includes(row.execution?.state));
+      if (waiting(item) && !controller.signal.aborted)
+        await new Promise(resolve => controller.signal.addEventListener('abort', resolve, {once:true}));
+      signal?.throwIfAborted();
+      if (waiting(item)) item = await current();
+      if (item.state !== 'pending') return { ...receipt, ...item, waitState:'decided',
+        ...(waiting(item) && {next:'已批准，执行中。按原审批编号查看结果，不重复提交。'}) };
+      await events.append(project,{tool:'approval_wait',actor:item.actor,callId:item.requestCallId,
+        objectId:id,state:'timeout'});
+      return { ...receipt, waitState:'timeout', next:'等待本人审批超时，原申请仍待处理。可按原审批编号查询，由你决定下一步。' };
+    } finally {
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort',wake);
+      changes.off(id,wake);
+    }
+  }
   async function decide(project,id,fingerprint,decision) {
     const {item,plan}=await serialize(async()=>{
       const item=(await list(project)).find(x=>x.id===id);
@@ -64,6 +96,7 @@ export function approvalInbox(events,deps) {
       return {item,plan};
     });
     if (!plan) {
+      changes.emit(id);
       deps.usage?.settle(item.requestCallId,item.state);
       return item;
     }
@@ -83,7 +116,7 @@ export function approvalInbox(events,deps) {
       });
       deps.usage?.settle(item.requestCallId,'failed');
       return {...item,execution:{state:'failed'}};
-    }
+    } finally { changes.emit(id); }
   }
-  return {list,request,decide};
+  return {list,request,decide,wait};
 }

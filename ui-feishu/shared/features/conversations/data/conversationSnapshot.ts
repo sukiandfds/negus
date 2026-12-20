@@ -12,6 +12,7 @@ const legacyStorageKey = "codex-collab-conversation-snapshot-v1";
 export interface CachedConversation {
   savedAt: string;
   isPartial?: boolean;
+  anchored?: boolean;
   session: SessionDetail;
 }
 
@@ -40,15 +41,22 @@ const cleanRecord = (threadId: string, entry: CachedConversation, view?: Convers
   const { session } = entry;
   if (!isSessionDetail(session) || session.threadId !== threadId) return;
   // Cached model-input bubbles have no native item identity. Reread the old body once.
-  if (session.historyFormatVersion !== undefined && session.historyFormatVersion < 5) return;
+  const format = session.historyFormatVersion;
+  const legacy = (format != null && format < 5) || ((format ?? 0) < 6
+    && session.messages.some(message => message.id.startsWith('goal:')));
   const messages = session.messages.map(cleanStoredUserAttachments).filter(message => !message.id.startsWith("stream-")
     && (!isOptimisticId(message.id) || message.deliveryState === "failed" || message.deliveryState === "occupied" || message.deliveryState === "pending"));
-  const sanitized = messages.length !== session.messages.length || messages.some(message => isOptimisticId(message.id));
+  // Keep local drafts and failed sends when retiring a pre-merge history page.
+  const sanitized = legacy || messages.length !== session.messages.length || messages.some(message => isOptimisticId(message.id));
   return {
-    session: { ...session, messages, ...(sanitized && { sourceSignature: undefined }) },
+    session: { ...session, messages: legacy ? messages.filter(message => isOptimisticId(message.id)) : messages,
+      ...(sanitized && { sourceSignature: undefined, sourceRevision: undefined }) },
     isPartial: Boolean(entry.isPartial || sanitized),
     view: view && {
-      ...view, ...(sanitized && { syncSignature: undefined }), streamingText: "", commentaryText: "",
+      ...view,
+      contextStatus: ['completed', 'failed'].includes(view.contextStatus.phase)
+        ? { ...view.contextStatus, phase: "idle" as const, message: "", compactionUpdatedAt: null } : view.contextStatus,
+      ...(sanitized && { syncSignature: undefined }), streamingText: "", commentaryText: "",
       executionStatus: { ...view.executionStatus, streamingText: "", streamingItemId: "", commentary: "" },
     },
   };
@@ -100,8 +108,15 @@ export async function readCachedRecord<T>(key: IDBValidKey, table = "metadata") 
 export async function readHistoryCache(threadId: string, preview = false) {
   const record = await readCachedRecord<RecordEntry>(preview ? ['first', threadId] : threadId,
     preview ? 'metadata' : 'threads');
-  const clean = record?.entry && cleanRecord(threadId, record.entry);
-  if (clean) return { session: clean.session, partial: preview || clean.isPartial };
+  const clean = record?.entry && cleanRecord(threadId, record.entry, record.view);
+  if (clean) {
+    const { session } = clean;
+    // Older preview rows counted receipts toward five and copied the full-history cursor.
+    const incomplete = preview && session.hasMore && session.messages.filter(message => !isOptimisticId(message.id)).length < PREVIEW_SIZE;
+    const legacyCut = preview && session.hasMore && !record?.entry.anchored;
+    const head = legacyCut ? { ...session, nextBefore: session.nextBefore ?? 0, nextCursor: null } : session;
+    return { session: incomplete ? { ...head, sourceRevision: undefined } : head, partial: clean.isPartial, view: clean.view };
+  }
 }
 
 export async function restoreConversationCache() {
@@ -115,8 +130,9 @@ export async function restoreConversationCache() {
   return restored;
 }
 
-export function mergeListRow(next: SessionSummary, old?: SessionSummary): SessionSummary {
+export function mergeListRow(next: SessionSummary, old?: SessionSummary, hasBody = false): SessionSummary {
   if (!old) return next;
+  if (hasBody) return { ...next, title: next.title?.trim() ? next.title : old.title };
   const oldTime = old.latestMessageAt || old.updatedAt;
   const nextTime = next.latestMessageAt || next.updatedAt;
   const older = Date.parse(oldTime) > (Date.parse(nextTime) || 0);
@@ -165,9 +181,15 @@ export function writeConversationSnapshot({ saveList = true, session, cachedSess
       const clean = cleanRecord(threadId, entry, view);
       if (!clean) return;
       const session = clean.session;
-      const short = session.messages.length > PREVIEW_SIZE;
-      const first = short ? { ...session, messages: session.messages.slice(-PREVIEW_SIZE), hasMore: true } : session;
-      const head = { threadId, entry: { session: first, savedAt, isPartial: short || clean.isPartial },
+      const formal = session.messages.filter(message => !isOptimisticId(message.id));
+      const omitted = formal.length - PREVIEW_SIZE;
+      const short = omitted > 0;
+      // A cursor for the full history points past the omitted messages. Resume at the first retained ID.
+      const start = short ? session.messages.indexOf(formal[omitted]) : 0;
+      const first = short ? { ...session, messages: session.messages.filter((message, index) =>
+        index >= start || isOptimisticId(message.id)), hasMore: true,
+        nextBefore: (session.nextBefore ?? 0) + omitted, nextCursor: null } : session;
+      const head = { threadId, entry: { session: first, anchored: true, savedAt, isPartial: short || clean.isPartial },
         view: clean.view };
       return { head, full: entry.isPartial ? undefined : { threadId, entry: { ...entry, session }, view: head.view } };
     });

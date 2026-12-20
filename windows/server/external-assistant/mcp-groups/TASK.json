@@ -12,8 +12,7 @@
         { "name": "employee_growth_review", "tool": "employee_growth_review" },
         {
           "name": "employee_list",
-          "tool": "employee_list",
-          "common": {}
+          "tool": "employee_list"
         },
         {
           "name": "employee_model_set",
@@ -36,7 +35,7 @@
     {
       "name": "source_task",
       "web": "消息→员工→后台任务",
-      "description": "从来源对话创建、委派、追加和查询后台任务，报告进度",
+      "description": "来源对话派工、追踪与汇报。仅 startup.confirmed=true 报已启动，否则报 startup.state 和 startup.error。重试沿用 requestId，新单换号。",
       "actions": [
         {
           "name": "create_background_task",
@@ -53,8 +52,7 @@
         {
           "name": "list_tasks",
           "tool": "list_tasks",
-          "tip": "仅给任务编号时先一次传入这些编号。按同一条返回记录作答。每个任务单独一行链接，固定写法 [打开原任务](/?thread=实际线程号&agent=实际员工号&conversation=实际对话号)，括号内完整照抄返回的 url。群任务沿用返回的群链接。",
-          "common": {"taskIds": ["原任务编号"]}
+          "tip": "仅给任务编号时先一次传入这些编号。按同一条返回记录作答。每个任务单独一行链接，固定写法 [打开原任务](/?thread=实际线程号&agent=实际员工号&conversation=实际对话号)，括号内完整照抄返回的 url。群任务沿用返回的群链接。"
         },
         {
           "name": "report_background_progress",
@@ -100,13 +98,11 @@
         },
         {
           "name": "task_get",
-          "tool": "task_get",
-          "common": {"project": "项目编号", "task": "原任务编号"}
+          "tool": "task_get"
         },
         {
           "name": "task_list",
-          "tool": "task_list",
-          "common": {"project": "项目编号"}
+          "tool": "task_list"
         },
         {
           "name": "task_progress_list",

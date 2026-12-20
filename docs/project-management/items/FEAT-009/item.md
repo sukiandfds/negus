@@ -99,6 +99,8 @@ Mac 独立检查退出并恢复；前端只发布页面，后端等当前任务�
 
 **2026-12-14 · 直接重启按当次任务记录恢复。** 用户澄清：“重启前—查看记录当前任务状态还在运行的任务—重启后—恢复这些任务，难道不应该是这个流程吗？”并要求“那你快修啊修完重启上线！”明确重启共用后台任务的原处续办账本，停服务前用当次维护编号保存正在运行且可核验的后台任务，启动健康后解除同一作业、在原任务和线程续办；前台忙不触发空闲等待。首次从旧门禁切换时，旧版仍依照自己的空闲条件接受保存；旧版拒绝时延用已授权的直接重启。隔离验证用有前台工作的 HTTP 门禁，重开实际任务账本后经 MCP `task_get` 读回同一任务编号、同一线程、新轮次和已完成结果；已完成的对照任务没有再启动。证据：`windows/tests/restart-running-tasks.test.mjs`。
 
+**2026-12-19 · 重启自动续办不生成用户可见消息。** 用户原话：“怎么有一个继续？”“又误解我的意思？我之前说的重启后中断任务继续，你就给我这样做？”此前把“重启后中断任务继续”实现为向队列追加普通用户消息“继续”，导致主对话出现用户没有发送的气泡。沿用 12 月 2 日自动续办、用户停止优先和结果仅一次的决定：续办触发只作为内部恢复动作，不生成用户可见的“继续”消息；队列公开列表、实时事件、普通/员工会话历史及网页/MCP 读回统一隐藏 `restart:` 内部续办，用户本人输入的“继续”照常显示。重启中断状态继续沿用 [CHAT-SYSTEM-NOTICE-01](../FEAT-001/对话框—系统提示.md) 的 SYS-03。实现：`windows/server/execution/state.mjs`、`windows/server/conversations/conversation-input.mjs`、`windows/server/execution/execution-tracker.mjs`、`windows/server/employees/events.mjs`、`windows/server/employees/agent-conversation-store.mjs`、`windows/server/conversations/rollout-messages.mjs`、`windows/server/conversations/codex-thread-history.mjs`、`windows/server/follow-up-queue/follow-up-queue-service.mjs`；回归：`windows/tests/restart-continuation-hidden.test.mjs`。本轮仅本地修改与验证，未发布、未重启。
+
 **2026-12-12 关联排查（技术研发对话 11:52）** 用户原话：“等什么等啊？”“每次都相互卡住”。沿用 12 月 2 日定义。已定位以下入口供技术与风控复核：
 
 - 明确重启与空闲更新：[negus-supervisor.mjs](../../../../scripts/negus-supervisor.mjs)、[negus-service-common.mjs](../../../../scripts/negus-service-common.mjs)。核对发出指令的对话仍忙、已有空闲作业等待时的直接重启。

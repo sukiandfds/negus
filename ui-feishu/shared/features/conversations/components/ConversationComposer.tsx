@@ -38,6 +38,7 @@ interface ConversationComposerProps {
   selected: boolean;
   archived: boolean;
   status: ExecutionStatusValue;
+  inserting?: boolean;
   contextStatus: ContextStatus;
   shownModel: string;
   shownEffort: string;
@@ -73,7 +74,7 @@ export function ConversationComposer({
   connected, selected, archived, status, contextStatus,
   shownModel, shownEffort,
   models, modelsLoading, modelChanging, modelError,
-  onSend, onPrepareSend, sendPreparationError, onQueue, queueing,
+  inserting, onSend, onPrepareSend, sendPreparationError, onQueue, queueing,
   editingMessage, onCancelEdit,
   onInterrupt, onReview, goal: nativeGoal, goalBusy, goalError, onChangeGoalStatus, onClearGoal, onSetGoal, onEditGoal,
   onCompactContext, onAutoCompactThresholdChange, onModelChange,
@@ -163,7 +164,7 @@ export function ConversationComposer({
   }, [draft.clear, editingMessage?.id]);
 
   const submit = async (confirmedGoal = false) => {
-    const disabled = inputDisabled || !hasContent;
+    const disabled = inputDisabled || inserting || !hasContent;
     if (disabled || submittingRef.current) return;
     const goalMatch = !editing && !quote ? text.trim().match(/^\/goal(?:\s+([\s\S]*))?$/iu) : null;
     if (goalMatch && (goalMatch[1]?.trim() || draft.attachments.length) && !confirmedGoal && goal && goal.status !== "complete") {
@@ -289,6 +290,8 @@ export function ConversationComposer({
         <label className={styles.srOnly} htmlFor={promptId}>给 Codex 发送指令</label>
         {sendPreparationError ? <small role="alert">{sendPreparationError}</small> : null}
         <QuoteDraft quote={quote} onClear={() => setQuote(null)} />
+        {(contextStatus.phase === "failed" || contextStatus.phase === "completed") && contextStatus.message
+          ? <div className={styles.editingBar} role="status">{contextStatus.message}</div> : null}
         {sendToQueue ? <div className={styles.editingBar} role="status">消息将进入等候队列</div> : null}
         <MessageInput
           id={promptId}
@@ -341,7 +344,7 @@ export function ConversationComposer({
             />
           </div>
           <MessageAction label={actionLabel} action={action} stop={draft.uploading || stopping}
-            disabled={!draft.uploading && (inputDisabled || (!stopping && !hasContent))} />
+            disabled={!draft.uploading && (inserting || inputDisabled || (!stopping && !hasContent))} />
         </div>
       </div>
     </div>

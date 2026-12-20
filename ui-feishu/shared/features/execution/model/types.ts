@@ -91,6 +91,7 @@ export interface UserMessageSubmittedEvent {
   threadId: string;
   submissionId: string;
   queueSubmissionId?: string;
+  sequence?: number;
   messageId: string;
   text: string;
   attachments?: MediaFile[];

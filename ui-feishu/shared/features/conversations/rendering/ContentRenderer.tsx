@@ -94,9 +94,8 @@ export function CollapsedMarkdown({ text, lines = 2, characterLimit }: { text: s
 }
 
 function ImageGallery({ blocks, submissionId, offset }: { blocks: ImageBlock[]; submissionId?: string; offset: number }) {
-  const single = blocks.length === 1;
   return (
-    <div className={`${styles.imageGallery} ${single ? styles.imageGallerySingle : ""}`}>
+    <div className={styles.imageGallery}>
       {blocks.map((block, index) => (
         <RenderedImage
           key={block.id}
@@ -106,7 +105,6 @@ function ImageGallery({ blocks, submissionId, offset }: { blocks: ImageBlock[]; 
           alt={block.alt || block.file?.name || "对话图片"}
           width={block.width || block.file?.width}
           height={block.height || block.file?.height}
-          layout={single ? "single" : "gallery"}
         />
       ))}
     </div>
@@ -155,12 +153,10 @@ function Block({ block }: { block: Exclude<ContentBlock, ImageBlock> }) {
         : "";
   return (
     <div className={styles.file}>
-      {block.file?.mimeType.startsWith("image/") ? (
-        <RenderedImage source={block.source} alt={name} width={block.file.width} height={block.file.height} />
-      ) : <FileText aria-hidden="true" />}
+      <FileText aria-hidden="true" />
       <span>{name}</span>
       {readStatus ? <small className={styles.fileStatus} title={block.file?.readError || readStatus}>{readStatus}</small> : null}
-      <a href={withAccessToken(block.source, block.file?.mimeType.startsWith("image/") ? { preview: "display", save: "1" } : { download: "1" })} aria-label={`下载 ${name}`} title={`下载 ${name}`}>
+      <a href={withAccessToken(block.source, { download: "1" })} aria-label={`下载 ${name}`} title={`下载 ${name}`}>
         <Download aria-hidden="true" />
       </a>
     </div>
@@ -176,7 +172,12 @@ export function ContentRenderer({ message, threadId = "" }: { message: SessionMe
 const MessageBody = memo(function MessageBody({ threadId, conversation, id, role, blocks: originalBlocks, text, submissionId }:
   Pick<SessionMessage, "id" | "role" | "blocks" | "text" | "submissionId"> & { threadId: string; conversation: string }) {
   const linkContext = useMemo(() => ({ threadId, messageId: id, conversation }), [threadId, id, conversation]);
-  const blocks = originalBlocks?.length ? originalBlocks : [{ id: `${id}-text`, type: "markdown" as const, text }];
+  // Assistant ::file deliveries and cached messages can carry images as file blocks.
+  const blocks: ContentBlock[] = originalBlocks?.length ? originalBlocks.map((block): ContentBlock =>
+    block.type === "file" && block.file?.mimeType?.startsWith("image/")
+      ? { ...block, type: "image", alt: fileLabel(block) }
+      : block
+  ) : [{ id: `${id}-text`, type: "markdown", text }];
   const content = [];
   // One budget for the user's complete text, even when native input splits it
   // into multiple text blocks. Media stays outside the collapsible text.

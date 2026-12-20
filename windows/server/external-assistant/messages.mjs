@@ -3,8 +3,7 @@ import {mkdirSync} from 'node:fs';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {submissionIdOf} from '../conversations/message-identity.mjs';
-import { mergeSupplementalMessages } from '../conversations/conversation-service.mjs';
-import { paginateRolloutSession } from '../conversations/jsonl-conversation-store.mjs';
+import { mergedHistoryPage } from '../conversations/conversation-service.mjs';
 import { submissionAccess } from './submission-access.mjs';
 import { messageBlocks } from '../conversations/conversation-copy.mjs';
 import { invoke } from './invoke.mjs';
@@ -165,10 +164,9 @@ export function externalMessages(root, services){
         const reply = JSON.parse(row.output);
         return [...(existing.has(user.submissionId) ? [] : [user]), ...steps, ...(reply ? [reply] : [])];
       });
-    const merged = mergeSupplementalMessages(session || {threadId:thread,messages:[],hasMore:false},[...messages, ...reports]);
+    const merged = mergedHistoryPage(session || {threadId:thread,messages:[],hasMore:false}, [...messages, ...reports], pagination);
     if (taskTitle && (!merged.title || merged.title.startsWith('新对话 · '))) merged.title = taskTitle;
-    if (!merged.hasMore) merged.messageCount = merged.messages.length;
-    return decorate(thread,paginateRolloutSession(merged,pagination));
+    return decorate(thread, merged);
   }
   // Resolve the cut in the visible chronology. Only native turns go to thread/revert.
   async function revert(thread, before, fetch, revertNative) {

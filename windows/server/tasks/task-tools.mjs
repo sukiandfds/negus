@@ -1,5 +1,5 @@
 // Bind a real task source to the shared MCP transport.
-export function createTaskTools({ runtimeMcp, namespace, identity, invoke, groupNotices = false }) {
+export function createTaskTools({ runtimeMcp, namespace, identity, invoke }) {
   const scopes = new Map();
   return {
     config(scope, reportProgress) {
@@ -11,7 +11,6 @@ export function createTaskTools({ runtimeMcp, namespace, identity, invoke, group
       }
       return runtimeMcp.config(binding.key, () => identity(binding.scope), {
         ...(reportProgress && { reportProgress }),
-        allowsHandoff: name => name !== 'publish_group_notice' || groupNotices,
         handoff: input => invoke(binding.scope, input),
       });
     },

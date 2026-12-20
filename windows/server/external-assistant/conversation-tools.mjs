@@ -42,13 +42,11 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   register('conversation_list','按项目查会话，可筛选标题或归档记录',{...pagination,filter:title.optional()},list);
   register('conversation_search','按标题或消息正文搜索本项目会话',{...pagination,query:title},list);
 
-  // Only the selected project can supply binding IDs. Native and employee
-  // commands then pass through the same validators as their UI counterparts.
   function command(name, description, schema, action, map = () => ({})) {
     register(name,description,{thread:id,...schema},async (a,p,_,ctx)=>{
       const restore = name === 'conversation_archive_set' && !a.archived;
       const row = restore ? (await archived(p)).find(c=>c.threadId===a.thread) : projectThread(p,a.thread);
-      if (!row || row.targetProjectId && row.targetProjectId !== p.projectId) throw missingProjectThread(a.thread);
+      if (!row) throw missingProjectThread(a.thread);
       if (row.nativeSubagent) throw Object.assign(denied(), { auditReason: 'native_subagent' });
       const mapped=map(a,ctx);
       const body = { ...binding(p,row), ...mapped };
@@ -66,14 +64,14 @@ export function registerConversationTools({ deps, register, thread, select, id, 
       return {threadId:session?.threadId || a.thread,...select(session,['title','createdBy','creatorName','model','modelProvider','reasoningEffort','archived','status','goal','operation','autoCompactThreshold','phase'])};
     },false,true);
   }
-  command('conversation_rename','更新会话标题',{title},'name',a=>({name:a.title}));
+  command('conversation_rename','改名后按回执 threadId、title 核验',{title},'name',a=>({name:a.title}));
   command('conversation_review','申请在空闲会话启动原生审查',{},'review');
   register('conversation_copy','保留单聊或群聊历史建立独立副本',
     {thread:id.optional(),room:id.optional(),title:title.optional()},async(a,p,_,ctx)=>{
       if (!!a.room === !!a.thread) throw workError('请选择一个会话或群聊');
       if (a.room && !rooms(p).some(room=>room.id===a.room)) throw denied();
       const row = a.thread && thread(p,a.thread);
-      if (row && !canSend(row,p.projectId)) throw denied();
+      if (row && !canSend(row)) throw denied();
       const source = row ? binding(p,row) : {roomId:a.room};
       const {session} = await invoke(conversationRoutes,'/api/session/copy',{
         externalActor:ctx.actor,body:{...source,title:a.title},
@@ -85,7 +83,7 @@ export function registerConversationTools({ deps, register, thread, select, id, 
     (a,ctx)=>({model:a.model,reasoningEffort:a.effort,requestId:ctx.callId}));
   command('conversation_effort_set','调整当前会话推理强度',{effort:id.refine(isReasoningEffort)},
     'reasoning-effort',a=>({reasoningEffort:a.effort}));
-  command('conversation_archive_set','归档或恢复普通会话',{archived:z.boolean()},'archive');
+  command('conversation_archive_set','归档或恢复普通会话，按回执 threadId、archived 核验',{archived:z.boolean()},'archive');
   command('context_policy_set','设置自动压缩阈值，null 恢复默认',{threshold:z.int().positive().nullable()},
     'context/settings',a=>({autoCompactThreshold:a.threshold}));
   command('context_compact','请求立即压缩上下文',{},'context/compact');
@@ -133,13 +131,20 @@ export function registerConversationTools({ deps, register, thread, select, id, 
     const {request} = await query(p,t,'user-input');
     return request?.questions.some(q=>q.isSecret) ? null : request;
   };
-  register('question_get','查看普通业务选择',{thread:id},async(a,p)=>({question:await question(p,a.thread)}));
+  register('question_get','查看普通业务选择',{thread:id},async(a,p)=>{
+    const current = await question(p,a.thread);
+    if (current) return {question:current};
+    const active = execution.getStatus(a.thread)?.active;
+    return {question:null,active:!!active,hint:active?'助手仍在处理，等本轮回复后核对一次。':'没有待答卡片，停止轮询。'};
+  });
   register('question_answer','回答指定对话中的业务选项或自填问题',{thread:id,question:z.union([id,z.int()]),choices:z.record(id,z.string().trim().min(1).max(32000))},
-    async(a,p)=>{
+    async(a,p,_,ctx)=>{
       const current = await question(p,a.thread);
       if (!current || String(current.requestId) !== String(a.question)) throw workError('该问题已结束或编号不匹配，请重新读取 question_get');
       const answers = Object.fromEntries(Object.entries(a.choices).map(([id,value]) => [id,{answers:[value]}]));
-      return invoke(conversationRoutes,'/api/session/user-input',{body:{...binding(p,thread(p,a.thread)),
+      return invoke(conversationRoutes,'/api/session/user-input',{
+        submitAnswer: (text,submissionId) => museMessages.submit({project:p.projectId,thread:a.thread,text,submissionId},ctx,deps),
+        body:{...binding(p,thread(p,a.thread)),
         requestId:current.requestId,turnId:current.turnId,answers}});
     },false,true);
 
@@ -177,7 +182,7 @@ export function registerConversationTools({ deps, register, thread, select, id, 
     if (a.employee && p.employeeId !== a.employee) throw denied();
     const target = a.employee ? p.mainThreadId : a.thread;
     if (!target) throw workError('请先调用 employee_open');
-    if (!canSend(thread(p,target),p.projectId)) throw denied();
+    if (!canSend(thread(p,target))) throw denied();
     const files = a.files || [];
     if (!a.text && !a.attachment && !files.length) throw workError('请提供正文或附件');
     if (files.length + Number(!!a.attachment) > maxFiles || new Set(files).size !== files.length)
@@ -215,7 +220,7 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   queueAction('queue_remove','移除队列项',{},'remove');
   register('forward_targets','查看本项目可转发的对话',{thread:id},async(a,p)=>{
     thread(p,a.thread);
-    const allowed = new Set(p.conversations.filter(c=>canSend(c,p.projectId)).map(c=>c.threadId));
+    const allowed = new Set(p.conversations.filter(c=>canSend(c)).map(c=>c.threadId));
     const targets = (await conversationForward.listTargets()).filter(c=>c.threadId!==a.thread && allowed.has(c.threadId));
     return {targets:targets.map(c=>select(c,fields))};
   });

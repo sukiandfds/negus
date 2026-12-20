@@ -5,25 +5,25 @@
 | 编号 | 操作 | 别名 | 网页入口 | MCP |
 | --- | --- | --- | --- | --- |
 | [CAP-CONV-001](#cap-conv-001) | 列出、搜索和置顶会话 | 查找对话、置顶 | 消息列表 / 搜索联系人、对话<br>消息列表 / 查看已归档对话／返回活动对话<br>会话行 / 置顶／取消置顶 | conv\_session · conversation\_list<br>conv\_session · conversation\_search<br>project\_pin |
-| [CAP-CONV-002](#cap-conv-002) | 打开会话并翻阅历史 | 打开对话、历史消息 | 消息列表 / 会话行<br>对话正文 / 向上翻阅旧消息 | conv\_delivery · message\_list<br>conv\_delivery · message\_get<br>conv\_delivery · turn\_outputs |
+| [CAP-CONV-002](#cap-conv-002) | 打开会话并翻阅历史 | 打开对话、历史消息 | 消息列表 / 会话行<br>对话正文 / 向上翻阅旧消息 | conv\_delivery · message\_list<br>conv\_delivery · message\_get<br>conv\_queue · turn\_outputs |
 | [CAP-CONV-003](#cap-conv-003) | 新建对话和重命名 | 创建会话、改名 | 消息列表 / 添加 → 新建对话<br>会话行 / 重命名 → 确认名称 | conv\_session · conversation\_create<br>conv\_session · conversation\_rename |
 | [CAP-CONV-004](#cap-conv-004) | 发送、重试并查询消息状态 | 发消息、重发、发送状态 | 对话输入框 / 发送／插入发送<br>失败消息 / 重试 | conv\_delivery · message\_submit<br>conv\_delivery · submission\_get<br>conv\_delivery · employee\_message |
-| [CAP-CONV-005](#cap-conv-005) | 停止正在执行的回复 | 停止生成、中断回复 | 对话输入框 / 停止当前任务<br>对话详情 / 正在运行 → 停止本轮 | conv\_delivery · execution\_get<br>conv\_delivery · turn\_interrupt |
-| [CAP-CONV-006](#cap-conv-006) | 排队和调整后续指令 | 消息队列、排队重试 | 对话输入框 / 加入等候队列<br>等候队列 / 编辑<br>等候队列 / 提前／直接发送／重试／删除 | conv\_delivery · queue\_list<br>conv\_delivery · queue\_add<br>conv\_delivery · queue\_edit<br>conv\_delivery · queue\_move<br>conv\_delivery · queue\_retry<br>conv\_delivery · queue\_dispatch<br>conv\_delivery · queue\_remove |
+| [CAP-CONV-005](#cap-conv-005) | 停止正在执行的回复 | 停止生成、中断回复 | 对话输入框 / 停止当前任务<br>对话详情 / 正在运行 → 停止本轮 | conv\_queue · execution\_get<br>conv\_queue · turn\_interrupt |
+| [CAP-CONV-006](#cap-conv-006) | 排队和调整后续指令 | 消息队列、排队重试 | 对话输入框 / 加入等候队列<br>等候队列 / 编辑<br>等候队列 / 提前／直接发送／重试／删除 | conv\_queue · queue\_list<br>conv\_queue · queue\_add<br>conv\_queue · queue\_edit<br>conv\_queue · queue\_move<br>conv\_queue · queue\_retry<br>conv\_queue · queue\_dispatch<br>conv\_queue · queue\_remove |
 | [CAP-CONV-007](#cap-conv-007) | 切换对话模型和思考强度 | 切换模型、推理强度 | 对话输入框 / 模型、渠道和思考强度<br>对话详情 / 最后成功发送 | model\_catalog · model\_list<br>conv\_session · conversation\_model\_get<br>conv\_session · conversation\_model\_set<br>conv\_session · conversation\_effort\_set |
 | [CAP-CONV-008](#cap-conv-008) | 归档和恢复会话 | 归档对话、取消归档 | 活动会话列表 / 会话菜单 → 归档<br>已归档对话 / 会话菜单 → 恢复 | conv\_session · conversation\_archive\_set |
 | [CAP-CONV-009](#cap-conv-009) | 查看对话活动、日程和会话信息 |  | 对话详情 / 活动／日程／会话信息 | conv\_session · conversation\_details |
 | [CAP-CONV-010](#cap-conv-010) | 复制完整对话或从指定轮次继续 |  | 会话行更多操作 / 复制 → 创建<br>消息操作 / 从这里继续 | conv\_session · conversation\_copy<br>conv\_session · conversation\_fork |
 | [CAP-CONV-011](#cap-conv-011) | 切换渠道时创建新对话续聊 |  | 切换配置弹窗 / 创建新对话 | conv\_session · conversation\_transfer |
-| [CAP-CONV-012](#cap-conv-012) | 单独生成对话摘要 |  |  | conv\_session · conversation\_summarize |
+| [CAP-CONV-012](#cap-conv-012) | 单独生成对话摘要 |  |  | conv\_context · conversation\_summarize |
 | [CAP-CONV-013](#cap-conv-013) | 选择目标并转发完整对话 |  | 会话行更多操作 / 转发<br>转发对话 / 转发 | conv\_forward · forward\_targets<br>conv\_forward · conversation\_forward |
 | [CAP-CONV-014](#cap-conv-014) | 转发选中消息的文字 |  | 消息多选栏 / 转发消息<br>转发消息弹窗 / 转发 | conv\_forward · message\_forward |
 | [CAP-CONV-015](#cap-conv-015) | 复制单条消息正文 |  | 消息操作 / 复制内容 | conv\_delivery · message\_copy |
 | [CAP-CONV-016](#cap-conv-016) | 在当前会话启动项目代码审查 |  | 对话输入框 / 审查当前项目（/review） | approval · conversation\_review |
 | [CAP-CONV-017](#cap-conv-017) | 重新编辑历史消息并回退到该轮之前 |  | 历史用户消息 / 重新编辑<br>对话输入框 / 发送修改后的消息 | approval · conversation\_revert\_request |
-| [CAP-CONV-018](#cap-conv-018) | 查看上下文用量并设置自动压缩阈值 |  | 对话输入框 / 上下文用量<br>对话输入框 / 自动压缩 | conv\_session · context\_get<br>conv\_session · context\_policy\_set |
-| [CAP-CONV-019](#cap-conv-019) | 立即压缩当前对话上下文 |  | 对话输入框 / 立即压缩 | conv\_session · context\_compact |
-| [CAP-CONV-020](#cap-conv-020) | 查看、设置、暂停、继续或完成原生目标 |  | 对话目标栏 / 目标摘要<br>对话输入框 / 发送 /goal 和目标内容<br>对话目标栏 / 编辑目标并保存<br>对话目标栏 / 暂停目标或恢复目标 | conv\_session · goal\_get<br>conv\_session · goal\_set |
+| [CAP-CONV-018](#cap-conv-018) | 查看上下文用量并设置自动压缩阈值 |  | 对话输入框 / 上下文用量<br>对话输入框 / 自动压缩 | conv\_context · context\_get<br>conv\_context · context\_policy\_set |
+| [CAP-CONV-019](#cap-conv-019) | 立即压缩当前对话上下文 |  | 对话输入框 / 立即压缩 | conv\_context · context\_compact |
+| [CAP-CONV-020](#cap-conv-020) | 查看、设置、暂停、继续或完成原生目标 |  | 对话目标栏 / 目标摘要<br>对话输入框 / 发送 /goal 和目标内容<br>对话目标栏 / 编辑目标并保存<br>对话目标栏 / 暂停目标或恢复目标 | conv\_context · goal\_get<br>conv\_context · goal\_set |
 | [CAP-CONV-021](#cap-conv-021) | 清除当前对话的原生目标 |  | 对话目标栏 / 清除目标或关闭目标提示 | approval · goal\_clear\_request |
 | [CAP-CONV-022](#cap-conv-022) | 查看并回答对话中的普通业务选择 |  | 对话提问弹窗 / Codex 需要您的选择<br>对话提问弹窗 / 提交并继续 | conv\_question · question\_get<br>conv\_question · question\_answer |
 
@@ -60,7 +60,7 @@
 - 网页 对话正文 / 向上翻阅旧消息 · onLoadOlder → loadOlder · GET /api/session [ui-feishu/shared/features/conversations/components/ChatWorkspace.tsx#L299](<../../../ui-feishu/shared/features/conversations/components/ChatWorkspace.tsx#L299>)
 - MCP conv\_delivery · message\_list · thread，按 cursor 或 before 翻页，可按 submissionId 查询 [windows/server/external-assistant/history-tools.mjs#L155](<../../../windows/server/external-assistant/history-tools.mjs#L155>)
 - MCP conv\_delivery · message\_get · thread、message [windows/server/external-assistant/history-tools.mjs#L148](<../../../windows/server/external-assistant/history-tools.mjs#L148>)
-- MCP conv\_delivery · turn\_outputs · thread、turn [windows/server/external-assistant/history-tools.mjs#L150](<../../../windows/server/external-assistant/history-tools.mjs#L150>)
+- MCP conv\_queue · turn\_outputs · thread、turn [windows/server/external-assistant/history-tools.mjs#L150](<../../../windows/server/external-assistant/history-tools.mjs#L150>)
 - 业务 createConversationHistoryRoutes · 会话绑定、分页参数与历史快照 [windows/server/conversations/routes/conversation-history-routes.mjs#L13](<../../../windows/server/conversations/routes/conversation-history-routes.mjs#L13>)
 - 业务 readOrdinarySession · 普通线程历史 [windows/server/conversations/routes/conversation-routes.mjs#L61](<../../../windows/server/conversations/routes/conversation-routes.mjs#L61>)
 - 业务 readAgentSession · 员工绑定及对应会话历史 [windows/server/conversations/routes/conversation-routes.mjs#L64](<../../../windows/server/conversations/routes/conversation-routes.mjs#L64>)
@@ -117,8 +117,8 @@
 - 需求 [docs/project-management/items/FEAT-001/item.md](<../../../docs/project-management/items/FEAT-001/item.md>)、[docs/project-management/items/FEAT-001/发送与历史的失败提示.md#task-send-origin-01](<../../../docs/project-management/items/FEAT-001/%E5%8F%91%E9%80%81%E4%B8%8E%E5%8E%86%E5%8F%B2%E7%9A%84%E5%A4%B1%E8%B4%A5%E6%8F%90%E7%A4%BA.md#task-send-origin-01>)、[docs/project-management/items/FEAT-018/item.md](<../../../docs/project-management/items/FEAT-018/item.md>)、[docs/project-management/items/FEAT-025/item.md#ai-parity](<../../../docs/project-management/items/FEAT-025/item.md#ai-parity>)
 - 网页 对话输入框 / 停止当前任务 · 输入框为空、当前轮次运行且已过提交阶段 · onInterrupt · POST /api/session/interrupt [ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L252](<../../../ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L252>)
 - 网页 对话详情 / 正在运行 → 停止本轮 · onStop · POST /api/session/interrupt [ui-feishu/shared/features/status-panel/StatusPanel.tsx#L95](<../../../ui-feishu/shared/features/status-panel/StatusPanel.tsx#L95>)
-- MCP conv\_delivery · execution\_get · thread，读取 active 和 turnId [windows/server/external-assistant/conversation-tools.mjs#L148](<../../../windows/server/external-assistant/conversation-tools.mjs#L148>)
-- MCP conv\_delivery · turn\_interrupt · thread、turn 必须与当前轮次匹配 [windows/server/external-assistant/conversation-tools.mjs#L150](<../../../windows/server/external-assistant/conversation-tools.mjs#L150>)
+- MCP conv\_queue · execution\_get · thread，读取 active 和 turnId [windows/server/external-assistant/conversation-tools.mjs#L148](<../../../windows/server/external-assistant/conversation-tools.mjs#L148>)
+- MCP conv\_queue · turn\_interrupt · thread、turn 必须与当前轮次匹配 [windows/server/external-assistant/conversation-tools.mjs#L150](<../../../windows/server/external-assistant/conversation-tools.mjs#L150>)
 - 业务 getStatus · 线程当前执行状态和轮次号 [windows/server/execution/execution-tracker.mjs#L347](<../../../windows/server/execution/execution-tracker.mjs#L347>)
 - 业务 createConversationMessageRoutes · 会话绑定、当前轮次、任务关联与目标状态 [windows/server/conversations/routes/conversation-message-routes.mjs#L9-L195](<../../../windows/server/conversations/routes/conversation-message-routes.mjs#L9-L195>)
 - 差异 网页在目标两轮之间可直接暂停目标。turn\_interrupt 需要匹配的当前轮次号。待分别核对助手本人、真人及员工自主发起轮次的停止终态。
@@ -134,14 +134,14 @@
 - 需求 [docs/project-management/items/FEAT-001/发送与历史的失败提示.md#chat-queue-dispatch-01](<../../../docs/project-management/items/FEAT-001/%E5%8F%91%E9%80%81%E4%B8%8E%E5%8E%86%E5%8F%B2%E7%9A%84%E5%A4%B1%E8%B4%A5%E6%8F%90%E7%A4%BA.md#chat-queue-dispatch-01>)、[docs/project-management/items/FEAT-001/item.md#composer-queue-hint-style](<../../../docs/project-management/items/FEAT-001/item.md#composer-queue-hint-style>)、[docs/project-management/items/FEAT-025/item.md#ai-parity](<../../../docs/project-management/items/FEAT-025/item.md#ai-parity>)
 - 网页 对话输入框 / 加入等候队列 · submit → onQueue · /api/session/queue [ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L206](<../../../ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L206>)
 - 网页 等候队列 / 编辑 · onEdit → editQueuedMessage · /api/session/queue [ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L128](<../../../ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L128>)
-- 网页 等候队列 / 提前／直接发送／重试／删除 · onMove、onSendNow、onRetry、onRemove · /api/session/queue [ui-feishu/shared/features/conversations/components/FollowUpQueue.tsx#L51](<../../../ui-feishu/shared/features/conversations/components/FollowUpQueue.tsx#L51>)
-- MCP conv\_delivery · queue\_list · thread [windows/server/external-assistant/conversation-tools.mjs#L169](<../../../windows/server/external-assistant/conversation-tools.mjs#L169>)
-- MCP conv\_delivery · queue\_add · thread、正文或附件，可选 held、modelSettings [windows/server/external-assistant/conversation-tools.mjs#L197](<../../../windows/server/external-assistant/conversation-tools.mjs#L197>)
-- MCP conv\_delivery · queue\_edit · thread、item、text [windows/server/external-assistant/conversation-tools.mjs#L211](<../../../windows/server/external-assistant/conversation-tools.mjs#L211>)
-- MCP conv\_delivery · queue\_move · （原动作=direction=up，thread、item）或（原动作=direction=down，thread、item） [windows/server/external-assistant/conversation-tools.mjs#L212](<../../../windows/server/external-assistant/conversation-tools.mjs#L212>)
-- MCP conv\_delivery · queue\_retry · thread、item [windows/server/external-assistant/conversation-tools.mjs#L213](<../../../windows/server/external-assistant/conversation-tools.mjs#L213>)
-- MCP conv\_delivery · queue\_dispatch · （原动作=mode=retry，thread、item）或（原动作=mode=now，thread、item） [windows/server/external-assistant/conversation-tools.mjs#L214](<../../../windows/server/external-assistant/conversation-tools.mjs#L214>)
-- MCP conv\_delivery · queue\_remove · thread、item [windows/server/external-assistant/conversation-tools.mjs#L215](<../../../windows/server/external-assistant/conversation-tools.mjs#L215>)
+- 网页 等候队列 / 提前／直接发送／重试／删除 · onMove、onSendNow、onRetry、onRemove · /api/session/queue [ui-feishu/shared/features/conversations/components/FollowUpQueue.tsx#L38](<../../../ui-feishu/shared/features/conversations/components/FollowUpQueue.tsx#L38>)
+- MCP conv\_queue · queue\_list · thread [windows/server/external-assistant/conversation-tools.mjs#L169](<../../../windows/server/external-assistant/conversation-tools.mjs#L169>)
+- MCP conv\_queue · queue\_add · thread、正文或附件，可选 held、modelSettings [windows/server/external-assistant/conversation-tools.mjs#L197](<../../../windows/server/external-assistant/conversation-tools.mjs#L197>)
+- MCP conv\_queue · queue\_edit · thread、item、text [windows/server/external-assistant/conversation-tools.mjs#L211](<../../../windows/server/external-assistant/conversation-tools.mjs#L211>)
+- MCP conv\_queue · queue\_move · （原动作=direction=up，thread、item）或（原动作=direction=down，thread、item） [windows/server/external-assistant/conversation-tools.mjs#L212](<../../../windows/server/external-assistant/conversation-tools.mjs#L212>)
+- MCP conv\_queue · queue\_retry · thread、item [windows/server/external-assistant/conversation-tools.mjs#L213](<../../../windows/server/external-assistant/conversation-tools.mjs#L213>)
+- MCP conv\_queue · queue\_dispatch · （原动作=mode=retry，thread、item）或（原动作=mode=now，thread、item） [windows/server/external-assistant/conversation-tools.mjs#L214](<../../../windows/server/external-assistant/conversation-tools.mjs#L214>)
+- MCP conv\_queue · queue\_remove · thread、item [windows/server/external-assistant/conversation-tools.mjs#L215](<../../../windows/server/external-assistant/conversation-tools.mjs#L215>)
 - 业务 createFollowUpQueueRoutes · 按线程和队列项分派写操作，网页读取也走此路由 [windows/server/follow-up-queue/routes.mjs#L15](<../../../windows/server/follow-up-queue/routes.mjs#L15>)
 - 业务 list · 两端读取同一线程队列，排除内部回执 [windows/server/follow-up-queue/follow-up-queue-service.mjs#L26](<../../../windows/server/follow-up-queue/follow-up-queue-service.mjs#L26>)
 - 业务 enqueue · 提交号、正文、附件和模型 [windows/server/follow-up-queue/follow-up-queue-service.mjs#L131](<../../../windows/server/follow-up-queue/follow-up-queue-service.mjs#L131>)
@@ -248,7 +248,7 @@
 读取来源对话并调用模型返回摘要。复制和转发均不触发此操作。
 
 - 需求 [docs/project-management/items/FEAT-024/item.md](<../../../docs/project-management/items/FEAT-024/item.md>)、[docs/project-management/items/FEAT-025/item.md#ai-parity](<../../../docs/project-management/items/FEAT-025/item.md#ai-parity>)
-- MCP conv\_session · conversation\_summarize · thread [windows/server/external-assistant/conversation-tools.mjs#L222](<../../../windows/server/external-assistant/conversation-tools.mjs#L222>)
+- MCP conv\_context · conversation\_summarize · thread [windows/server/external-assistant/conversation-tools.mjs#L222](<../../../windows/server/external-assistant/conversation-tools.mjs#L222>)
 - 业务 createConversationForwardRoutes · POST /api/conversation-summary 接收 threadId [windows/server/conversation-forward/routes.mjs#L2](<../../../windows/server/conversation-forward/routes.mjs#L2>)
 - 业务 summarize · 读取来源消息并交给摘要服务 [windows/server/conversation-forward/conversation-forward-service.mjs#L79](<../../../windows/server/conversation-forward/conversation-forward-service.mjs#L79>)
 - 相关能力 [CAP-CONV-013](CONV.md#cap-conv-013)
@@ -349,8 +349,8 @@
 - 需求 [docs/project-management/items/FEAT-001/item.md#f001-ea8edfb13](<../../../docs/project-management/items/FEAT-001/item.md#f001-ea8edfb13>)、[docs/project-management/items/FEAT-025/item.md#ai-parity](<../../../docs/project-management/items/FEAT-025/item.md#ai-parity>)
 - 网页 对话输入框 / 上下文用量 · setOpen · GET /api/session?view=1 [ui-feishu/shared/features/context-management/components/ContextControl.tsx#L62](<../../../ui-feishu/shared/features/context-management/components/ContextControl.tsx#L62>)
 - 网页 对话输入框 / 自动压缩 · onThresholdChange · POST /api/session/context/settings [ui-feishu/shared/features/context-management/components/ContextControl.tsx#L96](<../../../ui-feishu/shared/features/context-management/components/ContextControl.tsx#L96>)
-- MCP conv\_session · context\_get · thread [windows/server/external-assistant/conversation-tools.mjs#L128](<../../../windows/server/external-assistant/conversation-tools.mjs#L128>)
-- MCP conv\_session · context\_policy\_set · thread、threshold（50 至 95 的整数或 null） [windows/server/external-assistant/conversation-tools.mjs#L88](<../../../windows/server/external-assistant/conversation-tools.mjs#L88>)
+- MCP conv\_context · context\_get · thread [windows/server/external-assistant/conversation-tools.mjs#L128](<../../../windows/server/external-assistant/conversation-tools.mjs#L128>)
+- MCP conv\_context · context\_policy\_set · thread、threshold（50 至 95 的整数或 null） [windows/server/external-assistant/conversation-tools.mjs#L88](<../../../windows/server/external-assistant/conversation-tools.mjs#L88>)
 - 业务 createConversationSettingsRoutes · MCP 通过 GET /api/session/context 读取网页会话快照中的同一线程状态 [windows/server/conversations/routes/conversation-settings-routes.mjs#L82](<../../../windows/server/conversations/routes/conversation-settings-routes.mjs#L82>)
 - 业务 load · 读取用量、窗口、压缩阶段与策略 [windows/server/context-management/context-management-service.mjs#L136](<../../../windows/server/context-management/context-management-service.mjs#L136>)
 - 业务 setThreshold · 持久化阈值并检查是否触发压缩 [windows/server/context-management/context-management-service.mjs#L170](<../../../windows/server/context-management/context-management-service.mjs#L170>)
@@ -367,7 +367,7 @@
 
 - 需求 [docs/project-management/items/FEAT-001/item.md#f001-ea8edfb13](<../../../docs/project-management/items/FEAT-001/item.md#f001-ea8edfb13>)、[docs/project-management/items/FEAT-025/item.md#ai-parity](<../../../docs/project-management/items/FEAT-025/item.md#ai-parity>)
 - 网页 对话输入框 / 立即压缩 · onCompact · POST /api/session/context/compact [ui-feishu/shared/features/context-management/components/ContextControl.tsx#L80](<../../../ui-feishu/shared/features/context-management/components/ContextControl.tsx#L80>)
-- MCP conv\_session · context\_compact · thread [windows/server/external-assistant/conversation-tools.mjs#L90](<../../../windows/server/external-assistant/conversation-tools.mjs#L90>)
+- MCP conv\_context · context\_compact · thread [windows/server/external-assistant/conversation-tools.mjs#L90](<../../../windows/server/external-assistant/conversation-tools.mjs#L90>)
 - 业务 createConversationSettingsRoutes · 校验会话并返回 202 和当前阶段 [windows/server/conversations/routes/conversation-settings-routes.mjs#L106](<../../../windows/server/conversations/routes/conversation-settings-routes.mjs#L106>)
 - 业务 requestCompaction · 启动或排队，已排队或压缩中时返回现有状态 [windows/server/context-management/context-management-service.mjs#L98](<../../../windows/server/context-management/context-management-service.mjs#L98>)
 - 相关能力 [CAP-CONV-018](CONV.md#cap-conv-018)
@@ -385,8 +385,8 @@
 - 网页 对话输入框 / 发送 /goal 和目标内容 · onSetGoal · POST /api/session/goal [ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L238](<../../../ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L238>)
 - 网页 对话目标栏 / 编辑目标并保存 · save · POST /api/session/goal [ui-feishu/shared/features/goals/components/GoalControl.tsx#L86](<../../../ui-feishu/shared/features/goals/components/GoalControl.tsx#L86>)
 - 网页 对话目标栏 / 暂停目标或恢复目标 · onStatusChange · POST /api/session/goal [ui-feishu/shared/features/goals/components/GoalControl.tsx#L77](<../../../ui-feishu/shared/features/goals/components/GoalControl.tsx#L77>)
-- MCP conv\_session · goal\_get · thread [windows/server/external-assistant/conversation-tools.mjs#L127](<../../../windows/server/external-assistant/conversation-tools.mjs#L127>)
-- MCP conv\_session · goal\_set · thread、objective、files、budget、state（active、paused、complete），目标、预算或状态至少一项，附件随目标提交 [windows/server/external-assistant/conversation-tools.mjs#L91](<../../../windows/server/external-assistant/conversation-tools.mjs#L91>)
+- MCP conv\_context · goal\_get · thread [windows/server/external-assistant/conversation-tools.mjs#L127](<../../../windows/server/external-assistant/conversation-tools.mjs#L127>)
+- MCP conv\_context · goal\_set · thread、objective、files、budget、state（active、paused、complete），目标、预算或状态至少一项，附件随目标提交 [windows/server/external-assistant/conversation-tools.mjs#L91](<../../../windows/server/external-assistant/conversation-tools.mjs#L91>)
 - 业务 createConversationInteractionRoutes · GET /api/session/goal 读取目标，POST 在线程锁内检查替换并更新 [windows/server/conversations/routes/conversation-interaction-routes.mjs#L76](<../../../windows/server/conversations/routes/conversation-interaction-routes.mjs#L76>)
 - 业务 getGoal · 读取原生目标、预算与消耗 [windows/server/conversations/app-server-conversation-store.mjs#L298](<../../../windows/server/conversations/app-server-conversation-store.mjs#L298>)
 - 业务 setGoal · 提交目标、状态或预算，设置目标或恢复时唤醒线程 [windows/server/conversations/app-server-conversation-store.mjs#L305](<../../../windows/server/conversations/app-server-conversation-store.mjs#L305>)

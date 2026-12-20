@@ -237,7 +237,6 @@ export function useProjectConversations(shared?: SharedCatalog & { store: Conver
       if (event.type === "execution_status" && event.threadId !== selection.selectedIdRef.current) {
         selection.store.update(event.threadId, { executionStatus: event }, true);
         if (statusChanged && terminalPhases.has(event.phase)) {
-          selection.store.freshBodies.add(event.threadId);
           selection.store.invalidate(event.threadId, false);
         }
       }

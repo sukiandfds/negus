@@ -90,7 +90,7 @@ export const createHistoryFixture = async ({ legacySuccess = false, failedFinal 
         readCredential: async () => { modelCalls.credentials++; if (!controls.configured) throw new Error('missing fixture credentials'); return 'fixture-only'; } },
     });
     catalogStore = createProviderConversationStore({ current: native, providers: catalogProviders, stateFile: path.join(root, 'catalog-routes.json') });
-    catalogRoute = createConversationRoutes({ conversations: catalogStore, modelProviders: catalogProviders });
+    catalogRoute = createConversationRoutes({ projectRoot: root, conversations: catalogStore, modelProviders: catalogProviders });
     return catalogRoute;
   };
   const settingsRoute = () => {
@@ -134,7 +134,7 @@ export const createHistoryFixture = async ({ legacySuccess = false, failedFinal 
   const photo = { id: 'photo', name: 'fixture.png', mimeType: 'image/png', path: '/fixture.png', url: '/api/media/photo' };
   const media = { resolveMany: ids => (ids || []).map(id => ({ ...photo, id })), get: () => photo };
   const followUpQueue = createFollowUpQueueService({ stateFile: path.join(root, 'queue.json'), conversations, execution, media, publishThreadEvent() {} });
-  const route = createConversationRoutes({ conversations, execution, contextManagement: context, followUpQueue, media,
+  const route = createConversationRoutes({ projectRoot: root, conversations, execution, contextManagement: context, followUpQueue, media,
     agentTasks: { decorateConversationSession: (_id, session) => session && ({ ...session, messages: session.messages.map(m => ({ ...m, authorName: m.role === 'assistant' ? '原助手' : '用户' })) }) } });
   const server = http.createServer(async (req, res) => {
     try { const url = new URL(req.url, 'http://fixture'); if (!await (url.pathname.startsWith('/api/model-defaults') || url.pathname.startsWith('/api/model-channels') ? settingsRoute() : url.pathname === '/api/models' ? modelsRoute() : route)(req, res, url)) { res.writeHead(404); res.end('{}'); } }

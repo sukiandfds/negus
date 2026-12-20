@@ -61,6 +61,9 @@ export const createImageSettingsStore = (file = imageSettingsFile) => {
     if ((id || sourceId) && !source) throw fail("配置已不存在，请刷新", 409);
     const next = { id: id || randomUUID() };
     for (const field of fields) next[field] = text(input[field] ?? source?.[field]);
+    if (source?.groupKey && (input.groupKeyMode || "keep") === "keep"
+      && source.baseUrl?.replace(/\/+$/u, "") !== next.baseUrl.replace(/\/+$/u, ""))
+      throw fail("API 地址已更改，请重新填写分组 Key 后查询或测试");
     if (!imageQualities.has(next.quality)) throw fail("默认质量档位无效");
     for (const field of secretFields) {
       const mode = input[field + "Mode"] || (source ? "keep" : "clear");
@@ -69,13 +72,13 @@ export const createImageSettingsStore = (file = imageSettingsFile) => {
     }
     return next;
   };
+  const assertUsable = entry => {
+    requireImageConnection(entry);
+    if (!entry.model) throw fail("请选择或填写图片模型");
+  };
   const resolveDraft = async (input) => {
     const data = await read();
-    const entry = draft(input, data);
-    const source = data.configurations.find(item => item.id === (input.sourceId || input.id));
-    if (input.groupKeyMode === "keep" && source?.baseUrl?.replace(/\/+$/u, "") !== entry.baseUrl.replace(/\/+$/u, ""))
-      throw fail("API 地址已更改，请重新填写分组 Key 后查询或测试");
-    return entry;
+    return draft(input, data);
   };
   const mutate = (input) => {
     const operation = pending.then(async () => {
@@ -88,14 +91,19 @@ export const createImageSettingsStore = (file = imageSettingsFile) => {
         if (data.defaultId === input.id) data.defaultId = "";
       } else if (input.action === "default") {
         if (index < 0) throw fail("请先保存配置");
+        assertUsable(data.configurations[index]);
         data.defaultId = input.id;
       } else if (!input.action || input.action === "save") {
         const next = draft(input, data);
         if (index < 0) {
           if (data.configurations.length >= 100) throw fail("最多保存 100 个图片配置");
           data.configurations.push(next);
-          if (data.configurations.length === 1) data.defaultId = next.id;
         } else data.configurations[index] = next;
+        if (input.activate === true || next.id === data.defaultId ||
+            (input.activate === undefined && data.configurations.length === 1 && next.groupKey && next.baseUrl && next.model)) {
+          assertUsable(next);
+          data.defaultId = next.id;
+        }
       } else throw fail("不支持的配置操作");
       data.revision = randomUUID();
       await fs.mkdir(path.dirname(file), { recursive: true });

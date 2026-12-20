@@ -61,7 +61,8 @@ export const createAppServerClient = ({
   const healthListeners = new Set();
   const stderrLines = [];
 
-  const promptContext = conversationContext(process.env.NEGUS_INSTALL_ROOT || workingDirectory);
+  const root = process.env.NEGUS_INSTALL_ROOT || workingDirectory;
+  const promptContext = conversationContext(root);
   const emit = (message) => {
     promptContext.observe(message);
     for (const listener of listeners) {
@@ -99,7 +100,7 @@ export const createAppServerClient = ({
     pending.clear();
   };
 
-  const start = () => {
+  const start = catalogArgs => {
     if (closed) throw new Error("Codex app-server client closed");
     if (child && !child.killed) return;
     const selected = resolveCodexCommand();
@@ -111,7 +112,7 @@ export const createAppServerClient = ({
       environment.NO_PROXY, environment.no_proxy, process.env.NO_PROXY, process.env.no_proxy,
       ...modelProviderNoProxyHosts(effectiveHome, providers),
     ].filter(Boolean).flatMap((value) => String(value).split(",")).map((value) => value.trim()).filter(Boolean))].join(",");
-    const spawned = spawn(selected.command, [...selected.prefixArgs, "app-server", "-c", 'web_search="live"', ...streamRetryArguments(effectiveHome, providers), ...sharedModelCatalogArguments()], {
+    const spawned = spawn(selected.command, [...selected.prefixArgs, "app-server", "-c", 'web_search="live"', ...streamRetryArguments(effectiveHome, providers), ...catalogArgs], {
       cwd: workingDirectory,
       env: buildAppServerEnvironment({
         environment: noProxy ? { ...environment, NO_PROXY: noProxy, no_proxy: noProxy } : environment,
@@ -187,12 +188,12 @@ export const createAppServerClient = ({
     });
   };
 
-  const requestRaw = (method, params = {}, timeoutMs = requestTimeoutMs, runningChild, onNativeRejected) => {
+  const requestRaw = async (method, params = {}, timeoutMs = requestTimeoutMs, runningChild, onNativeRejected) => {
     if (runningChild) {
       if (child !== runningChild || child.killed || child.exitCode !== null || restartPromise) {
         throw new Error("Codex app-server instance changed");
       }
-    } else start();
+    } else if (!child || child.killed) start(await sharedModelCatalogArguments(root));
     return new Promise((resolve, reject) => {
       const id = nextId++;
       const timer = setTimeout(() => {

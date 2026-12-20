@@ -11,13 +11,13 @@
 | [CAP-CFG-005](#cap-cfg-005) | 查询渠道模型与推理档位 |  | 模型设置 → 编辑配置 / 编辑 → 查询模型 → 查询结果 | cfg\_channel · channel\_discover |
 | [CAP-CFG-006](#cap-cfg-006) | 测试渠道模型回复 |  | 模型设置 → 编辑配置 / 测试配置 → 测试模型 → 测试 | cfg\_channel · channel\_test |
 | [CAP-CFG-007](#cap-cfg-007) | 修改渠道名称、默认模型和思考等级 |  | 模型设置 → 编辑配置 / 操作 → 编辑 → 名称、默认模型、默认思考等级 → 保存 | cfg\_channel · channel\_label\_set<br>cfg\_channel · channel\_model\_set |
-| [CAP-CFG-008](#cap-cfg-008) | 删除单个渠道或申请删除 |  | 模型设置 → 编辑配置 / 操作 → 删除 → 确认 | approval · channel\_delete\_request<br>approval · owner\_action\_request<br>approval · approval\_list |
-| [CAP-CFG-009](#cap-cfg-009) | 确认清理刷新后为空的渠道 |  | 刷新配置结果 / 空目录提示 → 确认删除 | approval · channel\_cleanup\_request<br>approval · approval\_request<br>approval · owner\_action\_request<br>approval · approval\_list |
+| [CAP-CFG-008](#cap-cfg-008) | 删除单个渠道或申请删除 |  | 模型设置 → 编辑配置 / 操作 → 删除 → 确认 | approval\_config · channel\_delete\_request<br>approval · owner\_action\_request<br>approval · approval\_list |
+| [CAP-CFG-009](#cap-cfg-009) | 确认清理刷新后为空的渠道 |  | 刷新配置结果 / 空目录提示 → 确认删除 | approval\_config · channel\_cleanup\_request<br>approval · approval\_request<br>approval · owner\_action\_request<br>approval · approval\_list |
 | [CAP-CFG-010](#cap-cfg-010) | 查看图片供应商配置和模型价格 |  | 设置 → 图片生成 / 刷新配置 → 选择图片配置 | cfg\_image · image\_config\_list<br>model\_catalog · list\_image\_models |
 | [CAP-CFG-011](#cap-cfg-011) | 切换默认图片供应商 |  | 设置 → 图片生成 / 选择图片配置 → 设为默认配置 | cfg\_image · image\_config\_select |
 | [CAP-CFG-012](#cap-cfg-012) | 添加、复制或编辑图片配置 |  | 设置 → 图片生成 / 添加配置、复制配置或编辑 → 保存配置<br>设置 → 图片生成 / 用户 Key、分组 Key | cfg\_image · image\_config\_update<br>approval · owner\_action\_request |
 | [CAP-CFG-013](#cap-cfg-013) | 查询图片分组模型或测试生图 |  | 设置 → 图片生成 / 分组模型 → 查询模型、测试生图 | cfg\_image · image\_config\_probe |
-| [CAP-CFG-014](#cap-cfg-014) | 删除图片配置或申请删除 |  | 设置 → 图片生成 / 删除配置 | approval · image\_config\_delete\_request<br>approval · owner\_action\_request<br>approval · approval\_list |
+| [CAP-CFG-014](#cap-cfg-014) | 删除图片配置或申请删除 |  | 设置 → 图片生成 / 删除配置 | approval\_config · image\_config\_delete\_request<br>approval · owner\_action\_request<br>approval · approval\_list |
 | [CAP-CFG-015](#cap-cfg-015) | 查看和测试 Cloudflare 连接 |  | 设置 → 账号连接 / Cloudflare → 测试连接 | cfg\_connection · connection\_status<br>cfg\_connection · connection\_test<br>cfg\_cloudflare · cloudflare\_status<br>cfg\_cloudflare · cloudflare\_discover |
 | [CAP-CFG-016](#cap-cfg-016) | 列出已连接的云资源 |  |  | cfg\_connection · cloud\_resource\_list<br>cfg\_cloudflare · cloudflare\_call |
 | [CAP-CFG-017](#cap-cfg-017) | 连接、重新授权或断开 Cloudflare |  | 设置 → 账号连接 / Cloudflare → 连接或断开 | approval · owner\_action\_request<br>approval · approval\_list |
@@ -27,7 +27,7 @@
 | [CAP-CFG-021](#cap-cfg-021) | 在对话私密输入框保存凭证或取消 |  | 当前对话 / 私密输入框 → 保存或关闭 | request\_secret\_input<br>approval · owner\_action\_request |
 | [CAP-CFG-022](#cap-cfg-022) | 查看与启停 Codex 原生技能 |  | 设置 → Codex 原生功能 / Codex 环境 → 功能类别 → 技能 → 刷新或切换条目开关<br>对话输入框 / 输入 / 打开命令菜单 → Skills | cfg\_codex · codex\_skill\_list<br>cfg\_codex · codex\_skill\_set |
 | [CAP-CFG-023](#cap-cfg-023) | 查看与启停 Codex 原生 Beta 功能 |  | 设置 → Codex 原生功能 / Codex 环境 → 功能类别 → 实验功能 → 刷新或切换条目开关 | cfg\_codex · codex\_experiment\_list<br>cfg\_codex · codex\_experiment\_set |
-| [CAP-CFG-024](#cap-cfg-024) | 申请云资源变更，由本人执行 |  | 设置 → 外部助手活动 / 等待本人审批 → 批准或驳回 | approval · cloud\_change\_request |
+| [CAP-CFG-024](#cap-cfg-024) | 申请云资源变更，由本人执行 |  | 设置 → 外部助手活动 / 等待本人审批 → 批准或驳回 | approval\_config · cloud\_change\_request |
 
 ## CAP-CFG-001
 
@@ -163,7 +163,7 @@
 
 - 需求 [docs/project-management/items/FEAT-022/item.md](<../../../docs/project-management/items/FEAT-022/item.md>)、[docs/project-management/items/FEAT-025/item.md#ai-parity](<../../../docs/project-management/items/FEAT-025/item.md#ai-parity>)
 - 网页 模型设置 → 编辑配置 / 操作 → 删除 → 确认 · remove · POST /api/model-channels · delete [ui-feishu/shared/features/models/components/ChannelManager.tsx](<../../../ui-feishu/shared/features/models/components/ChannelManager.tsx>)
-- MCP approval · channel\_delete\_request · id、revision 取渠道版本 [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
+- MCP approval\_config · channel\_delete\_request · id、revision 取渠道版本 [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
 - MCP approval · owner\_action\_request · ownerAction=channel\_delete，target 仅公开名称或编号 [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
 - MCP approval · approval\_list · id 查询结果 [windows/server/external-assistant/tools.mjs](<../../../windows/server/external-assistant/tools.mjs>)
 - 业务 checkRemoval · 个人身份、项目根目录、版本和无凭证条件 [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
@@ -182,7 +182,7 @@
 
 - 需求 [docs/project-management/items/FEAT-022/item.md#refresh-configurations](<../../../docs/project-management/items/FEAT-022/item.md#refresh-configurations>)、[docs/project-management/items/FEAT-025/item.md#ai-parity](<../../../docs/project-management/items/FEAT-025/item.md#ai-parity>)
 - 网页 刷新配置结果 / 空目录提示 → 确认删除 · remove · POST /api/model-channels/catalog · delete-empty [ui-feishu/shared/features/models/components/ModelCatalogFeedback.tsx](<../../../ui-feishu/shared/features/models/components/ModelCatalogFeedback.tsx>)
-- MCP approval · channel\_cleanup\_request · target、revision，仅提案 [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
+- MCP approval\_config · channel\_cleanup\_request · target、revision，仅提案 [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
 - MCP approval · approval\_request · 原动作=channel\_cleanup，target、revision [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
 - MCP approval · owner\_action\_request · ownerAction=channel\_cleanup，target [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
 - MCP approval · approval\_list · id 查询本人反馈 [windows/server/external-assistant/tools.mjs](<../../../windows/server/external-assistant/tools.mjs>)
@@ -266,7 +266,7 @@
 
 - 需求 [docs/project-management/items/FEAT-015/item.md](<../../../docs/project-management/items/FEAT-015/item.md>)、[docs/project-management/items/FEAT-025/item.md#ai-parity](<../../../docs/project-management/items/FEAT-025/item.md#ai-parity>)
 - 网页 设置 → 图片生成 / 删除配置 · run('delete') · POST /api/settings/image-generation · delete [ui-feishu/shared/features/image-generation/ImageSettings.tsx](<../../../ui-feishu/shared/features/image-generation/ImageSettings.tsx>)
-- MCP approval · image\_config\_delete\_request · id、revision [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
+- MCP approval\_config · image\_config\_delete\_request · id、revision [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
 - MCP approval · owner\_action\_request · ownerAction=image\_config\_delete，target [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
 - MCP approval · approval\_list · id 查询结果 [windows/server/external-assistant/tools.mjs](<../../../windows/server/external-assistant/tools.mjs>)
 - 业务 checkRemoval · 核对项目根目录、个人身份、修订号及账号凭证状态 [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
@@ -430,7 +430,7 @@
 
 - 需求 [docs/project-management/items/FEAT-025/item.md#ai-parity](<../../../docs/project-management/items/FEAT-025/item.md#ai-parity>)
 - 网页 设置 → 外部助手活动 / 等待本人审批 → 批准或驳回 · 仅处理已提交的申请 · act(review) · GET /api/external-assistant?waiting=…、POST /api/external-assistant [ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx](<../../../ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx>)
-- MCP approval · cloud\_change\_request · target、revision、reason [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
+- MCP approval\_config · cloud\_change\_request · target、revision、reason [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
 - 业务 registerApprovals · 将 cloud\_change 提案交给 requestApproval，不附执行参数 [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
 - 业务 request · 登记项目、发起身份、对象、版本和申请原因 [windows/server/external-assistant/approvals.mjs](<../../../windows/server/external-assistant/approvals.mjs>)
 - 业务 externalRoutes · 网页读取待审批列表并提交 review 决定 [windows/server/external-assistant/routes.mjs](<../../../windows/server/external-assistant/routes.mjs>)

@@ -42,7 +42,7 @@ export function beginOptimisticSend<T>(text: string, files: MediaFile[], publish
 export function queuedTranscriptMessage(item: FollowUpQueueItem, dispatchedId?: string) {
   return { ...createOptimisticMessage(item.text, item.attachments, dispatchedId || item.submissionId,
     dispatchedId || item.state === "failed" ? item.sentAt || item.createdAt : item.createdAt),
-    authorId: item.authorId, authorName: item.authorName, displaySourceAgentId: item.displaySourceAgentId };
+    sequence: item.position, authorId: item.authorId, authorName: item.authorName, displaySourceAgentId: item.displaySourceAgentId };
 }
 
 // A receipt updates the existing row; the caller owns its storage and retry policy.

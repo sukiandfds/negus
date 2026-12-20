@@ -7,6 +7,7 @@ import { currentConversationId, resolveConversationId, conversationQuery, withCo
 import { HttpError, fetchJson, postJson } from "../../../shared/api/http";
 
 import { PAGE_SIZE } from "./conversationSnapshot";
+import { isOptimisticId } from "../../../../../windows/server/conversations/message-identity.mjs";
 const fetchConversationJson = <T,>(pathname: string, signal?: AbortSignal): Promise<T> =>
   fetchJson<T>(pathname, AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(60000)]));
 
@@ -45,6 +46,16 @@ export const conversationApi = {
   revert: (threadId: string, beforeTurnId: string) => postJson<{ threadId: string }>("/api/session/revert", withConversation({ threadId, beforeTurnId })),
   archive: (threadId: string, signal: AbortSignal = AbortSignal.timeout(60000)) => postJson<{ threadId: string; archived: boolean }>("/api/session/archive", withConversation({ threadId }), signal),
   unarchive: (threadId: string, signal?: AbortSignal) => postJson<SessionSummary>("/api/session/unarchive", withConversation({ threadId }), signal),
+  message: (threadId: string, messageId: string, signal?: AbortSignal) => fetchConversationJson<SessionDetail>(
+    `/api/session?${new URLSearchParams({ threadId, messageId })}${conversationQuery(currentConversationId(threadId))}`, signal,
+  ),
+  older(threadId: string, session: SessionDetail, signal?: AbortSignal, conversationId?: string): Promise<SessionDetail> {
+    const page = session.nextCursor ? { cursor: session.nextCursor } : {
+      beforeMessageId: session.messages.find(message => !isOptimisticId(message.id))?.id,
+      before: session.nextBefore ?? undefined,
+    };
+    return conversationApi.session(threadId, page, signal, conversationId);
+  },
   session: async (threadId: string, { before, cursor, beforeMessageId }: {
     beforeMessageId?: string;
     before?: number;

@@ -43,7 +43,7 @@ export function registerTaskQueries({ deps, register, select, id, threadFields, 
     }
   }
 
-  register('task_list', '读取项目任务，可按来源或执行对话、群、消息或任务编号筛选。', {
+  register('task_list', '只读项目任务；thread筛来源或执行对话，也可筛群、消息、任务编号。delivery回传，url原链。齐即答，缺详情按编号查task_get。', {
     thread: id.optional(), room: id.optional(), message: id.optional(), task: id.optional(),
     cursor: z.int().nonnegative().default(0), limit: z.int().min(1).max(100).optional(),
   }, async (a, p) => {
@@ -72,7 +72,7 @@ export function registerTaskQueries({ deps, register, select, id, threadFields, 
     const { task, applyRequested } = taskDetail(p, a.task);
     return { task: task.id, state: task.state, proposal: task.result || '', applyRequested, error: task.error };
   });
-  register('task_get', '已知所属项目和任务编号时，按 project、task 一次读取状态、结果、错误、原链接、投递与进度', { task: id }, async (a, p) => {
+  register('task_get', '已知项目和编号，一次查执行状态、结果、错误、回传、原链接、进度；齐即答。', { task: id }, async (a, p) => {
     const { task, rows } = taskDetail(p, a.task);
     if (task.threadId && task.providerRef && deps.conversations?.getRecordedProviderForThread)
       task.expectedProviderId = await deps.conversations.getRecordedProviderForThread(task.threadId);

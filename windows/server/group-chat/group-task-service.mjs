@@ -59,7 +59,7 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
     return projection;
   };
   const clientFor = ({ modelProviderId }) => modelProviders ? modelProviders.getClient({ modelProviderId: modelProviderId || 'current' }) : appServerClient;
-  const tools = createTaskTools({ runtimeMcp, namespace: 'group-handoff:' + roomId, groupNotices: true,
+  const tools = createTaskTools({ runtimeMcp, namespace: 'group-handoff:' + roomId,
     identity: sourceId => {
       const source = kernel.get(sourceId);
       const agent = source && employeeFor(source.agentId);

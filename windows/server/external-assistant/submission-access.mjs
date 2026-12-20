@@ -3,8 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { projectsFor } from './project-data.mjs';
 import { denied } from './access.mjs';
 
-export const canSend = (target, projectId) => target && !target.archived && !target.nativeSubagent
-  && target.role !== 'project' && (!target.targetProjectId || target.targetProjectId === projectId);
+export const canSend = target => target && !target.archived && !target.nativeSubagent
+  && target.role !== 'project';
 
 async function verifiedBytes(item, expected) {
   if (item.id !== expected.mediaId) throw denied();
@@ -26,9 +26,9 @@ export function submissionAccess(root, store, services) {
       WHERE m.thread=? AND m.id=? AND m.state!='failed'`).get(threadId,submissionId);
     if (!row) throw denied();
     const [, projectId] = JSON.parse(row.key);
-    const [project] = await projectsFor(services.directory(),id=>id===projectId);
+    const project = (await projectsFor(services.directory())).find(item => item.projectId === projectId);
     const target = project?.conversations.find(c => c.threadId === threadId);
-    if (!canSend(target,projectId)) throw denied();
+    if (!canSend(target)) throw denied();
     const expected = store().prepare('SELECT * FROM submitted_files WHERE submission=? AND project=? ORDER BY position')
       .all(submissionId,projectId);
     if (expected.length !== attachments.length) throw denied();

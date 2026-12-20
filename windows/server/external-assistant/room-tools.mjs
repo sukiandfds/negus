@@ -109,10 +109,10 @@ export function registerRoomTools({ deps, register, select, id, rooms, workError
     const scope = new Set(projects.map(project => project.projectId));
     return { ...targets, rooms: roomDirectory.list()
       .filter(r => scope.has(r.projectId) && !r.archived && r.id !== a.sourceRoom && allowed.has(r.id))
-      .map(({ id, name, projectId }) => ({ id, name, projectId, requiresApproval: projectId !== p.projectId })) };
+      .map(({ id, name, projectId }) => ({ id, name, projectId })) };
   });
   function registerTransfer(operation, label, schema) {
-    write(operation, label + '。跨项目须本人审批。', schema, async ({ project, requestId, ...args }, p, projects, ctx) => {
+    write(operation, label + '。', schema, async ({ project, requestId, ...args }, p, projects, ctx) => {
       args.deliveryId = request(p, ctx, operation);
       const result = await transfer(deps, operation, p, projects, args, ctx);
       return result.message ? { ...result, message: publicMessage(result.message) } : result;

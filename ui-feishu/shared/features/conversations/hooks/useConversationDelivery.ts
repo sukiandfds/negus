@@ -85,6 +85,7 @@ export function useConversationDelivery(
         const message = {
           ...generated,
           id: event.messageId || generated.id,
+          sequence: event.sequence,
           deliveryState: reconciledSubmissionsRef.current.has(event.submissionId) ? undefined : ("pending" as const),
           serverTimestamp: true,
           ...(event.displaySourceAgentId

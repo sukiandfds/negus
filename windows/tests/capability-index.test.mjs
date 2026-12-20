@@ -1,28 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { z } from 'zod';
+import { createToolGroups } from '../server/external-assistant/mcp-tool-groups.mjs';
 import { externalTools } from '../server/external-assistant/tools.mjs';
 import { generateCapabilityIndex, installCapabilityIndex } from '../server/conversations/capability-index.mjs';
 import { conversationPrompt } from '../server/conversations/conversation-prompt.mjs';
 import { sourceTaskRows, tasksWithDelivery } from '../server/tasks/task-routes.mjs';
 
 const register = options => externalTools({ projectRoot: process.cwd(), conversations: {}, ...options });
+const splitIndex = index => {
+  const newline = index.indexOf('\n');
+  return { version: index.slice(0, newline), body: index.slice(newline + 1) };
+};
 
 test('employee prefix uses only registered operations and is stable across requests', () => {
   const index = generateCapabilityIndex(register);
   assert.equal(index, generateCapabilityIndex(register));
-  assert.match(index, /消息→员工→后台任务.*mcp__negus__source_task\(\{"action":"list_tasks","taskIds":/);
-  assert.match(index, /项目→任务.*mcp__negus__project_task\(\{"action":"task_get"/);
-  const when = change => generateCapabilityIndex(options => register({
-    ...options, describeGroup(group, actions) {
-      options.describeGroup(group, change(actions));
-    },
-  }));
-  const removed = when(actions => actions.filter(a => a.name !== 'list_tasks'));
-  assert.doesNotMatch(removed, /list_tasks|编号数组查询/);
-  const renamed = when(actions => actions.map(a => a.name === 'task_get' ? { ...a, name: 'renamed_get' } : a));
-  assert.match(renamed, /"action":"renamed_get"/);
-  assert.doesNotMatch(renamed, /task_get/);
-  assert.notEqual(index.split('\n')[0], renamed.split('\n')[0]);
+  assert.doesNotMatch(index, /functions\.exec|tools\.mcp__|ALL_TOOLS/);
+  assert.match(index, /^消息→员工→后台任务 source_task$/m);
+  assert.match(index, /^项目→任务 project_task$/m);
+  assert.match(index, /^消息→对话详情 conv_context$/m);
+  assert.match(index, /^消息→对话详情 conv_session$/m);
+  assert.match(index, /^消息→审批 approval$/m);
+  assert.match(index, /^消息→群聊 room_list$/m);
+  assert.match(index, /^项目 project_list$/m);
+  assert.match(index, /^对话→公开链接 public_source_read$/m);
+  assert.doesNotMatch(index, /\b\w+\(|必填|选填|\bconversation_model_get\b/);
+  const tips = [];
+  void register({ describeGroup(_group, _signatures, actions) {
+    tips.push(...actions.flatMap(action => action.tip ? [action.tip] : []));
+  } }).close();
+  assert.equal(tips.length, 6);
+  assert.deepEqual(splitIndex(index).body.split('\n').slice(3, 9), tips.sort());
+  const expanded = splitIndex(generateCapabilityIndex(options => register({ ...options, conversations: { getModelSelection() {} } })));
+  assert.equal(expanded.body, splitIndex(index).body);
+  assert.notEqual(expanded.version, splitIndex(index).version);
   installCapabilityIndex(register);
   const first = conversationPrompt('员工甲', '当前任务 A');
   const next = conversationPrompt('员工乙', '当前任务 B');
@@ -30,6 +42,24 @@ test('employee prefix uses only registered operations and is stable across reque
   assert.equal(first.indexOf(index), first.lastIndexOf(index));
   assert.equal(first.split('员工甲')[0], next.split('员工乙')[0]);
   assert.ok(!conversationPrompt().includes(index));
+});
+
+test('registered groups and required fields determine the version without expanding navigation', () => {
+  function indexFor(project) {
+    return splitIndex(generateCapabilityIndex(({ describeGroup }) => {
+      const { register, flush } = createToolGroups(() => {});
+      register('task_get', '读取任务', z.object({ task: z.string(), project }), false, () => {});
+      flush(describeGroup);
+      return { close() {} };
+    }));
+  }
+  const optional = indexFor(z.string().optional());
+  const required = indexFor(z.string());
+  assert.match(optional.body, /^项目→任务 project_task$/m);
+  assert.doesNotMatch(optional.body, /source_task|task_get/);
+  assert.deepEqual(optional, indexFor(z.string().optional()));
+  assert.equal(optional.body, required.body);
+  assert.notEqual(optional.version, required.version);
 });
 
 test('explicit task IDs span employees while the default list stays local', () => {

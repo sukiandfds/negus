@@ -150,13 +150,13 @@ export function registerSystemTools({ deps, register, id, select, workError }) {
   admin('image_config_select','选择已有图片供应商',{id,revision:id},async a=>imageList(
     await invoke(imageRoutes,imageSettings,{body:{action:'default',id:a.id,revision:a.revision}})),true);
   admin('image_config_update','增改图片配置或复制公开设置；凭证由本人配置',{
-    id:id.optional(),sourceId:id.optional(),revision:id,name:id.optional(),model:id.optional(),quality:z.enum(['','auto','low','medium','high','xhigh','max']).optional(),baseUrl:z.url().max(2048).optional(),
+    id:id.optional(),sourceId:id.optional(),revision:id,activate:z.boolean().optional(),name:id.optional(),model:id.optional(),quality:z.enum(['','auto','low','medium','high','xhigh','max']).optional(),baseUrl:z.url().max(2048).optional(),
   },async a=>{
     if (a.id && a.sourceId) throw workError('修改和复制请只指定一种目标');
     if (a.id && a.baseUrl) throw workError('更新已有配置的连接地址请由本人办理');
     if (a.quality === undefined && !a.name && !a.model && !a.sourceId) throw workError('请填写名称、模型或默认质量');
     return imageList(await invoke(imageRoutes,imageSettings,{body:{
-      action:'save',id:a.id,sourceId:a.sourceId,revision:a.revision,name:a.name,model:a.model,quality:a.quality,baseUrl:a.baseUrl,
+      action:'save',id:a.id,sourceId:a.sourceId,revision:a.revision,activate:a.activate,name:a.name,model:a.model,quality:a.quality,baseUrl:a.baseUrl,
       ...(!a.id && {groupKeyMode:'clear',userKeyMode:'clear',userId:''}),
     }}));
   },true);

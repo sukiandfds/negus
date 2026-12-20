@@ -6,14 +6,15 @@ import { goalCompletionKey, type EditableGoalStatus, type ThreadGoal } from "../
 
 interface Snapshot {
   goal: ThreadGoal | null;
-  completed: ThreadGoal | null;
   error: string;
+  cleanupKey?: string;
+  retriedCompletion?: string;
   busy: boolean;
   revision: number;
   mutation: number;
   conversationId: string;
 }
-const empty = (): Snapshot => ({ goal: null, completed: null, error: "", busy: false, revision: 0, mutation: 0, conversationId: "" });
+const empty = (): Snapshot => ({ goal: null, error: "", busy: false, revision: 0, mutation: 0, conversationId: "" });
 
 import type { ConversationStore } from "../../conversations/state/conversationStore";
 
@@ -36,7 +37,6 @@ export function useThreadGoal(threadId: string, store: ConversationStore) {
       goal = { ...goal, displayObjective: value.goal.displayObjective };
     }
     store.update(id, { goal }, remote);
-    if (goal) value.completed = goal.status === "complete" ? goal : null;
     value.error = "";
     notify(id);
   }, [store, entry, notify]);
@@ -81,33 +81,33 @@ export function useThreadGoal(threadId: string, store: ConversationStore) {
     if (!targetId) return false;
     const value = entry(targetId);
     if (value.busy) return false;
-    const completed = !preserveCompletion ? value.completed || (value.goal?.status === "complete" ? value.goal : null) : null;
-    if (completed && !value.goal) {
-      store.dismissedGoals.set(targetId, goalCompletionKey(completed));
-      value.completed = null;
-      notify(targetId);
-      return true;
-    }
+    const completed = value.goal?.status === "complete" ? value.goal : undefined;
     const mutation = ++value.mutation;
     const revision = ++value.revision;
     value.busy = true;
     value.error = "";
     notify(targetId);
     try {
-      await goalApi.clear(targetId, undefined, currentConversationId(targetId) || value.conversationId);
-      if (completed) {
-        store.dismissedGoals.set(targetId, goalCompletionKey(completed));
-        if (value.completed && goalCompletionKey(value.completed) === goalCompletionKey(completed)) value.completed = null;
-        if (value.goal?.status === "complete" && goalCompletionKey(value.goal) === goalCompletionKey(completed)) value.goal = null;
-        notify(targetId);
+      await goalApi.clear(targetId, undefined, currentConversationId(targetId) || value.conversationId, completed, preserveCompletion);
+      if (completed && !preserveCompletion) store.dismissedGoals.set(targetId, goalCompletionKey(completed));
+      const sameGoal = !completed || (value.goal?.status === "complete" && goalCompletionKey(value.goal) === goalCompletionKey(completed));
+      if (value.revision === revision && sameGoal) {
+        value.goal = preserveCompletion && completed ? { ...completed, cleared: true } : null;
       }
-      if (value.revision === revision) {
-        value.goal = null;
-        if (!preserveCompletion) value.completed = null;
-        notify(targetId);
+      if (completed) {
+        const key = goalCompletionKey(completed);
+        void store.request(targetId).then(synced => {
+          if (!synced || !preserveCompletion || value.mutation !== mutation || value.retriedCompletion === key) return;
+          if (value.goal?.status !== "complete" || value.goal.cleared || goalCompletionKey(value.goal) !== key) return;
+          value.retriedCompletion = key;
+          value.cleanupKey = undefined;
+          notify(targetId);
+        });
       }
       return true;
     } catch (reason) {
+      // A different tab may have replaced or dismissed this completion.
+      if (completed) void store.request(targetId);
       if (value.mutation === mutation) {
         value.error = reason instanceof Error ? reason.message : String(reason);
         notify(targetId);
@@ -116,30 +116,33 @@ export function useThreadGoal(threadId: string, store: ConversationStore) {
     } finally {
       if (value.mutation === mutation) { value.busy = false; notify(targetId); }
     }
-  }, [threadId, entry, notify]);
+  }, [threadId, entry, notify, store]);
 
   const handleEvent = useCallback((event: ProjectEvent) => {
     if (event.type !== "goal_status") return;
     const value = entry(event.threadId);
     if (event.conversationId) value.conversationId = event.conversationId;
     value.revision += 1;
+    if (!event.goal && value.goal?.status === "complete") {
+      void store.request(event.threadId);
+      return;
+    }
     accept(event.threadId, event.goal, true);
-  }, [entry, accept]);
+  }, [entry, accept, store]);
 
   const value = entry(threadId);
   useEffect(() => {
     if (value.goal?.objective.startsWith("Read the Codex goal objective file at ") && !value.goal.displayObjective) void refresh();
   }, [value.goal?.objective, value.goal?.updatedAt, value.busy, refresh]);
-  const completedCleanup = useRef(new Map<string, string>());
   useEffect(() => {
     // Native completion applies to every observed conversation, including background tabs.
     for (const [id, snapshot] of entries.current) {
       const goal = snapshot.goal;
       if (!store.synced.has(id) || goal?.status !== "complete" || snapshot.busy) continue;
-      snapshot.completed = goal;
+      if (goal.cleared) continue;
       const key = goalCompletionKey(goal);
-      if (completedCleanup.current.get(id) === key) continue;
-      completedCleanup.current.set(id, key);
+      if (snapshot.cleanupKey === key) continue;
+      snapshot.cleanupKey = key;
       void clear(true, id);
     }
   });
@@ -148,6 +151,6 @@ export function useThreadGoal(threadId: string, store: ConversationStore) {
     value.error = warning;
     notify(threadId);
   };
-  return { goal: value.goal || value.completed, busy: value.busy, error: value.error,
+  return { goal: value.goal, busy: value.busy, error: value.error,
     refresh, update, clear, handleEvent, reportPauseWarning };
 }

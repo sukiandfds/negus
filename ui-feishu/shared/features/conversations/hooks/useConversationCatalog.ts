@@ -93,7 +93,7 @@ export function useConversationCatalog(
         sessionsRef.current = nextSessions;
         setSessions(nextSessions);
       }
-      if (requestedArchivedView) {
+      if (requestedArchivedView && !new URLSearchParams(window.location.search).has("message")) {
         if (selection.selectedIdRef.current) selection.clearSelection();
         return;
       }
@@ -101,7 +101,7 @@ export function useConversationCatalog(
       const requestedId = params.get("thread") || "";
       const currentId = selection.selectedIdRef.current;
       const agentScoped = Boolean(params.get("agent"));
-      const nextId = agentScoped || nextSessions.some(item => item.threadId === requestedId)
+      const nextId = agentScoped || params.has("message") || nextSessions.some(item => item.threadId === requestedId)
         ? requestedId || currentId
         : currentId || nextSessions[0]?.threadId || "";
       if (!nextId) {
@@ -145,11 +145,12 @@ export function useConversationCatalog(
     if (archived) params.set("archived", "1");
     else params.delete("archived");
     params.delete("thread");
+    params.delete("message");
     const query = params.toString();
     window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
   }, []);
 
-  const setArchiveViewMode = useCallback(async (archived: boolean) => {
+  const setArchiveViewMode = useCallback(async (archived: boolean, preserveTarget = false) => {
     if (archived === archivedViewRef.current) return;
     window.clearTimeout(archiveSwitchTimerRef.current);
     backgroundListRead.current = null;
@@ -162,8 +163,10 @@ export function useConversationCatalog(
     setSessions(cached || []);
     setLoadingList(!cached);
     setListError("");
-    selection.clearSelection();
-    updateArchiveQuery(archived);
+    if (!preserveTarget) {
+      selection.clearSelection();
+      updateArchiveQuery(archived);
+    }
     archiveSwitchTimerRef.current = window.setTimeout(() => {
       void refreshSessions(!cached);
     }, 180);

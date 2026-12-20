@@ -1,21 +1,8 @@
 import { actorName, denied } from './access.mjs';
 
-export const projectThread = (p, id) => id && p.conversations?.find(row => row.threadId === id
-  && (!row.targetProjectId || row.targetProjectId === p.projectId));
+export const projectThread = (p, id) => id && p.conversations?.find(row => row.threadId === id);
 export const missingProjectThread = id => Object.assign(denied(), { missingProjectThread: id });
 export const missingProjectEmployee = id => Object.assign(denied(), { missingProjectEmployee: id });
-export function projectMismatchMessage(project, projects, error) {
-  if (!project) return;
-  const { missingProjectThread: id, missingProjectEmployee: employee } = error;
-  if (id && projects.some(other => other.projectId !== project.projectId
-    && other.conversations.some(row => row.threadId === id && (!row.targetProjectId || row.targetProjectId === other.projectId)))) {
-    return '此对话属于另一个项目，请用 conversation_list 核对项目与对话编号。';
-  }
-  if (employee && projects.some(other => other.projectId !== project.projectId && other.employeeId === employee)) {
-    return '此员工属于另一个项目，请用 employee_list 核对项目与员工编号。';
-  }
-}
-
 // The UI lists a task under its employee and its work project using the same thread.
 function projectConversations(projects) {
   const tasks = new Map();
@@ -29,11 +16,11 @@ function projectConversations(projects) {
   return project => [...(project.conversations || []), ...(tasks.get(project.projectId) || [])];
 }
 
-export async function projectsFor(directory, allowed = () => true) {
+export async function projectsFor(directory) {
   const {projects} = await directory.list();
   const conversationsFor = projectConversations(projects);
-  return projects.filter(p => allowed(p.projectId)).map(p => ({
-    ...p, conversations:conversationsFor(p).filter(c=>!c.targetProjectId || allowed(c.targetProjectId)),
+  return projects.map(p => ({
+    ...p, conversations:conversationsFor(p),
   }));
 }
 

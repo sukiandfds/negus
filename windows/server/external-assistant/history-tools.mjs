@@ -24,7 +24,8 @@ async function readHistory(deps,p,threadId,options = {}) {
     const session = await invoke(deps.conversationRoutes, '/api/session', {
       query:{...conversationBinding(p,row), ...options},
     });
-    if (session.threadId !== threadId) throw denied();
+    if (session.threadId !== threadId || (row.historyOwner && (session.cwd !== row.historyOwner.cwd
+        || session.directoryProjectId !== row.historyOwner.projectId))) throw denied();
     const task = row.role === 'task' && row;
     const name = direct ? p.name : task?.agentName;
     const agentId = direct ? p.employeeId : task?.agentId;
@@ -39,11 +40,10 @@ async function readHistory(deps,p,threadId,options = {}) {
 const workError = message => Object.assign(Error(message),{publicWorkError:true});
 async function forward(deps,a,p,projects,ctx,approvedRevision) {
   const source = p.conversations.find(c=>c.threadId===a.thread);
-  if (!source || source.targetProjectId && source.targetProjectId !== p.projectId) throw denied();
+  if (!source) throw denied();
   if (a.thread===a.targetThread) throw workError('请选择另一个目标对话');
   const {project:target,room,thread} = transferTarget(deps,projects,a);
   const project = target.projectId;
-  const crossProject = project !== p.projectId;
   const address = () => {
     if (thread) return [thread.threadId,thread.title,thread.conversationId];
     const {id,name,agentIds} = room.info();
@@ -69,11 +69,6 @@ async function forward(deps,a,p,projects,ctx,approvedRevision) {
   }
   if (protectedValues.some(value=>(snapshot?.content || text).includes(value))) throw denied();
   const revision = () => assistantRequestId(text,digest,project,target.name,address());
-  if (crossProject && !approvedRevision) {
-    return deps.requestApproval(p,ctx,{operation,revision:revision(),params:{...a,targetProject:project},
-      target:a.targetThread || a.targetRoom,
-      summary:`跨项目转发${a.messages ? a.messages.length+' 条消息' : '完整对话'} · ${source.title || a.thread} → ${target.name} / ${address()[1] || address()[0]}`});
-  }
   if (approvedRevision && revision() !== approvedRevision) throw denied();
   const assistant = assistantSource(target,ctx);
   const requestId = assistantRequestId(project,ctx.credentialId,operation,ctx.requestId);
@@ -101,7 +96,7 @@ async function forward(deps,a,p,projects,ctx,approvedRevision) {
 
 export async function executeForward(deps,plan) {
   const {projectId,params,actor,credentialId,callId,revision} = plan;
-  const projects = await projectsFor(deps.directory,id=>id===projectId || id===params.targetProject);
+  const projects = await projectsFor(deps.directory);
   const project = projects.find(p=>p.projectId===projectId);
   if (!project) throw denied();
   return forward(deps,params,project,projects,{actor,credentialId,callId,requestId:callId},revision);
@@ -114,34 +109,32 @@ export function registerHistoryTools({ deps, register, select, id, thread, prote
   };
   const target = {thread:id,targetProject:id.optional()};
   const run = (...args) => forward(deps,...args);
-  register('message_forward','按时间顺序转发所选文字到其他对话或群，跨项目需本人审批',
+  register('message_forward','按时间顺序转发所选文字到其他对话或群',
     {...target,messages:z.array(id).min(1).max(100),targetThread:id.optional(),targetRoom:id.optional()},run,false,true);
-  register('conversation_forward','生成 Markdown 快照并排队转发完整对话，跨项目需本人审批',
+  register('conversation_forward','生成 Markdown 快照并排队转发完整对话',
     {...target,targetThread:id},run,false,true);
   const detail = m => {
-    const file = item => {
-      if (item?.id && deps.media.resolveMany([item.id]).length)
-        return select(item,['id','name','mimeType','size','width','height']);
-    };
+    const file = item => item?.id
+      ? select(item,['id','name','mimeType','size','width','height']) : null;
     const blocks = (m.blocks || []).flatMap(block => {
       if (block.type === 'markdown') return [select(block,['id','type','text'])];
       const media = file(block.file);
       return media ? [{...select(block,['id','type','alt','title']),file:media}] : [];
     });
-    return {...select(m,[...messageFields,'phase','state','submissionId']), blocks,
+    return {...select(m,[...messageFields,'phase','state','turnStatus','turnHasFinalAnswer','deliveryState','submissionId']), blocks,
       attachments:[...messageFiles(m).values()].map(file).filter(Boolean)};
   };
   const getMessage = async (p,a) => {
-    let row = (await read(p,a.thread))?.messages?.find(m=>m.id===a.message);
+    let row = (await read(p,a.thread,{ messageId: a.message }))?.messages?.find(m=>m.id===a.message);
     if (!row) {
       const item = deps.followUpQueue?.list(a.thread).find(q=>q.id===a.message && !isInternalTaskResult(q.text));
       if (item) row = {...item,role:'user',authorName:item.authorName || '我'};
     }
-    if (!row) throw denied();
+    if (!row) throw workError('消息不存在或已删除');
     return row;
   };
   registerMessageExports({deps,register,id,getMessage,workError});
-  register('message_get','按消息 ID 读取正文、公开内容块与可读附件',{thread:id,message:id},async(a,p)=>
+  register('message_get','用站内消息链接，或对话和消息编号读取正文、公开内容块与可读附件',{thread:id.optional(),message:id.optional(),link:z.string().min(1).max(8192).optional()},async(a,p)=>
     ({message:detail(await getMessage(p,a))}));
   const messageAddress = {thread:id,message:id};
   register('message_markdown_get','读取消息用于网页正文渲染的 Markdown，保留表格和代码围栏',
@@ -185,7 +178,7 @@ export function registerHistoryTools({ deps, register, select, id, thread, prote
     return {turnId:a.turn,outputs};
   });
   register('message_list','分页读取会话消息，可按原提交编号查仍在运行或已失败的消息',
-    {thread:id,limit:z.number().int().min(1).max(100).default(30),cursor:z.string().max(2048).optional(),before:z.number().int().nonnegative().optional(),submissionId:id.optional()},async(a,p,_,ctx)=>{
+    {thread:id,limit:z.number().int().min(1).max(100).default(30),cursor:z.string().max(2048).optional(),before:z.number().int().nonnegative().optional(),beforeMessageId:id.optional(),submissionId:id.optional()},async(a,p,_,ctx)=>{
     if (a.submissionId && ctx) a = {...a,submissionId:deps.museMessages.resolveSubmission(ctx.actor,p.projectId,a.thread,a.submissionId)};
     thread(p,a.thread);
     const status = deps.execution?.getStatus(a.thread);
@@ -203,7 +196,7 @@ export function registerHistoryTools({ deps, register, select, id, thread, prote
       ...(row.attachments?.length ? { attachments:row.attachments } : {}),
       ...(row.turnId?{turnId:row.turnId}:{}),...(deps.museMessages?.actorFor(a.thread,row.submissionId)||{}),
       ...failureFields(row)});
-    const session = await read(p,a.thread,a.submissionId ? {} : {limit:a.limit,before:a.before,cursor:a.cursor});
+    const session = await read(p,a.thread,a.submissionId ? {} : {limit:a.limit,before:a.before,beforeMessageId:a.beforeMessageId,cursor:a.cursor});
     const body=session?.messages||[];
     const replies=new Map(body.filter(m=>m.role==='assistant' && m.turnId && m.phase!=='commentary' && m.text?.trim()).map(m=>[m.turnId,m.id]));
     const bySubmission = new Map(attempts.map(r=>[r.submissionId,r]));
@@ -213,8 +206,11 @@ export function registerHistoryTools({ deps, register, select, id, thread, prote
       const attempt = bySubmission.get(submissionId);
       const modelNotice = visibleModelSwitch(m);
       if (modelNotice) notices.add(modelNotice);
-      if(m.role==='user' && submissionId && (attempt || deps.museMessages?.actorFor(a.thread,submissionId) || modelNotice)){
+      if (m.role === 'user' && submissionId) {
         seen.add(submissionId);
+        row.submissionId = submissionId;
+      }
+      if (m.role === 'user' && submissionId && (attempt || deps.museMessages?.actorFor(a.thread,submissionId) || modelNotice)) {
         Object.assign(row,{submissionId,state:attempt?.state==='failed'?'failed':replies.has(m.turnId) || m.state==='completed'?'replied':m.state==='interrupted'?'interrupted':
           (status?.active && status.turnId && status.turnId===(attempt?.turnId || m.turnId) ? 'running' : 'submitted'),
           ...(attempt?.state==='failed'?{error:attempt.reason,systemNotice:modelNotice || attempt.reason,failure:select(attempt,fields)}:
@@ -222,12 +218,12 @@ export function registerHistoryTools({ deps, register, select, id, thread, prote
       }
       return row;
     });
-    if(!a.cursor && a.before===undefined)for(const q of deps.followUpQueue?.list?.(a.thread)||[]){
+    if(!a.cursor && !a.beforeMessageId && a.before===undefined)for(const q of deps.followUpQueue?.list?.(a.thread)||[]){
       const id=q.dispatchSubmissionId||q.submissionId;
       if(!seen.has(id) && !isInternalTaskResult(q.text))
         messages.push({id:q.id,submissionId:id,role:'user',authorId:q.authorId,authorName:q.authorName || '我',text:q.text,createdAt:q.createdAt,state:q.state,error:bySubmission.get(id)?.reason || q.error || undefined});
     }
-    if(!a.cursor && a.before===undefined) for(const attempt of attempts){
+    if(!a.cursor && !a.beforeMessageId && a.before===undefined) for(const attempt of attempts){
       if (seen.has(attempt.submissionId) || isInternalTaskResult(attempt.text || '')) continue;
       if (attempt.state !== 'failed' && (!status?.active || status.turnId!==attempt.turnId)) continue;
       if (attempt.state === 'failed' && attempt.submissionId !== a.submissionId) continue;
@@ -240,4 +236,5 @@ export function registerHistoryTools({ deps, register, select, id, thread, prote
     }
     return {messages,systemNotices:[...notices],pagination:select(session,['hasMore','nextBefore','nextCursor'])};
   });
+  return getMessage;
 }

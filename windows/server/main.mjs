@@ -112,7 +112,10 @@ const identifyLatencyThread = thread => {
 };
 const execution = createExecutionTracker({
   observeLatency: latencyRuntimeEvents(latency, identifyLatencyThread),
-  broadcast: realtime.broadcast,
+  broadcast: event => {
+    if (event.type === "user_message_submitted" && !event.queueSubmissionId) contextManagement?.clearNotice(event.threadId);
+    realtime.broadcast(event);
+  },
   stateFile: path.join(projectRoot, "runtime", "execution-runs.json"),
   onTurnTerminal,
   registerMedia: media.register,
@@ -129,7 +132,7 @@ const jsonlConversations = createJsonlConversationStore({
   fallbackSessionRoots: [path.join(os.homedir(), '.codex', 'sessions')],
   projectRoot,
   projectRoots,
-  registerMedia: media.register,
+  registerMedia: media.reference,
   onChange: realtime.broadcast, onHistoryError,
 });
 const appServerClient = createAppServerClient({ label: "current" });
@@ -159,7 +162,7 @@ const conversationStoreOptions = {
   projectRoots,
   autoTitleStateFile: path.join(projectRoot, "runtime", "conversation-display-titles.json"),
   onSessionListChanged: (threadId) => realtime.broadcast({ type: "sessions_changed", threadId }),
-  registerMedia: media.register,
+  registerMedia: media.reference,
   onProtocolMessage: (message) => {
     if (employeeRuntime) {
       const original = message;
@@ -220,7 +223,7 @@ const { homeFor } = modelProviders;
 const localFiles = id => {
   if (!histories.has(id)) histories.set(id, createJsonlConversationStore({
     sessionRoot: path.join(homeFor(id), 'sessions'), projectRoot, projectRoots,
-    registerMedia: media.register, onChange: realtime.broadcast, onHistoryError,
+    registerMedia: media.reference, onChange: realtime.broadcast, onHistoryError,
   }));
   return histories.get(id);
 };
@@ -273,12 +276,14 @@ followUpQueue = createFollowUpQueueService({
 });
 
 contextManagement = await createContextManagementService({
-  onError: (threadId, error, meta) => {
-    if (meta?.current === true) execution.handleProtocolMessage({ method: "error", params: { threadId, error: { message: error.message || String(error) }, willRetry: false } });
-    else console.warn("[context-management] stale compaction request failed; execution unchanged", { threadId, compactionRevision: meta?.compactionRevision });
+  onError: (threadId, _error, { current, compactionRevision }) => {
+    if (!current) console.warn("[context-management] stale compaction request failed", { threadId, compactionRevision });
   },
   stateFile: path.join(projectRoot, "runtime", "context-settings.json"),
-  onCompacted: threadId => followUpQueue.handleTurnTerminal({ threadId, status: "completed" }),
+  onCompacted: (threadId, status, operation) => {
+    execution.restoreAfterCompaction(threadId, operation);
+    followUpQueue.handleTurnTerminal({ threadId, status, compacted: true });
+  },
   broadcast: realtime.broadcast,
   getExecutionStatus: execution.getStatus,
   getRuntimeContext: (threadId) => employeeRuntime?.ownsThread?.(threadId)
@@ -323,7 +328,7 @@ employeeRuntime = createEmployeeRuntimeService({
   growthService: employeeGrowth,
   client: appServerClient,
   modelProviders,
-  registerMedia: media.register,
+  registerMedia: media.reference,
 });
 const employeeProjectDirectory = createEmployeeProjectDirectory({
   museMessages,
@@ -425,7 +430,7 @@ await registerGroupRooms({ stateRoot: path.resolve(process.env.NEGUS_UI_STATE_RO
     registerSession: appServerConversations.registerSession, providerForThread: threadId => appServerConversations.getRecordedProviderForThread(threadId),
   }),
 });
-const requestHandler = createRequestHandler({usage, latency, latencyRegistry:employeeRegistry, museMessages, topicRecords, chatPluginAttachments,
+const requestHandler = createRequestHandler({webPort:port, usage, latency, latencyRegistry:employeeRegistry, museMessages, topicRecords, chatPluginAttachments,
   conversationForward, agentTasks,
   token, project, projectRoot, device, observerPort, conversations, execution, media, realtime, submissions,
   followUpQueue, contextManagement, groupRoom, roomDirectory: groupRoomDirectory, multiAgentDirectory, artifacts, webOutputs, fushengUsage, readWebVersion, serveStatic,

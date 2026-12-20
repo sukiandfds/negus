@@ -23,8 +23,8 @@
 | [CAP-TASK-019](#cap-task-019) | 查看员工成长记录 |  | 员工对话详情 · 成长 / 成长面板 | employee · employee\_growth\_get |
 | [CAP-TASK-020](#cap-task-020) | 添加规则或提议新规则 |  | 员工对话详情 · 成长 / 添加规则 → 保存规则 | employee · employee\_rule\_propose |
 | [CAP-TASK-021](#cap-task-021) | 批准或拒绝成长提案 |  | 员工对话详情 · 成长 / 批准<br>员工对话详情 · 成长 / 拒绝 |  |
-| [CAP-TASK-022](#cap-task-022) | 停用已批准的员工规则 |  | 员工对话详情 · 成长 / 停用 | approval · disable\_rule\_request |
-| [CAP-TASK-024](#cap-task-024) | 删除员工规则 |  | 员工对话详情 · 成长 / 删除 | approval · employee\_rule\_remove\_request |
+| [CAP-TASK-022](#cap-task-022) | 停用已批准的员工规则 |  | 员工对话详情 · 成长 / 停用 | approval\_config · disable\_rule\_request |
+| [CAP-TASK-024](#cap-task-024) | 删除员工规则 |  | 员工对话详情 · 成长 / 删除 | approval\_config · employee\_rule\_remove\_request |
 | [CAP-TASK-027](#cap-task-027) | 进入项目群聊 |  | 消息 / 群聊行 | room\_list |
 
 ## CAP-TASK-001
@@ -242,7 +242,7 @@
 cancelTask 请求取消，按 task\_get 读回终态。取消请求与执行结束分开。
 
 - 需求 [docs/project-management/对外助手接口-功能清单.md#L89](<../../../docs/project-management/%E5%AF%B9%E5%A4%96%E5%8A%A9%E6%89%8B%E6%8E%A5%E5%8F%A3-%E5%8A%9F%E8%83%BD%E6%B8%85%E5%8D%95.md#L89>)、[docs/project-management/items/FEAT-002/员工派工与回传.md](<../../../docs/project-management/items/FEAT-002/%E5%91%98%E5%B7%A5%E6%B4%BE%E5%B7%A5%E4%B8%8E%E5%9B%9E%E4%BC%A0.md>)、[docs/project-management/对外助手接口-功能清单.md#L90](<../../../docs/project-management/%E5%AF%B9%E5%A4%96%E5%8A%A9%E6%89%8B%E6%8E%A5%E5%8F%A3-%E5%8A%9F%E8%83%BD%E6%B8%85%E5%8D%95.md#L90>)、[docs/project-management/items/FEAT-025/item.md#ai-parity](<../../../docs/project-management/items/FEAT-025/item.md#ai-parity>)
-- MCP project\_task · task\_stop · task [windows/server/external-assistant/task-commands.mjs#L132](<../../../windows/server/external-assistant/task-commands.mjs#L132>)
+- MCP project\_task · task\_stop · task [windows/server/external-assistant/task-commands.mjs#L124](<../../../windows/server/external-assistant/task-commands.mjs#L124>)
 - 业务 runTaskAction · 任务服务、任务编号和动作 stop [windows/server/tasks/task-routes.mjs#L16](<../../../windows/server/tasks/task-routes.mjs#L16>)
 - 相关能力 [CAP-TASK-012](TASK.md#cap-task-012)、[CAP-CONV-005](CONV.md#cap-conv-005)
 - 差异 POST /api/tasks/action 已支持 stop，网页缺少对应账本控件。对话停止按钮走会话中断接口。
@@ -329,7 +329,7 @@ retryDelivery 按 result:任务编号 重投，读取投递状态和次数，不
 
 - 需求 [docs/project-management/对外助手接口-功能清单.md#L66](<../../../docs/project-management/%E5%AF%B9%E5%A4%96%E5%8A%A9%E6%89%8B%E6%8E%A5%E5%8F%A3-%E5%8A%9F%E8%83%BD%E6%B8%85%E5%8D%95.md#L66>)、[docs/project-management/items/FEAT-002/item.md#L717](<../../../docs/project-management/items/FEAT-002/item.md#L717>)、[docs/project-management/items/FEAT-025/item.md#ai-parity](<../../../docs/project-management/items/FEAT-025/item.md#ai-parity>)
 - 网页 员工对话详情 · 成长 / 停用 · onDisable · POST /api/employee-growth/disable-rule [ui-feishu/shared/features/employee-growth/components/EmployeeGrowthPanel.tsx#L25](<../../../ui-feishu/shared/features/employee-growth/components/EmployeeGrowthPanel.tsx#L25>)
-- MCP approval · disable\_rule\_request · employee、rule、reason [windows/server/external-assistant/approval-tools.mjs#L138](<../../../windows/server/external-assistant/approval-tools.mjs#L138>)
+- MCP approval\_config · disable\_rule\_request · employee、rule、reason [windows/server/external-assistant/approval-tools.mjs#L138](<../../../windows/server/external-assistant/approval-tools.mjs#L138>)
 - 业务 executeApproved · 批准后复核员工、目标和版本 [windows/server/external-assistant/approval-tools.mjs#L50](<../../../windows/server/external-assistant/approval-tools.mjs#L50>)
 - 业务 changeRule · 规则提案编号、请求编号与目标状态 [windows/server/employee-growth/employee-growth-service.mjs#L142](<../../../windows/server/employee-growth/employee-growth-service.mjs#L142>)
 - 相关能力 [CAP-TASK-019](TASK.md#cap-task-019)、[CAP-TASK-024](TASK.md#cap-task-024)、[CAP-SYS-015](SYS.md#cap-sys-015)、[CAP-SYS-017](SYS.md#cap-sys-017)
@@ -344,7 +344,7 @@ retryDelivery 按 result:任务编号 重投，读取投递状态和次数，不
 
 - 需求 [docs/project-management/对外助手接口-功能清单.md#L67](<../../../docs/project-management/%E5%AF%B9%E5%A4%96%E5%8A%A9%E6%89%8B%E6%8E%A5%E5%8F%A3-%E5%8A%9F%E8%83%BD%E6%B8%85%E5%8D%95.md#L67>)、[docs/project-management/items/FEAT-002/item.md](<../../../docs/project-management/items/FEAT-002/item.md>)、[docs/project-management/items/FEAT-025/item.md#ai-parity](<../../../docs/project-management/items/FEAT-025/item.md#ai-parity>)
 - 网页 员工对话详情 · 成长 / 删除 · onDelete · POST /api/employee-growth/delete-rule [ui-feishu/shared/features/employee-growth/components/EmployeeGrowthPanel.tsx#L26](<../../../ui-feishu/shared/features/employee-growth/components/EmployeeGrowthPanel.tsx#L26>)
-- MCP approval · employee\_rule\_remove\_request · employee、rule、reason [windows/server/external-assistant/approval-tools.mjs#L138](<../../../windows/server/external-assistant/approval-tools.mjs#L138>)
+- MCP approval\_config · employee\_rule\_remove\_request · employee、rule、reason [windows/server/external-assistant/approval-tools.mjs#L138](<../../../windows/server/external-assistant/approval-tools.mjs#L138>)
 - 业务 executeApproved · 批准后复核员工、目标和版本 [windows/server/external-assistant/approval-tools.mjs#L50](<../../../windows/server/external-assistant/approval-tools.mjs#L50>)
 - 业务 changeRule · 规则提案编号、请求编号与目标状态 [windows/server/employee-growth/employee-growth-service.mjs#L142](<../../../windows/server/employee-growth/employee-growth-service.mjs#L142>)
 - 相关能力 [CAP-TASK-019](TASK.md#cap-task-019)、[CAP-TASK-022](TASK.md#cap-task-022)、[CAP-SYS-015](SYS.md#cap-sys-015)、[CAP-SYS-017](SYS.md#cap-sys-017)

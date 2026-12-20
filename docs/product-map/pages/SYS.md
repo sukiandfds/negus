@@ -21,20 +21,20 @@
 | [CAP-SYS-015](#cap-sys-015) | 查看审批收件箱和处理结果 |  | 外部助手活动 / 查看范围 → 等待本人审批 | approval · approval\_list |
 | [CAP-SYS-016](#cap-sys-016) | 提交操作提案或请求本人办理 |  |  | approval · approval\_request<br>approval · owner\_action\_request |
 | [CAP-SYS-017](#cap-sys-017) | 本人批准、驳回或确认已完成 |  | 外部助手活动 / 等待本人审批 → 批准／驳回／本人已完成 |  |
-| [CAP-SYS-018](#cap-sys-018) | 查看和展开话题记录及周期总结 |  | 对话详情 · 活动 / 话题记录 → 展开／收起 | conv\_session · topic\_list<br>conv\_session · topic\_get |
-| [CAP-SYS-019](#cap-sys-019) | 记录或更新进行中轮次的话题草稿 |  |  | conv\_session · topic\_draft\_put |
-| [CAP-SYS-020](#cap-sys-020) | 查看画像候选和已生效规则 |  |  | conv\_session · profile\_candidates<br>conv\_session · profile\_rules |
-| [CAP-SYS-021](#cap-sys-021) | 提交画像候选 |  |  | conv\_session · profile\_propose |
+| [CAP-SYS-018](#cap-sys-018) | 查看和展开话题记录及周期总结 |  | 对话详情 · 活动 / 话题记录 → 展开／收起 | conv\_context · topic\_list<br>conv\_context · topic\_get |
+| [CAP-SYS-019](#cap-sys-019) | 记录或更新进行中轮次的话题草稿 |  |  | conv\_context · topic\_draft\_put |
+| [CAP-SYS-020](#cap-sys-020) | 查看画像候选和已生效规则 |  |  | conv\_context · profile\_candidates<br>conv\_context · profile\_rules |
+| [CAP-SYS-021](#cap-sys-021) | 提交画像候选 |  |  | conv\_context · profile\_propose |
 | [CAP-SYS-022](#cap-sys-022) | 处理待审画像候选 |  |  | approval · owner\_action\_request |
-| [CAP-SYS-023](#cap-sys-023) | 申请发布、部署或回退 |  |  | approval · deployment\_request |
-| [CAP-SYS-024](#cap-sys-024) | 申请重启或维护服务 |  |  | approval · maintenance\_request |
+| [CAP-SYS-023](#cap-sys-023) | 申请发布、部署或回退 |  |  | approval\_config · deployment\_request |
+| [CAP-SYS-024](#cap-sys-024) | 申请重启或维护服务 |  |  | approval\_config · maintenance\_request |
 | [CAP-SYS-025](#cap-sys-025) | 申请删除指定数据 |  |  | approval · data\_delete\_request |
-| [CAP-SYS-026](#cap-sys-026) | 申请仓库变更或推送 |  |  | approval · repository\_change\_request |
+| [CAP-SYS-026](#cap-sys-026) | 申请仓库变更或推送 |  |  | approval\_config · repository\_change\_request |
 | [CAP-SYS-027](#cap-sys-027) | 创建项目代码修复任务 |  |  | project\_assignment · repair\_task\_create |
 | [CAP-SYS-028](#cap-sys-028) | 查看修复任务结果和代码差异 |  | 对话详情 · 活动 / 展开关联后台任务 | project\_task · repair\_diff |
 | [CAP-SYS-029](#cap-sys-029) | 查询项目分支和近期提交 |  |  | system\_view · repository\_get |
 | [CAP-SYS-030](#cap-sys-030) | 打开 Dot 工作简报（本阶段未展开） |  | 主导航 / Dot | dot\_briefing |
-| [CAP-SYS-031](#cap-sys-031) | 展开当前轮次的执行活动 |  | 对话正文 / 执行状态栏 → 展开／收起 | conv\_delivery · activity\_list |
+| [CAP-SYS-031](#cap-sys-031) | 展开当前轮次的执行活动 |  | 对话正文 / 执行状态栏 → 展开／收起 | conv\_queue · activity\_list |
 | [CAP-SYS-032](#cap-sys-032) | 查看公网入口配置和连接进程状态 |  |  | instance\_admin · ingress\_status |
 | [CAP-SYS-033](#cap-sys-033) | 查看和刷新钱包用量、余额与分组倍率 |  | 标题栏 / 钱包 → 刷新用量 | instance\_admin · usage\_get |
 | [CAP-SYS-034](#cap-sys-034) | 获取授权对象的站内链接 |  |  | system\_view · share\_link |
@@ -279,7 +279,7 @@
 - 网页 外部助手活动 / 查看范围 → 等待本人审批 · setProject · GET /api/external-assistant?waiting=… [ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx](<../../../ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx>)
 - MCP approval · approval\_list · id 或 pendingOnly [windows/server/external-assistant/tools.mjs](<../../../windows/server/external-assistant/tools.mjs>)
 - 业务 list · 根据项目审批事件还原申请、决定和执行结果 [windows/server/external-assistant/approvals.mjs](<../../../windows/server/external-assistant/approvals.mjs>)
-- 业务 reviews · 项目成果的当前版本和审核决定 [windows/server/external-assistant/project-data.mjs](<../../../windows/server/external-assistant/project-data.mjs>)
+- 业务 reviews · 项目成果的当前版本和审核决定 [windows/server/external-assistant/project-data.mjs#L85](<../../../windows/server/external-assistant/project-data.mjs#L85>)
 - 相关能力 [CAP-SYS-005](SYS.md#cap-sys-005)、[CAP-SYS-016](SYS.md#cap-sys-016)、[CAP-SYS-017](SYS.md#cap-sys-017)
 - 差异 网页收件箱只列待审项，已处理记录需查看活动时间线。
 
@@ -324,8 +324,8 @@
 
 - 需求 [docs/project-management/items/FEAT-001/对话详情.md](<../../../docs/project-management/items/FEAT-001/%E5%AF%B9%E8%AF%9D%E8%AF%A6%E6%83%85.md>)、[docs/project-management/items/FEAT-025/item.md](<../../../docs/project-management/items/FEAT-025/item.md>)
 - 网页 对话详情 · 活动 / 话题记录 → 展开／收起 · disclosure · GET /api/session/status-panel?section=topics&threadId=… [ui-feishu/shared/features/status-panel/StatusPanel.tsx](<../../../ui-feishu/shared/features/status-panel/StatusPanel.tsx>)
-- MCP conv\_session · topic\_list · thread [windows/server/external-assistant/conversation-tools.mjs](<../../../windows/server/external-assistant/conversation-tools.mjs>)
-- MCP conv\_session · topic\_get · thread、topic [windows/server/external-assistant/conversation-tools.mjs](<../../../windows/server/external-assistant/conversation-tools.mjs>)
+- MCP conv\_context · topic\_list · thread [windows/server/external-assistant/conversation-tools.mjs](<../../../windows/server/external-assistant/conversation-tools.mjs>)
+- MCP conv\_context · topic\_get · thread、topic [windows/server/external-assistant/conversation-tools.mjs](<../../../windows/server/external-assistant/conversation-tools.mjs>)
 - 业务 statusPanelRoute · 对话授权和话题分区 [windows/server/status-panel/route.mjs](<../../../windows/server/status-panel/route.mjs>)
 - 业务 readTopics · 已存话题与当前日期的周期投影 [windows/server/status-panel/topics.mjs](<../../../windows/server/status-panel/topics.mjs>)
 - 相关能力 [CAP-SYS-019](SYS.md#cap-sys-019)、[CAP-SYS-020](SYS.md#cap-sys-020)
@@ -339,7 +339,7 @@
 按线程和轮次写入标题、主线与摘要，可携带话题编号。写入返回 draft，轮次成功后才进入话题记录。
 
 - 需求 [docs/project-management/items/FEAT-001/对话详情.md](<../../../docs/project-management/items/FEAT-001/%E5%AF%B9%E8%AF%9D%E8%AF%A6%E6%83%85.md>)、[docs/project-management/items/FEAT-025/item.md](<../../../docs/project-management/items/FEAT-025/item.md>)
-- MCP conv\_session · topic\_draft\_put · thread、turn、topic 可选、title、mainline、summary [windows/server/external-assistant/workspace-tools.mjs](<../../../windows/server/external-assistant/workspace-tools.mjs>)
+- MCP conv\_context · topic\_draft\_put · thread、turn、topic 可选、title、mainline、summary [windows/server/external-assistant/workspace-tools.mjs](<../../../windows/server/external-assistant/workspace-tools.mjs>)
 - 业务 topicWriter · 当前轮次草稿及发布状态 [windows/server/status-panel/topics.mjs](<../../../windows/server/status-panel/topics.mjs>)
 - 业务 put · 线程、轮次和话题内容 [windows/server/status-panel/topics.mjs](<../../../windows/server/status-panel/topics.mjs>)
 - 相关能力 [CAP-SYS-018](SYS.md#cap-sys-018)、[CAP-SYS-021](SYS.md#cap-sys-021)
@@ -354,8 +354,8 @@
 按对话的已发布话题和轮次筛选候选。规则列表只返回 approved 候选中的规则及来源。
 
 - 需求 [docs/project-management/items/FEAT-025/item.md](<../../../docs/project-management/items/FEAT-025/item.md>)
-- MCP conv\_session · profile\_candidates · thread [windows/server/external-assistant/workspace-tools.mjs](<../../../windows/server/external-assistant/workspace-tools.mjs>)
-- MCP conv\_session · profile\_rules · thread [windows/server/external-assistant/workspace-tools.mjs](<../../../windows/server/external-assistant/workspace-tools.mjs>)
+- MCP conv\_context · profile\_candidates · thread [windows/server/external-assistant/workspace-tools.mjs](<../../../windows/server/external-assistant/workspace-tools.mjs>)
+- MCP conv\_context · profile\_rules · thread [windows/server/external-assistant/workspace-tools.mjs](<../../../windows/server/external-assistant/workspace-tools.mjs>)
 - 业务 listProfileCandidates · 画像候选状态与话题、轮次关联 [windows/server/settings/profile-service.mjs](<../../../windows/server/settings/profile-service.mjs>)
 - 业务 candidates · 已存话题编号及轮次集合 [windows/server/external-assistant/workspace-tools.mjs](<../../../windows/server/external-assistant/workspace-tools.mjs>)
 - 相关能力 [CAP-SYS-018](SYS.md#cap-sys-018)、[CAP-SYS-021](SYS.md#cap-sys-021)、[CAP-SYS-022](SYS.md#cap-sys-022)
@@ -370,7 +370,7 @@
 临时偏好返回 skipped。长期规则经去重后尝试写入，超出容量时留在待处理队列。
 
 - 需求 [docs/project-management/items/FEAT-025/item.md](<../../../docs/project-management/items/FEAT-025/item.md>)
-- MCP conv\_session · profile\_propose · thread、topic、turn、rule、reference 可选 [windows/server/external-assistant/workspace-tools.mjs](<../../../windows/server/external-assistant/workspace-tools.mjs>)
+- MCP conv\_context · profile\_propose · thread、topic、turn、rule、reference 可选 [windows/server/external-assistant/workspace-tools.mjs](<../../../windows/server/external-assistant/workspace-tools.mjs>)
 - 业务 addProfileCandidate · 候选规则、话题来源和画像容量 · USER\_PROFILE.md 和候选记录 [windows/server/settings/profile-service.mjs](<../../../windows/server/settings/profile-service.mjs>)
 - 相关能力 [CAP-SYS-019](SYS.md#cap-sys-019)、[CAP-SYS-020](SYS.md#cap-sys-020)、[CAP-SYS-022](SYS.md#cap-sys-022)
 - 差异 网页没有直接提交候选的控件。
@@ -400,7 +400,7 @@
 提交发布对象、版本和理由。批准只登记决定，实际部署或回退由本人执行。
 
 - 需求 [docs/project-management/items/FEAT-009/item.md](<../../../docs/project-management/items/FEAT-009/item.md>)、[docs/project-management/items/FEAT-025/item.md](<../../../docs/project-management/items/FEAT-025/item.md>)
-- MCP approval · deployment\_request · target、revision、reason [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
+- MCP approval\_config · deployment\_request · target、revision、reason [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
 - 业务 request · 项目、发起身份、申请编号及目标版本生成的提案指纹 · 项目审批事件 [windows/server/external-assistant/approvals.mjs](<../../../windows/server/external-assistant/approvals.mjs>)
 - 业务 registerApprovals · 提案类型 deployment，不携带执行计划 [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
 - 相关能力 [CAP-SYS-016](SYS.md#cap-sys-016)、[CAP-SYS-017](SYS.md#cap-sys-017)
@@ -415,7 +415,7 @@
 在目标和原因中写明重启或维护要求。审批记录不触发服务重启，也不切换维护窗口。
 
 - 需求 [docs/project-management/items/FEAT-009/item.md](<../../../docs/project-management/items/FEAT-009/item.md>)、[docs/project-management/items/FEAT-025/item.md](<../../../docs/project-management/items/FEAT-025/item.md>)
-- MCP approval · maintenance\_request · target、revision、reason [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
+- MCP approval\_config · maintenance\_request · target、revision、reason [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
 - 业务 request · 项目、发起身份、申请编号及目标版本生成的提案指纹 · 项目审批事件 [windows/server/external-assistant/approvals.mjs](<../../../windows/server/external-assistant/approvals.mjs>)
 - 业务 registerApprovals · 提案类型 maintenance，不携带执行计划 [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
 - 相关能力 [CAP-SYS-016](SYS.md#cap-sys-016)、[CAP-SYS-017](SYS.md#cap-sys-017)
@@ -446,7 +446,7 @@
 指定仓库变更目标和版本，批准后仍需本人操作仓库。
 
 - 需求 [docs/project-management/items/FEAT-025/item.md](<../../../docs/project-management/items/FEAT-025/item.md>)
-- MCP approval · repository\_change\_request · target、revision、reason [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
+- MCP approval\_config · repository\_change\_request · target、revision、reason [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
 - 业务 request · 项目、发起身份、申请编号及目标版本生成的提案指纹 · 项目审批事件 [windows/server/external-assistant/approvals.mjs](<../../../windows/server/external-assistant/approvals.mjs>)
 - 业务 registerApprovals · 提案类型 repository\_change，不携带执行计划 [windows/server/external-assistant/approval-tools.mjs](<../../../windows/server/external-assistant/approval-tools.mjs>)
 - 相关能力 [CAP-SYS-016](SYS.md#cap-sys-016)、[CAP-SYS-017](SYS.md#cap-sys-017)、[CAP-SYS-028](SYS.md#cap-sys-028)
@@ -523,7 +523,7 @@
 
 - 需求 [docs/project-management/items/FEAT-001/对话详情.md](<../../../docs/project-management/items/FEAT-001/%E5%AF%B9%E8%AF%9D%E8%AF%A6%E6%83%85.md>)、[docs/project-management/items/FEAT-025/item.md](<../../../docs/project-management/items/FEAT-025/item.md>)
 - 网页 对话正文 / 执行状态栏 → 展开／收起 · setExpanded · GET /api/session [ui-feishu/shared/features/execution/components/ExecutionTimeline.tsx](<../../../ui-feishu/shared/features/execution/components/ExecutionTimeline.tsx>)
-- MCP conv\_delivery · activity\_list · thread [windows/server/external-assistant/conversation-tools.mjs](<../../../windows/server/external-assistant/conversation-tools.mjs>)
+- MCP conv\_queue · activity\_list · thread [windows/server/external-assistant/conversation-tools.mjs](<../../../windows/server/external-assistant/conversation-tools.mjs>)
 - 业务 createConversationHistoryRoutes · 加载会话时返回执行状态 [windows/server/conversations/routes/conversation-history-routes.mjs](<../../../windows/server/conversations/routes/conversation-history-routes.mjs>)
 - 业务 getStatus · 按线程读取当前状态中的 activities [windows/server/execution/execution-tracker.mjs](<../../../windows/server/execution/execution-tracker.mjs>)
 - 相关能力 [CAP-CONV-005](CONV.md#cap-conv-005)、[CAP-SYS-018](SYS.md#cap-sys-018)

@@ -1,4 +1,5 @@
 import { textFromItem } from "../conversations/content-blocks.mjs";
+import { isRestartContinuation } from "../conversations/message-identity.mjs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -43,6 +44,7 @@ const normalizeHistoryMessage = (message, binding) => {
   const text = String(message?.text || "");
   const id = clean(message?.id, 240);
   if (!role || !id || !text.trim()) return null;
+  if (role === "user" && isRestartContinuation(message)) return null;
   return {
     id,
     role,
@@ -74,7 +76,7 @@ const readHistoryFile = async (file) => {
       .flatMap((line) => {
         try {
           const value = JSON.parse(line);
-          return value && typeof value === "object" ? [value] : [];
+          return value && typeof value === "object" && !(value.role === "user" && isRestartContinuation(value)) ? [value] : [];
         } catch {
           return [];
         }

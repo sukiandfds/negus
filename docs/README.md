@@ -28,6 +28,7 @@
 | 某功能具体怎样工作 | [功能索引](negus-knowledge/features/FEATURE_STATUS_INDEX.md) → 对应 FEAT 档案 | 需要验证来源或被替代行为时看版本记录 |
 | 代码在哪、如何运行 | [项目说明](../PROJECT.md)、[架构索引](architecture/README.md) | 审计、调研只作当时快照 |
 | 当前登记工作处于什么状态 | [项目管理索引](project-management/INDEX.md) → item.md | 变化看 updates.md，弯路看 process.md |
+| 怎样测试 MCP 和功能 | [MCP 与功能测试方法](operations/MCP功能测试方法.md) | 需要改测试流程或排查异常结果时再看本会话复盘 |
 | 怎样避免重复犯错 | [常见错误](negus-knowledge/features/DEVELOPMENT_COMMON_MISTAKES.md) | 按具体问题查事故原文 |
 
 ## 仍待设计，不能自动变成待办

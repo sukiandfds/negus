@@ -1,7 +1,7 @@
 import { executionOrder, newerExecution, terminalExecution, withStreamingStatus } from "./executionOrder";
 export { newerExecution, terminalExecution, withStreamingStatus } from "./executionOrder";
 import { isOptimisticId } from "../../../../../windows/server/conversations/message-identity.mjs";
-import { PREVIEW_SIZE } from "../data/conversationSnapshot";
+import { PAGE_SIZE, PREVIEW_SIZE } from "../data/conversationSnapshot";
 import { historyReadIsStale } from "./historyMerge.ts";
 import { goalCompletionKey } from '../../goals/model/types';
 import type { ConversationPresentation, SessionDetail, SessionMessage } from '../model/types';
@@ -25,7 +25,11 @@ const signature = (value: unknown, omitStream = false) => JSON.stringify(value,
         || (key === 'detail' && this.phase === 'working' && (this.type === 'execution_status' || this.id === 'reasoning-current')))) ? undefined : field;
   });
 const refreshSession = (current: SessionDetail, incoming: SessionDetail) => {
-  const merged = mergeSessionRefresh(current, incoming);
+  // A complete read replaces the tail, including deletions. Only keep history before an overlapping page.
+  if (!incoming.hasMore) return incoming;
+  const first = current.messages.findIndex(message => message.id === incoming.messages[0]?.id);
+  if (first < 1) return incoming;
+  const merged = mergeSessionRefresh({ ...current, messages: current.messages.slice(0, first + 1) }, incoming);
   return merged.messages.length > incoming.messages.length ? { ...merged, hasMore: current.hasMore,
     nextBefore: current.nextBefore, nextCursor: current.nextCursor } : merged;
 };
@@ -92,7 +96,6 @@ export class ConversationStore {
   errors = new Map<string, string>();
   readErrorStatus = new Map<string, number>();
   dismissedGoals = new Map<string, string>();
-  freshBodies = new Set<string>();
   previewOnly = new Set<string>();
   private fieldRevisions = new Map<string, Partial<Record<keyof ThreadSnapshot, number>>>();
   private eventSequences = new Map<string, { epoch: string; seq: number; retired: Set<string> }>();
@@ -249,7 +252,7 @@ export class ConversationStore {
     for (const resolve of this.waiters.get(id) || []) resolve(!error);
     this.waiters.delete(id);
   };
-  restoreHistory = (id: string, history: SessionDetail, partial: boolean, revision: number) => {
+  restoreHistory = (id: string, history: SessionDetail, partial: boolean, revision: number, view?: ConversationPresentation) => {
     if (history.threadId !== id || historyReadIsStale(this.bodyRevisions.get(id) || 0, revision)) return;
     const current = this.committed.get(id) || this.empty(id);
     const body = current.session;
@@ -270,7 +273,7 @@ export class ConversationStore {
     if (!body && partial) this.previewOnly.add(id);
     const session = expands || (body && matches) ? { ...merged, hasMore: history.hasMore,
       nextBefore: history.nextBefore, nextCursor: history.nextCursor } : merged;
-    this.committed.set(id, { ...current, session });
+    this.committed.set(id, { ...(!this.committed.has(id) && view ? view : current), session });
     ++this.persistVersion;
     this.notify();
   };
@@ -303,20 +306,35 @@ export class ConversationStore {
       if (historyReadIsStale(this.bodyRevisions.get(id) || 0, revision)) return previous;
       const incoming = result.session;
       const bodyReady = Object.hasOwn(result, 'session');
-      const session = incoming && current ? current.contentVersion && incoming.contentVersion && historyReadIsStale(current.contentVersion, incoming.contentVersion)
-        ? current : refreshSession(current, incoming) : incoming || current || null;
+      const stale = current?.contentVersion && incoming?.contentVersion && historyReadIsStale(current.contentVersion, incoming.contentVersion);
+      const session = stale ? current : incoming || current || null;
       const context = result.context || previous.contextStatus;
       const selectedSettings = this.committed.get(id)?.contextStatus.selectedSettings;
       const saved = selectedSettings || context.lastSuccessfulSettings;
       const model = saved ? saved.model : context.model;
       const contextStatus = saved ? { ...context, model, selectedSettings,
         reasoningEffort: saved.reasoningEffort } : context;
-      return { session: session && { ...session, ...(incoming && result.historyFormatVersion ? { historyFormatVersion: result.historyFormatVersion } : {}), sourceRevision: bodyReady ? result.sourceRevision || session.sourceRevision : session.sourceRevision },
+      return { session: session && { ...session, ...(incoming && result.historyFormatVersion ? { historyFormatVersion: result.historyFormatVersion } : {}), sourceRevision: bodyReady && !stale ? result.sourceRevision || session.sourceRevision : session.sourceRevision },
         contextStatus: { ...contextStatus, ...(result.context && bodyReady ? { usageSourceRevision: result.sourceRevision || session?.sourceRevision || '' } : {}) },
         executionStatus: result.status, goal: 'goal' in result ? result.goal! : previous.goal,
         queueItems: result.queue, userInputRequest: 'input' in result ? result.input! : previous.userInputRequest };
     };
-    const promise = conversationApi.snapshot(id, sourceRevision, signal, conversationId, limit).then(result => {
+    const promise = conversationApi.snapshot(id, sourceRevision, signal, conversationId, limit).then(async result => {
+      // A burst can displace the entire preview. Bridge back to the open history
+      // before replacing its tail, using the server's actual page boundaries.
+      const current = this.committed.get(id)?.session;
+      if (current?.messages.length && !this.previewOnly.has(id) && result.session?.hasMore) {
+        const known = new Set(current.messages.map(message => message.id));
+        let tail = result.session;
+        while (tail.hasMore && tail.messages.length && !known.has(tail.messages[0].id)
+          && tail.messages.length < current.messages.length + PAGE_SIZE && !signal.aborted) {
+          const older = await conversationApi.older(id, tail, signal, conversationId);
+          const messages = mergeMessageList(older.messages, tail.messages);
+          if (messages.length === tail.messages.length) break;
+          tail = { ...tail, messages, hasMore: older.hasMore, nextCursor: older.nextCursor, nextBefore: older.nextBefore };
+        }
+        result = { ...result, session: tail };
+      }
       if (result.detailErrors) console.error('[negus:conversation-details]', { threadId: id, errors: result.detailErrors });
       if (!signal.aborted) restoreDeliveries(result);
       const value = snapshot(result);
@@ -374,7 +392,9 @@ export class ConversationStore {
     }
     if (keepExecution) snapshot = { ...snapshot, executionStatus: liveExecution };
     const current = latest?.session;
-    if (current && snapshot.session) snapshot = { ...snapshot, session: refreshSession(current, snapshot.session) };
+    if (current && (staleBody || (current.contentVersion && snapshot.session?.contentVersion
+      && historyReadIsStale(current.contentVersion, snapshot.session.contentVersion)))) snapshot = { ...snapshot, session: current };
+    else if (current && snapshot.session && !wasPreview) snapshot = { ...snapshot, session: refreshSession(current, snapshot.session) };
     if (snapshot.contextStatus.usageSourceRevision !== (snapshot.session?.sourceRevision || '')
       || staleBody) snapshot = { ...snapshot,
       contextStatus: { ...snapshot.contextStatus, usageSourceRevision: undefined } };
@@ -388,8 +408,14 @@ export class ConversationStore {
     }
     if (!staleBody && incoming && limit && snapshot.session?.sourceRevision === incoming.sourceRevision
       && !(current?.contentVersion && incoming.contentVersion && historyReadIsStale(current.contentVersion, incoming.contentVersion))) {
-      if (limit > PREVIEW_SIZE || !incoming.hasMore) this.previewOnly.delete(id);
-      else if (!current || this.previewOnly.has(id)) this.previewOnly.add(id);
+      if (limit > PREVIEW_SIZE || !incoming.hasMore || snapshot.session!.messages.length > limit) this.previewOnly.delete(id);
+      else this.previewOnly.add(id);
+    }
+    if (incoming && !staleBody && snapshot.session?.sourceRevision === incoming.sourceRevision && this.completedMessages.has(id)) {
+      const persisted = new Set(incoming.messages.map(message => message.id));
+      const remaining = this.completedMessages.get(id)!.filter(message => !persisted.has(message.id));
+      if (remaining.length) this.completedMessages.set(id, remaining);
+      else this.completedMessages.delete(id);
     }
     this.committed.set(id, snapshot);
     if (live?.contextStatus) live.contextStatus = { ...live.contextStatus,
@@ -409,7 +435,7 @@ export class ConversationStore {
     }
     if (live && !Object.keys(live).length) this.live.delete(id);
     if (!staleBody) {
-      this.dirty.delete(id); this.freshBodies.delete(id);
+      this.dirty.delete(id);
       this.finish(id);
     }
     const dataChanged = signature(previousCommitted, true) !== signature(this.committed.get(id), true)
@@ -453,7 +479,7 @@ export class ConversationStore {
     if (choice) this.modelChoices.set(to, choice);
     this.committed.delete(from); this.live.delete(from); this.localPending.delete(from); this.modelChoices.delete(from);
     this.dirty.delete(from); this.revisions.delete(from); this.errors.delete(from); this.synced.delete(from);
-    this.fieldRevisions.delete(from); this.freshBodies.delete(from); this.bodyRevisions.delete(from);
+    this.fieldRevisions.delete(from); this.bodyRevisions.delete(from);
     this.cancelContextNotification(from);
     ++this.persistVersion;
     this.notify();

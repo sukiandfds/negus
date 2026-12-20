@@ -42,7 +42,7 @@ test('task lifecycle via development MCP, local executor and temporary history',
   const source={source:{kind:'conversation'},runtime:{threadId:f.ids.thread}};
   let caller={actor:'fixture-assistant',id:'test-client',threadIds:[f.ids.thread]};
   const server=externalRoutes(f).runtimeServer(async()=>({...caller,runtime:true,revision:'1',nativeTools:true}),{
-    allowsHandoff:name=>name==='list_tasks',handoff:args=>({tasks:sourceTaskRows(kernel,args,source)})});
+    handoff:args=>({tasks:sourceTaskRows(kernel,args,source)})});
   const client=new Client({name:'task-acceptance',version:'1'});
   t.after(async()=>{await client.close();await server.close();});
   const [left,right]=InMemoryTransport.createLinkedPair();

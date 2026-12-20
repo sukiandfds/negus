@@ -5,6 +5,7 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { imageSize } from "image-size";
 import { imageSizeFromFile } from "image-size/fromFile";
+import { createPreviewMirror } from "./preview-mirror.mjs";
 import sharp from "sharp";
 
 const mimeTypes = new Map([
@@ -118,7 +119,7 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
       try {
         const input = sharp(entry.path, { animated: display });
         const info = await input.metadata();
-        if (display && info.format === "webp") return entry.path;
+        if (display && info.format === "webp" && info.width <= limit && info.height <= limit) return entry.path;
         await input
           .rotate()
           .resize({ width: limit, height: limit, fit: "inside", withoutEnlargement: true })
@@ -138,7 +139,23 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
     }
   };
 
-  const register = (file, overrides = {}) => {
+  const mirror = cos?.putPreview && previewRoot ? createPreviewMirror(cos, createPreview) : null;
+  const previewLinks = ids => {
+    const links = {};
+    if (!mirror) return links;
+    for (const id of ids) {
+      const entry = resolveEntry(id);
+      if (!entry?.mimeType.startsWith("image/") || !entry.signature) continue;
+      try {
+        const stat = fs.statSync(entry.path);
+        if (stat.size + ":" + stat.mtimeMs !== entry.signature) continue;
+        links[id] = mirror.links(entry);
+      } catch { /* Local serving handles missing files. */ }
+    }
+    return links;
+  };
+
+  const identity = (file, overrides = {}) => {
     const resolved = path.resolve(file);
     const id = createHash("sha256").update(resolved.toLowerCase()).digest("hex").slice(0, 32);
     const inferredType = mimeTypes.get(path.extname(resolved).toLowerCase());
@@ -146,6 +163,26 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
       ? overrides.mimeType
       : "";
     const mimeType = inferredType || declaredType || "application/octet-stream";
+    const dimensions = overrides.dimensions || {};
+    const url = imageUrl(id, dimensions) + (resolved.endsWith(".preview.webp") && path.dirname(resolved) === uploadRoot
+      ? `${dimensions.width && dimensions.height ? "&" : "?"}webpOnly=1` : "");
+    return { id, path: resolved, name: overrides.name || path.basename(resolved), mimeType, url, ...dimensions };
+  };
+
+  // A history reference remembers only how to locate the source. No filesystem or preview work here.
+  const sources = new Map();
+  const reference = (file, overrides = {}) => {
+    const value = identity(file, overrides);
+    sources.set(value.id, value.path);
+    return publicMedia(value);
+  };
+  const resolveEntry = id => {
+    const source = sources.get(id);
+    if (source && !entries.has(id)) register(source);
+    return entries.get(id);
+  };
+  const register = (file, overrides = {}) => {
+    const { id, path: resolved, mimeType } = identity(file, overrides);
     let stat = null;
     try {
       stat = fs.statSync(resolved);
@@ -167,16 +204,7 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
       })();
       if (input) dimensions = normalizeDimensions(input);
     }
-    const value = {
-      id,
-      path: resolved,
-      name: overrides.name || path.basename(resolved),
-      mimeType,
-      url: imageUrl(id, dimensions) + (resolved.endsWith(".preview.webp") && path.dirname(resolved) === uploadRoot
-        ? `${dimensions.width && dimensions.height ? "&" : "?"}webpOnly=1` : ""),
-      ...dimensions,
-      signature,
-    };
+    const value = { ...identity(resolved, { ...overrides, dimensions }), signature };
     entries.set(id, value);
     return publicMedia(value);
   };
@@ -227,7 +255,7 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
     .slice(0, maxFiles)
     .map((id) => {
       const key = String(id || "");
-      const entry = entries.get(key);
+      const entry = resolveEntry(key);
       const available = Boolean(entry && fs.existsSync(entry.path));
       if (entry && !available) entries.delete(key);
       return available ? entry : null;
@@ -236,7 +264,7 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
 
   const webpName = entry => entry.name.replace(/(?:\.preview)?\.[^.]+$/iu, "") + ".webp";
   const serve = async (request, response, id, { download = false, preview = false, save = false, text = false } = {}) => {
-    const entry = entries.get(id);
+    const entry = resolveEntry(id);
     if (!entry) {
       response.writeHead(404);
       response.end("Media not found");
@@ -314,5 +342,5 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
   const displayImage = async entry => ({
     bytes: await fsp.readFile(await createPreview(entry, true)), name: webpName(entry), mimeType: "image/webp",
   });
-  return { register, restoreUploads, upload, store, resolveMany, findUpload, serve, displayImage, cos };
+  return { register, reference, restoreUploads, upload, store, resolveMany, findUpload, serve, displayImage, previewLinks, cos };
 };

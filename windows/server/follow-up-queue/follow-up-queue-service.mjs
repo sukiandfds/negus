@@ -1,7 +1,8 @@
-import { assertTurnReady, deliverInput } from "../conversations/conversation-input.mjs";
+import { acceptedInputEvent, assertTurnReady, deliverInput } from "../conversations/conversation-input.mjs";
 import { assertSameRequest } from "../http/request-fingerprint.mjs";
 import { createFollowUpQueueStore } from "./follow-up-queue-store.mjs";
-import { verifySteer } from "../conversations/submission-recovery.mjs";
+import { optimisticMessageId } from "../conversations/message-identity.mjs";
+import { lookupSubmission, verifySteer } from "../conversations/submission-recovery.mjs";
 import { canContinue } from "../execution/state.mjs";
 
 export const createFollowUpQueueService = ({
@@ -25,7 +26,7 @@ export const createFollowUpQueueService = ({
     ...(actorFor(item) || {}),
   });
 
-  const list = threadId => store.list(threadId).filter(item => !item.receipt).map(publicItem);
+  const list = threadId => store.list(threadId).filter(item => !item.receipt && !item.restartTurnId).map(publicItem);
   const broadcastQueue = (threadId, reason) => {
     publishThreadEvent(threadId, {
       type: "queue_changed",
@@ -44,21 +45,41 @@ export const createFollowUpQueueService = ({
     });
   };
 
-  const dispatchClaimed = async (threadId, item, status) => {
-    // Persist the claim before sending: a crash must not replay a delivered forward.
-    try { await store.flush(); } catch (error) {
-      const failed = store.markFailed(threadId, item.id, "队列保存失败，未发送");
-      broadcastQueue(threadId, "failed"); return failed;
-    }
+  const dispatchClaimed = async (threadId, item, status, items = [item]) => {
+    const parts = items.map((entry, sequence) => ({
+      submissionId: entry.submissionId.startsWith("muse-") ? entry.submissionId : entry.dispatchSubmissionId,
+      queueSubmissionId: entry.submissionId, text: entry.text, attachments: entry.attachments,
+      createdAt: item.sentAt, sequence, ...actorFor(entry),
+    }));
+    const submissionId = parts[0].submissionId;
+    const batch = items.length > 1;
+    if (batch) store.setBatch(threadId, submissionId, parts);
+    const fail = error => {
+      if (batch) store.setBatch(threadId, submissionId, null);
+      const failed = items.map(entry => store.markFailed(threadId, entry.id, error));
+      broadcastQueue(threadId, "failed");
+      return failed[0];
+    };
+    try { await store.flush(); } catch { return fail("队列保存失败，未发送"); }
     broadcastQueue(threadId, "dispatching");
     let receipt;
     try {
-      const attachments = media.resolveMany(item.attachmentIds);
-      if (attachments.length !== item.attachmentIds.length) throw Error("排队中的附件已不可用");
-      const submissionId = item.submissionId.startsWith("muse-") ? item.submissionId : item.dispatchSubmissionId;
-      latency?.queueDispatch(threadId,item.submissionId,submissionId);
+      const attachments = [];
+      for (const [index, entry] of items.entries()) {
+        const files = media.resolveMany(entry.attachmentIds);
+        if (files.length !== entry.attachmentIds.length) throw Error("排队中的附件已不可用");
+        attachments.push(...files);
+        latency?.queueDispatch(threadId, entry.submissionId, parts[index].submissionId);
+      }
       status = execution.getStatus(threadId);
-      if (isCompacting(threadId)) throw Error("当前轮次已更换，请重试");
+      if (isCompacting(threadId) || (batch && status.active)) {
+        if (batch) store.setBatch(threadId, submissionId, null);
+        for (const entry of items) store.update(threadId, entry.id,
+          { state: "pending", sentAt: "", dispatchSubmissionId: "" }, { allowDispatching: true });
+        await store.flush();
+        broadcastQueue(threadId, "queued");
+        return store.find(threadId, item.id);
+      }
       if (!item.modelPolicy || !item.modelSettings?.continueCurrent) await conversations.assertQueuedModel?.(threadId, item.modelSettings);
       if (item.restartTurnId && !canContinue(execution.getStatus(threadId), item.restartTurnId)) {
         store.complete(threadId, item.id);
@@ -67,7 +88,8 @@ export const createFollowUpQueueService = ({
         return { ...item, state: "cancelled" };
       }
       receipt = await deliverInput(delivery, status, {
-        threadId, submissionId, text:item.text, attachments, publicFiles:item.attachments,
+        threadId, submissionId, text: parts.map(part => part.text).join("\n\n"), attachments,
+        parts, publicFiles: item.attachments,
         createdAt:item.sentAt, queueSubmissionId:item.submissionId, actor:actorFor(item),
         modelSettings:item.modelSettings, modelPolicy:item.modelPolicy || { queueSteer:true, allowRetired:true, requireContinue:true },
       });
@@ -77,12 +99,24 @@ export const createFollowUpQueueService = ({
         await store.flush().catch(() => {});
         return verifyQueuedSteer(pending);
       }
-      const failed = store.markFailed(threadId, item.id, error);
-      broadcastQueue(threadId, "failed");
-      return failed;
+      return fail(error);
     }
-    await finishDelivery(item, receipt);
+    await settleParts(threadId, items, parts, receipt);
     return { ...item, state: "accepted" };
+  };
+
+  const settleParts = async (threadId, items, parts, receipt) => {
+    // Persist every receipt together before removing any member of a batch.
+    const receipts = parts.map(part => ({ ...receipt, body: { ...receipt.body, submissionId: part.submissionId,
+      messageId: optimisticMessageId(part.submissionId) } }));
+    if (items.length > 1) {
+      for (const [index, entry] of items.entries()) {
+        store.update(threadId, entry.id, { receipt: receipts[index] }, { allowDispatching: true });
+        if (index) publishThreadEvent(threadId, acceptedInputEvent(threadId, parts[index].submissionId, receipt.body.turnId));
+      }
+      await store.flush().catch(() => {});
+    }
+    for (const [index, entry] of items.entries()) await finishDelivery(entry, receipts[index]);
   };
 
   // Only retry the receipt write. The native turn has already been accepted.
@@ -137,17 +171,24 @@ export const createFollowUpQueueService = ({
   const canDispatch = (item, stopped) => item.state === "pending" && !item.held
     && (!stopped || item.resumeStopped);
 
-  const dispatchNext = (threadId) => withThreadLock(threadId, async () => {
+  const dispatchNext = (threadId, compacted = false) => withThreadLock(threadId, async () => {
     const status = execution.getStatus(threadId);
     if (isCompacting(threadId) || status.active || ["waitingOnApproval", "waitingOnUserInput"].includes(status.phase)) {
       return null;
     }
-    const stopped = isStopped(status);
-    const next = store.list(threadId).find(item => canDispatch(item, stopped));
-    if (!next) return null;
-    const item = store.claim(threadId, next.id);
-    if (!item) return null;
-    return dispatchClaimed(threadId, item, status);
+    const stopped = !compacted && isStopped(status);
+    const ready = store.list(threadId).filter(item => canDispatch(item, stopped));
+    if (!ready.length) return null;
+    // A turn has one model and one author. Never merge internal triggers or
+    // delegated work into a user's input. Keep incompatible turns in queue order.
+    const group = item => JSON.stringify([item.modelSettings?.model, item.modelSettings?.reasoningEffort,
+      item.modelSettings?.continueCurrent, item.modelSettings?.initialOnly, item.modelPolicy?.allowProviderSwitch !== false]);
+    const first = ready[0];
+    const separate = item => item.restartTurnId || item.submissionId.startsWith("muse-") || actorFor(item);
+    const boundary = ready.findIndex(item => separate(item) || group(item) !== group(first));
+    const selected = boundary < 0 ? ready : ready.slice(0, Math.max(1, boundary));
+    const items = selected.map(item => store.claim(threadId, item.id));
+    return dispatchClaimed(threadId, items[0], status, items);
   });
 
   const enqueue = async (input) => {
@@ -238,18 +279,31 @@ export const createFollowUpQueueService = ({
     return publicItem(await dispatchClaimed(threadId, item, status));
   });
 
-  const handleTurnTerminal = ({ threadId, status }) => {
+  const handleTurnTerminal = ({ threadId, status, compacted = false }) => {
     if (!["completed", "idle", "failed", "interrupted", "systemError"].includes(status)) return;
     if (execution.getStatus(threadId).active) return;
     if (store.list(threadId).some(item=>item.steerTurnId && !item.receipt)) {
       void withThreadLock(threadId,async () => {
         for (const item of store.list(threadId)) if (item.steerTurnId && !item.receipt) await verifyQueuedSteer(item);
-      }).then(()=>dispatchNext(threadId)).catch(error=>console.warn("[queue] 回执核对失败",error.message));
-    } else void dispatchNext(threadId);
+      }).then(()=>dispatchNext(threadId, compacted)).catch(error=>console.warn("[queue] 回执核对失败",error.message));
+    } else void dispatchNext(threadId, compacted);
   };
 
   const start = async () => {
     for (const threadId of store.threadIds()) {
+      // A restart can land between native acceptance and writing the receipts.
+      // Resolve the single native submission before exposing retries for its parts.
+      const claimed = new Map(store.list(threadId).map(item => [item.dispatchSubmissionId, item]));
+      for (const [submissionId, first] of claimed) {
+        const parts = store.batchFor(threadId, submissionId);
+        if (!parts || first.receipt || first.state !== "failed") continue;
+        const members = parts.map(part => claimed.get(part.submissionId));
+        if (members.some(item => !item || item.receipt)) continue;
+        const receipt = await lookupSubmission({ threadId, submissionId, createdAt: first.sentAt },
+          null, delivery).catch(() => null);
+        if (receipt?.body) await settleParts(threadId, members, parts, receipt);
+        else if (receipt?.error) store.setBatch(threadId, submissionId, null);
+      }
       for (const item of store.list(threadId)) {
         const receipt = item.fingerprint && submissionStore?.get(item.submissionId);
         if (item.receipt) await finishDelivery(item, item.receipt);
@@ -267,6 +321,8 @@ export const createFollowUpQueueService = ({
       return store.list(id).some(item => (item.state === "dispatching" && !item.receipt) || canDispatch(item, stopped));
     }),
     list,
+    hasBatches: store.hasBatches,
+    expandMessages: store.expandMessages,
     findSubmission: (threadId, id) => {
       const item = store.findBySubmissionId(threadId,id);
       return item?.receipt ? null : item;

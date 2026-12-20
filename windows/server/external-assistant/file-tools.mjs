@@ -89,7 +89,16 @@ export function registerFileTools({ deps, register, id, media, protectedValues, 
     const upload=prepareUpload(selectDraftImage(a.original,a.attachment,a.includeOriginal),media,protectedValues,workError);
     return deps.storeUpload(p,upload,ctx.signal);
   },false,true);
-  register('file_read','分段读取本项目成果版本或 message_submit 回执中的 file',{file:id,offset:z.number().int().nonnegative().default(0),size:z.number().int().min(1).max(65536).default(32768)},async(a,p)=>{
+  register('file_read','按 file 分段读取。对话生图、白边成品省略 project，项目文件传 project。核对图片可只读前 32 字节。',{file:id,offset:z.number().int().nonnegative().default(0),size:z.number().int().min(1).max(65536).default(32768)},async(a,p,_,ctx)=>{
+    if (ctx.outputKey && !p) {
+      const chat = deps.chatPluginAttachments;
+      const { bytes } = await chat.readAttachment(ctx.outputKey, ctx.credentialId);
+      const { mimeType } = chat.checkAttachment(ctx.outputKey,ctx.credentialId);
+      const end = a.offset + a.size;
+      return {content:bytes.subarray(a.offset,end).toString('base64'),encoding:'base64',mime:mimeType,
+        size:bytes.length,next:end<bytes.length?end:null};
+    }
+    if (!p) throw workError('请传项目文件所属的 project，或本次对话生图、白边回执的 file');
     const {entry,version}=deps.locate(p,a.file);
     const handle=await fs.open(entry.path,'r');
     try{const stat=await handle.stat();
@@ -105,7 +114,7 @@ export function registerFileTools({ deps, register, id, media, protectedValues, 
       if(hash.digest('hex')!==version.sha256 || (await handle.stat()).ctimeMs!==stat.ctimeMs)throw denied();
       return {content:buf.subarray(0,bytesRead).toString('base64'),encoding:'base64',mime:entry.mimeType,size:stat.size,next:a.offset+bytesRead<stat.size?a.offset+bytesRead:null};
     }finally{await handle.close();}
-  });
+  },false,false,{nativeAttachment:true});
 }
 
 export function messageFiles(row) {

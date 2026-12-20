@@ -1,6 +1,6 @@
 import { dedupeAssistantMediaMessages, messageFromThreadItem } from "./content-blocks.mjs";
 
-import { codexMessageId } from "./message-identity.mjs";
+import { codexMessageId, isRestartContinuationMessage } from "./message-identity.mjs";
 
 const cursorValue = (value) => typeof value === "string" && value ? value : null;
 
@@ -67,7 +67,7 @@ const messagesFromTurn = (turn, registerMedia) => dedupeAssistantMediaMessages((
       ? { ...withTurn, createdAt: new Date(timestamp).toISOString() }
       : withTurn;
   })
-  .filter(Boolean));
+  .filter(message => message && !isRestartContinuationMessage(message)));
 
 const messagesFromItems = (entries, registerMedia) => {
   const messages = (Array.isArray(entries) ? entries : [])
@@ -85,7 +85,7 @@ const messagesFromItems = (entries, registerMedia) => {
       ? { ...withTimestamp, id: stableMessageId(turnId, itemId, index, message), turnId, itemId }
       : { ...withTimestamp, id: stableMessageId("unknown", itemId, index, message), itemId };
   })
-    .filter(Boolean);
+    .filter(message => message && !isRestartContinuationMessage(message));
   const seenByTurn = new Map();
   return messages.flatMap((message) => {
     const scope = message.turnId || message.id;

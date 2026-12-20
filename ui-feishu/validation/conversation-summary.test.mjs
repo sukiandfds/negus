@@ -2,23 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { createEmployeeProjectDirectory } from '../../windows/server/employee-project-directory.mjs';
+import { createEmployeeProjectDirectory } from '../../windows/server/project-directory/employee-project-directory.mjs';
 
 const require = createRequire(realpathSync(new URL('../node_modules/vite/package.json', import.meta.url)));
 const { build } = require('esbuild');
 const storage = new Map();
-globalThis.window = { location: { search: '' }, localStorage: {
+globalThis.window = { location: { search: '', href: 'http://localhost/' }, localStorage: {
   getItem: key => storage.get(key) ?? null,
   setItem: (key, value) => storage.set(key, value),
 } };
 const bundle = await build({
-  stdin: { contents: `export { buildConversationDirectory, mergeDirectoryProjects, snapshotStatusByThread } from './src/conversationDirectory';
+  stdin: { contents: `export { buildConversationDirectory, mergeDirectoryProjects, snapshotStatusByThread } from './shared/features/project-directory/model/conversationDirectory';
     export { ConversationStore } from './shared/features/conversations/state/conversationStore';
     export { writeConversationSnapshot } from './shared/features/conversations/data/conversationSnapshot';
     export { readInitialConversationState } from './shared/features/conversations/state/initialConversation';
-    export { compactTime } from './src/presentation';
+    export { compactTime } from './shared/features/project-directory/model/presentation';
     export { ContentRenderer } from './shared/features/conversations/rendering/ContentRenderer';
-    export { ConversationRows } from './src/components/ConversationRows';
+    export { ConversationRows } from './shared/features/project-directory/components/ConversationRows';
     export { createElement } from 'react'; export { renderToStaticMarkup } from 'react-dom/server';`,
     resolveDir: new URL('..', import.meta.url).pathname, loader: 'ts' },
   bundle: true, platform: 'node', format: 'cjs', write: false, loader: { '.css': 'empty', '.module.css': 'empty' },
@@ -91,7 +91,7 @@ test('cold list render reuses a body-derived preview before B body restoration',
 });
 
 test('two visible rows keep their own body-derived previews on the narrow list', () => {
-  const rows = buildConversationDirectory(directory(), [], false, '', new Map([
+  const rows = buildConversationDirectory(directory(), [], false, new Map([
     ['A', session('A', 'A正文回复', '10')],
     ['B', session('B', 'B正文回复', '09')],
   ]));
@@ -106,7 +106,7 @@ test('directory activity updates ordering while the cached body owns the preview
   const cached = new Map([['B', session('B', 'B缓存回复', '10')]]);
   const entry = state.projects[1].conversations[0];
   Object.assign(entry, { latestMessage: 'B旧目录回复', lastActivityAt: time('09') });
-  const buildRows = () => buildConversationDirectory(state, [session('A', 'A回复', '09')], false, '', cached);
+  const buildRows = () => buildConversationDirectory(state, [session('A', 'A回复', '09')], false, cached);
   assert.match(render(buildRows().all), /B缓存回复/);
   assert.doesNotMatch(render(buildRows().all), /B旧目录回复/);
   Object.assign(entry, { latestMessage: 'B刚收到的新回复', lastActivityAt: time('11') });
@@ -123,7 +123,7 @@ test('cached conversations do not restore removed or archived directory entries'
   const state = directory();
   state.projects[1].conversations[0].archived = true;
   const cached = new Map([['B', session('B', 'B已归档', '10')], ['removed', session('removed', '已删除', '11')]]);
-  const rows = buildConversationDirectory(state, [], false, '', cached);
+  const rows = buildConversationDirectory(state, [], false, cached);
   assert.equal(rows.all.some(entry => entry.threadId === 'B' || entry.threadId === 'removed'), false);
 });
 
@@ -252,7 +252,7 @@ test('project conversation without a Negus creator is labeled as coming from cod
 
 test('a stale active session response cannot restore a confirmed archived row', () => {
   const stale = session('C', '归档前的旧摘要', '10');
-  const rows = buildConversationDirectory({ ...directory(), projects: [] }, [stale], false, '', undefined, { C: true });
+  const rows = buildConversationDirectory({ ...directory(), projects: [] }, [stale], false, undefined, { C: true });
   assert.equal(rows.all.some(entry => entry.threadId === 'C'), false);
 });
 
@@ -261,7 +261,7 @@ test('task rows ignore recovery timestamps in cached summaries but retain actual
   const entry = state.projects[1].conversations[0];
   Object.assign(entry, { main: false, conversationId: 'handoff-1', lastActivityAt: time('10') });
   const cached = new Map([['B', { ...session('B', '缓存消息', '09'), updatedAt: time('23') }]]);
-  const row = () => buildConversationDirectory(state, [], false, '', cached).all.find(item => item.threadId === 'B');
+  const row = () => buildConversationDirectory(state, [], false, cached).all.find(item => item.threadId === 'B');
   assert.equal(row().time, time('10'));
   assert.equal(row().preview, 'B：缓存消息');
   cached.set('B', { ...session('B', '新消息', '11'), updatedAt: time('23') });
@@ -284,7 +284,7 @@ const taskDirectory = (phase, label, hour, title) => {
   return state;
 };
 const taskRows = (projects, sessions = [], cachedSessions = new Map(), statusByThread = {}) =>
-  buildConversationDirectory({ statusByThread, contextByThread: {}, projects }, sessions, false, '', cachedSessions);
+  buildConversationDirectory({ statusByThread, contextByThread: {}, projects }, sessions, false, cachedSessions);
 const taskRow = (projects, sessions = [], cachedSessions = new Map(), statusByThread = {}) =>
   taskRows(projects, sessions, cachedSessions, statusByThread).all.find(row => row.threadId === taskThread);
 
@@ -597,7 +597,7 @@ test('one thread stays one row and archived or removed tasks do not revive', () 
   removed.projects[0].mainThreadId = 'A';
   merged = mergeDirectoryProjects(merged, removed.projects);
   const cached = new Map([[taskThread, session(taskThread, '不应复活', '15')]]);
-  assert.equal(buildConversationDirectory({ statusByThread: {}, contextByThread: {}, projects: merged }, [], false, '', cached)
+  assert.equal(buildConversationDirectory({ statusByThread: {}, contextByThread: {}, projects: merged }, [], false, cached)
     .all.some(item => item.threadId === taskThread), false);
 });
 
@@ -737,12 +737,12 @@ test('committed latest reply wins over stale preview in newer detail cache', () 
   const state = directory();
   const latest = { ...session('A', '您好，我在。', '10'), latestMessage: '助手：您好，我在。' };
   const cached = { ...session('A', '您好，我在。', '11'), latestMessage: '用户：旧指令' };
-  const rows = buildConversationDirectory(state, [latest], false, '', new Map([['A', cached]]));
+  const rows = buildConversationDirectory(state, [latest], false, new Map([['A', cached]]));
   assert.equal(rows.all.find(row => row.threadId === 'A').preview, '您好，我在。');
   latest.latestMessage = '助手：新的回复';
   cached.messages[cached.messages.length - 1].text = '新的回复';
   cached.messages.push({ id: 'old-goal', role: 'user', text: '/goal 旧指令', createdAt: time('08') });
-  assert.equal(buildConversationDirectory(state, [latest], false, '', new Map([['A', cached]])).all.find(row => row.threadId === 'A').preview, '新的回复');
+  assert.equal(buildConversationDirectory(state, [latest], false, new Map([['A', cached]])).all.find(row => row.threadId === 'A').preview, '新的回复');
 });
 
 test('incomplete directory summaries keep cached identity at equal or newer timestamps', () => {
@@ -750,7 +750,7 @@ test('incomplete directory summaries keep cached identity at equal or newer time
   for (const projects of [[], directory().projects]) {
     for (const hour of ['09', '10']) {
       const listed = { threadId: 'A', title: '新标题', source: 'codex', updatedAt: time(hour) };
-      const rows = buildConversationDirectory({ ...directory(), projects }, [listed], false, '', new Map([['A', cached]]));
+      const rows = buildConversationDirectory({ ...directory(), projects }, [listed], false, new Map([['A', cached]]));
       const row = rows.all.find(row => row.threadId === 'A');
       assert.equal(row.session.cwd, cached.cwd);
       assert.equal(row.session.createdBy, 'user');
@@ -845,7 +845,7 @@ test('directory completion during slow read is not overwritten by its older acti
 test('compaction lifecycle timestamps update ordinary and employee rows without altering message preview', () => {
   const d = directory(), a = session('A', 'saved answer', '08'), b = session('ordinary', 'ordinary answer', '08');
   d.contextTimeByThread = { A: time('10'), ordinary: time('11') };
-  let rows = buildConversationDirectory(d, [a, b], false, '', new Map([['A', a], ['ordinary', b]]));
+  let rows = buildConversationDirectory(d, [a, b], false, new Map([['A', a], ['ordinary', b]]));
   assert.equal(rows.all.find(row => row.threadId === 'A').time, time('10'));
   assert.equal(rows.employees.find(row => row.threadId === 'A').time, time('10'));
   assert.equal(rows.all.find(row => row.threadId === 'ordinary').time, time('11'));
@@ -975,4 +975,52 @@ test('old cached notification bubbles reread the source; verified user quotation
     writeConversationSnapshot({ selectedId: detail.threadId, sessions: [detail], session: record });
     assert.equal(Boolean(readInitialConversationState().session), version === 5);
   }
+});
+
+
+test('five-message summary follows authoritative edit, deletion, rollback and empty history', () => {
+  const store = new ConversationStore({cachedSessions:[],partialSessionIds:[]});
+  const stale = {...session('A','old','12'),cachedPreview:'stale',latestMessageAt:time('12')};
+  const commit = messages => {
+    store.commit('A',{...store.empty('A'),session:{...stale,messages,hasMore:false}},0,5);
+    return buildConversationDirectory(directory(),[stale],false,new Map([['A',store.get('A').session]])).all.find(r=>r.threadId==='A');
+  };
+  const first = session('A','first','08').messages[0], second = session('A','second','09').messages[0];
+  assert.match(commit([first,second]).preview,/second/);
+  assert.match(commit([first,{...second,text:'edited'}]).preview,/edited/);
+  const previous = commit([first]);
+  assert.match(previous.preview,/first/);
+  assert.equal(previous.session.latestMessageAt,time('08'));
+  assert.equal(commit([]).preview || '', '');
+  assert.equal(store.get('A').session.messages.length,0);
+});
+
+
+test('newer list preview survives stale five until matching revision confirms rollback or deletion', () => {
+  const listed = { ...session('A','new','12'), sourceRevision:'r2', latestMessageAt:time('12'), cachedPreview:'new' };
+  const body = { ...session('A','old','09'), sourceRevision:'r1' };
+  const row = () => buildConversationDirectory(directory(),[listed],false,new Map([['A',body]])).all.find(r=>r.threadId==='A');
+  assert.equal(row().preview,'new');
+  assert.equal(row().time,time('12'));
+  listed.cachedPreview='previous preview';
+  listed.latestMessage='助手：new';
+  assert.equal(row().preview,'new');
+  body.sourceRevision='r2';
+  assert.equal(row().preview,'old');
+  assert.equal(row().time,time('09'));
+  body.messages=[];
+  assert.equal(row().preview || '', '');
+  assert.equal(row().session.latestMessageAt,undefined);
+});
+
+test('only the last five messages contribute to a list preview, including after in-place edits', () => {
+  const body=session('A','outside window','23');
+  for (const hour of ['08','09','10','11','12']) body.messages.push(...session('A',hour,hour).messages);
+  const read=()=>buildConversationDirectory(directory(),[],false,new Map([['A',body]])).all.find(row=>row.threadId==='A');
+  assert.equal(read().preview,'12');
+  body.messages.at(-1).text='corrected';
+  assert.equal(read().preview,'corrected');
+  body.messages.shift();
+  body.messages.pop();
+  assert.equal(read().preview,'11');
 });

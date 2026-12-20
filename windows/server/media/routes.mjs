@@ -20,6 +20,12 @@ export const createMediaRoutes = (media) => async (request, response, url) => {
     } finally { response.off?.('close',disconnect); }
     return true;
   }
+  if (url.pathname === "/api/media/previews" && request.method === "POST") {
+    const enabled = media.cos && request.headers.origin === media.cos.origin;
+    const ids = enabled ? (await readJson(request, 4096))?.ids : [];
+    sendJson(response, Array.isArray(ids) ? media.previewLinks(ids.slice(0, 64)) : {});
+    return true;
+  }
   if (url.pathname.startsWith("/api/media/")) {
     const id = url.pathname.slice("/api/media/".length);
     const local = id.startsWith("cos.") && media.cos ? await media.cos.resolve(id, media) : null;

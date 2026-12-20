@@ -10,10 +10,10 @@ cfg_channel	channel_discover	CAP-CFG-005	模型设置 → 编辑配置 / 编辑 
 cfg_channel	channel_test	CAP-CFG-006	模型设置 → 编辑配置 / 测试配置 → 测试模型 → 测试
 cfg_channel	channel_label_set	CAP-CFG-007	模型设置 → 编辑配置 / 操作 → 编辑 → 名称、默认模型、默认思考等级 → 保存
 cfg_channel	channel_model_set	CAP-CFG-007	模型设置 → 编辑配置 / 操作 → 编辑 → 名称、默认模型、默认思考等级 → 保存
-approval	channel_delete_request	CAP-CFG-008	模型设置 → 编辑配置 / 操作 → 删除 → 确认
+approval_config	channel_delete_request	CAP-CFG-008	模型设置 → 编辑配置 / 操作 → 删除 → 确认
 approval	owner_action_request	CAP-CFG-008	模型设置 → 编辑配置 / 操作 → 删除 → 确认
 approval	approval_list	CAP-CFG-008	模型设置 → 编辑配置 / 操作 → 删除 → 确认
-approval	channel_cleanup_request	CAP-CFG-009	刷新配置结果 / 空目录提示 → 确认删除
+approval_config	channel_cleanup_request	CAP-CFG-009	刷新配置结果 / 空目录提示 → 确认删除
 approval	approval_request	CAP-CFG-009	刷新配置结果 / 空目录提示 → 确认删除
 approval	owner_action_request	CAP-CFG-009	刷新配置结果 / 空目录提示 → 确认删除
 approval	approval_list	CAP-CFG-009	刷新配置结果 / 空目录提示 → 确认删除
@@ -23,7 +23,7 @@ cfg_image	image_config_select	CAP-CFG-011	设置 → 图片生成 / 选择图片
 cfg_image	image_config_update	CAP-CFG-012	设置 → 图片生成 / 添加配置、复制配置或编辑 → 保存配置;设置 → 图片生成 / 用户 Key、分组 Key
 approval	owner_action_request	CAP-CFG-012	设置 → 图片生成 / 添加配置、复制配置或编辑 → 保存配置;设置 → 图片生成 / 用户 Key、分组 Key
 cfg_image	image_config_probe	CAP-CFG-013	设置 → 图片生成 / 分组模型 → 查询模型、测试生图
-approval	image_config_delete_request	CAP-CFG-014	设置 → 图片生成 / 删除配置
+approval_config	image_config_delete_request	CAP-CFG-014	设置 → 图片生成 / 删除配置
 approval	owner_action_request	CAP-CFG-014	设置 → 图片生成 / 删除配置
 approval	approval_list	CAP-CFG-014	设置 → 图片生成 / 删除配置
 cfg_connection	connection_status	CAP-CFG-015	设置 → 账号连接 / Cloudflare → 测试连接
@@ -44,27 +44,27 @@ cfg_codex	codex_skill_list	CAP-CFG-022	设置 → Codex 原生功能 / Codex 环
 cfg_codex	codex_skill_set	CAP-CFG-022	设置 → Codex 原生功能 / Codex 环境 → 功能类别 → 技能 → 刷新或切换条目开关;对话输入框 / 输入 / 打开命令菜单 → Skills
 cfg_codex	codex_experiment_list	CAP-CFG-023	设置 → Codex 原生功能 / Codex 环境 → 功能类别 → 实验功能 → 刷新或切换条目开关
 cfg_codex	codex_experiment_set	CAP-CFG-023	设置 → Codex 原生功能 / Codex 环境 → 功能类别 → 实验功能 → 刷新或切换条目开关
-approval	cloud_change_request	CAP-CFG-024	设置 → 外部助手活动 / 等待本人审批 → 批准或驳回
+approval_config	cloud_change_request	CAP-CFG-024	设置 → 外部助手活动 / 等待本人审批 → 批准或驳回
 conv_session	conversation_list	CAP-CONV-001	消息列表 / 搜索联系人、对话;消息列表 / 查看已归档对话／返回活动对话;会话行 / 置顶／取消置顶
 conv_session	conversation_search	CAP-CONV-001	消息列表 / 搜索联系人、对话;消息列表 / 查看已归档对话／返回活动对话;会话行 / 置顶／取消置顶
 project_pin		CAP-CONV-001	消息列表 / 搜索联系人、对话;消息列表 / 查看已归档对话／返回活动对话;会话行 / 置顶／取消置顶
 conv_delivery	message_list	CAP-CONV-002	消息列表 / 会话行;对话正文 / 向上翻阅旧消息
 conv_delivery	message_get	CAP-CONV-002	消息列表 / 会话行;对话正文 / 向上翻阅旧消息
-conv_delivery	turn_outputs	CAP-CONV-002	消息列表 / 会话行;对话正文 / 向上翻阅旧消息
+conv_queue	turn_outputs	CAP-CONV-002	消息列表 / 会话行;对话正文 / 向上翻阅旧消息
 conv_session	conversation_create	CAP-CONV-003	消息列表 / 添加 → 新建对话;会话行 / 重命名 → 确认名称
 conv_session	conversation_rename	CAP-CONV-003	消息列表 / 添加 → 新建对话;会话行 / 重命名 → 确认名称
 conv_delivery	message_submit	CAP-CONV-004	对话输入框 / 发送／插入发送;失败消息 / 重试
 conv_delivery	submission_get	CAP-CONV-004	对话输入框 / 发送／插入发送;失败消息 / 重试
 conv_delivery	employee_message	CAP-CONV-004	对话输入框 / 发送／插入发送;失败消息 / 重试
-conv_delivery	execution_get	CAP-CONV-005	对话输入框 / 停止当前任务;对话详情 / 正在运行 → 停止本轮
-conv_delivery	turn_interrupt	CAP-CONV-005	对话输入框 / 停止当前任务;对话详情 / 正在运行 → 停止本轮
-conv_delivery	queue_list	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
-conv_delivery	queue_add	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
-conv_delivery	queue_edit	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
-conv_delivery	queue_move	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
-conv_delivery	queue_retry	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
-conv_delivery	queue_dispatch	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
-conv_delivery	queue_remove	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
+conv_queue	execution_get	CAP-CONV-005	对话输入框 / 停止当前任务;对话详情 / 正在运行 → 停止本轮
+conv_queue	turn_interrupt	CAP-CONV-005	对话输入框 / 停止当前任务;对话详情 / 正在运行 → 停止本轮
+conv_queue	queue_list	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
+conv_queue	queue_add	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
+conv_queue	queue_edit	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
+conv_queue	queue_move	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
+conv_queue	queue_retry	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
+conv_queue	queue_dispatch	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
+conv_queue	queue_remove	CAP-CONV-006	对话输入框 / 加入等候队列;等候队列 / 编辑;等候队列 / 提前／直接发送／重试／删除
 model_catalog	model_list	CAP-CONV-007	对话输入框 / 模型、渠道和思考强度;对话详情 / 最后成功发送
 conv_session	conversation_model_get	CAP-CONV-007	对话输入框 / 模型、渠道和思考强度;对话详情 / 最后成功发送
 conv_session	conversation_model_set	CAP-CONV-007	对话输入框 / 模型、渠道和思考强度;对话详情 / 最后成功发送
@@ -74,25 +74,25 @@ conv_session	conversation_details	CAP-CONV-009	对话详情 / 活动／日程／
 conv_session	conversation_copy	CAP-CONV-010	会话行更多操作 / 复制 → 创建;消息操作 / 从这里继续
 conv_session	conversation_fork	CAP-CONV-010	会话行更多操作 / 复制 → 创建;消息操作 / 从这里继续
 conv_session	conversation_transfer	CAP-CONV-011	切换配置弹窗 / 创建新对话
-conv_session	conversation_summarize	CAP-CONV-012	
+conv_context	conversation_summarize	CAP-CONV-012	
 conv_forward	forward_targets	CAP-CONV-013	会话行更多操作 / 转发;转发对话 / 转发
 conv_forward	conversation_forward	CAP-CONV-013	会话行更多操作 / 转发;转发对话 / 转发
 conv_forward	message_forward	CAP-CONV-014	消息多选栏 / 转发消息;转发消息弹窗 / 转发
 conv_delivery	message_copy	CAP-CONV-015	消息操作 / 复制内容
 approval	conversation_review	CAP-CONV-016	对话输入框 / 审查当前项目（/review）
 approval	conversation_revert_request	CAP-CONV-017	历史用户消息 / 重新编辑;对话输入框 / 发送修改后的消息
-conv_session	context_get	CAP-CONV-018	对话输入框 / 上下文用量;对话输入框 / 自动压缩
-conv_session	context_policy_set	CAP-CONV-018	对话输入框 / 上下文用量;对话输入框 / 自动压缩
-conv_session	context_compact	CAP-CONV-019	对话输入框 / 立即压缩
-conv_session	goal_get	CAP-CONV-020	对话目标栏 / 目标摘要;对话输入框 / 发送 /goal 和目标内容;对话目标栏 / 编辑目标并保存;对话目标栏 / 暂停目标或恢复目标
-conv_session	goal_set	CAP-CONV-020	对话目标栏 / 目标摘要;对话输入框 / 发送 /goal 和目标内容;对话目标栏 / 编辑目标并保存;对话目标栏 / 暂停目标或恢复目标
+conv_context	context_get	CAP-CONV-018	对话输入框 / 上下文用量;对话输入框 / 自动压缩
+conv_context	context_policy_set	CAP-CONV-018	对话输入框 / 上下文用量;对话输入框 / 自动压缩
+conv_context	context_compact	CAP-CONV-019	对话输入框 / 立即压缩
+conv_context	goal_get	CAP-CONV-020	对话目标栏 / 目标摘要;对话输入框 / 发送 /goal 和目标内容;对话目标栏 / 编辑目标并保存;对话目标栏 / 暂停目标或恢复目标
+conv_context	goal_set	CAP-CONV-020	对话目标栏 / 目标摘要;对话输入框 / 发送 /goal 和目标内容;对话目标栏 / 编辑目标并保存;对话目标栏 / 暂停目标或恢复目标
 approval	goal_clear_request	CAP-CONV-021	对话目标栏 / 清除目标或关闭目标提示
 conv_question	question_get	CAP-CONV-022	对话提问弹窗 / Codex 需要您的选择;对话提问弹窗 / 提交并继续
 conv_question	question_answer	CAP-CONV-022	对话提问弹窗 / Codex 需要您的选择;对话提问弹窗 / 提交并继续
 media_file	file_upload	CAP-MEDIA-001	单聊和群聊 / 附件按钮 → 选择文件;对话输入框 / 粘贴文件;群聊输入框 / 添加附件
 conv_delivery	message_submit	CAP-MEDIA-003	对话输入框 / 发送或插入发送;对话输入框 / 加入等候队列
 conv_delivery	employee_message	CAP-MEDIA-003	对话输入框 / 发送或插入发送;对话输入框 / 加入等候队列
-conv_delivery	queue_add	CAP-MEDIA-003	对话输入框 / 发送或插入发送;对话输入框 / 加入等候队列
+conv_queue	queue_add	CAP-MEDIA-003	对话输入框 / 发送或插入发送;对话输入框 / 加入等候队列
 room_post		CAP-MEDIA-004	群聊输入框 / 添加附件 → 发送
 conv_delivery	message_get	CAP-MEDIA-005	消息正文 / 附件卡 → 悬停状态或点击下载;群聊消息 / 已发送附件卡
 media_file	message_file_get	CAP-MEDIA-005	消息正文 / 附件卡 → 悬停状态或点击下载;群聊消息 / 已发送附件卡
@@ -101,7 +101,7 @@ media_file	message_file_get	CAP-MEDIA-006	对话正文 / 图片缩略图;大图�
 media_file	file_read	CAP-MEDIA-006	对话正文 / 图片缩略图;大图查看器 / 保存图片、下载原图
 media_file	message_playback_get	CAP-MEDIA-008	消息正文 / 音频或视频播放器
 media_file	message_link_file_read	CAP-MEDIA-009	对话正文 / 点击 Markdown 本地文件链接
-conv_delivery	turn_outputs	CAP-MEDIA-010	对话历史 / 滚动至该轮助手回复
+conv_queue	turn_outputs	CAP-MEDIA-010	对话历史 / 滚动至该轮助手回复
 media_artifact	artifact_record	CAP-MEDIA-011	
 media_artifact	artifact_record	CAP-MEDIA-012	
 media_artifact	artifact_list	CAP-MEDIA-013	外部助手项目活动 / 选择项目 → 待审批事项
@@ -167,22 +167,22 @@ computer_control	computer_open_url	CAP-SYS-014
 approval	approval_list	CAP-SYS-015	外部助手活动 / 查看范围 → 等待本人审批
 approval	approval_request	CAP-SYS-016	
 approval	owner_action_request	CAP-SYS-016	
-conv_session	topic_list	CAP-SYS-018	对话详情 · 活动 / 话题记录 → 展开／收起
-conv_session	topic_get	CAP-SYS-018	对话详情 · 活动 / 话题记录 → 展开／收起
-conv_session	topic_draft_put	CAP-SYS-019	
-conv_session	profile_candidates	CAP-SYS-020	
-conv_session	profile_rules	CAP-SYS-020	
-conv_session	profile_propose	CAP-SYS-021	
+conv_context	topic_list	CAP-SYS-018	对话详情 · 活动 / 话题记录 → 展开／收起
+conv_context	topic_get	CAP-SYS-018	对话详情 · 活动 / 话题记录 → 展开／收起
+conv_context	topic_draft_put	CAP-SYS-019	
+conv_context	profile_candidates	CAP-SYS-020	
+conv_context	profile_rules	CAP-SYS-020	
+conv_context	profile_propose	CAP-SYS-021	
 approval	owner_action_request	CAP-SYS-022	
-approval	deployment_request	CAP-SYS-023	
-approval	maintenance_request	CAP-SYS-024	
+approval_config	deployment_request	CAP-SYS-023	
+approval_config	maintenance_request	CAP-SYS-024	
 approval	data_delete_request	CAP-SYS-025	
-approval	repository_change_request	CAP-SYS-026	
+approval_config	repository_change_request	CAP-SYS-026	
 project_assignment	repair_task_create	CAP-SYS-027	
 project_task	repair_diff	CAP-SYS-028	对话详情 · 活动 / 展开关联后台任务
 system_view	repository_get	CAP-SYS-029	
 dot_briefing		CAP-SYS-030	主导航 / Dot
-conv_delivery	activity_list	CAP-SYS-031	对话正文 / 执行状态栏 → 展开／收起
+conv_queue	activity_list	CAP-SYS-031	对话正文 / 执行状态栏 → 展开／收起
 instance_admin	ingress_status	CAP-SYS-032	
 instance_admin	usage_get	CAP-SYS-033	标题栏 / 钱包 → 刷新用量
 system_view	share_link	CAP-SYS-034	
@@ -211,6 +211,6 @@ project_task	task_reconcile	CAP-TASK-016
 project_task	task_redeliver	CAP-TASK-017	
 employee	employee_growth_get	CAP-TASK-019	员工对话详情 · 成长 / 成长面板
 employee	employee_rule_propose	CAP-TASK-020	员工对话详情 · 成长 / 添加规则 → 保存规则
-approval	disable_rule_request	CAP-TASK-022	员工对话详情 · 成长 / 停用
-approval	employee_rule_remove_request	CAP-TASK-024	员工对话详情 · 成长 / 删除
+approval_config	disable_rule_request	CAP-TASK-022	员工对话详情 · 成长 / 停用
+approval_config	employee_rule_remove_request	CAP-TASK-024	员工对话详情 · 成长 / 删除
 room_list		CAP-TASK-027	消息 / 群聊行

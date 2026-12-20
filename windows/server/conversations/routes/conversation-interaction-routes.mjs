@@ -1,9 +1,10 @@
+import { invoke } from "../../external-assistant/invoke.mjs";
 import { authorFor } from "../../external-assistant/messages.mjs";
 import { publishSubmitted } from "../conversation-input.mjs";
 import { resolveIncoming } from "../../media/cos-attachments.mjs";
 import { readJson, sendJson } from "../../http/request-utils.mjs";
 
-export const createConversationInteractionRoutes = ({ execution, latency, media, followUpQueue, publishThreadEvent, authorizeAgentThread, sessionSource, publicUserInputRequest, publicAttachment }) => {
+export const createConversationInteractionRoutes = ({ execution, latency, media, followUpQueue, publishThreadEvent, authorizeAgentThread, sessionSource, pendingQuestion, messageRoute, publicAttachment }) => {
   return async (request, response, url) => {
   if (url.pathname === "/api/session/user-input" && request.method === "GET") {
     const threadId = String(url.searchParams.get("threadId") || "").trim();
@@ -13,8 +14,7 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
       return true;
     }
     const binding = await authorizeAgentThread({ threadId, conversationId });
-    const pending = await sessionSource(binding).getPendingUserInput(threadId);
-    sendJson(response, { request: publicUserInputRequest(pending) });
+    sendJson(response, { request: await pendingQuestion(sessionSource(binding), threadId) });
     return true;
   }
   if (url.pathname === "/api/session/user-input" && request.method === "POST") {
@@ -28,8 +28,7 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
     }
     const binding = await authorizeAgentThread({ threadId, conversationId });
     const source = sessionSource(binding);
-    const pending = await source.getPendingUserInput(threadId);
-    const publicRequest = publicUserInputRequest(pending);
+    const publicRequest = await pendingQuestion(source, threadId);
     if (!publicRequest || String(publicRequest.requestId) !== String(requestId)) {
       sendJson(response, { error: "该互动请求已结束或不存在" }, 409);
       return true;
@@ -61,6 +60,22 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
         return true;
       }
     }
+    if (execution.getAsyncQuestion?.(threadId) === publicRequest) {
+      if (request.externalActor && !request.submitAnswer) {
+        sendJson(response, { error: '请从原对话或提问卡入口回答' }, 403);
+        return true;
+      }
+      const text = publicRequest.questions.map(q => `${q.question}\n${answers[q.id].answers.join("、")}`).join("\n");
+      const submissionId = `answer-${publicRequest.requestId}`;
+      const receipt = request.externalActor
+        ? await request.submitAnswer(text, submissionId)
+        : await invoke(messageRoute, "/api/session/message", { externalActor: false,
+            body: { threadId, conversationId, text, submissionId } });
+      execution.resolveQuestion(threadId, publicRequest.requestId);
+      latency?.turn(threadId,publicRequest.turnId,"question_resolved",{id:String(requestId)});
+      sendJson(response, { ...receipt, threadId, requestId });
+      return true;
+    }
     await source.respondToUserInput(threadId, requestId, answers);
     execution.publishStatus?.(threadId, {
       phase: "working",
@@ -83,7 +98,9 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
     }
     const binding = await authorizeAgentThread({ threadId, conversationId });
     const source = sessionSource(binding);
-    sendJson(response, await source.getGoal(threadId));
+    const result = await source.getGoal(threadId);
+    const completed = execution.completedGoal?.(threadId);
+    sendJson(response, completed && !result.goal ? { ...result, completion: completed } : result);
     return true;
   }
   if (url.pathname === "/api/session/goal" && request.method === "POST") {
@@ -130,7 +147,9 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
         if (goal && goal.status !== "complete") return { confirmReplacement: true };
       }
       try {
-        return await source.setGoal(threadId, { objective, status, tokenBudget });
+        const updated = await source.setGoal(threadId, { objective, status, tokenBudget });
+        execution.rememberGoal?.(threadId, updated.goal);
+        return updated;
       } catch (error) {
         // Only expose fixed messages. Native errors can contain private runtime details.
         if (/timeout|timed out|超时/i.test(error?.message)) {
@@ -178,8 +197,23 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
     }
     const binding = await authorizeAgentThread({ threadId, conversationId });
     const source = sessionSource(binding);
-    await source.clearGoal(threadId);
-    sendJson(response, { threadId, goal: null });
+    const cleared = await followUpQueue.withThreadLock(threadId, async () => {
+      if (body.completion) {
+        const { goal } = await source.getGoal(threadId);
+        const completed = goal || execution.completedGoal?.(threadId);
+        if (completed?.status !== "complete" || completed.createdAt !== body.completion.createdAt
+          || completed.updatedAt !== body.completion.updatedAt) return false;
+        if (body.preserveCompletion) execution.rememberGoal?.(threadId, completed);
+        if (goal) await source.clearGoal(threadId);
+      } else await source.clearGoal(threadId);
+      if (!body.preserveCompletion) {
+        execution.rememberGoal?.(threadId, null);
+        publishThreadEvent(threadId, { type: "goal_status", threadId, goal: null });
+      }
+      return true;
+    });
+    if (!cleared) sendJson(response, { error: "目标状态已变化，请刷新后重试" }, 409);
+    else sendJson(response, { threadId, goal: null });
     return true;
   }
   return false;

@@ -10,7 +10,7 @@ export function readRoute() {
 
 function withoutChat() {
   const url = new URL(location.href);
-  for (const key of ['roomId', 'thread', 'task', 'agent', 'conversation', 'employee', 'employeeId',
+  for (const key of ['roomId', 'thread', 'message', 'task', 'agent', 'conversation', 'employee', 'employeeId',
     'managerProjectId', 'managerProjectTitle', 'managerProjectPhase', 'managerProjectGoal']) url.searchParams.delete(key);
   return url;
 }

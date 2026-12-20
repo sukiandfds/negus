@@ -683,7 +683,7 @@
         },
         {
           "function": "reviews",
-          "file": "windows/server/external-assistant/project-data.mjs",
+          "file": "windows/server/external-assistant/project-data.mjs#L85",
           "data": "项目成果的当前版本和审核决定"
         }
       ],
@@ -801,13 +801,13 @@
       "interaction": "按日期浏览已发布话题，展开单条或周期总结查看需求、进度和结果。",
       "mcp": [
         {
-          "tool": "conv_session",
+          "tool": "conv_context",
           "action": "topic_list",
           "file": "windows/server/external-assistant/conversation-tools.mjs",
           "params": "thread"
         },
         {
-          "tool": "conv_session",
+          "tool": "conv_context",
           "action": "topic_get",
           "file": "windows/server/external-assistant/conversation-tools.mjs",
           "params": "thread、topic"
@@ -842,7 +842,7 @@
       "interaction": "按线程和轮次写入标题、主线与摘要，可携带话题编号。写入返回 draft，轮次成功后才进入话题记录。",
       "mcp": [
         {
-          "tool": "conv_session",
+          "tool": "conv_context",
           "action": "topic_draft_put",
           "file": "windows/server/external-assistant/workspace-tools.mjs",
           "params": "thread、turn、topic 可选、title、mainline、summary"
@@ -879,13 +879,13 @@
       "interaction": "按对话的已发布话题和轮次筛选候选。规则列表只返回 approved 候选中的规则及来源。",
       "mcp": [
         {
-          "tool": "conv_session",
+          "tool": "conv_context",
           "action": "profile_candidates",
           "file": "windows/server/external-assistant/workspace-tools.mjs",
           "params": "thread"
         },
         {
-          "tool": "conv_session",
+          "tool": "conv_context",
           "action": "profile_rules",
           "file": "windows/server/external-assistant/workspace-tools.mjs",
           "params": "thread"
@@ -922,7 +922,7 @@
       "interaction": "临时偏好返回 skipped。长期规则经去重后尝试写入，超出容量时留在待处理队列。",
       "mcp": [
         {
-          "tool": "conv_session",
+          "tool": "conv_context",
           "action": "profile_propose",
           "file": "windows/server/external-assistant/workspace-tools.mjs",
           "params": "thread、topic、turn、rule、reference 可选"
@@ -1000,7 +1000,7 @@
       "interaction": "提交发布对象、版本和理由。批准只登记决定，实际部署或回退由本人执行。",
       "mcp": [
         {
-          "tool": "approval",
+          "tool": "approval_config",
           "action": "deployment_request",
           "file": "windows/server/external-assistant/approval-tools.mjs",
           "params": "target、revision、reason"
@@ -1039,7 +1039,7 @@
       "interaction": "在目标和原因中写明重启或维护要求。审批记录不触发服务重启，也不切换维护窗口。",
       "mcp": [
         {
-          "tool": "approval",
+          "tool": "approval_config",
           "action": "maintenance_request",
           "file": "windows/server/external-assistant/approval-tools.mjs",
           "params": "target、revision、reason"
@@ -1116,7 +1116,7 @@
       "interaction": "指定仓库变更目标和版本，批准后仍需本人操作仓库。",
       "mcp": [
         {
-          "tool": "approval",
+          "tool": "approval_config",
           "action": "repository_change_request",
           "file": "windows/server/external-assistant/approval-tools.mjs",
           "params": "target、revision、reason"
@@ -1318,7 +1318,7 @@
       "interaction": "打开对话后展开执行状态栏查看步骤。展开只切换显示，助手按对话读取当前活动，空时返回空列表。",
       "mcp": [
         {
-          "tool": "conv_delivery",
+          "tool": "conv_queue",
           "action": "activity_list",
           "file": "windows/server/external-assistant/conversation-tools.mjs",
           "params": "thread"

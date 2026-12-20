@@ -39,7 +39,7 @@ import { createModelDefaultsStore } from '../models/model-defaults-store.mjs';
 import path from 'node:path';
 
 export const createRequestHandler = ({
-  topicRecords, chatPluginAttachments, museMessages, token, project, projectRoot, device, observerPort, conversations, execution, media, realtime, submissions,
+  topicRecords, chatPluginAttachments, museMessages, token, project, projectRoot, device, observerPort, webPort, conversations, execution, media, realtime, submissions,
   conversationForward, followUpQueue, contextManagement, groupRoom, roomDirectory, multiAgentDirectory, artifacts, webOutputs, fushengUsage, readWebVersion, serveStatic,
   agentConversationStore, agentPublicationService,
   employeeRuntime, employeeRegistry, employeeProjectDirectory, employeeGrowth, modelProviders, projectActivityIndex, projectStatus, agentTasks,
@@ -95,6 +95,7 @@ export const createRequestHandler = ({
       ? ids.map(employeeRuntime.publicThreadIdForNative).filter(Boolean) : ids)];
   };
   const external = externalRoutes({
+    messageLinkOrigins: webPort ? [`http://localhost:${webPort}`, `http://127.0.0.1:${webPort}`] : [],
     agentRoutes, latency, latencyRegistry, connection, readLoadedThreads, ownerOptions,
     queueRoutes,
     channelRoutes, workspaceRoutes, usage, broadcast: realtime.broadcast,

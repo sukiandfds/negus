@@ -6,14 +6,14 @@
 | --- | --- | --- | --- | --- |
 | [CAP-MEDIA-001](#cap-media-001) | 选择、粘贴和上传附件 |  | 单聊和群聊 / 附件按钮 → 选择文件<br>对话输入框 / 粘贴文件<br>群聊输入框 / 添加附件 | media\_file · file\_upload |
 | [CAP-MEDIA-002](#cap-media-002) | 移除草稿附件、取消上传和选择附带原图 |  | 附件预览区 / 移除附件、取消上传、勾选“原图” |  |
-| [CAP-MEDIA-003](#cap-media-003) | 向对话发送附件或加入等候队列 |  | 对话输入框 / 发送或插入发送<br>对话输入框 / 加入等候队列 | conv\_delivery · message\_submit<br>conv\_delivery · employee\_message<br>conv\_delivery · queue\_add |
+| [CAP-MEDIA-003](#cap-media-003) | 向对话发送附件或加入等候队列 |  | 对话输入框 / 发送或插入发送<br>对话输入框 / 加入等候队列 | conv\_delivery · message\_submit<br>conv\_delivery · employee\_message<br>conv\_queue · queue\_add |
 | [CAP-MEDIA-004](#cap-media-004) | 在群聊发送附件 |  | 群聊输入框 / 添加附件 → 发送 | room\_post |
 | [CAP-MEDIA-005](#cap-media-005) | 查看附件读取状态和下载文件 |  | 消息正文 / 附件卡 → 悬停状态或点击下载<br>群聊消息 / 已发送附件卡 | conv\_delivery · message\_get<br>media\_file · message\_file\_get<br>media\_file · file\_read |
 | [CAP-MEDIA-006](#cap-media-006) | 查看大图、保存 WebP 和下载原图 |  | 对话正文 / 图片缩略图<br>大图查看器 / 保存图片、下载原图 | media\_file · message\_file\_get<br>media\_file · file\_read |
 | [CAP-MEDIA-007](#cap-media-007) | 阅读 Markdown、表格和折叠代码块 |  | 对话正文 / 富文本、表格、代码块 |  |
 | [CAP-MEDIA-008](#cap-media-008) | 播放消息中的音频和视频 |  | 消息正文 / 音频或视频播放器 | media\_file · message\_playback\_get |
 | [CAP-MEDIA-009](#cap-media-009) | 打开消息正文引用的项目文件 |  | 对话正文 / 点击 Markdown 本地文件链接 | media\_file · message\_link\_file\_read |
-| [CAP-MEDIA-010](#cap-media-010) | 查看指定轮次的回复、图片与文件 |  | 对话历史 / 滚动至该轮助手回复 | conv\_delivery · turn\_outputs |
+| [CAP-MEDIA-010](#cap-media-010) | 查看指定轮次的回复、图片与文件 |  | 对话历史 / 滚动至该轮助手回复 | conv\_queue · turn\_outputs |
 | [CAP-MEDIA-011](#cap-media-011) | 登记项目文件为成果 |  |  | media\_artifact · artifact\_record |
 | [CAP-MEDIA-012](#cap-media-012) | 提交成果新版本 |  |  | media\_artifact · artifact\_record |
 | [CAP-MEDIA-013](#cap-media-013) | 查找成果、来源和版本记录 |  | 外部助手项目活动 / 选择项目 → 待审批事项 | media\_artifact · artifact\_list |
@@ -73,7 +73,7 @@
 - 网页 对话输入框 / 加入等候队列 · onQueue · POST /api/session/queue [ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L206](<../../../ui-feishu/shared/features/conversations/components/ConversationComposer.tsx#L206>)
 - MCP conv\_delivery · message\_submit · thread、submissionId、attachment 或 files，合计最多 6 件 [windows/server/external-assistant/conversation-tools.mjs#L195](<../../../windows/server/external-assistant/conversation-tools.mjs#L195>)
 - MCP conv\_delivery · employee\_message · employee、attachment 或 files [windows/server/external-assistant/conversation-tools.mjs#L200](<../../../windows/server/external-assistant/conversation-tools.mjs#L200>)
-- MCP conv\_delivery · queue\_add · thread、attachment 或 files，可设 held [windows/server/external-assistant/conversation-tools.mjs#L197](<../../../windows/server/external-assistant/conversation-tools.mjs#L197>)
+- MCP conv\_queue · queue\_add · thread、attachment 或 files，可设 held [windows/server/external-assistant/conversation-tools.mjs#L197](<../../../windows/server/external-assistant/conversation-tools.mjs#L197>)
 - 业务 prepareMessageAttachments · 草稿预览和 finishUpload 回调 [ui-feishu/shared/features/attachments/hooks/useAttachmentDraft.ts#L170](<../../../ui-feishu/shared/features/attachments/hooks/useAttachmentDraft.ts#L170>)
 - 业务 externalMessages · 项目文件与消息提交记录 [windows/server/external-assistant/messages.mjs#L22](<../../../windows/server/external-assistant/messages.mjs#L22>)
 - 业务 resolveIncoming · 本地或云端附件编号 [windows/server/media/cos-attachments.mjs#L79](<../../../windows/server/media/cos-attachments.mjs#L79>)
@@ -189,7 +189,7 @@
 
 - 需求 [docs/project-management/items/FEAT-003/item.md](<../../../docs/project-management/items/FEAT-003/item.md>)、[docs/project-management/items/FEAT-025/item.md](<../../../docs/project-management/items/FEAT-025/item.md>)
 - 网页 对话历史 / 滚动至该轮助手回复 · ContentRenderer · GET /api/session [ui-feishu/shared/features/conversations/components/ConversationView.tsx#L118](<../../../ui-feishu/shared/features/conversations/components/ConversationView.tsx#L118>)
-- MCP conv\_delivery · turn\_outputs · thread、turn [windows/server/external-assistant/history-tools.mjs#L150](<../../../windows/server/external-assistant/history-tools.mjs#L150>)
+- MCP conv\_queue · turn\_outputs · thread、turn [windows/server/external-assistant/history-tools.mjs#L150](<../../../windows/server/external-assistant/history-tools.mjs#L150>)
 - 业务 readHistory · 授权会话的消息历史 [windows/server/external-assistant/history-tools.mjs#L16](<../../../windows/server/external-assistant/history-tools.mjs#L16>)
 - 业务 ContentRenderer · 消息正文及有序内容块 [ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L147](<../../../ui-feishu/shared/features/conversations/rendering/ContentRenderer.tsx#L147>)
 - 业务 detail · 公开内容块和可读附件 [windows/server/external-assistant/history-tools.mjs#L125](<../../../windows/server/external-assistant/history-tools.mjs#L125>)
@@ -239,7 +239,7 @@
 - 网页 外部助手项目活动 / 选择项目 → 待审批事项 · setWaiting · GET /api/external-assistant?waiting=… [ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx#L36](<../../../ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx#L36>)
 - MCP media\_artifact · artifact\_list · 无业务筛选参数，按授权项目列出 [windows/server/external-assistant/tools.mjs#L181](<../../../windows/server/external-assistant/tools.mjs#L181>)
 - 业务 records · 按项目任务或群消息归属筛选成果及版本 [windows/server/external-assistant/project-data.mjs#L84](<../../../windows/server/external-assistant/project-data.mjs#L84>)
-- 业务 reviews · 各成果当前版本的审核决定 [windows/server/external-assistant/project-data.mjs#L91](<../../../windows/server/external-assistant/project-data.mjs#L91>)
+- 业务 reviews · 各成果当前版本的审核决定 [windows/server/external-assistant/project-data.mjs#L85](<../../../windows/server/external-assistant/project-data.mjs#L85>)
 - 业务 list · 成果集合，可按消息或任务筛选 [windows/server/artifacts/artifact-service.mjs#L215](<../../../windows/server/artifacts/artifact-service.mjs#L215>)
 - 业务 get · 成果编号 [windows/server/artifacts/artifact-service.mjs#L209](<../../../windows/server/artifacts/artifact-service.mjs#L209>)
 - 相关能力 [CAP-MEDIA-011](MEDIA.md#cap-media-011)、[CAP-MEDIA-012](MEDIA.md#cap-media-012)、[CAP-SYS-015](SYS.md#cap-sys-015)、[CAP-SYS-017](SYS.md#cap-sys-017)、[CAP-MEDIA-015](MEDIA.md#cap-media-015)
@@ -296,7 +296,7 @@ PDF 可由浏览器内嵌打开。GET /api/artifacts/:id/open-html 校验当前 
 - MCP chat\_image · generate\_image · prompt，可选 size、resolution、n（1 至 20） [windows/server/image-generation/conversation-image-tools.mjs#L52](<../../../windows/server/image-generation/conversation-image-tools.mjs#L52>)
 - MCP project\_image · image\_generate · task、prompt，可选 size、resolution、count（1 至 4） [windows/server/external-assistant/output-tools.mjs#L121](<../../../windows/server/external-assistant/output-tools.mjs#L121>)
 - 业务 registerConversationImageTools · 原生会话工具上下文及图片参数 [windows/server/image-generation/conversation-image-tools.mjs#L44](<../../../windows/server/image-generation/conversation-image-tools.mjs#L44>)
-- 业务 createConfiguredImageClient · 配置的图片供应商、模型和输出目录 [windows/server/image-generation/configured-image-client.mjs#L11](<../../../windows/server/image-generation/configured-image-client.mjs#L11>)
+- 业务 createConfiguredImageClient · 配置的图片供应商、模型和输出目录 [windows/server/image-generation/configured-image-client.mjs](<../../../windows/server/image-generation/configured-image-client.mjs>)
 - 业务 toolImageBlocks · 工具结果内的图片和媒体引用 [windows/server/media/content-media.mjs#L56](<../../../windows/server/media/content-media.mjs#L56>)
 - 业务 executeApproved · 本人已批准的操作、项目授权和版本 [windows/server/external-assistant/approval-tools.mjs#L50](<../../../windows/server/external-assistant/approval-tools.mjs#L50>)
 - 业务 executeOutput · 复核素材与配置后执行项目请求 [windows/server/external-assistant/output-tools.mjs#L181](<../../../windows/server/external-assistant/output-tools.mjs#L181>)
@@ -318,7 +318,7 @@ PDF 可由浏览器内嵌打开。GET /api/artifacts/:id/open-html 校验当前 
 - MCP chat\_image · edit\_image · prompt、image\_paths 1 至 16 项，可选 mask\_path、aspect\_source\_image\_index [windows/server/image-generation/conversation-image-tools.mjs#L54](<../../../windows/server/image-generation/conversation-image-tools.mjs#L54>)
 - MCP project\_image · image\_edit · task、prompt、inputs 1 至 6 项，可选 aspect\_source\_image\_index [windows/server/external-assistant/output-tools.mjs#L123](<../../../windows/server/external-assistant/output-tools.mjs#L123>)
 - 业务 registerConversationImageTools · 原生会话工具上下文及图片参数 [windows/server/image-generation/conversation-image-tools.mjs#L44](<../../../windows/server/image-generation/conversation-image-tools.mjs#L44>)
-- 业务 createConfiguredImageClient · 配置的图片供应商、模型和输出目录 [windows/server/image-generation/configured-image-client.mjs#L11](<../../../windows/server/image-generation/configured-image-client.mjs#L11>)
+- 业务 createConfiguredImageClient · 配置的图片供应商、模型和输出目录 [windows/server/image-generation/configured-image-client.mjs](<../../../windows/server/image-generation/configured-image-client.mjs>)
 - 业务 toolImageBlocks · 工具结果内的图片和媒体引用 [windows/server/media/content-media.mjs#L56](<../../../windows/server/media/content-media.mjs#L56>)
 - 业务 executeApproved · 本人已批准的操作、项目授权和版本 [windows/server/external-assistant/approval-tools.mjs#L50](<../../../windows/server/external-assistant/approval-tools.mjs#L50>)
 - 业务 executeOutput · 复核素材与配置后执行项目请求 [windows/server/external-assistant/output-tools.mjs#L181](<../../../windows/server/external-assistant/output-tools.mjs#L181>)

@@ -2,12 +2,11 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { HttpError } from '../../../shared/api/http';
 import type { Conversation, ConversationState, DirectoryState } from '../model/workspaceTypes';
 import type { GroupRoom } from '../../group-chat/model/types';
-import { mergeListRow, PAGE_SIZE, PREVIEW_SIZE, readHistoryCache, writeConversationSnapshot } from '../../conversations/data/conversationSnapshot';
+import { mergeListRow, PREVIEW_SIZE, readHistoryCache, writeConversationSnapshot } from '../../conversations/data/conversationSnapshot';
 import { isPendingThread } from '../../conversations/model/pendingThread';
 import { terminalExecution } from '../../conversations/state/conversationStore';
 import { buildConversationDirectory, byLatest, mergeDirectoryProjects, snapshotStatusByThread } from '../model/conversationDirectory';
 import { pinStore } from '../data/conversationPins';
-import { pinKey } from './usePinnedConversations';
 
 const emptyBodies: ConversationState["cachedSessions"] = new Map();
 
@@ -19,13 +18,13 @@ export function usePageSnapshot(c: ConversationState, directory: DirectoryState,
   const listRows = useRef(initialList.sessions);
   const [shown, setShown] = useState(() => ({ projects: directory.projects, project: c.project, committed: false }));
   const observed = useRef(new Map<string, string[]>());
-  const reads = useRef(new Map<string, { abort: AbortController; limit: number }>());
+  const reads = useRef(new Map<string, AbortController>());
   const [syncing, setSyncing] = useState(true);
   const [wakeVersion, wake] = useState(0);
   const prioritized = useRef(new Set<string>());
   prioritized.current = new Set([roomId ? '' : c.selectedId, desktopId]);
   const cancelReads = () => {
-    for (const read of reads.current.values()) read.abort.abort();
+    for (const read of reads.current.values()) read.abort();
     reads.current.clear();
   };
   useEffect(() => {
@@ -49,7 +48,7 @@ export function usePageSnapshot(c: ConversationState, directory: DirectoryState,
   useEffect(() => {
     const id = c.historyEdit?.threadId;
     if (!id) return;
-    reads.current.get(id)?.abort.abort();
+    reads.current.get(id)?.abort();
     reads.current.delete(id);
     observed.current.delete(id);
   }, [c.historyEdit]);
@@ -60,21 +59,6 @@ export function usePageSnapshot(c: ConversationState, directory: DirectoryState,
       projects: mergeDirectoryProjects(previous.projects, directory.projects), project: c.project, committed: true,
     }));
   }, [c.initialSyncReady, directory.loading, directory.projects, c.project]);
-
-  // Opening a thread must restore its body even when a prefetch already owns the request.
-  useEffect(() => {
-    for (const id of prioritized.current) {
-      if (!id || isPendingThread(id)) continue;
-      const cached = store.committed.get(id)?.session;
-      if (cached && !store.previewOnly.has(id)) continue;
-      const revision = store.revisions.get(id) || 0;
-      for (const preview of cached ? [false] : [true, false]) {
-        void readHistoryCache(id, preview).then(entry => {
-          if (entry && prioritized.current.has(id)) store.restoreHistory(id, entry.session, entry.partial, revision);
-        });
-      }
-    }
-  }, [store, c.selectedId, roomId, desktopId]);
 
   useEffect(() => {
     const ready = c.initialSyncReady && !directory.loading;
@@ -91,56 +75,48 @@ export function usePageSnapshot(c: ConversationState, directory: DirectoryState,
     }
     for (const [id, read] of reads.current) {
       if (ids.has(id)) continue;
-      read.abort.abort();
+      read.abort();
       reads.current.delete(id);
     }
-    const candidates = rows.flatMap((row, index) => {
+    const candidates = rows.flatMap(row => {
       const id = row.threadId || row.id;
       const selected = prioritized.current.has(id);
       if (!selected && !ready) return [];
-      const full = selected || (!c.archivedView && (index < PAGE_SIZE || Boolean(pins.times[pinKey(row)])));
-      const limit = full ? PAGE_SIZE : PREVIEW_SIZE;
       const bodyRevision = store.bodyRevisions.get(id) || 0;
-      const signatureFor = (version?: string) => JSON.stringify([limit, bodyRevision,
+      const signatureFor = (version?: string) => JSON.stringify([bodyRevision,
         version || [row.session?.messageCount, row.time, row.preview]]);
       const signature = signatureFor(row.session?.sourceRevision);
       if (observed.current.get(id)?.includes(signature)) return [];
-      const cached = store.committed.get(id)?.session;
-      if (!full && !observed.current.has(id) && !store.dirty.has(id) && cached?.sourceRevision
-        && cached.sourceRevision === row.session?.sourceRevision && cached.updatedAt === row.session?.updatedAt) {
-        observed.current.set(id, [signature]);
-        return [];
-      }
-      return [{ id, selected, limit, signature, signatureFor, conversationId: row.conversationId || undefined }];
+      return [{ id, selected, signature, signatureFor, conversationId: row.conversationId || undefined }];
     });
-    // Promote a newly opened preview immediately. Other conversations share four slots.
-    candidates.sort((a, b) => Number(b.selected) - Number(a.selected) || b.limit - a.limit);
-    const waiting = candidates.some(entry => entry.limit === PAGE_SIZE)
-      || [...reads.current.values()].some(read => read.limit === PAGE_SIZE);
-    setSyncing(!ready || waiting);
-    if (ready && !c.archivedView && !waiting) setFirstBatch(true);
+    candidates.sort((a, b) => Number(b.selected) - Number(a.selected));
+    setSyncing(!ready || candidates.length > 0 || reads.current.size > 0);
+    if (ready && !c.archivedView) setFirstBatch(true);
     for (const entry of candidates) {
-      const { id, selected, limit, signature, signatureFor, conversationId } = entry;
-      const pending = reads.current.get(id);
-      if (pending && pending.limit >= limit) continue;
+      const { id, selected, signature, signatureFor, conversationId } = entry;
+      if (reads.current.has(id)) continue;
       if (!selected && reads.current.size >= 4) break;
-      pending?.abort.abort();
       const abort = new AbortController();
-      reads.current.set(id, { abort, limit });
+      reads.current.set(id, abort);
       const signal = abort.signal;
       const revision = store.revisions.get(id) || 0;
       const load = async () => {
+        // The selected thread and the four background readers share the same local and remote read.
+        if (!store.committed.get(id)?.session) {
+          const local = await readHistoryCache(id, true);
+          if (signal.aborted) return;
+          if (local) store.restoreHistory(id, local.session, local.partial, revision, local.view);
+        }
         const cached = store.committed.get(id)?.session;
-        const expand = limit === PAGE_SIZE && store.previewOnly.has(id);
-        const version = !expand && !store.freshBodies.has(id) ? cached?.sourceRevision || '' : '';
+        const version = cached?.sourceRevision || '';
         for (let attempt = 0; ; attempt++) {
           try {
-            const result = await store.read(id, version, signal, conversationId, limit);
+            const result = await store.read(id, version, signal, conversationId, PREVIEW_SIZE);
             if (signal.aborted) return;
             // The directory may catch up after this request has already read the new version.
             const received = result.session?.sourceRevision;
             observed.current.set(id, received ? [signature, signatureFor(received)] : [signature]);
-            const changed = store.commit(id, result, revision, limit);
+            const changed = store.commit(id, result, revision, PREVIEW_SIZE);
             if (changed) store.notify();
             return;
           } catch (error) {
@@ -158,7 +134,7 @@ export function usePageSnapshot(c: ConversationState, directory: DirectoryState,
         store.finish(id, error instanceof Error ? error.message : String(error), error instanceof HttpError ? error.status : undefined);
         store.notify();
       }).finally(() => {
-        if (reads.current.get(id)?.abort !== abort) return;
+        if (reads.current.get(id) !== abort) return;
         reads.current.delete(id);
         wake(v => v + 1);
       });
@@ -190,7 +166,7 @@ export function usePageSnapshot(c: ConversationState, directory: DirectoryState,
       if (!row.session || row.pending || isPendingThread(row.session.threadId)) return [];
       const { messages: _messages, sourceSignature: _signature, ...summary } = row.session as NonNullable<typeof session>;
       return [mergeListRow({ ...summary, directoryProjectId: row.projectId || summary.directoryProjectId },
-        previous.get(summary.threadId))];
+        previous.get(summary.threadId), c.cachedSessions.has(summary.threadId))];
     });
   }, [showBatch, initialList, displayProjects, c.sessions, c.archivedView, c.cachedSessions, c.archivedByThread]);
   const display = { ...c, ...selected, queueItems: c.queueItems, session, executionStatus, goal: c.goal, userInputRequest: c.userInputRequest,
@@ -208,8 +184,7 @@ export function usePageSnapshot(c: ConversationState, directory: DirectoryState,
       return c.refresh();
     } };
   useEffect(() => {
-    if (c.archivedView) return;
-    const saveList = firstBatch && shown.committed && c.initialSyncReady && !directory.loading && !isPendingThread(c.selectedId);
+    const saveList = !c.archivedView && firstBatch && shown.committed && c.initialSyncReady && !directory.loading && !isPendingThread(c.selectedId);
     if (saveList) listRows.current = summaries;
     writeConversationSnapshot({ saveList, selectedId: c.selectedId, sessions: summaries, cachedSessions: c.cachedSessions,
       projects: shown.projects, pins, rooms, partial: store.previewOnly,

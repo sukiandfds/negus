@@ -16,7 +16,7 @@
         },
         {
           "name": "message_file_get",
-          "tool": "message_file_get", "tip": "消息附件从 message_list 取完整消息 id，再按 message_get 返回的附件编号导出。"
+          "tool": "message_file_get", "tip": "已有完整消息编号时直接用 message_get；缺少编号时才用 message_list 查找。再按 message_get 返回的附件编号导出。"
         },
         { "name": "message_markdown_get", "tool": "message_markdown_get" },
         { "name": "message_playback_get", "tool": "message_playback_get" },
@@ -49,7 +49,7 @@
     {
       "name": "project_image",
       "web": "项目→图片",
-      "description": "申请编辑或生成项目图片",
+      "description": "申请新建或编辑项目图片成果，返回本人审批状态和执行结果。",
       "actions": [
         {
           "name": "image_edit",
@@ -64,7 +64,7 @@
     {
       "name": "chat_image",
       "web": "对话→生图",
-      "description": "在对话中直接编辑或生成图片",
+      "description": "在当前对话出图，返回 file 供加白边、读取。新建项目图片成果用 project_image。",
       "actions": [
         {
           "name": "edit_image",

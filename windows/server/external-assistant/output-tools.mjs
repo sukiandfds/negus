@@ -60,8 +60,14 @@ export function registerOutputTools({ deps, register, id, records, workError, re
         .find(r => r.getMessage(messageId)?.authorId === identity.createdByAgent);
       if (!room) throw denied();
     }
-    await deps.readFile(p, a.file);
-    const artifact = await deps.artifacts.publish({ ...identity, room, messageId, mediaId: a.file,
+    let mediaId = a.file;
+    if (ctx.outputKey) {
+      const chat = deps.chatPluginAttachments;
+      const { name, bytes } = await chat.readAttachment(ctx.outputKey,ctx.credentialId);
+      const { mimeType } = chat.checkAttachment(ctx.outputKey,ctx.credentialId);
+      mediaId = (await deps.saveFile(p,bytes,name,mimeType)).file;
+    } else await deps.readFile(p, a.file);
+    const artifact = await deps.artifacts.publish({ ...identity, room, messageId, mediaId,
       artifactId: a.previous, expectedVersion: a.expectedVersion ?? previous?.currentVersion });
     return resource(artifact);
   });

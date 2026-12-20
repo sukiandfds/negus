@@ -1,6 +1,6 @@
 import { recoverSubmission, submissionReceipt } from "./submission-recovery.mjs";
 import { applySubmissionModel } from "./submission-model-settings.mjs";
-import { optimisticMessageId } from "./message-identity.mjs";
+import { isRestartContinuation, optimisticMessageId } from "./message-identity.mjs";
 
 export function submissionIdFor(value, threadId, actor, messages) {
   if (actor) {
@@ -69,8 +69,11 @@ export async function deliverInput(context, status, input) {
   else await conversations.assertSendAvailable?.(threadId, { active: status.active, sending: true });
   if (status.active && execution.getStatus(threadId).turnId !== status.turnId)
     throw Object.assign(Error("当前轮次已更换，请重新发送"), { statusCode: 409 });
-  publishSubmitted(publishThreadEvent, { threadId, submissionId, text, attachments: publicFiles, createdAt,
-    queueSubmissionId, ...(actor || museMessages?.actorFor(threadId, submissionId)) });
+  if (!isRestartContinuation(submissionId)) {
+    const parts = input.parts || [{ submissionId, text, attachments: publicFiles, createdAt,
+      queueSubmissionId, ...(actor || museMessages?.actorFor(threadId, submissionId)) }];
+    for (const part of parts) publishSubmitted(publishThreadEvent, { threadId, ...part });
+  }
   const send = () => {
     if (employee) return employee.runtime.sendMessage({employeeId:employee.id,text,attachments,requestId:submissionId});
     return submitThreadInput(conversations, status, threadId, text, attachments, submissionId);

@@ -20,7 +20,11 @@ export function externalRoutes(deps) {
   const shared={...deps,access,...fileAccess(deps,projectData(deps).records,[deps.workspaceToken].filter(Boolean))};
   const approvals=approvalInbox(events,shared), receipts=writeReceipts(projectRoot);
   shared.approvals=approvals;
-  const tools = options => externalTools({...shared, receipts, requestApproval: approvals.request, ...options});
+  const messageLinkOrigins = async () => {
+    const hostname = (await readJsonFile(path.join(projectRoot,'runtime','negus-tunnel.json'),{})).hostname;
+    return [...(deps.messageLinkOrigins || []), ...(/^[a-z0-9.-]+$/i.test(hostname || '') ? [`https://${hostname}`] : [])];
+  };
+  const tools = options => externalTools({...shared, messageLinkOrigins, receipts, requestApproval: approvals.request, ...options});
   if (deps.employeeRuntime) installCapabilityIndex(tools);
   const state=async(actor)=>({owner:true,...await access.status(actor),directory:(await directory.list()).projects.map(({projectId,name})=>({projectId,name}))});
   return {

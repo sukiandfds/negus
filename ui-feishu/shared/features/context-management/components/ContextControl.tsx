@@ -76,7 +76,7 @@ export function ContextControl({ status, disabled, onCompact, onThresholdChange 
           <button
             className={`${styles.compactButton} ${compacting ? styles.compacting : ""}`}
             type="button"
-            disabled={disabled || compacting}
+            disabled={disabled || compacting || queued}
             onClick={() => void onCompact()}
           >
             {compacting ? <LoaderCircle aria-hidden="true" /> : null}

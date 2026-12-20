@@ -26,6 +26,8 @@ export const createContextManagementService = async ({
   stateFile, broadcast, getExecutionStatus, getRuntimeContext, compactContext, onCompacted = () => {}, onError = () => {},
 }) => {
   const states = new Map();
+  const compactions = new Map();
+  const noticeTimers = new Map();
   const validThreshold = value => Number.isInteger(value) && value >= MIN_THRESHOLD && value <= MAX_THRESHOLD;
   let settings = await readStateFile(stateFile, { version: 1, defaultThreshold: DEFAULT_THRESHOLD, threads: {} },
     state => validThreshold(state.defaultThreshold) && isRecord(state.threads)
@@ -50,12 +52,24 @@ export const createContextManagementService = async ({
     const current = statusFor(threadId);
     const next = { ...current, ...patch, updatedAt: now() };
     if (patch.phase && patch.phase !== current.phase) {
-      next.compactionUpdatedAt = next.updatedAt;
+      next.compactionUpdatedAt = patch.phase === "idle" ? null : next.updatedAt;
       next.compactionRevision = current.compactionRevision + 1;
     }
     states.set(threadId, next);
     broadcast(publicStatus(next));
-    if (current.phase === "compacting" && ["completed", "failed"].includes(patch.phase)) onCompacted(threadId);
+    if (current.phase === "compacting" && ["completed", "failed"].includes(patch.phase)) {
+      const operation = compactions.get(threadId);
+      compactions.delete(threadId);
+      onCompacted(threadId, patch.phase, operation);
+      if (patch.phase === "completed") {
+        const timer = setTimeout(() => {
+          noticeTimers.delete(threadId);
+          if (statusFor(threadId).compactionRevision === next.compactionRevision) clearNotice(threadId);
+        }, 2500);
+        timer.unref?.();
+        noticeTimers.set(threadId, timer);
+      }
+    }
     return next;
   };
 
@@ -66,16 +80,30 @@ export const createContextManagementService = async ({
     return writeChain;
   };
 
+  const clearNotice = threadId => {
+    clearTimeout(noticeTimers.get(threadId));
+    noticeTimers.delete(threadId);
+    if (["completed", "failed"].includes(states.get(threadId)?.phase)) {
+      publish(threadId, { phase: "idle", message: "" });
+    }
+  };
+
   const startCompaction = async (threadId, source) => {
     const current = statusFor(threadId);
     if (current.phase === "compacting") return publicStatus(current);
+    const previous = getExecutionStatus(threadId);
+    const operation = { previous, turnId: null };
+    compactions.set(threadId, operation);
+    clearTimeout(noticeTimers.get(threadId));
+    noticeTimers.delete(threadId);
     const started = publish(threadId, {
       phase: "compacting",
       message: source === "auto" ? "已到阈值，正在自动压缩" : "正在压缩上下文",
       compactionSource: source,
     });
     try {
-      await compactContext(threadId);
+      const result = await compactContext(threadId);
+      operation.turnId ||= result?.turnId || result?.turn?.id;
       return publicStatus(statusFor(threadId));
     } catch (error) {
       const latest = statusFor(threadId);
@@ -99,7 +127,9 @@ export const createContextManagementService = async ({
     }
     const current = statusFor(threadId);
     if (current.phase === "compacting" || current.phase === "queued") return publicStatus(current);
-    if (getExecutionStatus(threadId).active) {
+    const execution = getExecutionStatus(threadId);
+    if (execution.active) {
+      compactions.set(threadId, { waitingFor: execution.turnId });
       return publicStatus(publish(threadId, {
         phase: "queued",
         message: source === "auto" ? "已到阈值，任务完成后自动压缩" : "当前任务完成后压缩",
@@ -179,18 +209,39 @@ export const createContextManagementService = async ({
     const threadId = params.threadId;
     if (!threadId) return;
 
-    if (method === "turn/completed" && statusFor(threadId).phase === "compacting"
-      && ["completed", "interrupted"].includes(params.turn?.status)) {
-      const completed = params.turn.status === "completed";
-      publish(threadId, { phase: completed ? "completed" : "failed", message: completed ? "上下文压缩完成" : "上下文压缩已中断" });
-      broadcast({ type: "sessions_changed", threadId });
-      return;
+    const operation = compactions.get(threadId);
+    const turnId = params.turnId || params.turn?.id;
+    const compactionItem = params.item?.type === "contextCompaction";
+    if (operation && statusFor(threadId).phase === "queued") {
+      if (method === "turn/started" && !operation.waitingFor) operation.waitingFor = turnId;
+      if (method === "turn/completed" && (!operation.waitingFor || turnId === operation.waitingFor)) {
+        void startCompaction(threadId, statusFor(threadId).compactionSource).catch(() => {});
+        return;
+      }
     }
-
-    if (statusFor(threadId).phase === "compacting"
-      && ((method === "error" && !params.willRetry) || (method === "turn/completed" && params.turn?.status === "failed"))) {
-      publish(threadId, { phase: "failed", message: params.error?.message || params.turn?.error?.message || "上下文压缩失败" });
-      return;
+    if (operation && statusFor(threadId).phase === "compacting") {
+      // compact/start can return an empty acknowledgement. Only native compaction
+      // items identify its turn reliably when an automatic goal turn races it.
+      if (compactionItem || method === "thread/compacted" || params.turn?.items?.some(item => item.type === "contextCompaction")) {
+        operation.turnId ||= turnId;
+      }
+      const ownTurn = operation.turnId ? turnId === operation.turnId : !turnId && !getExecutionStatus(threadId).active;
+      const compacted = method === "thread/compacted" || (method === "item/completed" && compactionItem);
+      if (compacted && (!turnId || ownTurn)) {
+        const execution = getExecutionStatus(threadId);
+        if (operation.turnId && execution.active && execution.turnId === operation.turnId) return;
+        publish(threadId, { phase: "completed", message: "上下文压缩完成" });
+        broadcast({ type: "sessions_changed", threadId });
+        return;
+      }
+      if (ownTurn && (method === "turn/completed" || (method === "error" && !params.willRetry))) {
+        const completed = params.turn?.status === "completed";
+        const error = params.turn?.status === "interrupted" ? "上下文压缩已中断"
+          : params.error?.message || params.turn?.error?.message || "上下文压缩失败";
+        publish(threadId, { phase: completed ? "completed" : "failed", message: completed ? "上下文压缩完成" : error });
+        broadcast({ type: "sessions_changed", threadId });
+        return;
+      }
     }
 
     if (method === "thread/tokenUsage/updated") {
@@ -225,14 +276,8 @@ export const createContextManagementService = async ({
       });
       return;
     }
-    if (method === "thread/compacted" || (method === "item/completed" && params.item?.type === "contextCompaction")) {
-      publish(threadId, { phase: "completed", message: "上下文压缩完成" });
+    if (!operation && (method === "thread/compacted" || (method === "item/completed" && compactionItem))) {
       broadcast({ type: "sessions_changed", threadId });
-      return;
-    }
-    if (method === "turn/completed" && statusFor(threadId).phase === "queued") {
-      const source = statusFor(threadId).compactionSource || "manual";
-      void startCompaction(threadId, source).catch(() => {});
     }
   };
 
@@ -242,6 +287,10 @@ export const createContextManagementService = async ({
     setThreshold,
     requestCompaction,
     handleProtocolMessage,
-    close: () => writeChain,
+    clearNotice,
+    close: () => {
+      for (const timer of noticeTimers.values()) clearTimeout(timer);
+      return writeChain;
+    },
   };
 };

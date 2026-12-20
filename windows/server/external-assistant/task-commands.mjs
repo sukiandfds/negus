@@ -126,4 +126,5 @@ export function registerTaskCommands({
     const task = await runTaskAction(tasks, target, a.task, 'stop', assistantSource(p, ctx).actor);
     return { task: select(task, ['id','state','cancelRequested','stoppedBy']) };
   }, false, true, {requestId:id.optional()});
+  return assign;
 }

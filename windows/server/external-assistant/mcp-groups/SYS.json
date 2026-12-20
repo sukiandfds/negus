@@ -140,71 +140,14 @@
       "web": "消息→审批",
       "description": "查询审批记录，提交各类审批和本人操作请求",
       "actions": [
-        {
-          "name": "approval_list",
-          "tool": "approval_list"
-        },
+        { "name": "approval_list", "tool": "approval_list" },
         { "name": "approval_open", "tool": "approval_open" },
-        {
-          "name": "approval_request",
-          "tool": "approval_request"
-        },
-        {
-          "name": "channel_cleanup_request",
-          "tool": "channel_cleanup_request"
-        },
-        {
-          "name": "channel_delete_request",
-          "tool": "channel_delete_request"
-        },
-        {
-          "name": "cloud_change_request",
-          "tool": "cloud_change_request"
-        },
-        {
-          "name": "conversation_review",
-          "tool": "conversation_review"
-        },
-        {
-          "name": "conversation_revert_request",
-          "tool": "conversation_revert_request"
-        },
-        {
-          "name": "data_delete_request",
-          "tool": "data_delete_request"
-        },
-        {
-          "name": "deployment_request",
-          "tool": "deployment_request"
-        },
-        {
-          "name": "disable_rule_request",
-          "tool": "disable_rule_request"
-        },
-        {
-          "name": "employee_rule_remove_request",
-          "tool": "employee_rule_remove_request"
-        },
-        {
-          "name": "external_send_request",
-          "tool": "external_send_request"
-        },
-        {
-          "name": "goal_clear_request",
-          "tool": "goal_clear_request"
-        },
-        {
-          "name": "image_config_delete_request",
-          "tool": "image_config_delete_request"
-        },
-        {
-          "name": "maintenance_request",
-          "tool": "maintenance_request"
-        },
-        {
-          "name": "repository_change_request",
-          "tool": "repository_change_request"
-        },
+        { "name": "approval_request", "tool": "approval_request" },
+        { "name": "conversation_review", "tool": "conversation_review" },
+        { "name": "conversation_revert_request", "tool": "conversation_revert_request" },
+        { "name": "data_delete_request", "tool": "data_delete_request" },
+        { "name": "external_send_request", "tool": "external_send_request" },
+        { "name": "goal_clear_request", "tool": "goal_clear_request" },
         {
           "name": "owner_action_request",
           "tool": "owner_action_request",
@@ -212,6 +155,22 @@
             "ownerAction": "action"
           }
         }
+      ]
+    },
+    {
+      "name": "approval_config",
+      "web": "消息→审批",
+      "description": "申请修改渠道、云资源、配置、规则、仓库或发布维护",
+      "actions": [
+        { "name": "channel_cleanup_request", "tool": "channel_cleanup_request" },
+        { "name": "channel_delete_request", "tool": "channel_delete_request" },
+        { "name": "cloud_change_request", "tool": "cloud_change_request" },
+        { "name": "deployment_request", "tool": "deployment_request" },
+        { "name": "disable_rule_request", "tool": "disable_rule_request" },
+        { "name": "employee_rule_remove_request", "tool": "employee_rule_remove_request" },
+        { "name": "image_config_delete_request", "tool": "image_config_delete_request" },
+        { "name": "maintenance_request", "tool": "maintenance_request" },
+        { "name": "repository_change_request", "tool": "repository_change_request" }
       ]
     }
   ]

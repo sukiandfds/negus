@@ -1,3 +1,5 @@
+import { paginateRolloutSession } from './jsonl-conversation-store.mjs';
+import { isVisibleTaskMessage } from './content-preview.mjs';
 export const mergeSupplementalMessages = (session, supplemental = []) => {
   if (!session || !supplemental.length) return session;
   const seen = new Set();
@@ -14,22 +16,35 @@ export const mergeSupplementalMessages = (session, supplemental = []) => {
       return leftTime - rightTime || left.index - right.index;
     })
     .map(({ message }) => message);
-  const latestUser = [...combined].reverse().find((message) => message.role === "user")?.text || session.latestUser;
-  const latestAssistant = [...combined].reverse().find((message) => message.role === "assistant")?.text || session.latestAssistant;
-  const updatedAt = combined.reduce((latest, message) => {
-    const value = Date.parse(message.createdAt || "");
-    const latestValue = Date.parse(latest || "");
-    return Number.isFinite(value) && (!Number.isFinite(latestValue) || value > latestValue) ? message.createdAt : latest;
-  }, session.updatedAt);
+  const latestUser = combined.findLast(message => message.role === "user")?.text || session.latestUser;
+  const latestAssistant = combined.findLast(message => message.role === "assistant")?.text || session.latestAssistant;
+  const latest = combined.at(-1)?.createdAt;
+  const previous = Date.parse(session.updatedAt || "");
+  const updatedAt = Date.parse(latest || "") > (Number.isFinite(previous) ? previous : -Infinity) ? latest : session.updatedAt;
   return {
     ...session,
     messages: combined,
     latestUser,
     latestAssistant,
     updatedAt,
-    messageCount: session.hasMore === false ? combined.length : session.messageCount,
+    messageCount: session.hasMore ? session.messageCount : combined.length,
   };
 };
+
+export function mergedHistoryPage(session, supplemental, page, { visibleOnly, messageId } = {}) {
+  const merged = mergeSupplementalMessages(session, supplemental);
+  // Internal readers also use the unfiltered transcript for copying and reverting turns.
+  if (!visibleOnly) return paginateRolloutSession(merged, page);
+  const messages = merged.messages.filter(isVisibleTaskMessage);
+  const result = paginateRolloutSession({ ...merged, messages, messageCount: messages.length,
+    hasMore: false, nextCursor: null, nextBefore: null }, page);
+  const offset = result.nextBefore ?? 0;
+  if (messageId) {
+    const sequence = messages.findIndex(message => message.id === messageId);
+    result.messages = sequence < 0 ? [] : [{ ...messages[sequence], sequence }];
+  } else result.messages = result.messages.map((message, index) => ({ ...message, sequence: offset + index }));
+  return result;
+}
 
 const sessionFromSupplementalMessages = (threadId, messages) => {
   const latestUser = [...messages].reverse().find((message) => message.role === "user")?.text || "";
@@ -56,18 +71,21 @@ const sessionFromSupplementalMessages = (threadId, messages) => {
   };
 };
 
+const withImageRevision = (base, images) => images ? `${base || ''}|images:${images}` : base;
+
 const mergeSupplementalSessions = (sessions = [], supplemental = []) => {
   const byId = new Map(sessions.map((session) => [session.threadId, session]));
-  for (const extra of supplemental) {
+  for (const { imageRevision, ...extra } of supplemental) {
     const session = byId.get(extra.threadId);
+    const sourceRevision = imageRevision ? withImageRevision(session?.sourceRevision, imageRevision) : null;
     if (!session) {
-      byId.set(extra.threadId, extra);
+      byId.set(extra.threadId, { ...extra, sourceRevision });
       continue;
     }
     const supplementalIsNewer = Date.parse(extra.updatedAt || "") > Date.parse(session.updatedAt || "");
     const untitled = !session.title || session.title === "未命名会话";
     byId.set(extra.threadId, {
-      ...session,
+      ...session, sourceRevision,
       title: untitled ? extra.title : session.title,
       updatedAt: supplementalIsNewer ? extra.updatedAt : session.updatedAt,
       latestUser: supplementalIsNewer ? extra.latestUser : session.latestUser,
@@ -109,25 +127,34 @@ export const createConversationService = ({ primary, fallback, contentVersionSto
     const request = (async () => {
       const threadId = String(args[0] || "");
       const options = args[2] || {};
-      const recentWindow = options.before === undefined && options.cursor === undefined && !options.beforeMessageId;
+      const recentWindow = !options.messageId && options.before === undefined && options.cursor === undefined && !options.beforeMessageId;
       let session;
+      const images = supplementalMessages?.revision ? await supplementalMessages.revision(threadId) : '';
       let supplemental = null;
+      // Supplemental histories retain their full merge and identity resolution.
+      const readOptions = options.messageId && (images || (supplementalMessages && !supplementalMessages.revision)) ? { readOnly: options.readOnly } : options;
       try {
-        session = await primary.findSession(...args);
+        // Supplemental image messages participate in the same anchor and page boundary.
+        session = images && options.limit
+          ? await primary.findSession(threadId, args[1], { ...options, before: undefined, beforeMessageId: undefined, cursor: undefined, limit: undefined })
+          : await primary.findSession(args[0], args[1], readOptions);
       } catch (error) {
         // A fresh Codex thread may only hold Negus image records so far; paged
         // reads skip the JSONL fallback, so serve those records instead of failing.
-        if (!supplementalMessages || !recentWindow || !missingThreadPattern.test(String(error?.message || error))) throw error;
+        if (!supplementalMessages || (!recentWindow && !images) || !missingThreadPattern.test(String(error?.message || error))) throw error;
         supplemental = await supplementalMessages.list(threadId);
         if (!supplemental.length) throw error;
         session = null;
       }
-      if (supplementalMessages && recentWindow) {
+      if (supplementalMessages && (recentWindow || images || (options.messageId && !supplementalMessages.revision))) {
         supplemental ??= await supplementalMessages.list(threadId);
         session = session
           ? mergeSupplementalMessages(session, supplemental)
           : supplemental.length ? sessionFromSupplementalMessages(threadId, supplemental) : null;
       }
+      if (session && images) session = paginateRolloutSession({ ...session,
+        sourceRevision: withImageRevision(session.sourceRevision, images) }, options);
+      if (session && !images && supplemental?.length) session = { ...session, sourceRevision: null };
       if (!session || !contentVersionStore) return session;
       if (!recentWindow) return contentVersionStore.decorate(threadId, session);
       return contentVersionStore.sync(threadId, session, {
@@ -198,9 +225,13 @@ export const createConversationService = ({ primary, fallback, contentVersionSto
       return { ...history, title: history?.name, messages };
     },
     getPanelHistoryInfo: id => primary.getPanelHistoryInfo(id),
+    getDirectoryHistoryInfo: id => primary.getDirectoryHistoryInfo?.(id),
     getSourceRevision: async (threadId) => {
-      if (supplementalMessages && (await supplementalMessages.list(threadId)).length) return null;
-      return primary.getSourceRevision(threadId);
+      // Legacy providers can report extra messages but have no revision covering them.
+      if (supplementalMessages && !supplementalMessages.revision && (await supplementalMessages.list(threadId)).length) return null;
+      const images = supplementalMessages?.revision ? await supplementalMessages.revision(threadId) : '';
+      const base = await primary.getSourceRevision(threadId);
+      return withImageRevision(base, images);
     },
     sendMessage,
     steerMessage: (...args) => primary.steerMessage(...args),

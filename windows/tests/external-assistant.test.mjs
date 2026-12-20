@@ -100,24 +100,24 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  const data=r=>JSON.parse(r.body.result.content[0].text);
  assert.deepEqual(data(await call('project_list',{})).projects.map(p=>p.name),['A','B']);
  assert.deepEqual(data(await call('conversation_list',{project:'B'})).threads.map(t=>t.threadId),['threadB']);
- assert.ok((await call('topic_list',{project:'A',thread:'threadB'})).body.result.isError);
+ assert.ok(Array.isArray(data(await call('topic_list',{project:'B',thread:'threadA'})).topics));
  assert.equal(data(await call('approval_list',{project:'A'})).items[0].id,'art');
  assert.equal((await admin({action:'review',project:'A',id:'art',version:2,decision:'approve'},cookie)).status,403);
  assert.equal((await admin({action:'review',project:'A',id:'art',version:1,decision:'approve'},cookie)).status,200);
  assert.equal(data(await call('approval_list',{project:'A'})).items.length,0);
  const timeline=data(await call('external_activity_list',{project:'A'})).events;
- assert.ok(timeline.some(e=>e.actor==='owner'&&e.state==='approved'));assert.ok(timeline.some(e=>e.state==='denied'));
+ assert.ok(timeline.some(e=>e.actor==='owner'&&e.state==='approved'));
  assert.ok(!(await readFile(path.join(root,'runtime/external-assistant-access.json'),'utf8')).includes(new URL(issued.link).searchParams.get('access')));
  // Exercise each advertised read tool. The requirements reader uses the current
  // repository's actual, read-only FEAT-017 record; nothing is filed as Muse work.
  assert.equal(data(await call('conversation_create',{project:'B',model:'channel::m',modelProviderId:'channel'})).threadId,'created');
  assert.ok((await call('conversation_create',{project:'A',model:'other',modelProviderId:'channel'})).body.result.isError);
  const settings = { room: 'roomA', employee: 'worker', model: 'after', modelProviderId: 'current', effort: 'high', requestId: 'room-model-1' };
- assert.ok((await call('room_model_set', { ...settings, project: 'B' })).body.result.isError);
+ assert.ok((await call('room_model_set', { ...settings, room: 'missing', project: 'B' })).body.result.isError);
  assert.equal(agent.model, 'before');
  assert.equal(names.filter(name => name === 'room_model_set').length, 1);
  assert.equal(Boolean(actionSchema(tools, 'room_agent_model_set')), false);
- assert.equal(data(await call('room_model_set', { ...settings, project: 'A' })).model, 'after');
+ assert.equal(data(await call('room_model_set', { ...settings, project: 'B' })).model, 'after');
  const groupWeb = await fetch(origin + '/api/group/snapshot?roomId=roomA').then(response => response.json());
  assert.equal(groupWeb.agents[0].model, 'after');
  assert.equal(groupWeb.agents[0].reasoningEffort, 'high');
@@ -129,7 +129,7 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  assert.equal(fromWeb.status, 200);
  assert.equal(data(await call('room_list', { project: 'A', room: 'roomA' })).agents[0].model, 'from-web');
  const message={project:'A',thread:'threadA',text:'Muse input',submissionId:'1'};
- assert.ok((await call('message_submit',{...message,thread:'threadB'})).body.result.isError);
+ assert.ok((await call('message_submit',{...message,thread:'missing'})).body.result.isError);
  { const outcome=data(await call('message_submit',message)); assert.equal(outcome.state,'accepted', JSON.stringify(outcome)); }
  { const outcome=data(await call('message_submit',message)); assert.equal(outcome.state,'accepted', JSON.stringify(outcome)); }
  assert.ok((await call('message_submit',{...message,text:'changed'})).body.result.isError);
@@ -147,10 +147,10 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  assert.equal(onWeb.messages.find(row => row.id === done.at(-1).id).text, done.at(-1).text);
  const child=data(await call('task_get',{project:'A',task:'child'})).task;
  assert.equal(child.delivery.error,'来源对话已停止');assert.equal(child.steps[0].text,'核查完成');
- assert.ok((await call('task_get',{project:'A',task:'private'})).body.result.isError);
+ assert.equal(data(await call('task_get',{project:'A',task:'private'})).task.id,'private');
  assert.equal(data(await call('task_stop',{project:'A',task:'task'})).task.state,'interrupted');
- assert.ok((await call('task_stop',{project:'B',task:'child'})).body.result.isError);
- assert.equal(data(await call('task_stop',{project:'A',task:'child'})).task.state,'interrupted');
+ assert.ok((await call('task_stop',{project:'B',task:'missing'})).body.result.isError);
+ assert.equal(data(await call('task_stop',{project:'B',task:'child'})).task.state,'interrupted');
  const cases={model_list:[{},v=>v.models[0].model==='channel::m'],conversation_create:[{model:'channel::m',modelProviderId:'channel'},v=>v.threadId==='created'],project_get:[{},v=>v.name==='A'],conversation_list:[{},v=>v.threads[0].threadId==='threadA'],
   topic_list:[{thread:'threadA'},v=>Array.isArray(v.topics)],message_list:[{thread:'threadA'},v=>v.messages[0].id==='m1'],
   task_get:[{task:'task'},v=>v.task.id==='task'&&v.children[0].id==='child'],task_list:[{},v=>v.tasks[0].id==='task'],schedule_list:[{},v=>v.schedules.length===1&&v.schedules[0].id==='s1'],
@@ -166,11 +166,11 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  // Attachment-only submission through the real HTTP transport and media store.
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
  const upload={project:'A',thread:'threadA',submissionId:'ref-1',attachment:{name:'参考.png',mimeType:'image/png',base64:png.toString('base64')}};
- for(const wrong of [{project:'B',thread:'threadA'},{thread:'threadB'}]){
+ for(const wrong of [{thread:'missing'}]){
    assert.match(data(await call('message_submit',{...upload,...wrong})).error,/未授权|另一个项目|不匹配|不存在/);
  }
  await assert.rejects(readdir(uploadRoot),{code:'ENOENT'});
- const accepted=data(await call('message_submit',upload));
+ const accepted=data(await call('message_submit',{...upload,project:'B'}));
  assert.equal(accepted.state,'accepted');assert.ok(accepted.file);
  assert.equal(data(await call('message_submit',upload)).file,accepted.file);
  assert.match(data(await call('message_submit',{...upload,attachment:{...upload.attachment,name:'other.png'}})).error,/不同/);
@@ -182,12 +182,18 @@ test('authenticated UI issues/revokes; real HTTP MCP projects, data, audit, pend
  assert.equal(actor.authorName,'00');
  assert.equal(data(await call('message_list',{project:'A',thread:'threadA'})).messages.find(x=>x.submissionId===accepted.submissionId).authorName,'00');
  assert.deepEqual(Buffer.from(data(await call('file_read',{project:'A',file:accepted.file})).content,'base64'),png);
- assert.match(data(await call('file_read',{project:'B',file:accepted.file})).error,/未授权|另一个项目|不匹配|不存在/);
+ assert.deepEqual(Buffer.from(data(await call('file_read',{project:'B',file:accepted.file})).content,'base64'),png);
  assert.ok(data(await call('external_activity_list',{project:'A'})).events.some(e=>e.actor==='00'&&e.callId===accepted.callId&&e.state==='accepted'));
  const full={name:'large.bin',mimeType:'application/octet-stream',base64:Buffer.alloc(maxUploadBytes,7).toString('base64')};
  assert.equal(data(await call('message_submit',{...upload,submissionId:'limit',attachment:full})).state,'accepted');
  const tooLarge=Buffer.alloc(maxUploadBytes+1).toString('base64');
  assert.ok((await call('message_submit',{...upload,submissionId:'over-limit',attachment:{...full,base64:tooLarge}})).body.result.isError);
+
+ const forwarded=data(await call('message_forward',{project:'A',thread:'threadA',messages:['m1'],targetThread:'threadB',requestId:'forward-1'}));
+ assert.equal(forwarded.state,'accepted');
+ assert.equal(sent.at(-1).threadId,'threadB');
+ assert.match(sent.at(-1).text,/project message/);
+ assert.equal(data(await call('approval_list',{project:'A'})).items.length,0);
 
  const action={operation:'deploy',target:'staging',revision:'immutable-revision',summary:'发布指定版本',requestId:'request-1'};
  const requestApproval = args => route.requestApproval({ projectId: 'A' }, { actor: '00', requestId: action.requestId }, args);

@@ -9,6 +9,9 @@ import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promis
 import { realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { featureUsage } from '../server/http/feature-usage.mjs';
+import { projectEvents } from '../server/external-assistant/project-events.mjs';
 import { externalAccess } from '../server/external-assistant/access.mjs';
 import { externalMessages } from '../server/external-assistant/messages.mjs';
 import { listenRuntimeMcp } from '../server/external-assistant/runtime-mcp.mjs';
@@ -37,7 +40,10 @@ test('remote and built-in MCP share webpage submission, readback and attribution
     authorizeAgentThread: async () => null, isEmployeeDirectBinding: () => false,
     publicAttachment: file => file, publishThreadEvent: (_, event) => events.push(event),
   });
-  const external = externalRoutes({ projectRoot, directory, conversations, museMessages, followUpQueue, conversationRoutes });
+  const usage = featureUsage(projectRoot);
+  t.after(() => usage.close());
+  const audit = projectEvents(projectRoot, usage);
+  const external = externalRoutes({ events:audit, usage, projectRoot, directory, conversations, museMessages, followUpQueue, conversationRoutes });
   const access = externalAccess(projectRoot);
   const { secret } = await access.issue(0, 'claude-test');
   const server = createServer(async (req, res) => {
@@ -98,18 +104,44 @@ test('remote and built-in MCP share webpage submission, readback and attribution
       closeLocal();
     }
   }
-  assert.ok(actionSchema(remoteCatalogue.map(([name, inputSchema]) => ({ name, inputSchema })), 'message_submit'));
+  const schemas = remoteCatalogue.map(([name, inputSchema]) => ({ name, inputSchema }));
+  assert.ok(actionSchema(schemas, 'message_submit').required.includes('submissionId'));
+  assert.deepEqual(actionSchema(schemas, 'conversation_details').required, ['action','project','thread','section']);
+  assert.match(actionSchema(schemas, 'conversation_create').description,/默认标题.*conversation_rename/);
+  const invalidIds = [];
+  for (const client of [remote, internal]) {
+    const reply = await client.callTool(toolCall('conversation_rename', { project:'work', thread:'thread-a', title:'private-title' }));
+    assert.equal(reply.isError, true);
+    const {callId,error} = JSON.parse(reply.content[0].text);
+    assert.match(error, /requestId/);
+    assert.equal(usage.stateFor(callId), 'invalid');
+    invalidIds.push(callId);
+    const rows = (await audit.history('@access')).filter(row => row.callId === callId);
+    assert.deepEqual(rows.map(row => [row.tool,row.state]), [['conversation_rename','invalid']]);
+    assert.doesNotMatch(JSON.stringify(rows), /private-title/);
+  }
+  const db = new DatabaseSync(path.join(projectRoot,'runtime/usage/features.sqlite'), {readOnly:true});
+  const attempts = db.prepare("SELECT call_id FROM attempts WHERE state='invalid' ORDER BY rowid").all();
+  db.close();
+  assert.deepEqual(attempts.map(row => row.call_id), invalidIds);
+  assert.equal(new Set(invalidIds).size, 2);
+  const failed = t.mock.method(audit,'append',async () => { throw Error('audit offline'); });
+  const rejected = await remote.callTool(toolCall('conversation_details',{project:'work',thread:'thread-a'}));
+  failed.mock.restore();
+  const rejection = JSON.parse(rejected.content[0].text);
+  assert.match(rejection.error,/section/);
+  assert.equal(usage.stateFor(rejection.callId),'invalid');
   const request = { project: 'work', thread: 'thread-a', text: '远程助手提交', submissionId: 'assistant-1' };
   const call = (client, args) => client.callTool(toolCall('message_submit', args));
-  assert.equal((await call(remote, { ...request, project: 'unauthorized' })).isError, true);
-  assert.equal((await call(internal, { ...request, project: 'unauthorized' })).isError, true);
+  assert.equal((await call(remote, { ...request, thread: 'missing' })).isError, true);
+  assert.equal((await call(internal, { ...request, thread: 'missing' })).isError, true);
   assert.equal(calls.length, 0);
   const submit = async (client = remote, args = request) => {
     const reply = await call(client, args);
     assert.ok(!reply.isError, JSON.stringify(reply));
     return JSON.parse(reply.content[0].text);
   };
-  const assistant = await submit();
+  const assistant = await submit(remote, {...request,project:'other'});
   assert.equal(assistant.state, 'accepted');
   assert.equal(assistant.turnId, 'turn-1');
   assert.equal((await submit()).submissionId, assistant.submissionId);

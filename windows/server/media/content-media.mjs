@@ -51,7 +51,7 @@ export const structuredContentFrom = (item) => {
 const mediaToolServer = item => String(item?.server || "").replace(/-/gu, "_");
 export const isMediaToolCall = item => item?.type === "mcpToolCall"
   && (["negus_image", "negus_plugins"].includes(mediaToolServer(item))
-    || (mediaToolServer(item) === "negus" && ["generate_image", "edit_image", "image_border"].includes(item.tool)));
+    || (mediaToolServer(item) === "negus" && ["chat_image", "generate_image", "edit_image", "image_border"].includes(item.tool)));
 
 export const toolImageBlocks = (item, registerMedia) => {
   if (!isMediaToolCall(item) || item.status !== "completed" || item.result?.isError) return [];
@@ -68,7 +68,7 @@ export const toolImageBlocks = (item, registerMedia) => {
   const outputs = result?.outputs;
   if (!Array.isArray(outputs)) return [];
   return outputs.flatMap((output) => {
-    const source = output?.url || output?.path;
+    const source = output?.file && output.path || output?.url || output?.path;
     const block = mediaBlock("image", source, registerMedia, {
       alt: path.basename(String(source || "generated-image")),
       ...(Number.isSafeInteger(output?.width) ? { width: output.width } : {}),

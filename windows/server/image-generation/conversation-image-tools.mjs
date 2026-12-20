@@ -13,17 +13,26 @@ const commonInput = {
   n: z.number().int().min(1).max(20).optional().describe("Requested image count. Omit for the default of one image."),
 };
 
-const resultText = (verb, result) =>
-  `${verb} ${result.outputs.length} image(s). Negus displays the result automatically. Reply with a short text confirmation only; do not embed the image or repeat its link.`;
+const resultText = (verb, result) => {
+  const files = result.outputs.map(o => o.file || null);
+  return `${verb} ${files.length} image(s). 对话自动显示。按顺序 file=${JSON.stringify(files)}，加白边或读取时直接传 file，省略 project。已有成品可按用户要求登记成果。`;
+};
 
-const toolResult = async (operation, successVerb) => {
+const toolResult = async (operation, successVerb, deps, ctx) => {
   const startedAt = Date.now();
   try {
-    const result = await operation();
+    const generated = await operation();
+    const result = { ...generated, outputs: generated.outputs.map(output => ({...output})) };
     const images = await Promise.all(result.outputs.map(async (output) => {
       try {
-        return { type: "image", data: (await fs.readFile(output.path)).toString("base64"), mimeType: output.mimeType || "image/png" };
-      } catch {
+        const bytes = await fs.readFile(output.path);
+        if (deps.chatPluginAttachments) {
+          const entry = deps.media.register(output.path, { mimeType: output.mimeType, buffer: bytes });
+          output.file = deps.chatPluginAttachments.grantOutput(entry, ctx.credentialId);
+        }
+        return { type: "image", data: bytes.toString("base64"), mimeType: output.mimeType || "image/png" };
+      } catch (error) {
+        if (deps.chatPluginAttachments) throw Object.assign(new Error("图片已生成，读取本地成片失败。请保留原生成记录，勿重复生图。"),{cause:error});
         const inline = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/isu.exec(output.url || "");
         if (inline) return { type: "image", data: inline[2], mimeType: inline[1] };
         return { type: "text", text: output.url || output.path || "图片已生成，等待本地保存" };
@@ -50,14 +59,14 @@ const toolResult = async (operation, successVerb) => {
 
 export function registerConversationImageTools(register, client = createImageService({
   outputDirectory: defaultOutputDirectory,
-})) {
+}), deps = {}) {
   const execute = (action, label) => async (args, _, __, ctx) => {
     if (!ctx.nativeTools) throw denied();
     return toolResult(() => client[action](args, {
       idempotencyKey: ctx.callId || ctx.requestId,
       scope: `conversation:${ctx.credentialId || ctx.actor?.id || "native"}`,
       metadata: { source: "chat_image", actor: ctx.actor?.id || "" },
-    }), label);
+    }), label, deps, ctx);
   };
   const options = { ownReceipt: true, rawMcpResult: true, requestRequired: false };
   register("generate_image", "按用户要求生成图片并直接显示在当前对话。", commonInput,

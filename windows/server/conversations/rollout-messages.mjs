@@ -1,6 +1,6 @@
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { codexMessageId, submissionIdOf } from "./message-identity.mjs";
+import { codexMessageId, isRestartContinuationMessage, submissionIdOf } from "./message-identity.mjs";
 import { blocksFromContent, messageFromItem } from "./content-blocks.mjs";
 
 export const createSessionState = (header) => ({
@@ -24,10 +24,11 @@ const mergeBlocks = (current, incoming) => {
   return [...current, ...incoming.filter((block) => !seen.has(blockKey(block)))];
 };
 
-export const processLine = (state, line, registerMedia) => {
+export const processLine = (state, line, registerMedia, observe) => {
   if (!line.trim()) return;
   try {
     const item = JSON.parse(line);
+    observe?.(item);
     const eventType = item.payload?.type;
     // A legacy visible event and its immediately following protocol output describe one item.
     // Only borrow its ID; raw model output never becomes visible conversation content.
@@ -91,6 +92,7 @@ export const processLine = (state, line, registerMedia) => {
 
     const message = messageFromItem(item, registerMedia);
     if (!message) return;
+    if (isRestartContinuationMessage(message)) return;
     const timestamp = Date.parse(item.timestamp || "");
     if (Number.isFinite(timestamp)) message.createdAt = new Date(timestamp).toISOString();
     if (message.role === "assistant" && (message.phase || "final_answer") === "final_answer" && state.pendingAssistantMedia.length) {

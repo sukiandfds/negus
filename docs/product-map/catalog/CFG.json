@@ -411,7 +411,7 @@
       "interaction": "本人确认删除后刷新列表。助手申请经审批后重新检查目标及版本，再执行删除并回读结果。",
       "mcp": [
         {
-          "tool": "approval",
+          "tool": "approval_config",
           "action": "channel_delete_request",
           "params": "id、revision 取渠道版本",
           "file": "windows/server/external-assistant/approval-tools.mjs"
@@ -475,7 +475,7 @@
       "interaction": "网页提交票据，逐项复查版本与目录，显示删除结果。取消则保留配置。",
       "mcp": [
         {
-          "tool": "approval",
+          "tool": "approval_config",
           "action": "channel_cleanup_request",
           "params": "target、revision，仅提案",
           "file": "windows/server/external-assistant/approval-tools.mjs"
@@ -737,7 +737,7 @@
       "interaction": "删除后重新读取列表。助手申请获批后再次核对修订号并执行。",
       "mcp": [
         {
-          "tool": "approval",
+          "tool": "approval_config",
           "action": "image_config_delete_request",
           "params": "id、revision",
           "file": "windows/server/external-assistant/approval-tools.mjs"
@@ -1240,7 +1240,7 @@
       "interaction": "助手提交云资源对象、版本和原因。本人在网页审批，助手用 approval_list 按申请编号查询决定。",
       "mcp": [
         {
-          "tool": "approval",
+          "tool": "approval_config",
           "action": "cloud_change_request",
           "params": "target、revision、reason",
           "file": "windows/server/external-assistant/approval-tools.mjs"

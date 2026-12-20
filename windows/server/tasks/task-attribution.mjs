@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mergeSupplementalMessages } from '../conversations/conversation-service.mjs';
-import { paginateRolloutSession } from '../conversations/jsonl-conversation-store.mjs';
+import { mergedHistoryPage } from '../conversations/conversation-service.mjs';
 import { submissionIdOf } from '../conversations/message-identity.mjs';
 import { createNativeSubagentResolver } from '../conversations/native-subagent-source.mjs';
 
@@ -11,7 +10,7 @@ export async function readAttributedSession(conversations, tasks, threadId, sour
   if (reports?.length) {
     const turns = new Set(session.messages.map(message => message.turnId));
     const visible = reports.filter(report => turns.has(report.turnId));
-    session = paginateRolloutSession(mergeSupplementalMessages(session, visible), page);
+    session = mergedHistoryPage(session, visible, page);
   }
   return kind === 'task'
     ? tasks?.decorateTaskSession?.(threadId, session) ?? session
@@ -50,7 +49,7 @@ export function createTaskAttribution({ conversations, registry, bindings, tasks
 
   const nativeSourceFor = async (threadId, session = null) => {
     let child = session;
-    if (child?.nativeSubagent !== true && conversations?.findSession) {
+    if (!child?.messageLookup && child?.nativeSubagent !== true && conversations?.findSession) {
       try {
         child = await conversations.findSession(threadId, 'all', { limit: 1 });
       } catch {

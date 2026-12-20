@@ -11,9 +11,9 @@ const bundle = await build({ stdin: { contents: `export { ConversationStore } fr
   export { createOptimisticMessage } from './shared/features/conversations/state/optimisticMessage';
   export * from './shared/features/conversations/state/conversationMerge';
   export { conversationApi } from './shared/features/conversations/data/conversationApi';
-  export { writeConversationSnapshot, readConversationSnapshot } from './shared/features/conversations/data/conversationSnapshot';`,
+  export { writeConversationSnapshot, readHistoryCache, restoreConversationCache, readConversationSnapshot } from './shared/features/conversations/data/conversationSnapshot';`,
   resolveDir: new URL('../../ui-feishu', import.meta.url).pathname, loader: 'ts' }, bundle: true, platform: 'node', format: 'cjs', write: false });
 const loaded = { exports: {} };
 new Function('module', 'exports', 'require', bundle.outputFiles[0].text)(loaded, loaded.exports, require);
 export const { ConversationStore, conversationApi, createOptimisticMessage, mergeSessionRefresh, mergeMessageList, mergePendingOptimisticMessages,
-  writeConversationSnapshot, readConversationSnapshot, readInitialConversationState } = loaded.exports;
+  writeConversationSnapshot, readHistoryCache, restoreConversationCache, readConversationSnapshot, readInitialConversationState } = loaded.exports;

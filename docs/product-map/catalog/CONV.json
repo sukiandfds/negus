@@ -116,7 +116,7 @@
           "file": "windows/server/external-assistant/history-tools.mjs#L148"
         },
         {
-          "tool": "conv_delivery",
+          "tool": "conv_queue",
           "action": "turn_outputs",
           "params": "thread、turn",
           "file": "windows/server/external-assistant/history-tools.mjs#L150"
@@ -319,13 +319,13 @@
       "interaction": "停止指定轮次，关联任务按服务端状态取消，有活动目标时尝试暂停。收到 interrupting 后继续查看执行状态，确认该轮已结束。",
       "mcp": [
         {
-          "tool": "conv_delivery",
+          "tool": "conv_queue",
           "action": "execution_get",
           "params": "thread，读取 active 和 turnId",
           "file": "windows/server/external-assistant/conversation-tools.mjs#L148"
         },
         {
-          "tool": "conv_delivery",
+          "tool": "conv_queue",
           "action": "turn_interrupt",
           "params": "thread、turn 必须与当前轮次匹配",
           "file": "windows/server/external-assistant/conversation-tools.mjs#L150"
@@ -379,50 +379,50 @@
           "page": "等候队列",
           "control": "提前／直接发送／重试／删除",
           "event": "onMove、onSendNow、onRetry、onRemove",
-          "file": "ui-feishu/shared/features/conversations/components/FollowUpQueue.tsx#L51",
+          "file": "ui-feishu/shared/features/conversations/components/FollowUpQueue.tsx#L38",
           "api": "/api/session/queue"
         }
       ],
       "interaction": "正文和附件入队后可调整顺序、取回编辑或删除。直接发送在运行中插入当前轮次，压缩时提示等待，派发失败后可重试。",
       "mcp": [
         {
-          "tool": "conv_delivery",
+          "tool": "conv_queue",
           "action": "queue_list",
           "params": "thread",
           "file": "windows/server/external-assistant/conversation-tools.mjs#L169"
         },
         {
-          "tool": "conv_delivery",
+          "tool": "conv_queue",
           "action": "queue_add",
           "params": "thread、正文或附件，可选 held、modelSettings",
           "file": "windows/server/external-assistant/conversation-tools.mjs#L197"
         },
         {
-          "tool": "conv_delivery",
+          "tool": "conv_queue",
           "action": "queue_edit",
           "params": "thread、item、text",
           "file": "windows/server/external-assistant/conversation-tools.mjs#L211"
         },
         {
-          "tool": "conv_delivery",
+          "tool": "conv_queue",
           "action": "queue_move",
           "params": "（原动作=direction=up，thread、item）或（原动作=direction=down，thread、item）",
           "file": "windows/server/external-assistant/conversation-tools.mjs#L212"
         },
         {
-          "tool": "conv_delivery",
+          "tool": "conv_queue",
           "action": "queue_retry",
           "params": "thread、item",
           "file": "windows/server/external-assistant/conversation-tools.mjs#L213"
         },
         {
-          "tool": "conv_delivery",
+          "tool": "conv_queue",
           "action": "queue_dispatch",
           "params": "（原动作=mode=retry，thread、item）或（原动作=mode=now，thread、item）",
           "file": "windows/server/external-assistant/conversation-tools.mjs#L214"
         },
         {
-          "tool": "conv_delivery",
+          "tool": "conv_queue",
           "action": "queue_remove",
           "params": "thread、item",
           "file": "windows/server/external-assistant/conversation-tools.mjs#L215"
@@ -778,7 +778,7 @@
       "interaction": "读取来源对话并调用模型返回摘要。复制和转发均不触发此操作。",
       "mcp": [
         {
-          "tool": "conv_session",
+          "tool": "conv_context",
           "action": "conversation_summarize",
           "params": "thread",
           "file": "windows/server/external-assistant/conversation-tools.mjs#L222"
@@ -1091,13 +1091,13 @@
       "interaction": "打开对话查看已有用量和窗口容量，展开后选择 70%、80%、90% 或关闭。",
       "mcp": [
         {
-          "tool": "conv_session",
+          "tool": "conv_context",
           "action": "context_get",
           "params": "thread",
           "file": "windows/server/external-assistant/conversation-tools.mjs#L128"
         },
         {
-          "tool": "conv_session",
+          "tool": "conv_context",
           "action": "context_policy_set",
           "params": "thread、threshold（50 至 95 的整数或 null）",
           "file": "windows/server/external-assistant/conversation-tools.mjs#L88"
@@ -1147,7 +1147,7 @@
       "interaction": "空闲时开始压缩，运行时显示“任务完成后压缩”。通过上下文状态查看进度和完成后的用量。",
       "mcp": [
         {
-          "tool": "conv_session",
+          "tool": "conv_context",
           "action": "context_compact",
           "params": "thread",
           "file": "windows/server/external-assistant/conversation-tools.mjs#L90"
@@ -1211,13 +1211,13 @@
       "interaction": "在原对话查看目标和进度，设置或编辑目标后可暂停、继续。完成后保留目标提示。",
       "mcp": [
         {
-          "tool": "conv_session",
+          "tool": "conv_context",
           "action": "goal_get",
           "params": "thread",
           "file": "windows/server/external-assistant/conversation-tools.mjs#L127"
         },
         {
-          "tool": "conv_session",
+          "tool": "conv_context",
           "action": "goal_set",
           "params": "thread、objective、files、budget、state（active、paused、complete），目标、预算或状态至少一项，附件随目标提交",
           "file": "windows/server/external-assistant/conversation-tools.mjs#L91"

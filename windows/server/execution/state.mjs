@@ -10,6 +10,7 @@ export function createExecutionState(stateFile) {
   const eventEpoch = randomUUID();
   const statuses = new Map();
   const completedMessages = new Map();
+  const completedGoals = new Map();
   const historyRevisions = new Map();
   const historyChanged = threadId => historyRevisions.set(threadId, (historyRevisions.get(threadId) || 0) + 1);
   const messageTimes = new Map();
@@ -19,6 +20,7 @@ export function createExecutionState(stateFile) {
     const stored = readStateFileSync(stateFile, { statuses: [] },
       state => Array.isArray(state.statuses) && state.statuses.every(status => status?.threadId));
     restart = stored.restart;
+    for (const entry of stored.completedGoals || []) completedGoals.set(...entry);
     for (const entry of stored.messageTimes || []) messageTimes.set(...entry);
     for (const entry of stored.completedMessages || []) { completedMessages.set(...entry); historyChanged(entry[1].threadId); }
     for (const status of stored.statuses) {
@@ -44,6 +46,7 @@ export function createExecutionState(stateFile) {
     version: 2,
     messageTimes: [...messageTimes],
     completedMessages: [...completedMessages],
+    completedGoals: [...completedGoals],
     restart,
     statuses: [...statuses.values()].filter((status, i) => i >= statuses.size - 50 ||
       restart?.turns.some(([id]) => id === status.threadId)),
@@ -63,6 +66,7 @@ export function createExecutionState(stateFile) {
       await Promise.all(turns.map(async ([threadId, turnId]) => {
         if (!canContinue(statuses.get(threadId), turnId)) return;
         const submissionId = `restart:${job}:${threadId}:${turnId}`;
+        // Internal recovery trigger only; queue/history projections hide restart: submissions.
         await queue.enqueue({ threadId, text: '继续', explicit: true, restartTurnId: turnId,
           submissionId, stableDispatchId: submissionId, fingerprint: submissionId });
       }));
@@ -86,6 +90,31 @@ export function createExecutionState(stateFile) {
   };
 
   const history = {
+    goalMessages(threadId) {
+      const messages = [];
+      for (const entry of completedMessages.values()) {
+        if (entry.threadId === threadId && entry.message.source === "native-goal") messages.push(entry.message);
+      }
+      return messages;
+    },
+    completedGoal: threadId => completedGoals.get(threadId),
+    rememberGoal(threadId, goal, turnId) {
+      if (goal?.status === "complete") {
+        const previous = completedGoals.get(threadId);
+        const same = previous && previous.createdAt === goal.createdAt && previous.objective === goal.objective;
+        const completionTurnId = (same && previous.completionTurnId) || turnId || statuses.get(threadId)?.turnId;
+        const completed = { ...(same && previous), ...goal, completionTurnId };
+        if (completionTurnId && !completed.completionMessageId) {
+          for (const entry of completedMessages.values()) {
+            const message = entry.message;
+            if (entry.threadId === threadId && message.turnId === completionTurnId
+              && message.role === "assistant" && message.phase === "final_answer") completed.completionMessageId = message.id;
+          }
+        }
+        completedGoals.set(threadId, completed);
+      } else if (!completedGoals.delete(threadId)) return;
+      schedulePersist();
+    },
     getHistoryRevision: threadId => historyRevisions.has(threadId) ? `${eventEpoch}:${historyRevisions.get(threadId)}` : "",
     recordMessage: (threadId, message) => {
       historyChanged(threadId);
@@ -120,7 +149,7 @@ export function createExecutionState(stateFile) {
         if (entry.threadId !== session.threadId || byItem.has(entry.message.itemId || entry.message.id)) continue;
         // Do not resurrect replies removed by editing/reverting an existing turn.
         const { turnId, source } = entry.message;
-        if (source !== "native-goal" && !turns.has(turnId) && currentStatus?.turnId !== turnId) continue;
+        if (source === "native-goal" || (!turns.has(turnId) && currentStatus?.turnId !== turnId)) continue;
         messages.push(entry.message);
         turns.add(turnId);
       }

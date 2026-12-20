@@ -152,7 +152,9 @@ test('direct restart checkpoints running work while the foreground is busy and r
   await resumeReleaseTasks(cfg, 'direct-restart');
   await queue.withThreadLock('front', async () => {});
   await queue.withThreadLock('offline', async () => {});
-  assert.deepEqual(queue.list('offline').map(item => [item.state, item.error]), [['failed', 'channel offline']]);
+  assert.deepEqual(queue.list('offline'), []);
+  const hiddenFailure = queue.findSubmission('offline', 'restart:direct-restart:offline:old-offline');
+  assert.deepEqual([hiddenFailure?.state, hiddenFailure?.error], ['failed', 'channel offline']);
   assert.equal(execution.getStatus('front').turnId, 'new-front');
   assert.deepEqual(continued.map(([id, text]) => [id, text]), [['front', '继续']]);
   assert.equal(JSON.parse(await readFile(runs, 'utf8')).restart, undefined);

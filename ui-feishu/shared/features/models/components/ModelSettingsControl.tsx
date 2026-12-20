@@ -8,7 +8,7 @@ import type { CodexModel } from "../model/types";
 import { channelProviderId, chooseEffort, providerIdForModel } from "../model/modelDefaults";
 import { formatModelDisplayName } from "../model/modelDisplayName";
 import { formatReasoningEffort } from "../model/reasoningEffortLabels";
-import { ModelSelect } from "./ModelSelect";
+import { ConfigurationSelect, ModelSelect } from "./ModelSelect";
 import { ReasoningEffortSelect } from "./ReasoningEffortSelect";
 import { ModelCatalogFeedback } from "./ModelCatalogFeedback";
 import { refreshConfiguredModels, refreshModelCatalog, type CatalogResult } from "../data/modelCatalogRefresh";
@@ -138,10 +138,9 @@ export function ModelSettingsControl({
           <div className={styles.settingRow}>
             <div className={styles.modelPicker}>配置{usageControl}</div>
             <div className={styles.modelPicker}>
-              <select className={styles.select} aria-label="配置" value={channelOptions.some((entry) => channelProviderId(entry) === selectedProvider) ? selectedProvider : ""} disabled={disabled || busy || !channelOptions.length} onChange={(event) => void stageChannel(event.target.value)}>
-                {channelOptions.some((entry) => channelProviderId(entry) === selectedProvider) ? null : <option value="" disabled>选择配置</option>}
-                {channelOptions.map((entry) => <option key={channelProviderId(entry)} value={channelProviderId(entry)}>{entry.name}</option>)}
-              </select>
+              <ConfigurationSelect value={selectedProvider} disabled={disabled || busy}
+                options={channelOptions.map(entry => ({ id: channelProviderId(entry), name: entry.name }))}
+                onChange={id => void stageChannel(id)} />
               <button className={styles.refreshButton} type="button" title="编辑配置" aria-label="编辑配置" disabled={busy} onClick={() => setChannelsOpen(true)}>
                 <Pencil size={14} aria-hidden="true" />
               </button>

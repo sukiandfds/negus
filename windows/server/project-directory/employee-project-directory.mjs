@@ -72,7 +72,7 @@ export const createEmployeeProjectDirectory = ({
     }).filter(Boolean);
   };
 
-  const list = async () => {
+  const list = async (history) => {
     const employees = registry?.list?.() || [];
     try { await projectIdentity?.sync?.(); } catch {}
     const projectIdentities = projectIdentity?.list?.() || [];
@@ -90,13 +90,17 @@ export const createEmployeeProjectDirectory = ({
       });
     }
     let sessions = [];
-    try { sessions = await conversations?.listSessions?.("all", false) || []; } catch {}
+    if (history) {
+      if (!history.archived) sessions = [history];
+    } else {
+      try { sessions = await conversations?.listSessions?.("all", false) || []; } catch {}
+    }
     const summarize = museMessages?.summaries?.() || (session => session);
     sessions = sessions.map(summarize);
     // Reuse the same history read when a main thread is also missing its list title.
     const latest = new Map();
     const detailFor = threadId => {
-      if (!threadId) return null;
+      if (history || !threadId) return null;
       if (!latest.has(threadId)) {
         latest.set(threadId, Promise.resolve().then(() => conversations?.findSession?.(threadId, "all", { limit: 1 })).catch(() => null));
       }
@@ -309,5 +313,14 @@ export const createEmployeeProjectDirectory = ({
 
   // Share only ongoing reads. A later refresh must still see current activity.
   let pendingList;
-  return { list: () => pendingList ??= list().finally(() => { pendingList = null; }) };
+  const forMessage = async threadId => {
+    if (employeeRuntime?.ownsThread?.(threadId) || agentTasks?.ownsThread?.(threadId)
+        || employeeConversations?.findByRuntimeSession?.("codex", threadId)
+        || roomDirectory?.threadIds?.()?.includes(threadId)
+        || registry?.list?.().some(employee => employee.mainThreadId === threadId)) return null;
+    const history = await conversations?.getDirectoryHistoryInfo?.(threadId);
+    if (!history) return null;
+    return { ...await list(history), history };
+  };
+  return { list: () => pendingList ??= list().finally(() => { pendingList = null; }), forMessage };
 };
