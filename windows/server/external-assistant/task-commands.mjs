@@ -5,11 +5,18 @@ import { runTaskAction } from '../tasks/task-routes.mjs';
 import { taskChatUrl } from '../conversations/links.mjs';
 import { taskModelSettings } from '../tasks/task-startup.mjs';
 
-export function inheritedSettings(tasks, ctx, input) {
+export async function inheritedSettings(deps, ctx, input, sourceThread, projects = []) {
   if (!input.inheritModel || input.model || input.modelProviderId) return {};
-  const source = ctx.taskId && tasks?.taskTarget?.(ctx.taskId)?.task;
-  const route = source && taskModelSettings(source);
-  if (!route?.model || !route.modelProviderId) throw Object.assign(Error('缺少来源任务的执行模型，请明确指定模型'), { statusCode: 400, publicWorkError: true });
+  const source = ctx.taskId && deps.tasks?.taskTarget?.(ctx.taskId)?.task;
+  const thread = ctx.dotOrigin || ctx.threadIds?.at(-1) || sourceThread;
+  let route = source && taskModelSettings(source);
+  if ((!route?.model || !route.modelProviderId) && thread) {
+    const employee = ctx.dotAgent || projects.find(p => p.mainThreadId === thread)?.employeeId;
+    const selection = employee ? await deps.employeeRuntime.getModelSelection(employee)
+      : await deps.conversations.getModelSelection(thread);
+    route = selection?.current;
+  }
+  if (!route?.model || !route.modelProviderId) throw Object.assign(Error('缺少来源对话的执行模型，请指定 model 和 modelProviderId'), { statusCode: 400, publicWorkError: true });
   return route;
 }
 
@@ -61,7 +68,7 @@ export function registerTaskCommands({
         : '请根据所附原文给出供本人审阅的修改建议和统一 diff。只能提供建议和待执行检查；缺少源码时列出缺失的文件。'),
       a.sourceText && '待分析源码：\n' + a.sourceText,
     ].filter(Boolean).join('\n');
-    const inherited = followup ? taskModelSettings(parent) : inheritedSettings(tasks, ctx, a);
+    const inherited = followup ? taskModelSettings(parent) : await inheritedSettings(deps, ctx, a, threadId, projects);
     const task = await tasks.createAssistantTask({
       source: origin, agentId, requestId: request(p, ctx, action), parentTaskId: parentId, followup,
       waitForResult: a.waitForResult,

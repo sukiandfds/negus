@@ -7,7 +7,7 @@ import { backgroundChecks, checkWindow } from '../status-panel/task-check.mjs';
 import { handoffConversationId, bindTaskThread, registerTaskThread, taskThreadOptions, taskConversationOptions } from "./task-thread.mjs";
 import { startConversationThread, resumeConversationThread } from "../execution/protocol.mjs";
 import { containsSubmittedInput } from "../conversations/message-identity.mjs";
-import { taskStartupReceipt } from "./task-startup.mjs";
+import { taskModelSettings, taskStartupReceipt } from "./task-startup.mjs";
 import { backgroundTaskRoute, routeForTask } from './model-policy.mjs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -188,14 +188,14 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     let employee = agentless ? { id: '', name: task.source.actor?.name || 'Negus 助手', projectRoot: task.source.cwd || '',
       modelProviderId: task.source.providerId, model: '', reasoningEffort: '' } : registry.require(task.agentId);
     if (targetRoot) employee = { ...employee, projectRoot: targetRoot };
-    if (!['external', 'followup'].includes(task.kind)) employee = { ...employee, ...(task.modelProviderId
-      ? { ...modelProviders.resolveRoute({ modelProviderId: task.modelProviderId, model: task.model }), reasoningEffort: task.reasoningEffort || '' }
-      : task.runtime.modelProviderId
-        ? { modelProviderId: task.runtime.modelProviderId, model: task.runtime.model || employee.model, reasoningEffort: task.runtime.reasoningEffort ?? employee.reasoningEffort }
-        : await backgroundTaskRoute(modelProviders)),
-      ...(task.reasoningEffort ? { reasoningEffort: task.reasoningEffort } : {}) };
-    if (task.resume) employee = { ...employee, model: task.runtime.model, reasoningEffort: task.runtime.reasoningEffort };
     const observed = ['external', 'followup'].includes(task.kind);
+    const settings = taskModelSettings(task);
+    if (!observed) {
+      const route = task.runtime.modelProviderId ? { ...settings, model: settings.model || employee.model }
+        : settings.modelProviderId ? modelProviders.resolveRoute(settings) : await backgroundTaskRoute(modelProviders);
+      employee = { ...employee, ...route, reasoningEffort: settings.reasoningEffort || route.reasoningEffort || '' };
+    }
+    if (task.resume) employee = { ...employee, ...settings };
     const related = observed && kernel?.tasksForThread(task.runtime.threadId).find(candidate => candidate.runtime.modelProviderId);
     const employeeMain = observed && task.kind === 'external' && employee.mainThreadId === task.runtime.threadId;
     const modelProviderId = (employeeMain && employee.modelProviderId) || (observed && await providerForThread(task.runtime.threadId)) || task.runtime.modelProviderId || related?.runtime?.modelProviderId || employee.modelProviderId || 'current';
@@ -303,8 +303,9 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       actor.name = actorName(actor.id.slice('external:'.length));
       for (const step of task.progress || []) if (step.actor?.id === actor.id) step.actor = actor;
     }
+    const route = taskModelSettings(task);
     const agentName = task.agentId ? registry.require(task.agentId).name
-      : sourceActor(task.runtime.modelProviderId || task.modelProviderId, task.runtime.model || task.model).name;
+      : sourceActor(route.modelProviderId, route.model).name;
     return { ...task, employeeId: task.agentId || '', threadId: task.runtime.threadId || '', agentName };
   });
   const visibleProviderTasks = threadId => providerTasks(threadId).filter(task => task.conversationId !== task.source?.roomId);
@@ -440,9 +441,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       if (tracked.some(task => !terminalStates.has(task.state))) return;
       if (!directItems.some(item => item.type === 'userMessage') && !['turn/started', 'turn/completed'].includes(event.method)) return;
       if (!known) return;
-      const routeProviderId = known.modelProviderId || known.runtime.modelProviderId;
-      const routeModel = known.model || known.runtime.model;
-      const routeEffort = known.reasoningEffort || known.runtime.reasoningEffort;
+      const { modelProviderId: routeProviderId, model: routeModel, reasoningEffort: routeEffort } = taskModelSettings(known);
       await kernel.enqueue({ kind: 'followup', requestKey: `followup:${threadId}:${turnId}`,
         conversationId: binding?.conversationId || known.conversationId, lane: threadId, agentId: binding?.agentId || known.agentId,
         source: known.source, parentTaskId: known.parentTaskId, ...(matched && { assistantFollowup: matched }),

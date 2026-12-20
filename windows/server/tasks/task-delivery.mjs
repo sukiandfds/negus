@@ -1,3 +1,4 @@
+import { taskModelSettings } from './task-startup.mjs';
 import { taskChatUrl } from '../conversations/links.mjs';
 import { releaseResult } from './task-release-result.mjs';
 
@@ -65,11 +66,12 @@ export function createResultDelivery({ taskById, recordInput, closing, releaseDi
       };
       if (!retryRequested && sourceBlocked()) throw Error(blockedMessage);
       const resultSubmissionId = `result:${id}`;
+      const route = taskModelSettings(task);
       const reportSourceTaskId = task.assistantFollowup?.sourceTaskId || task.parentTaskId;
       if (reportSourceTaskId && taskById(reportSourceTaskId)) await recordInput(reportSourceTaskId, { requestId: resultSubmissionId,
         submissionId: resultSubmissionId, text: marker, actor: task.agentId
           ? { id: task.agentId, name: registry.require(task.agentId).name }
-          : sourceActor(task.runtime.modelProviderId || task.modelProviderId, task.runtime.model || task.model, task.runtime.threadId) });
+          : sourceActor(route.modelProviderId, route.model, task.runtime.threadId) });
       let receipt = await queue.enqueue({ threadId: source.threadId, submissionId: id, stableDispatchId: resultSubmissionId,
         text: `${marker}\n任务：${task.title}\n状态：${task.state}\n${task.error || task.result || (task.state === 'interrupted' ? '任务已中断，未完成。' : '未产生文字结果')}\n${release?.text ? release.text + '\n' : ''}任务对话：${taskChatUrl(task)}\n这是已有任务的反馈，属于内部报告。先对照用户原始要求和验收证据核验；达到要求后简洁汇报实际结果。未达到要求或证据缺失、矛盾时，在原要求内继续处理或只补派缺项，不重复执行已验证工作，不重复创建相同任务；仅需用户决策时询问用户。` });
       if (retryRequested && receipt.state === 'failed') receipt = await queue.retry(source.threadId, receipt.id);

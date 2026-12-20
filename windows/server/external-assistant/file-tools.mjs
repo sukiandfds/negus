@@ -37,16 +37,59 @@ export async function readLinkedFileChunk(file, root, {offset,size}, protectedVa
   if (!relative || relative === '..' || relative.startsWith('..'+path.sep) || path.isAbsolute(relative)) throw denied();
   const handle = await fs.open(file,constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
   try {
-    const stat = await handle.stat();
-    if (!stat.isFile() || stat.size > maxUploadBytes) throw workError('文件超过 20 MiB 或已失效');
-    const bytes = Buffer.alloc(stat.size);
-    const {bytesRead} = await handle.read(bytes,0,bytes.length,0);
-    if (bytesRead!==bytes.length || (await handle.stat()).ctimeMs!==stat.ctimeMs) throw workError('文件已更改，请重新打开');
-    if (protectedValues.some(value=>bytes.includes(Buffer.from(value)))) throw denied();
-    const content = bytes.subarray(offset,offset+size);
-    return {name:path.basename(file),encoding:'base64',content:content.toString('base64'),size:stat.size,
-      next:offset+content.length<stat.size?offset+content.length:null};
+    const stat = await handle.stat({ bigint: true });
+    const length = Number(stat.size);
+    if (!stat.isFile() || length > maxUploadBytes) throw workError('文件超过 20 MiB 或已失效');
+    const content = await readVerifiedBytes(handle, stat, protectedValues, { offset, size }, { workError });
+    return {name:path.basename(file),encoding:'base64',content:content.toString('base64'),size:length,
+      next:offset+content.length<length?offset+content.length:null};
   } finally { await handle.close(); }
+}
+
+// Each MCP request has a new server. Reuse only validation stamps, never file contents.
+const verifiedFiles = new Set();
+async function readProjectBytes(entry, version, protectedValues, range) {
+  const handle = await fs.open(entry.path, 'r');
+  try {
+    const stat = await handle.stat({ bigint: true });
+    if (!stat.isFile() || Number(stat.size) !== version.size) throw denied();
+    return await readVerifiedBytes(handle, stat, protectedValues, range, { version });
+  } finally { await handle.close(); }
+}
+
+async function readVerifiedBytes(handle, stat, protectedValues, range, { version, workError }) {
+  const scope = createHash('sha256').update(JSON.stringify(protectedValues)).digest('hex');
+  const key = [version?.sha256 || 'link', stat.dev, stat.ino, stat.size, stat.ctimeNs, stat.mtimeNs, scope].join(':');
+  let bytes;
+  if (!range) {
+    bytes = await handle.readFile();
+  } else {
+    const buffer = Buffer.alloc(range.size);
+    const { bytesRead } = await handle.read(buffer, 0, range.size, range.offset);
+    bytes = buffer.subarray(0, bytesRead);
+  }
+  if (!verifiedFiles.has(key)) {
+    const hash = version && createHash('sha256');
+    const patterns = protectedValues.map(value => Buffer.from(value));
+    const overlap = Math.max(0, ...patterns.map(value => value.length - 1));
+    let tail = Buffer.alloc(0);
+    const chunks = range ? handle.createReadStream({ start: 0, autoClose: false }) : [bytes];
+    for await (const part of chunks) {
+      hash?.update(part);
+      const window = tail.length ? Buffer.concat([tail, part]) : part;
+      if (patterns.some(value => window.includes(value))) throw denied();
+      if (overlap) tail = window.subarray(-overlap);
+    }
+    if (hash && hash.digest('hex') !== version.sha256) throw denied();
+  }
+  const after = await handle.stat({ bigint: true });
+  if (after.ctimeNs !== stat.ctimeNs || after.mtimeNs !== stat.mtimeNs || after.size !== stat.size) {
+    throw workError ? workError('文件已更改，请重新打开') : denied();
+  }
+  verifiedFiles.delete(key);
+  verifiedFiles.add(key);
+  if (verifiedFiles.size > 64) verifiedFiles.delete(verifiedFiles.values().next().value);
+  return bytes;
 }
 
 export function fileAccess(deps, records, protectedValues=[]) {
@@ -68,11 +111,8 @@ export function fileAccess(deps, records, protectedValues=[]) {
   };
   const readFile = async (p,id) => {
     const {entry,version}=locate(p,id);
-    if (version.size > 32*1024*1024) throw denied();
-    const bytes=await fs.readFile(entry.path);
-    if (createHash('sha256').update(bytes).digest('hex')!==version.sha256) throw denied();
-    if (protectedValues.some(s=>bytes.includes(Buffer.from(s)))) throw denied();
-    return bytes;
+    if (version.size > 32 * 1024 * 1024) throw denied();
+    return readProjectBytes(entry, version, protectedValues);
   };
   return {storeUpload,saveFile,readFile,locate};
 }
@@ -122,20 +162,8 @@ export function registerFileTools({ deps, register, id, media, protectedValues, 
     }
     if (!p) throw workError('请传项目文件所属的 project，或本次对话生图、白边回执的 file');
     const {entry,version}=deps.locate(p,a.file);
-    const handle=await fs.open(entry.path,'r');
-    try{const stat=await handle.stat();
-      if(!stat.isFile()||stat.size!==version.size)throw denied();
-      const buf=Buffer.alloc(a.size);const {bytesRead}=await handle.read(buf,0,a.size,a.offset);
-      const hash=createHash('sha256');
-      const patterns=protectedValues.map(x=>Buffer.from(x));
-      const overlap=Math.max(0,...patterns.map(x=>x.length-1));let tail=Buffer.alloc(0);
-      for await(const chunk of handle.createReadStream({start:0,autoClose:false})){
-        hash.update(chunk);const window=Buffer.concat([tail,chunk]);if(patterns.some(x=>window.includes(x)))throw denied();
-        tail=overlap?window.subarray(-overlap):Buffer.alloc(0);
-      }
-      if(hash.digest('hex')!==version.sha256 || (await handle.stat()).ctimeMs!==stat.ctimeMs)throw denied();
-      return chunk(buf.subarray(0,bytesRead),entry.mimeType,stat.size);
-    }finally{await handle.close();}
+    const bytes = await readProjectBytes(entry, version, protectedValues, a);
+    return chunk(bytes, entry.mimeType, version.size);
   },false,false,{nativeAttachment:true});
 }
 

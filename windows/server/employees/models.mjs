@@ -1,4 +1,4 @@
-import { isReasoningEffort } from "../models/reasoning-efforts.mjs";
+import { applyPendingSwitch, failedSelection, resolveModelSwitch } from "../conversations/submission-model-settings.mjs";
 import { clean, statusError, CURRENT_MODEL_PROVIDER_ID } from "../models/model-provider-config.mjs";
 import { employeeSelection, employeeContext, nativeThreadId, routeForEmployee } from "./employee-model.mjs";
 import { startDirectHandoff } from "../conversations/conversation-provider-handoff.mjs";
@@ -45,11 +45,11 @@ export function employeeModels({
       const employee = registry.require(employeeId);
       if (initialOnly && (employee.model || employee.pendingModelSettings || records?.lastSuccess(employee.mainThreadId))) return { skipped: true };
       const selected = { ...employee, ...employee.pendingModelSettings, ...settings };
-      if (!isReasoningEffort(selected.reasoningEffort ?? "")) throw statusError("无效的思考等级", 400);
       await modelProviders.refreshShared?.();
-      const route = modelProviders.resolveRoute({ model: selected.model, modelProviderId: Object.hasOwn(settings, "model") ? settings.modelProviderId || "" : selected.modelProviderId, allowRetired: restorePrevious });
-      modelProviders.assertChannelAvailable?.(route.modelProviderId);
-      const next = { modelProviderId: route.modelProviderId, model: route.model, reasoningEffort: selected.reasoningEffort };
+      const next = resolveModelSwitch(modelProviders, {
+        model: selected.model, reasoningEffort: selected.reasoningEffort, allowRetired: restorePrevious,
+        modelProviderId: Object.hasOwn(settings, "model") ? settings.modelProviderId || "" : selected.modelProviderId,
+      });
       if (employee.mainThreadId && next.modelProviderId === employee.modelProviderId
         && next.model === employee.model && next.reasoningEffort === employee.reasoningEffort) {
         if (employee.pendingModelSettings || employee.selectionSubmission !== selectionSubmission) {
@@ -155,24 +155,18 @@ export function employeeModels({
     return { employee: updated, status: statusFor(employee.id) };
   };
 
-  const applyPending = async (employeeId, pending) => {
-    try {
+  const applyPending = (employeeId, pending) =>
+    applyPendingSwitch(modelProviders, pending.modelChange, async () => {
       await applyModelSettings(employeeId, pending, { source: pending.modelSelectionSource || "default" });
-    } catch (error) {
-      await modelSwitchEvent(pending.modelChange, "apply_failed");
-      throw error;
-    }
-    const employee = registry.require(employeeId);
-    await modelSwitchEvent(pending.modelChange, "applied");
-    return employee;
-  };
+      return registry.require(employeeId);
+    });
 
   const selectionId = employee => (employee.pendingModelSettings || employee).selectionSubmission;
   const restoreFailedModel = async (employeeId, confirmedUnaccepted) => {
     const employee = registry.require(employeeId);
     const threadId = employee.mainThreadId;
     const submission = selectionId(employee);
-    if (!submission || (!records?.failedSubmission?.(threadId, submission) && !await confirmedUnaccepted?.(threadId, submission))) return;
+    if (!await failedSelection(records, threadId, submission, confirmedUnaccepted)) return;
     const current = registry.require(employeeId);
     if (current.mainThreadId !== threadId || selectionId(current) !== submission) return;
     const previous = records?.lastSuccess(threadId);

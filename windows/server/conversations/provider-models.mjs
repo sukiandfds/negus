@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import { startDirectHandoff } from "./conversation-provider-handoff.mjs";
 import { setTransferredProvider } from "../models/provider-transfer.mjs";
-import { isReasoningEffort } from "../models/reasoning-efforts.mjs";
+import { applyPendingSwitch, failedSelection, resolveModelSwitch } from "./submission-model-settings.mjs";
 
 export function createProviderModels({
   index, ready, save, providers, modelDefaults, storeFor, providerConfigured, storedRouteInfo, rememberPreviousSettings,
@@ -57,7 +57,6 @@ export function createProviderModels({
       await target.updateModel?.(previous.threadId, route.runtimeModel, { reasoningEffort: route.reasoningEffort });
       routes[id] = applied;
       await save();
-      await modelSwitchEvent(route.modelChange, 'applied');
       return;
     }
     const info = !source ? await storedRouteInfo(id, previous.providerId)
@@ -83,13 +82,11 @@ export function createProviderModels({
         mapNative(id, routes[id]);
       },
     });
-    await modelSwitchEvent(route.modelChange, 'applied');
   };
   const modelSwitchEvent = (change, state) => change && providers.modelEvents?.record(change, state);
   const activatePending = async (id, submissionId = '') => {
     const route = routes[id];
-    try { return await continueOnProvider(id, route, submissionId); }
-    catch (error) { await modelSwitchEvent(route.modelChange, 'apply_failed'); throw error; }
+    return applyPendingSwitch(providers, route.modelChange, () => continueOnProvider(id, route, submissionId));
   };
 
   const prepareTurn = async (id, submissionId) => {
@@ -117,14 +114,12 @@ export function createProviderModels({
     if (switching.has(id) || activating.has(id)) throw Object.assign(new Error("正在切换模型，请稍候"), { statusCode: 409 });
     const task = (async () => {
       await providers.refreshShared?.().catch((error) => { if (model.includes('::')) throw error; });
-      const target = providers.resolveRoute({ model, allowRetired, modelProviderId });
+      const target = resolveModelSwitch(providers, { model, allowRetired, modelProviderId, reasoningEffort });
       const sourceProviderId = owner(id);
       if (!allowProviderSwitch && target.modelProviderId !== sourceProviderId)
         throw Object.assign(Error("任务对话须使用原渠道"), { statusCode: 409 });
       if (requireContinue && target.modelProviderId !== sourceProviderId && !routes[id]?.unboundCopy && !continueSubmission)
         throw Object.assign(Error("当前对话的配置已变化，请重新打开对话后确认切换"), { statusCode: 409 });
-      if (!isReasoningEffort(reasoningEffort)) throw new Error("无效的思考等级");
-      providers.assertChannelAvailable?.(target.modelProviderId);
       await requireConfigured(target.modelProviderId);
       if (routes[id]?.unboundCopy) {
         const route = routes[id], info = route.resumeInfo;
@@ -182,7 +177,7 @@ export function createProviderModels({
       routes[id] = {
         ...previousRoute, ...pending, providerId: owner(id),
         modelChange: modelChange && {
-          ...modelChange, next: { model: target.model, modelProviderId: target.modelProviderId, reasoningEffort },
+          ...modelChange, next: target,
         },
         activeModel: previousRoute?.activeModel || info?.model || previousRoute?.runtimeModel || previousRoute?.model,
         manualTitle: previousRoute?.manualTitle || info?.manualTitle || "",
@@ -201,7 +196,7 @@ export function createProviderModels({
     const route = routes[id];
     const records = providers.executionRecords;
     const submission = route?.selectionSubmission;
-    if (!submission || (!records?.failedSubmission?.(id, submission) && !await confirmedUnaccepted?.(id, submission))) return;
+    if (!await failedSelection(records, id, submission, confirmedUnaccepted)) return;
     if (routes[id]?.selectionSubmission !== submission) return;
     const previous = records?.lastSuccess(id) || route.lastSuccessfulSettings;
     if (previous?.model) await updateModel(id, previous.model, {

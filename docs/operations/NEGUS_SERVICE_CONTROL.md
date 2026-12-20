@@ -20,11 +20,11 @@
 
 `pnpm negus:restart`、`pnpm negus:backend:restart`、旧 `node scripts/negus-backend.mjs restart` 统一转入独立管理器。另有 `negus:release:prepare`、`negus:restart:status`、`negus:rebuild`。没有准备版本时，restart 会先准备；没有首个回退版本时拒绝停止服务。
 
-从安装目录执行，显式设置 `NEGUS_SOURCE_ROOT="$PWD"` 指向当前 develop 完整工作区。前后端一起更新只走 restart。预备快照过期时 restart 会重新准备。
+从安装目录执行，显式设置 `NEGUS_SOURCE_ROOT="$PWD"` 指向当前 `main` 或 `develop` 分支的完整工作区。前后端一起更新只走 restart。预备快照过期时 restart 会重新准备。
 
 ## 后台自动发布
 
-受派员工任务的自动发布使用持久申请入口，不在发起任务里轮询空闲。仅对有持续发布授权的完整 develop 使用；明确重启仍按下方 restart。先运行 `node scripts/negus-release-request.mjs scope`，核对 HEAD 到当前工作区、上次上线以来的完整改动以及所有待审事项。在工作区外的临时文件保存 scope 返回的 head、version、files，加上 target（frontend/backend）、risk（low/independent）、evidence（具体定向验收证据）、pending（整包已排除待审/待确认时为 false）。核心、共用及反复问题必须有独立审核任务，填写 reviewTaskId，审核结果单独一行写“发布审核通过 <完整 version>”。未完成审核时不填通过。
+受派员工任务的自动发布使用持久申请入口，不在发起任务里轮询空闲。仅在已获持续发布授权的 `main` 或 `develop` 分支完整工作区使用。明确重启仍按下方 restart。先运行 `node scripts/negus-release-request.mjs scope`，核对 HEAD 到当前工作区、上次上线以来的完整改动以及所有待审事项。Git 工作区的 head 包含提交号和源码内容摘要（commit+摘要）。在工作区外的临时文件原样保存同一次 scope 返回的 head、version、files，加上 target（frontend/backend）、risk（low/independent）、evidence（具体定向验收证据）、pending（整包已排除待审/待确认时为 false）。核心、共用及反复问题必须有独立审核任务，填写 reviewTaskId，审核结果单独一行写“发布审核通过 <完整 version>”。未完成审核时不填通过。
 
 运行 `node scripts/negus-release-request.mjs request <本任务编号> <核对文件>`；收到 registered 才结束本任务并释放执行，登记失败按实际错误处理。登记后 watchdog 在原维护周期内处理；不从原对话再发一次。运营用 `node scripts/negus-release-request.mjs status` 查任务、作业、等待原因、实际版本。若工作区改变，重新核对整包、重新取得相应审核后，用同一入口的 `recheck <原任务编号> <新核对文件>` 逐项关联原申请；不撤销既有作业，不强停繁忙任务。回退、失败与核验成功分别记录；通知失败使用既有“重新发送结果”。
 

@@ -190,7 +190,7 @@ export function externalTools(deps) {
         // Waiting changes delivery only. Reuse the same approval when retrying with another wait preference.
         const { waitForDecision, ...receiptArgs } = args;
         let result = write && deps.receipts && !options.ownReceipt && !nativeAttachment && name !== 'queue_add' ? await deps.receipts(name,receiptArgs,ctx,invoke) : await invoke();
-        if (result?.kind === 'action' && result.state === 'pending' && deps.approvals?.wait && original.runtime) {
+        if (result?.kind === 'action' && result.state === 'pending' && deps.approvals?.wait) {
           deps.broadcast?.({type:'feature_changed',feature:name});
           result = await deps.approvals.wait(p.projectId,result,ctx.signal,waitForDecision);
         }
@@ -255,7 +255,7 @@ export function externalTools(deps) {
         if (input.sourceTask || !deps.runtimeOperations?.handoff) throw workError('请指定正在协作的群任务编号');
       }
       if (deps.runtimeOperations?.handoff && !input.project && !input.taskIds) {
-        const receipt = await deps.runtimeOperations.handoff({ action, ...inheritedSettings(deps.tasks, ctx, input), ...input });
+        const receipt = await deps.runtimeOperations.handoff({ action, ...await inheritedSettings(deps, ctx, input), ...input });
         if (!input.waitForResult) return receipt;
         return { ...select(receipt, ['id','state','result','error','nextStatusCheckAt']),
           startup: select(receipt.startup, ['confirmed','state','threadId','turnId','model','modelProviderId','reasoningEffort','error']) };

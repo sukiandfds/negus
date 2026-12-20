@@ -18,7 +18,7 @@ async function installSources() {
     if (error.code !== 'ENOENT') throw error;
   })) {
     if ((await git('rev-parse','--show-toplevel')).trim() !== root ||
-        (await git('branch','--show-current')).trim() !== 'develop') throw Error('发布须在完整 develop 工作区执行');
+        !['main', 'develop'].includes((await git('branch','--show-current')).trim())) throw Error('发布须在完整 main 或 develop 工作区执行');
     const files = await git('ls-files','-co','--exclude-standard','-z');
     return { head: (await git('rev-parse','HEAD')).trim(), names: files.split('\0').filter(Boolean) };
   }
@@ -60,16 +60,29 @@ export async function sourceInventory(copyTo) {
       if (result.value) files[batch[index]] = result.value;
     }
   }
-  return { head: head || hash(files), files };
+  return sourceManifest(head, files);
 }
+
+export function sourceManifest(commit, files) {
+  const digest = hash(files);
+  return { head: commit ? commit + '+' + digest : digest, files };
+}
+// During launch the candidate is live before it replaces the active manifest.
+export async function liveRelease(cfg, candidate) {
+  const active = candidate || (await readJson(path.join(runtime, 'negus-release-state.json')))?.active;
+  const [owner, probe] = await Promise.all([
+    http(cfg, '/api/maintenance', { key: await maintenanceKey() }),
+    http(cfg, '/api/version'),
+  ]);
+  if (!active?.id || !active.entryScript || active.entryScript !== cfg.state?.entryScript ||
+      owner.status !== 200 || owner.body?.root !== root || owner.body.pid !== cfg.state.pid || !alive(cfg.state.pid))
+    throw Error('当前后端进程与活动快照不符');
+  if (probe.status !== 200 || !probe.body?.buildId) throw Error('运行版本读取失败：HTTP ' + probe.status);
+  return { active, buildId: probe.body.buildId };
+}
+
 export async function runningSource() {
-  const cfg=await config();
-  const active=(await readJson(path.join(runtime,'negus-release-state.json')))?.active;
-  const owner=await http(cfg,'/api/maintenance',{key:await maintenanceKey()});
-  const probe=await http(cfg,'/api/version');
-  if(owner.status!==200 || owner.body?.root!==root || owner.body?.pid!==cfg.state?.pid || !active?.id || !active.entryScript || active.entryScript!==cfg.state?.entryScript || !alive(cfg.state.pid) ||
-    probe.status!==200 || !probe.body?.buildId) throw Error('请先核对运行中的后端快照与网页版本，未生成审核范围');
-  const buildId=probe.body.buildId;
+  const { active, buildId } = await liveRelease(await config());
   const inventory = await publishedSource(active, buildId);
   if(!inventory?.files || !inventory.head) throw Error('运行版本 '+active.id+' / '+buildId+' 缺少匹配的源码清单；须经受控整包重建建立基线');
   return {releaseId:active.id,buildId,inventory};

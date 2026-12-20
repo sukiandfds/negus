@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { HttpError } from '../../../shared/api/http';
 import type { Conversation, ConversationState, DirectoryState } from '../model/workspaceTypes';
 import type { GroupRoom } from '../../group-chat/model/types';
-import { mergeListRow, PREVIEW_SIZE, readHistoryCache, writeConversationSnapshot } from '../../conversations/data/conversationSnapshot';
+import { PREVIEW_SIZE, readHistoryCache, writeConversationSnapshot } from '../../conversations/data/conversationSnapshot';
 import { isPendingThread } from '../../conversations/model/pendingThread';
 import { terminalExecution } from '../../conversations/state/conversationStore';
 import { buildConversationDirectory, byLatest, mergeDirectoryProjects, snapshotStatusByThread } from '../model/conversationDirectory';
@@ -162,11 +162,10 @@ export function usePageSnapshot(c: ConversationState, directory: DirectoryState,
     if (!showBatch) return initialList.sessions;
     const previous = new Map(listRows.current.map(row => [row.threadId, row]));
     return buildConversationDirectory({ ...directory, projects: displayProjects }, c.sessions,
-      c.archivedView, c.cachedSessions, c.archivedByThread).all.flatMap(row => {
+      c.archivedView, c.cachedSessions, c.archivedByThread, previous).all.flatMap(row => {
       if (!row.session || row.pending || isPendingThread(row.session.threadId)) return [];
       const { messages: _messages, sourceSignature: _signature, ...summary } = row.session as NonNullable<typeof session>;
-      return [mergeListRow({ ...summary, directoryProjectId: row.projectId || summary.directoryProjectId },
-        previous.get(summary.threadId), c.cachedSessions.has(summary.threadId))];
+      return [{ ...summary, directoryProjectId: row.projectId || summary.directoryProjectId }];
     });
   }, [showBatch, initialList, displayProjects, c.sessions, c.archivedView, c.cachedSessions, c.archivedByThread]);
   const display = { ...c, ...selected, queueItems: c.queueItems, session, executionStatus, goal: c.goal, userInputRequest: c.userInputRequest,

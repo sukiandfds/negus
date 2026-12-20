@@ -2,9 +2,9 @@ import { review, requestsBlocker } from './negus-release-policy.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { reviewedScope, withReviewedSource, sourceInventory, sourceVersion } from './negus-reviewed-source.mjs';
+import { liveRelease, reviewedScope, withReviewedSource, sourceInventory, sourceVersion } from './negus-reviewed-source.mjs';
 import { fileURLToPath } from 'node:url';
-import { root, runtime, readJson, writeJson, withLock, config, http, maintenanceKey, alive } from './negus-service-common.mjs';
+import { root, runtime, readJson, writeJson, withLock, config, http, maintenanceKey } from './negus-service-common.mjs';
 import { prepareRelease, runReleaseJob } from './negus-supervisor.mjs';
 import { runFrontendRelease, validateBuild } from './negus-frontend.mjs';
 
@@ -92,12 +92,9 @@ const production = {
       throw e;
     }
   }),
-  async live(batch) {
-    const cfg = await config(), r = await http(cfg,'/api/version');
-    if(r.status !== 200 || !r.body?.buildId) throw Error('运行版本读取失败：HTTP '+r.status);
-    const active = (await readJson(path.join(runtime,'negus-release-state.json')))?.active;
-    if(batch.target === 'backend' && (!active || cfg.state?.entryScript !== active.entryScript || !alive(cfg.state.pid))) throw Error('当前后端进程与活动快照不符');
-    return {buildId:r.body.buildId,releaseId:active?.id};
+  async live() {
+    const { active, buildId } = await liveRelease(await config());
+    return { buildId, releaseId: active.id };
   }
 };
 const terminal = new Set(['verified','failed','rolled-back','rollback-failed']);

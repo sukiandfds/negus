@@ -79,11 +79,11 @@ export function registerModelTools({ deps, register, select, id, workError, thre
       });
       return modelSelectionResponse(selection);
     },false,true,{requestId:id.optional()});
-  register('conversation_create','新建空对话可传 title，省略用默认标题。已有对话用 conversation_rename。沿用本任务模型及强度传 inheritModel=true。url 是完整站内链接，直接用于 Markdown，不补域名。',
+  register('conversation_create','新建空对话可传 title，省略用默认标题。已有对话用 conversation_rename。沿用当前对话模型及强度传 inheritModel=true。外部 HTTP 无来源对话时请指定 model 和 modelProviderId。url 是完整站内链接，直接用于 Markdown，不补域名。',
     {title:z.string().trim().min(1).max(120).optional(),inheritModel:z.boolean().optional(),
       model:id.optional(),modelProviderId:id.optional(),effort:z.string().refine(isReasoningEffort).optional()},async(a,p,_,ctx)=>{
       if (!p.root) throw workError('项目缺少工作目录，请先配置项目目录');
-      const route = { ...inheritedSettings(deps.tasks,ctx,a), ...a };
+      const route = { ...await inheritedSettings(deps,ctx,a), ...a };
       const model = route.model && route.modelProviderId ? providerModel(route) : route.model;
       const session = await invoke(deps.conversationRoutes,'/api/session',{creationCallId:ctx.callId,
         externalActor:ctx.actor,body:{model,title:a.title,projectRoot:p.root,projectId:p.projectId,

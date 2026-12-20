@@ -63,8 +63,7 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
     id: task.id, kind: task.kind, state: task.state, error: task.error, agentId: task.agentId,
     conversationId: task.conversationId, title: task.title, archived: task.archived,
     createdAt: task.createdAt, updatedAt: task.updatedAt,
-    modelProviderId: task.modelProviderId || task.runtime?.modelProviderId,
-    model: task.model || task.runtime?.model,
+    ...taskModelSettings(task),
     runtime: { threadId: task.runtime?.threadId },
     source: { roomId: task.source?.roomId, projectId: task.source?.projectId, actor: copy(task.source?.actor) },
   }));

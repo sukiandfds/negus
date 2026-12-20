@@ -14,7 +14,7 @@
 | 查看重启结果 | `node scripts/negus-supervisor.mjs status` |
 | 前端回退 | `node scripts/negus-frontend.mjs rollback` |
 
-发布前按安装目录 AGENTS.md 核对有效需求和完整 develop，显式设置 `NEGUS_SOURCE_ROOT="$PWD"`。含后端只用 restart，它会一起构建前端。首升需要可验证的回退快照；同一时间只做一次切换。
+发布前按安装目录 AGENTS.md 核对有效需求，确认当前工作区完整且分支为 `main` 或 `develop`，显式设置 `NEGUS_SOURCE_ROOT="$PWD"`。含后端只用 restart，它会一起构建前端。首升需要可验证的回退快照；同一时间只做一次切换。
 
 前端看同一作业的最终结果，`published` 含线上核对过的版本。仅在调用断开时按 `jobId` 查 `runtime/negus-frontend-result.json`。日志不带凭据。
 

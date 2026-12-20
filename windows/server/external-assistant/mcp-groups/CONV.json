@@ -3,7 +3,7 @@
     {
       "name": "conv_session",
       "web": "消息→对话详情",
-      "description": "按标题用 conversation_list 加 filter，核对标题和 threadId。搜正文才用 conversation_search。新建 conversation_create 同时传 title，沿用本任务模型和强度传 inheritModel=true。回执含已保存设置和站内链接，直接输出 [打开对话](原样填入url)，无需查域名或复查空对话。改名、归档按回执核对。也可管理模型和分支。",
+      "description": "按标题用 conversation_list 加 filter，核对标题和 threadId。搜正文才用 conversation_search。新建 conversation_create 同时传 title，沿用当前对话模型和强度传 inheritModel=true。外部 HTTP 无来源对话时请指定 model 和 modelProviderId。回执含已保存设置和站内链接，直接输出 [打开对话](原样填入url)，无需查域名或复查空对话。改名、归档按回执核对。也可管理模型和分支。",
       "actions": [
         { "name": "conversation_archive_set", "tool": "conversation_archive_set", "tip": "改名、归档成功回执即保存结果，按 threadId 核对 title、archived 即可，无需再查详情或列表。" },
         { "name": "conversation_copy", "tool": "conversation_copy" },

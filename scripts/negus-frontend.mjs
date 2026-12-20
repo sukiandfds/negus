@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { publishedSource, releaseChanges, withSourceSnapshot } from "./negus-reviewed-source.mjs";
+import { publishedSource, releaseChanges, sourceManifest, withSourceSnapshot } from "./negus-reviewed-source.mjs";
 import { retainFrontend } from "./negus-frontend-retention.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -72,7 +72,8 @@ export const runFrontendRelease = async (cfg, action, beforePublish = async () =
       // A UI-only rebuild must never mark unpublished server edits as deployed.
       const files = Object.fromEntries(Object.entries(baseline.files).filter(([name]) => !name.startsWith("ui-feishu/")));
       for (const [name, hash] of Object.entries(inventory.files)) if (name.startsWith("ui-feishu/")) files[name] = hash;
-      return runFrontendRelease(cfg, action, beforePublish, dir, { head: inventory.head, files }, onRollback);
+      const commit = inventory.head.includes('+') ? inventory.head.split('+')[0] : undefined;
+      return runFrontendRelease(cfg, action, beforePublish, dir, sourceManifest(commit, files), onRollback);
     }, undefined, Boolean(process.env.NEGUS_FRONTEND_JOB));
   }
   let previous;

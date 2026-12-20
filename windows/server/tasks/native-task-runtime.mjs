@@ -1,3 +1,4 @@
+import { taskModelSettings } from './task-startup.mjs';
 import { turnCompletion, turnOutcomes as terminal, startTurn, interruptTurn } from "../execution/protocol.mjs";
 import { withProjectAccess } from '../execution/execution-policy.mjs';
 import { finalModelError, modelFailure } from '../models/model-execution-records.mjs';
@@ -40,7 +41,7 @@ export function createNativeTaskRuntime({ resolve, installationRoot, projectFor,
     if (recovering && (!task.runtime?.threadId || !task.runtime?.turnId))
       return { status: 'interrupted', text: '', error: '重启恢复缺少可核验的原执行编号' };
     const initial = { taskId: task.id, submissionId: task.source?.messageId || task.id,
-      modelProviderId: task.runtime?.modelProviderId || task.modelProviderId, model: task.runtime?.model || task.model };
+      ...taskModelSettings(task) };
     const records = modelProviders?.executionRecords;
     const fail = (error, route = initial, threadId = task.runtime?.threadId, turnId = task.runtime?.turnId) => {
       if (!records || !route.modelProviderId) return;

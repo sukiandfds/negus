@@ -1,5 +1,31 @@
 import { isReasoningEffort } from "../models/reasoning-efforts.mjs";
 
+export function resolveModelSwitch(providers, { model, modelProviderId, reasoningEffort, allowRetired }) {
+  if (!isReasoningEffort(reasoningEffort ?? "")) throw Object.assign(Error("无效的思考等级"), { statusCode: 400 });
+  const route = providers.resolveRoute({ model, modelProviderId, allowRetired });
+  providers.assertChannelAvailable?.(route.modelProviderId);
+  return { model: route.model, modelProviderId: route.modelProviderId, reasoningEffort };
+}
+
+export async function applyPendingSwitch(providers, change, apply) {
+  if (!change) return apply();
+  let result;
+  try {
+    result = await apply();
+  } catch (error) {
+    await providers?.modelEvents?.record(change, "apply_failed");
+    throw error;
+  }
+  await providers?.modelEvents?.record(change, "applied");
+  return result;
+}
+
+// The caller rechecks the selected submission after the asynchronous confirmation.
+export async function failedSelection(records, threadId, submission, confirmedUnaccepted) {
+  if (!submission) return false;
+  return records?.failedSubmission?.(threadId, submission) || confirmedUnaccepted?.(threadId, submission);
+}
+
 export function readSubmissionModelSettings(value) {
   if (value === undefined) return;
   if (!value || typeof value.model !== "string" || !value.model.trim() || value.model.length > 240

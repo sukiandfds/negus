@@ -2,9 +2,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
-import { root, runtime, config, http, readJson, writeJson, withLock, spawnDetached, report, alive } from "./negus-service-common.mjs";
+import { root, runtime, config, readJson, writeJson, withLock, spawnDetached, report, alive } from "./negus-service-common.mjs";
 import { checkBackend, startBackend, stopOwnedBackend, stopWhenIdle, resumeReleaseTasks } from "./negus-backend.mjs";
-import { publishedSource, releaseChanges, sourceInventory, sourceVersion } from "./negus-reviewed-source.mjs";
+import { liveRelease, publishedSource, releaseChanges, sourceInventory, sourceVersion } from "./negus-reviewed-source.mjs";
 import { retainFrontend } from "./negus-frontend-retention.mjs";
 import { publishBuild, validateBuild } from "./negus-frontend.mjs";
 import { snapshotRelease, verifyRelease, releaseStateFile } from "./negus-releases.mjs";
@@ -104,9 +104,8 @@ export const runReleaseJob = async (job, { beforeStop, progress } = {}) => {
     launch: async (release) => {
       const started = await startBackend(cfg, release.entryScript, release.loaderScript);
       const version = await validateBuild(path.join(release.directory, "ui-feishu/dist"));
-      const [status, liveVersion] = await Promise.all([checkBackend(cfg), http(cfg, "/api/version")]);
-      if (status.state !== "healthy" || status.frontend !== "healthy" || liveVersion.status !== 200 ||
-          liveVersion.body?.buildId !== version.buildId) throw new Error("Release health validation failed.");
+      const [status, liveVersion] = await Promise.all([checkBackend(cfg), liveRelease(cfg, release)]);
+      if (status.state !== "healthy" || status.frontend !== "healthy" || liveVersion.buildId !== version.buildId) throw new Error("Release health validation failed.");
       return { pid: started.pid || cfg.state?.pid, buildId: version.buildId };
     },
     saveActive: (active, previous) => {

@@ -1,3 +1,4 @@
+import { latestMessagePreview, visibleTaskPreview } from '../model/taskNotice';
 import type { DirectoryProject } from "../../project-directory/model/types";
 import type { Pins } from "../../project-directory/data/conversationPins";
 import type { GroupRoom, GroupSnapshot } from "../../group-chat/model/types";
@@ -130,14 +131,32 @@ export async function restoreConversationCache() {
   return restored;
 }
 
-export function mergeListRow(next: SessionSummary, old?: SessionSummary, hasBody = false): SessionSummary {
-  if (!old) return next;
-  if (hasBody) return { ...next, title: next.title?.trim() ? next.title : old.title };
+export function mergeListRow(next: SessionSummary, old?: SessionSummary, cached?: SessionDetail): SessionSummary {
+  const summary = old && !next.title?.trim() ? { ...next, title: old.title } : next;
+  if (cached) {
+    const preview = latestMessagePreview(cached.messages.slice(-PREVIEW_SIZE));
+    // Activity clocks can advance during recovery. Only compare message clocks for preview ownership.
+    const version = summary.sourceRevision;
+    const current = version && (cached.sourceRevision === version || cached.sourceRevision?.startsWith(version + '|'));
+    const listedAt = summary.latestMessageAt || (summary.latestMessage ? summary.updatedAt : undefined);
+    const listedTime = Date.parse(listedAt || '') || 0;
+    const bodyTime = Date.parse(preview?.latestMessageAt || '') || 0;
+    const pending = !current && summary !== cached && (version ? listedTime >= bodyTime
+      : listedTime > bodyTime && (summary.latestMessage || summary.cachedPreview !== cached.cachedPreview));
+    const text = pending && visibleTaskPreview(summary.latestMessage);
+    const listed = text ? (text.startsWith('助手：') ? { role: 'assistant' as const, text: text.slice(3) } : text)
+      : pending && summary.cachedPreview;
+    return { ...summary, cwd: summary.cwd ?? cached.cwd, createdBy: summary.createdBy ?? cached.createdBy,
+      creatorName: summary.creatorName ?? cached.creatorName,
+      latestMessage: undefined, latestMessageAt: pending && listedAt ? listedAt : preview?.latestMessageAt,
+      cachedPreview: listed || preview?.cachedPreview };
+  }
+  if (!old) return summary;
   const oldTime = old.latestMessageAt || old.updatedAt;
   const nextTime = next.latestMessageAt || next.updatedAt;
   const older = Date.parse(oldTime) > (Date.parse(nextTime) || 0);
   const hasPreview = typeof next.cachedPreview === 'string' ? next.cachedPreview.trim() : next.cachedPreview?.text?.trim();
-  return { ...next, title: next.title?.trim() ? next.title : old.title,
+  return { ...summary,
     updatedAt: Number.isFinite(Date.parse(next.updatedAt)) ? next.updatedAt : old.updatedAt,
     latestMessageAt: older ? oldTime : next.latestMessageAt || old.latestMessageAt,
     latestMessage: next.latestMessage || old.latestMessage,
