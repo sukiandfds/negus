@@ -7,7 +7,7 @@ import test from 'node:test';
 import { externalRoutes } from '../server/external-assistant/routes.mjs';
 import { extendEmployeeTasks } from '../server/tasks/employee-task-extension.mjs';
 import { dispatchMcpHttp } from '../server/external-assistant/mcp-http.mjs';
-import { until } from './fixtures/dot-fixture.mjs';
+import { until } from './fixtures/until.mjs';
 import { projectEvents } from '../server/external-assistant/project-events.mjs';
 
 for (const mode of ['runtime', 'explicit', 'unbound', 'invalid', 'retry', 'restart',

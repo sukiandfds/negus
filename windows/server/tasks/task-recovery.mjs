@@ -17,10 +17,10 @@ export function recoverTasks(data, currentTime, recoverDelivery) {
   const sent = new Set(data.deliveries.map(delivery => delivery.taskId));
   for (const task of data.tasks) {
     if (terminalStates.has(task.state)) continue;
-    // Dot jobs only compute a draft from an immutable input. No external side effect occurs here.
-    // Continue the same job; a stopped job stays stopped and a completed draft stays completed.
-    if (task.kind === 'dot' && !task.cancelRequested && ['queued', 'starting', 'running'].includes(task.state)) {
-      task.state = 'queued';
+    // The first Dot implementation was removed (FEAT-028). Close its unfinished jobs instead of running them.
+    if (task.kind === 'dot') {
+      task.state = 'interrupted';
+      task.error = 'Dot 已停用，任务未继续执行';
       continue;
     }
     if (task.state === 'paused' && task.resume && (task.resume.verificationPending || task.resume.job === data.releaseHold)) continue;

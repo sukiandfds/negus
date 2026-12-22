@@ -15,7 +15,6 @@ export function generateCapabilityIndex(register) {
     describeTool(name, plugin, parameters) {
       const web = plugin || (name.startsWith('room_') || name === 'publish_group_notice' ? '消息→群聊'
         : name.startsWith('project_') ? '项目'
-        : name.startsWith('dot_') ? 'Dot'
         : name === 'request_secret_input' ? '消息→安全输入'
         : name === 'public_source_read' ? '对话→公开链接' : '');
       if (web) lines.push(`${web} ${name}`);

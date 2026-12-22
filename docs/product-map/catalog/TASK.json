@@ -478,7 +478,7 @@
         {
           "tool": "source_task",
           "action": "list_tasks",
-          "file": "windows/server/external-assistant/handoff-tools.mjs#L39",
+          "file": "windows/server/external-assistant/handoff-tools.mjs",
           "params": "来源对话仅当前对话；本机 MCP 可按 project 或 taskIds 查询"
         },
         {

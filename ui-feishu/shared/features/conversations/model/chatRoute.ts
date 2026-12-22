@@ -31,7 +31,7 @@ export function pushChatRoute(target: string, state: object | null) {
 
 export function prepareMobileChat() {
   const route = readRoute();
-  if (mobileLayout() && !history.state?.mobileChat && route.view !== 'dot' && route.view !== 'settings'
+  if (mobileLayout() && !history.state?.mobileChat && route.view !== 'settings'
     && (route.hasChat || route.view === 'group')) pushChatRoute(location.href, history.state);
 }
 

@@ -654,46 +654,16 @@
         "docs/project-management/items/FEAT-025/item.md#ai-parity",
         "docs/project-management/对外助手接口-功能清单.md#L192"
       ],
-      "entries": [
-        {
-          "page": "Dot → 持续事项",
-          "control": "添加文件或公开网页 → 公开网页",
-          "event": "submit",
-          "file": "ui-feishu/shared/features/dot/OngoingDot.tsx",
-          "api": "POST /api/dot/ongoing"
-        },
-        {
-          "page": "Dot → 持续事项",
-          "control": "进展、成果和依据",
-          "event": "展开 details",
-          "file": "ui-feishu/shared/features/dot/OngoingDot.tsx",
-          "api": "GET /api/dot/ongoing"
-        }
-      ],
-      "interaction": "持续事项可指定最多三个公开地址，执行时读取并记录依据。单次读取工具直接返回来源、状态、类型、文本和截断标记。",
+      "entries": [],
+      "interaction": "单次读取工具直接返回来源、状态、类型、文本和截断标记。",
       "mcp": [
         {
           "tool": "public_source_read",
           "params": "project、publicRef，公开 HTTPS 地址",
           "file": "windows/server/external-assistant/system-tools.mjs"
-        },
-        {
-          "tool": "dot_ongoing_create",
-          "params": "project、requestId、goal、publicRefs，外部助手需同项目 thread，仅用于已授权的持续事项",
-          "file": "windows/server/dot/tools.mjs"
         }
       ],
       "business": [
-        {
-          "function": "create",
-          "file": "windows/server/dot/ongoing.mjs#L138",
-          "data": "事项目标、授权项目与指定的公开地址"
-        },
-        {
-          "function": "readSources",
-          "file": "windows/server/dot/ongoing.mjs",
-          "data": "事项范围中的 publicRefs 和结果依据"
-        },
         {
           "function": "publicSource",
           "file": "windows/server/external-assistant/public-source.mjs",
@@ -705,7 +675,7 @@
         "CAP-MEDIA-015"
       ],
       "gaps": [
-        "网页通过持续事项使用公开来源，没有独立的即时读取控件。public_source_read 接受具体地址，未提供关键词搜索。"
+        "网页入口原属 Dot 持续事项，已随旧版 Dot 移除，重做时补上。public_source_read 接受具体地址，未提供关键词搜索。"
       ],
       "authority": "仅限无查询参数和登录信息的公开 HTTPS 页面。交办持续事项会建立记录，单次读取无需创建事项。"
     }

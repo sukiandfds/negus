@@ -117,9 +117,6 @@ image_border		CAP-MEDIA-019	自制插件 / 增加边框 → 选择图片 → 下
 photo_job	photo_job_create	CAP-MEDIA-020	个人工作台 / 退出编辑 → 仿拍生图;外部助手项目活动 / 选择项目 → 待审批事项
 photo_job	photo_job_get	CAP-MEDIA-021	个人工作台 / 仿拍生图 → 进入独立工作台
 media_file	file_read	CAP-MEDIA-021	个人工作台 / 仿拍生图 → 进入独立工作台
-dot_ongoing_create		CAP-MEDIA-022	持续事项 / 委派草稿 → 把核验通过的草稿保存为项目成果;持续事项 / 最新成果或历史结果 → 下载项目成果
-dot_ongoing_list		CAP-MEDIA-022	持续事项 / 委派草稿 → 把核验通过的草稿保存为项目成果;持续事项 / 最新成果或历史结果 → 下载项目成果
-media_file	file_read	CAP-MEDIA-022	持续事项 / 委派草稿 → 把核验通过的草稿保存为项目成果;持续事项 / 最新成果或历史结果 → 下载项目成果
 project_list		CAP-PROJ-001	消息 / 项目;消息 → 项目 / 项目行 → 展开或点击对话
 conv_session	conversation_list	CAP-PROJ-001	消息 / 项目;消息 → 项目 / 项目行 → 展开或点击对话
 project_pin		CAP-PROJ-003	
@@ -138,8 +135,7 @@ project_read	project_entries	CAP-PROJ-011	设置 → 项目管理 / 重新读取
 project_read	project_entry_get	CAP-PROJ-012	设置 → 项目管理 / 计划、分类、最近更新或关联条目
 project_draft_create		CAP-PROJ-013	设置 → 项目管理 / 填写需求和位置 → 生成预览草稿
 project_read	project_drafts	CAP-PROJ-014	设置 → 项目管理 / 草稿数量 → 页面草稿卡片
-public_source_read		CAP-PROJ-016	Dot → 持续事项 / 添加文件或公开网页 → 公开网页;Dot → 持续事项 / 进展、成果和依据
-dot_ongoing_create		CAP-PROJ-016	Dot → 持续事项 / 添加文件或公开网页 → 公开网页;Dot → 持续事项 / 进展、成果和依据
+public_source_read		CAP-PROJ-016	
 system_view	system_status	CAP-SYS-001	设置 · 设备与更新 / 设备连接
 system_view	version_get	CAP-SYS-002	网页 / 启动或恢复连接时检查更新
 instance_admin	web_update	CAP-SYS-003	网页已更新 / 刷新网页
@@ -181,7 +177,6 @@ approval_config	repository_change_request	CAP-SYS-026
 project_assignment	repair_task_create	CAP-SYS-027	
 project_task	repair_diff	CAP-SYS-028	对话详情 · 活动 / 展开关联后台任务
 system_view	repository_get	CAP-SYS-029	
-dot_briefing		CAP-SYS-030	主导航 / Dot
 conv_queue	activity_list	CAP-SYS-031	对话正文 / 执行状态栏 → 展开／收起
 instance_admin	ingress_status	CAP-SYS-032	
 instance_admin	usage_get	CAP-SYS-033	标题栏 / 钱包 → 刷新用量

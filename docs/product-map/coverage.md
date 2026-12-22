@@ -63,11 +63,11 @@
 | `approval_request` | [CAP-CFG-009](pages/CFG.md#cap-cfg-009)、[CAP-SYS-016](pages/SYS.md#cap-sys-016) |
 | `artifact_record` | [CAP-MEDIA-011](pages/MEDIA.md#cap-media-011)、[CAP-MEDIA-012](pages/MEDIA.md#cap-media-012) |
 | `conversation_list` | [CAP-CONV-001](pages/CONV.md#cap-conv-001)、[CAP-PROJ-001](pages/PROJ.md#cap-proj-001) |
-| `dot_ongoing_create` | [CAP-MEDIA-022](pages/MEDIA.md#cap-media-022)、[CAP-PROJ-016](pages/PROJ.md#cap-proj-016) |
+| `dot_ongoing_create` | CAP-MEDIA-022（已移除）、[CAP-PROJ-016](pages/PROJ.md#cap-proj-016) |
 | `employee_message` | [CAP-CONV-004](pages/CONV.md#cap-conv-004)、[CAP-MEDIA-003](pages/MEDIA.md#cap-media-003) |
 | `employee_open` | [CAP-PROJ-006](pages/PROJ.md#cap-proj-006)、[CAP-TASK-003](pages/TASK.md#cap-task-003) |
 | `events_read` | [CAP-SYS-005](pages/SYS.md#cap-sys-005)、[CAP-TASK-013](pages/TASK.md#cap-task-013) |
-| `file_read` | [CAP-MEDIA-005](pages/MEDIA.md#cap-media-005)、[CAP-MEDIA-006](pages/MEDIA.md#cap-media-006)、[CAP-MEDIA-015](pages/MEDIA.md#cap-media-015)、[CAP-MEDIA-021](pages/MEDIA.md#cap-media-021)、[CAP-MEDIA-022](pages/MEDIA.md#cap-media-022) |
+| `file_read` | [CAP-MEDIA-005](pages/MEDIA.md#cap-media-005)、[CAP-MEDIA-006](pages/MEDIA.md#cap-media-006)、[CAP-MEDIA-015](pages/MEDIA.md#cap-media-015)、[CAP-MEDIA-021](pages/MEDIA.md#cap-media-021)、CAP-MEDIA-022（已移除） |
 | `list_image_models` | [CAP-CFG-010](pages/CFG.md#cap-cfg-010)、[CAP-MEDIA-017](pages/MEDIA.md#cap-media-017) |
 | `message_file_get` | [CAP-MEDIA-005](pages/MEDIA.md#cap-media-005)、[CAP-MEDIA-006](pages/MEDIA.md#cap-media-006) |
 | `message_get` | [CAP-CONV-002](pages/CONV.md#cap-conv-002)、[CAP-MEDIA-005](pages/MEDIA.md#cap-media-005) |
@@ -138,7 +138,7 @@
 | [CAP-MEDIA-019](pages/MEDIA.md#cap-media-019) | `image_border` |
 | [CAP-MEDIA-020](pages/MEDIA.md#cap-media-020) | `photo_job_create` |
 | [CAP-MEDIA-021](pages/MEDIA.md#cap-media-021) | `photo_job_get` |
-| [CAP-MEDIA-022](pages/MEDIA.md#cap-media-022) | `dot_ongoing_list` |
+| CAP-MEDIA-022（已移除） | `dot_ongoing_list` |
 | [CAP-PROJ-001](pages/PROJ.md#cap-proj-001) | `project_list` |
 | [CAP-PROJ-007](pages/PROJ.md#cap-proj-007) | `room_messages` |
 | [CAP-PROJ-008](pages/PROJ.md#cap-proj-008) | `project_progress` |
@@ -172,7 +172,7 @@
 | [CAP-SYS-027](pages/SYS.md#cap-sys-027) | `repair_task_create` |
 | [CAP-SYS-028](pages/SYS.md#cap-sys-028) | `repair_diff` |
 | [CAP-SYS-029](pages/SYS.md#cap-sys-029) | `repository_get` |
-| [CAP-SYS-030](pages/SYS.md#cap-sys-030) | `dot_briefing` |
+| CAP-SYS-030（已移除） | `dot_briefing` |
 | [CAP-SYS-031](pages/SYS.md#cap-sys-031) | `activity_list` |
 | [CAP-SYS-032](pages/SYS.md#cap-sys-032) | `ingress_status` |
 | [CAP-SYS-033](pages/SYS.md#cap-sys-033) | `usage_get` |
