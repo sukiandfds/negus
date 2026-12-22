@@ -8,12 +8,6 @@ import { readLocalCache } from "../../../shared/state/localCache";
 import { readModelCatalog } from "../../models/data/modelCatalogCache";
 import { providerIdOf, readModelDefaults, resolveVisibleModel } from "../../models/model/modelDefaults";
 
-interface RemovedSession {
-  session: SessionSummary;
-  index: number;
-  archivedView: boolean;
-}
-
 const summaryFields: (keyof SessionSummary)[] = [
   "threadId", "sourceRevision", "source", "title", "updatedAt", "messageCount", "latestUser", "latestAssistant",
   "latestMessage", "archived", "archivable", "conversationKind", "createdBy", "creatorName", "readOnly", "forkedFromId", "cwd",
@@ -48,6 +42,7 @@ export function useConversationCatalog(
   const [archivedView, setArchivedView] = useState(initialArchivedView);
   const [creating, setCreating] = useState(false);
   const [archiveBusyIds, setArchiveBusyIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [archiveError, setArchiveError] = useState("");
   const [listError, setListError] = useState("");
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
@@ -72,7 +67,6 @@ export function useConversationCatalog(
     try {
       const previous = new Map(sessionsRef.current.map(row => [row.threadId, row]));
       const serverSessions = (await conversationApi.sessions(requestedArchivedView, controller.signal))
-        .filter(item => !archiveBusyIdsRef.current.has(item.threadId))
         .map(item => {
           const edit = listEdits.current.get(item.threadId);
           return mergeListRow(edit && (!edit.updatedAt || edit.updatedAt > item.updatedAt) ? { ...item, ...edit } : item, previous.get(item.threadId));
@@ -156,6 +150,7 @@ export function useConversationCatalog(
     backgroundListRead.current = null;
     listAbortControllerRef.current?.abort();
     viewCacheRef.current.set(archivedViewRef.current, sessionsRef.current);
+    setArchiveError("");
     archivedViewRef.current = archived;
     setArchivedView(archived);
     const cached = viewCacheRef.current.get(archived);
@@ -278,65 +273,38 @@ export function useConversationCatalog(
     setArchiveBusyIds(next);
   }, []);
 
-  const removeSessionOptimistically = useCallback((threadId: string): RemovedSession | null => {
-    selection.store.cancelContextNotification(threadId);
-    const index = sessionsRef.current.findIndex((item) => item.threadId === threadId);
-    if (index < 0) return null;
-    const removed = { session: sessionsRef.current[index], index, archivedView: archivedViewRef.current };
-    const next = sessionsRef.current.filter((item) => item.threadId !== threadId);
-    sessionsRef.current = next;
-    setSessions(next);
-    return removed;
-  }, [selection.store.cancelContextNotification]);
-
-  const restoreRemovedSession = useCallback((removed: RemovedSession | null) => {
-    if (!removed || removed.archivedView !== archivedViewRef.current) return;
-    if (sessionsRef.current.some((item) => item.threadId === removed.session.threadId)) return;
-    const next = [...sessionsRef.current];
-    next.splice(Math.min(removed.index, next.length), 0, removed.session);
-    sessionsRef.current = next;
-    setSessions(next);
-  }, []);
-
   const setSessionArchived = useCallback(async (threadId: string, archived: boolean) => {
     if (!beginArchiveOperation(threadId)) return false;
-    listAbortControllerRef.current?.abort();
-    let removed: RemovedSession | null = null;
-    setListError("");
+    setArchiveError("");
     try {
       const submit = archived ? conversationApi.archive : conversationApi.unarchive;
-      let failed = false;
-      const result = submit(threadId).then(() => null, reason => {
-        failed = true;
-        return { reason };
-      });
-      // Keep the icon visible briefly. A fast rejection should never hide the row.
-      await new Promise(resolve => window.setTimeout(resolve, 110));
-      if (!failed) {
-        removed = removeSessionOptimistically(threadId);
-        setArchivedByThread(previous => ({ ...previous, [threadId]: archived }));
-      }
-      const reply = await result;
-      if (reply) throw reply.reason;
-      listAbortControllerRef.current?.abort();
-      selection.store.setArchived(threadId, archived);
-      setArchivedByThread(previous => ({ ...previous, [threadId]: archived }));
-      if (archived) {
-        window.dispatchEvent(new CustomEvent("negus:conversation-archived", { detail: { threadId } }));
-        transientSessionsRef.current.delete(threadId);
-      }
-      viewCacheRef.current.delete(archived);
-      if (selection.selectedIdRef.current === threadId) selection.clearSelection();
-      return true;
+      await submit(threadId);
     } catch (reason) {
-      restoreRemovedSession(removed);
-      setArchivedByThread(previous => ({ ...previous, [threadId]: !archived }));
-      setListError(reason instanceof Error ? reason.message : String(reason));
+      const message = reason instanceof Error ? reason.message : String(reason);
+      setArchiveError(`${archived ? "归档" : "恢复"}失败：${message}`);
       return false;
     } finally {
       finishArchiveOperation(threadId);
     }
-  }, [beginArchiveOperation, finishArchiveOperation, removeSessionOptimistically, restoreRemovedSession, selection.store, selection.clearSelection, selection.selectedIdRef]);
+
+    selection.store.cancelContextNotification(threadId);
+    if (archivedViewRef.current !== archived) {
+      if (listAbortControllerRef.current) void refreshSessions(true);
+      sessionsRef.current = sessionsRef.current.filter(item => item.threadId !== threadId);
+      setSessions(sessionsRef.current);
+      if (selection.selectedIdRef.current === threadId) selection.clearSelection();
+    } else {
+      void refreshSessions();
+    }
+    viewCacheRef.current.clear();
+    selection.store.setArchived(threadId, archived);
+    setArchivedByThread(previous => ({ ...previous, [threadId]: archived }));
+    if (archived) {
+      window.dispatchEvent(new CustomEvent("negus:conversation-archived", { detail: { threadId } }));
+      transientSessionsRef.current.delete(threadId);
+    }
+    return true;
+  }, [beginArchiveOperation, finishArchiveOperation, refreshSessions, selection.store, selection.clearSelection, selection.selectedIdRef]);
 
   const archiveSession = useCallback((id: string) => setSessionArchived(id, true), [setSessionArchived]);
   const unarchiveSession = useCallback((id: string) => setSessionArchived(id, false), [setSessionArchived]);
@@ -367,6 +335,7 @@ export function useConversationCatalog(
     initialSyncReady: shared ? shared.initialSyncReady : initialSyncReady,
     creating,
     archiveBusyIds,
+    archiveError,
     archivedByThread,
     listError: listError || shared?.listError || "",
     refreshSessions,

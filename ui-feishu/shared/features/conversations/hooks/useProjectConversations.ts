@@ -324,6 +324,7 @@ export function useProjectConversations(shared?: SharedCatalog & { store: Conver
     archiveSession: catalog.archiveSession,
     unarchiveSession: catalog.unarchiveSession,
     archiveBusyIds: catalog.archiveBusyIds,
+    archiveError: catalog.archiveError,
     ...controls,
     forkFromMessage,
     forkingMessageId,

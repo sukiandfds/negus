@@ -184,7 +184,8 @@ export const createConversationService = ({ primary, fallback, contentVersionSto
     const source = String(args[0] || "all");
     const archived = Boolean(args[1]);
     if (!supplementalMessages?.listSessions || archived || source === "happy") return sessions;
-    return mergeSupplementalSessions(sessions, await supplementalMessages.listSessions());
+    const images = await supplementalMessages.listSessions();
+    return mergeSupplementalSessions(sessions, images.filter(row => !primary.taskMetadata?.(row.threadId)?.archived));
   };
 
   const sendMessage = async (threadId, text, attachments = [], submissionId = "") => {
