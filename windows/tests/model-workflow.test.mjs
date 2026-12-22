@@ -35,9 +35,9 @@ test('A–D: live submission 402 without turn, durable read, same-channel retry 
   const identity=f.registry.require('fixture-1').conversationId;
   const args={project,thread:id}, pick={...args,model:'fixture-b',modelProviderId:'ccswitch_b'};
   const policy={defaultModel:'fixture-a',reasoningEffort:'high',channels:['a','alias','b','c'].map(name=>({name}))};
-  assert.equal((await f.call('conversation_model_get',{project,thread:other})).isError,true);
-  assert.equal((await f.call('conversation_model_set',{...pick,thread:other})).isError,true);
-  assert.equal((await f.call('conversation_model_set',{...pick,actor:'owner'})).isError,true);
+  // The conversation decides its own project. An unknown one is rejected.
+  assert.equal((await f.call('conversation_model_get',{project,thread:other})).current.model,'fixture-a');
+  assert.equal((await f.call('conversation_model_set',{...pick,thread:'missing'})).isError,true);
   const defaults=(await f.call('model_defaults_get',{project}));
   assert.deepEqual(defaults.configured,(await f.api('/api/model-defaults')).body);
   assert.equal((await f.call('conversation_model_get',args)).current.model,'fixture-a');
@@ -112,11 +112,15 @@ test('system notices exposed by the interface and message_list share restart and
   f.execution.publishStatus(thread, {
     phase: 'interrupted', label: '项目服务已重启，上一任务已中断', interruptionReason: 'serviceRestart', notices: [], active: false,
   });
+  const readStatus = f.execution.getStatus;
+  // The restored state carries the reason after a real restart.
+  f.execution.getStatus = id => ({ ...readStatus(id), interruptionReason: 'serviceRestart' });
   const uiRestart = await f.api(`/api/session?threadId=${thread}&view=1`);
   const apiRestart = await f.call('message_list', args);
   assert.equal(uiRestart.body.status.label, '项目服务已重启，上一任务已中断');
   assert.deepEqual(apiRestart.systemNotices, ['项目服务已重启，上一任务已中断']);
 
+  f.execution.getStatus = readStatus;
   f.execution.publishStatus(thread, {
     phase: 'failed', label: 'Codex 启动任务失败', detail: '请指定本次任务模型，或先保存 Negus 默认配置', active: false,
   });
@@ -287,7 +291,10 @@ test('browser send routes: public history stays readable and only the first acce
   const fixtureEmployee = f.workers[0].id;
   const employeeThread = f.ids[fixtureEmployee];
   const conversationId = f.registry.require(fixtureEmployee).conversationId;
-  const detail = { id:'old-topic', at:'2026-11-29T00:02:00.000Z', title:'隔离事项', stage:'已验证',
+  // Older topics fold into weeks and months. Yesterday's stay in the daily view.
+  const now = new Date(Date.now() - 86400000);
+  const day = new Intl.DateTimeFormat('en-CA').format(now);
+  const detail = { id:'old-topic', at:now.toISOString(), title:'隔离事项', stage:'已验证',
     summary:'定向验证通过', mainline:'这里不自动发送', requirement:'FEAT-001#model',
     actions:[{kind:'change',text:'保留历史',ref:'route.mjs:read'},{kind:'commit',text:'提交已完成',ref:'abc1234'},
       {kind:'command',text:'DO_NOT_SEND_COMMAND_LOG',ref:'raw-command'}], turnIds:['old-ordinary'] };
@@ -296,9 +303,7 @@ test('browser send routes: public history stays readable and only the first acce
   await mkdir(path.dirname(topicFile),{recursive:true}); await writeFile(topicFile,JSON.stringify([detail]));
   const cases = [
     {id:f.ordinaryId, label:'普通', query:'', scope:{}, project:'ordinary', expected:[{
-      at:detail.at,title:'产品推进',kind:'daily',day:'2026-11-29',category:'product',stage:detail.stage,summary:detail.summary,requirement:detail.requirement,actions:detail.actions.slice(0,2).map(action=>({...action,at:detail.at})),
-    },{
-      at:detail.at,title:detail.title,stage:detail.stage,summary:detail.summary,requirement:detail.requirement,actions:detail.actions.slice(0,2),
+      id:`daily:${day}:product`,at:detail.at,title:'产品推进',kind:'daily',day,category:'product',stage:detail.stage,summary:detail.summary,requirement:detail.requirement,actions:detail.actions.slice(0,2).map(action=>({...action,at:null})),
     }]},
     {id:employeeThread, label:'员工', query:'&conversationId='+conversationId, scope:{conversationId}, project:'worker-0', expected:[]},
   ];

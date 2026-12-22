@@ -35,7 +35,7 @@ test('remote file links: resolve references, reject unrelated files and serve sa
     }
     session.messages[0].text = '[文档](<' + file + ':12>)';
     const media = createMediaService();
-    const route = createConversationRoutes({ conversations: { findSession: async () => session }, media });
+    const route = createConversationRoutes({ projectRoot: process.cwd(), conversations: { findSession: async () => session }, media });
     const chunks = [];
     const response = new Writable({ write(chunk, _encoding, next) { chunks.push(chunk); next(); } });
     response.writeHead = (status, headers) => { response.status = status; response.headers = headers; };

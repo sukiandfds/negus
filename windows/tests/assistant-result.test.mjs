@@ -80,8 +80,9 @@ test('MCP assistant result ' + mode, { timeout: 10000 }, async t => {
     return JSON.parse(result.content[0].text);
   };
   const create = { requestId: 'fixture-request', brief: 'check' };
+  // 2026-12-17: a conversation of another project is a valid source. The caller's first open one is the default.
   if (mode === 'invalid') {
-    for (const source of ['missing', 'old', 'foreign'])
+    for (const source of ['missing', 'old'])
       assert.match((await call('task_create', { ...create, source, requestId: source }, true)).error, /source/);
     assert.equal(tasks.tasks().length, 0);
     return;
@@ -109,7 +110,7 @@ test('MCP assistant result ' + mode, { timeout: 10000 }, async t => {
   assert.equal(runs, 1);
   assert.equal(notices.length, mode === 'unbound' ? 0 : 1);
   if (notices.length) {
-    assert.equal(notices[0].threadId, explicit ? 'explicit' : 'chat');
+    assert.equal(notices[0].threadId, explicit ? 'explicit' : 'foreign');
     assert.ok(notices[0].text.startsWith('[Negus任务结果 ' + task.id + ']'));
     assert.match(notices[0].text, /fixture result/);
   }
@@ -124,7 +125,7 @@ test('MCP assistant result ' + mode, { timeout: 10000 }, async t => {
   assert.ok(child.startup.confirmed, child.startup.error);
   const delivered = await until(() => tasks.deliveries().find(d => d.taskId === child.task.id && ['delivered', 'failed'].includes(d.state)));
   assert.equal(delivered.state, 'delivered', delivered.error);
-  const expected = mode === 'runtime-first' ? 'chat' : ['delegate', 'followup'].includes(mode) ? 'explicit' : undefined;
+  const expected = mode === 'runtime-first' ? 'foreign' : ['delegate', 'followup', 'parent-foreign'].includes(mode) ? 'explicit' : undefined;
   assert.equal(tasks.taskById(child.task.id).source.threadId, expected);
   assert.equal(notices.length - before, expected ? 1 : 0);
   if (expected) {

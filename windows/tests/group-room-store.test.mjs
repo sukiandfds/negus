@@ -248,9 +248,7 @@ test("employee group agents default to the injected DeepSeek route while explici
   assert.equal(room.getAgent("legacy").modelProviderId, "old-provider");
   assert.equal(room.getAgent("legacy").model, "old-model");
   assert.equal(room.getAgent("legacy").threadId, "old-thread");
-  assert.deepEqual(room.getAgent("legacy").pendingModelSettings, {
-    ...defaultModelSettings, modelSelectionSource: "default",
-  });
+  assert.equal(room.getAgent("legacy").pendingModelSettings, null, "a started thread keeps its model until someone picks another");
   await room.close();
 });
 

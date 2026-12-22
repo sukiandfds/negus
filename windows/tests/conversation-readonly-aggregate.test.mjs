@@ -48,7 +48,7 @@ for (const loaded of [true, false]) test(`aggregate read does not start work for
     getExecutionStatus: () => ({ active: false }), getRuntimeContext: provider.getRuntimeContext,
     compactContext: () => assert.fail('read must not compact') });
   t.after(async () => { await context.close(); provider.close(); });
-  const route = createConversationRoutes({ conversations, contextManagement: context,
+  const route = createConversationRoutes({ projectRoot: process.cwd(), conversations, contextManagement: context,
     execution: { getStatus: () => ({ active: false }) }, followUpQueue: { list: () => [] } });
   const get = async suffix => {
     const request = Readable.from([]); request.method = 'GET';

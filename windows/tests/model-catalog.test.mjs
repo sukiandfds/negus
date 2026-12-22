@@ -48,14 +48,13 @@ test('resumed conversation overrides only a fixed identity and never rewrites hi
 
 test('shared DeepSeek metadata has official context, modality and effort values without identity prompts', async () => {
   const { models } = JSON.parse(await fs.readFile(new URL('../server/models/deepseek-models.json', import.meta.url), 'utf8'));
-  assert.equal(models.length, 2);
-  for (const model of models) {
-    assert.equal(model.context_window, 1048576);
-    assert.deepEqual(model.supported_reasoning_levels.map(item => item.effort), ['low', 'high', 'max']);
-    assert.equal(model.base_instructions, undefined);
-  }
-  assert.deepEqual(models[0].input_modalities, ['text', 'image']);
-  assert.deepEqual(models[1].input_modalities, ['text']);
+  assert.deepEqual(models.map(({ slug, context_window, supported_reasoning_levels, input_modalities }) =>
+    [slug, context_window, supported_reasoning_levels.map(item => item.effort), input_modalities]), [
+    ['deepseek-flash', 1048576, ['low', 'high', 'max'], ['text', 'image']],
+    ['deepseek-v4-pro', 1048576, ['low', 'high', 'max'], ['text']],
+    ['deepseek-v4.1-flash-1214', 1000000, ['none', 'low', 'high', 'max'], ['text']],
+  ]);
+  for (const model of models) assert.equal(model.base_instructions, undefined);
 });
 
 test('decimal model names and every shared resume/fork path lose only fixed identity', async () => {

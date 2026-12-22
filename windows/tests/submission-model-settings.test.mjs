@@ -39,7 +39,7 @@ test('bundled settings apply once; stale pages, replay and rejected submissions 
   assert.equal(updated.model,'fixture-a');
   assert.equal(updated.effort,'medium');
 
-  const outside = await f.call('message_submit',{project:'outside',thread:threadId,submissionId:'outside',text:'outside',modelSettings:choice});
+  const outside = await f.call('message_submit',{project,thread:'missing',submissionId:'outside',text:'outside',modelSettings:choice});
   assert.equal(outside.isError,true);
   assert.equal(f.controls.starts.length,2);
   const external = await f.call('message_submit',{project,thread:threadId,submissionId:'mcp-model',text:'authorized MCP',modelSettings:choice});

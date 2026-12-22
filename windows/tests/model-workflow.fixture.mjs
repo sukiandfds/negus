@@ -93,7 +93,7 @@ export async function modelWorkflow(t, serve = () => false, configureProviders, 
       }
       return {};
     },notice(threadId,turnId,error,willRetry=false) { notify('error',{threadId,turnId,error,willRetry}); },
-    async finish(threadId,error,reply) {
+    async finish(threadId,error,reply=error ? '' : '隔离夹具回复') {
       const turnId=controls.active.get(threadId);
       controls.active.delete(threadId);
       if(!error) {
@@ -105,7 +105,7 @@ export async function modelWorkflow(t, serve = () => false, configureProviders, 
       }
       const turn = controls.turnsByThread.get(threadId)?.find(t=>t.id===turnId);
       if (configureProviders && turn) Object.assign(turn,{status:error?'failed':'completed',...(reply ? {items:[{type:'agentMessage',text:reply}]} : {})});
-      emit('turn/completed',threadId,{id:turnId,status:error?'failed':'completed',error,...(reply ? {items:turn.items} : {})});
+      emit('turn/completed',threadId,{id:turnId,status:error?'failed':'completed',error,...(reply ? {items:[{type:'agentMessage',text:reply}]} : {})});
     }};
     clients.set(id,client);return client;
   }

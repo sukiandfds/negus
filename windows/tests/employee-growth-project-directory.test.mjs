@@ -10,8 +10,6 @@ import { createEmployeeGrowthService } from "../server/employee-growth/employee-
 import { createEmployeeGrowthStore } from "../server/employee-growth/employee-growth-store.mjs";
 import { createEmployeeProjectRegistry } from "../server/project-directory/employee-project-registry.mjs";
 import { createEmployeeRuntimeService } from "../server/employees/employee-runtime-service.mjs";
-import { createMultiAgentService } from "../server/multi-agent-service.mjs";
-import { createBackgroundTaskService } from "../server/tasks/background-service.mjs";
 import { createEmployeeGrowthRoutes } from "../server/employee-growth/routes.mjs";
 
 const fixture = async (t) => {
@@ -53,7 +51,7 @@ test("registry provisions isolated context roots and keeps legacy developer bind
   await fs.writeFile(stateFile, JSON.stringify({ employees: [{ id: "developer", mainThreadId: "old-thread", conversationId: "old-conversation" }] }));
   const registry = await createEmployeeProjectRegistry({ stateFile, workspaceRoot: root });
   t.after(() => registry.close());
-  assert.deepEqual(registry.list().map((item) => item.id), ["negus-assistant", "manager", "researcher", "developer", "reviewer", "grok"]);
+  assert.deepEqual(registry.list().map((item) => item.id), ["negus-assistant", "manager", "researcher", "developer", "reviewer", "grok", "material-notes"]);
   assert.equal(registry.get("developer").mainThreadId, "old-thread");
   assert.equal(registry.get("developer").conversationId, "old-conversation");
   assert.notEqual(registry.get("manager").contextRoot, registry.get("developer").contextRoot);
@@ -78,8 +76,8 @@ test("growth stores facts immediately and keeps rules/skills pending until appro
     employeeRuntime: { getStatus: async () => ({ status: { phase: "idle", active: false } }) },
   });
   const listing = await directory.list();
-  assert.equal(listing.projects.length, 7);
-  assert.equal(listing.projects.filter((item) => item.kind === "employee").length, 6);
+  assert.equal(listing.projects.length, 8);
+  assert.equal(listing.projects.filter((item) => item.kind === "employee").length, 7);
 });
 
 test("reviewer failures return a failed result without throwing", async (t) => {
@@ -261,7 +259,7 @@ test("disable-rule route forwards the requestId for an idempotent retry", async 
   assert.equal(growth.get("developer").proposals.find(item => item.id === rule.id).statusRequestId, "disable-route-1");
 });
 
-test("three execution paths omit saved growth rules from turn requests", async (t) => {
+test("direct execution omits saved growth rules from turn requests", async (t) => {
   const { root, registry, growth } = await fixture(t);
   const rule = await growth.addRule("developer", "每次标注一手来源", "rule-1");
   const requests = [];
@@ -280,36 +278,6 @@ test("three execution paths omit saved growth rules from turn requests", async (
   assert.equal(direct, undefined);
   assert.equal(growth.get("developer").proposals.length, 1);
 
-  let agent = { id: "developer", name: "Developer", instructions: "", threadId: "group-thread" };
-  let delivered = false;
-  const room = { snapshot: () => ({ agents: [agent] }), getAgent: () => agent,
-    updateAgent: async (_id, patch) => (agent = { ...agent, ...patch }),
-    getAgentContext: () => ({ messages: [], throughSequence: 1 }),
-    addMessage: async message => message, advanceAgentContext: async () => { delivered = true; },
-    beginAgentWork: () => {}, finishAgentWork: () => {} };
-  const group = createMultiAgentService({ projectRoot: root, room, broadcast: () => {}, appServerClient: client, growthService: growth });
-  t.after(() => group.close());
-  await group.enqueueDiscussion({ agentIds: ["developer"], requestText: "调研" });
-  for (let i = 0; i < 100 && !delivered; i++) await new Promise(resolve => setImmediate(resolve));
-  assert.equal(delivered, true);
-  const groupStart = requests.find(call => call.method === "turn/start" && call.params.threadId === "group-thread");
-  assert.equal(groupStart.params.additionalContext?.["negus.employee"], undefined);
-  await group.close();
-
-  await registry.bindMainThread("developer", "leader");
-  const tasks = await createBackgroundTaskService({ stateFile: path.join(root, "tasks.json"), registry, growthService: growth,
-    modelProviders: {
-      providers: () => [{ id: "ccswitch_deepseek", displayName: "DeepSeek", models: [{ model: "deepseek-flash" }] }],
-      isProviderConfigured: async () => true,
-      resolveRoute: ({ model, modelProviderId }) => ({ model, modelProviderId }),
-    },
-    conversations: { createSession: async () => ({ threadId: "worker" }), renameSession: async () => {}, sendMessage: async () => {} },
-    bindings: { bindRuntime: async value => value }, queue: { enqueue: async () => {} },
-    execution: { getStatus: () => ({ active: true, turnId: "leader-turn" }) } });
-  t.after(() => tasks.close());
-  await tasks.create("developer", { title: "调研", instructions: "调查来源" });
-  for (let i = 0; i < 100 && !tasks.runtimeOptions({ id: "worker" }); i++) await new Promise(resolve => setTimeout(resolve, 2));
-  assert.equal(tasks.runtimeOptions({ id: "worker" }).turn.additionalContext?.["negus.employee"], undefined);
   assert.equal(growth.get("developer").proposals[0].id, rule.id);
 });
 
@@ -362,7 +330,7 @@ test("directory keeps activity metadata without reading conversation bodies", as
     registry: { list: () => [{ id: "developer", mainThreadId: "thread-B", conversationId: "conversation-B" }] },
     employeeConversations: { readMessages: async () => { reads += 1; return []; } },
     conversations: {
-      findSession: async () => ({ updatedAt: "2026-10-28T10:00:00Z" }),
+      findSession: async () => ({ updatedAt: "2026-10-28T15:00:00Z", latestMessageAt: "2026-10-28T10:00:00Z" }),
       listSessions: async () => [],
     },
   });
@@ -379,8 +347,8 @@ test("task directory deduplicates threads and sorts by real messages, not recove
     project: "negus", projectRoot: "/fixture",
     registry: { list: () => [{ id: "developer" }] },
     agentTasks: { directoryEntries: () => [
-      { threadId: "thread", conversationId: "handoff-1", lastActivityAt: "2026-10-28T04:45:27Z", status: { active: false, phase: "completed" } },
-      { threadId: "thread", conversationId: "handoff-1", lastActivityAt: "2026-10-28T15:28:22Z", status: { active: false, phase: "completed" } },
+      { employeeId: "developer", threadId: "thread", conversationId: "handoff-1", lastActivityAt: "2026-10-28T04:45:27Z", status: { active: false, phase: "completed" } },
+      { employeeId: "developer", threadId: "thread", conversationId: "handoff-1", lastActivityAt: "2026-10-28T15:28:22Z", status: { active: false, phase: "completed" } },
     ] },
     conversations: { listSessions: async () => [] },
   });

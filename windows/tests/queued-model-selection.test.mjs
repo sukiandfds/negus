@@ -85,7 +85,7 @@ test('queue ingress and actual ordinary provider store agree on max and ultra', 
  const route=createFollowUpQueueRoutes({queue,media:{resolveMany:()=>[]}});
  for(const effort of ['max','ultra','invalid']){
   const req=Readable.from([Buffer.from(JSON.stringify({threadId:'t',text:effort,modelSettings:{model:'test',reasoningEffort:effort}}))]);req.method='POST';
-  let code;await route(req,{writeHead(status){code=status},end(){}},new URL('http://localhost/api/session/queue'));
+  let code;await route(req,{writeHead(status){code=status},end(){}},new URL('http://localhost/api/session/queue')).catch(error=>{code=error.statusCode});
   assert.equal(code,effort==='invalid'?400:202);
   if(effort==='invalid')continue;
   for(let i=0;i<50&&!sent.includes(effort);i++)await sleep(10);

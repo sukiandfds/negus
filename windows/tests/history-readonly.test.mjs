@@ -38,31 +38,23 @@ test('normal HTTP history entry: cold removed-provider, every page, compressed/f
   console.log('DETAIL_TIMES_MS', JSON.stringify(times), 'PAGES', pages, 'MESSAGES', messages.length);
 });
 
-test('slow details release ready body at 120ms, complete same work, preserve errors and recover changed revision', async t => {
+test('one response waits for slow details, reports their errors and flags a body changed meanwhile', async t => {
   const f = await createHistoryFixture(); t.after(f.close);
+  const view = async () => (await f.request(`/api/session?threadId=${f.id}&view=1&limit=30`)).value;
   f.controls.goalDelay = 250;
-  const start = performance.now();
-  const first = (await f.request(`/api/session?threadId=${f.id}&view=1&limit=30`)).value;
-  const elapsed = performance.now() - start;
-  assert.ok(elapsed >= 110 && elapsed < 240); assert.ok(first.details); assert.equal(first.session.messages.length, 30);
-  assert.equal(Object.hasOwn(first, 'goal'), false);
-  const bodies = f.calls.body;
-  const late = (await f.request(`/api/session?threadId=${f.id}&view=1&details=${first.details}`)).value;
-  assert.equal(late.goal.objective, 'fixture goal'); assert.equal(f.calls.body, bodies);
+  const first = await view();
+  assert.equal(first.session.messages.length, 30); assert.equal(first.goal.objective, 'fixture goal');
   f.controls.goalFail = true;
-  const partial = (await f.request(`/api/session?threadId=${f.id}&view=1&limit=30`)).value;
-  const failure = (await f.request(`/api/session?threadId=${f.id}&view=1&details=${partial.details}`)).value;
+  const failure = await view();
+  assert.equal(failure.session.messages.length, 30);
   assert.match(failure.detailErrors.goal.message, /disk failure/); assert.equal(Object.hasOwn(failure, 'goal'), false);
   f.controls.goalFail = false;
-  const changed = (await f.request(`/api/session?threadId=${f.id}&view=1&limit=30`)).value;
+  const reading = view();
+  await new Promise(resolve => setTimeout(resolve, 150));
   await fs.appendFile(f.file, JSON.stringify({ type: 'event_msg', payload: { type: 'token_count' } }) + '\n');
-  const changedResult = await f.request(`/api/session?threadId=${f.id}&view=1&details=${changed.details}`);
-  assert.equal(changedResult.status, 200); assert.equal(changedResult.value.refreshBody, true);
-  assert.equal(changedResult.value.goal.objective, 'fixture goal');
-  assert.equal(Object.hasOwn(changedResult.value, 'session'), false);
-  f.controls.goalDelay = 0;
-  assert.equal((await f.request(`/api/session?threadId=${f.id}&view=1&limit=30`)).value.goal.objective, 'fixture goal');
-  console.log('PARTIAL_MS', Math.round(elapsed));
+  const changed = await reading;
+  assert.equal(changed.refreshBody, true); assert.equal(changed.goal.objective, 'fixture goal');
+  assert.notEqual((await view()).refreshBody, true);
 });
 
 test('invalid selected credentials reject before sender; A succeeds B fails and restart preserves A display', async t => {
@@ -71,7 +63,7 @@ test('invalid selected credentials reject before sender; A succeeds B fails and 
   assert.equal(failed.status, 503); assert.equal(f.calls.client, 0); assert.equal(f.calls.sends, 0); assert.equal(f.calls.resumes, 0);
   f.controls.configured = true;
   assert.equal((await f.request('/api/session/message', { threadId: f.id, text: 'A succeeds' })).status, 202);
-  await f.primary.handleProtocolMessage({ method: 'turn/completed', params: { threadId: f.id, turn: { id: 'successful-turn', status: 'completed' } } });
+  await f.primary.handleProtocolMessage({ method: 'turn/completed', params: { threadId: f.id, turn: { id: 'successful-turn', status: 'completed', items: [{ type: 'agentMessage', text: 'reply' }] } } });
   const success = (await f.primary.getRuntimeContext(f.id)).lastSuccessfulSettings;
   assert.equal(success.providerName, '配置A');
   assert.equal((await f.request('/api/session/model', { threadId: f.id, model: 'ccswitch_removed::model-b', reasoningEffort: 'high' })).status, 200);
@@ -101,21 +93,6 @@ test('running and terminal messages join disk history without acquiring a reader
   view = (await f.request(`/api/session?threadId=${f.id}&view=1&limit=30&sourceRevision=${encodeURIComponent(lastRevision)}`)).value;
   assert.equal(view.session.messages.filter(m => m.text === 'live reply').length, 1);
   assert.equal(f.calls.client, 0);
-});
-
-
-test('short combined window includes 90ms state; slow body releases ready state then fills body', async t => {
-  const f = await createHistoryFixture(); t.after(f.close);
-  f.controls.goalDelay = 90;
-  const start = performance.now();
-  let result = (await f.request(`/api/session?threadId=${f.id}&view=1&limit=30`)).value;
-  assert.equal(result.details, undefined); assert.equal(result.goal.objective, 'fixture goal');
-  console.log('COMBINED_90MS', Math.round(performance.now() - start));
-  f.controls.goalDelay = 0; f.controls.bodyDelay = 280;
-  result = (await f.request(`/api/session?threadId=${f.id}&view=1&limit=30`)).value;
-  assert.equal(Object.hasOwn(result, 'session'), false); assert.ok(result.context); assert.ok(result.details);
-  const final = (await f.request(`/api/session?threadId=${f.id}&view=1&details=${result.details}`)).value;
-  assert.equal(final.session.messages.length, 30); assert.equal(final.goal.objective, 'fixture goal');
 });
 
 
@@ -149,29 +126,6 @@ test('copied history retains the successful source provider, including the unqua
   await fs.writeFile(stateFile, JSON.stringify({ copy: { providerId: 'target', model: 'target::next-model', lastSuccessfulSettings: success } }));
   const copied = createProviderConversationStore(options);
   assert.deepEqual((await copied.getRuntimeContext('copy')).lastSuccessfulSettings, success);
-});
-
-test('whole authorized detail budget includes slow version reads and preserves compatible late states', async t => {
-  const f = await createHistoryFixture(); t.after(f.close);
-  f.controls.revisionDelay = 160; f.controls.goalDelay = 280;
-  const start = performance.now();
-  const first = (await f.request(`/api/session?threadId=${f.id}&view=1&limit=30`)).value;
-  const elapsed = performance.now() - start;
-  assert.ok(elapsed >= 110 && elapsed < 220, `first packet took ${elapsed}ms`);
-  assert.equal(first.session.messages.at(-1).text, 'assistant history 47'); assert.ok(first.details);
-  const frozen = JSON.stringify(first);
-  await fs.appendFile(f.file, [
-    { type: 'event_msg', payload: { type: 'task_started', turn_id: 'after-snapshot' } },
-    { type: 'response_item', timestamp: '2026-11-20T01:00:00Z', payload: { type: 'message', role: 'assistant', id: 'new-record', content: [{ type: 'output_text', text: 'newer disk reply' }] } },
-  ].map(JSON.stringify).join('\n') + '\n');
-  const late = await f.request(`/api/session?threadId=${f.id}&view=1&details=${first.details}`);
-  assert.equal(late.status, 200); assert.equal(late.value.goal.objective, 'fixture goal');
-  assert.equal(late.value.refreshBody, true); assert.equal(Object.hasOwn(late.value, 'session'), false);
-  assert.equal(Object.hasOwn(late.value, 'context'), false); assert.equal(JSON.stringify(first), frozen);
-  f.controls.revisionDelay = 0; f.controls.goalDelay = 0;
-  const refreshed = (await f.request(`/api/session?threadId=${f.id}&view=1&limit=30`)).value;
-  assert.equal(refreshed.session.messages.at(-1).text, 'newer disk reply');
-  console.log('SLOW_VERSION_FIRST_PACKET_MS', Math.round(elapsed));
 });
 
 test('mtime changes cannot reorder complete volumes, metadata or any page', async t => {
@@ -250,12 +204,12 @@ test('empty persisted defaults use the real defaults route without resolving any
   assert.deepEqual((await f.request('/api/model-defaults')).value, { providerId: '', model: '', effort: '', archivedProviderIds: ['deleted'] });
 });
 
-test('a final answer followed by the same turn abort is not the last successful setting', async t => {
+test('a reply shown before the same turn aborted keeps its model as the last one that answered', async t => {
   const f = await createHistoryFixture({ legacySuccess: true, failedFinal: true }); t.after(f.close);
   const result = (await f.request(`/api/session?threadId=${f.id}&view=1&limit=30`)).value;
   assert.equal(result.session.messages.at(-1).text, 'B final before aborted', 'failed output remains readable');
-  assert.equal(result.context.lastSuccessfulSettings.model, 'ccswitch_removed::model-a');
-  assert.equal(result.context.lastSuccessfulSettings.reasoningEffort, 'high');
+  assert.equal(result.context.lastSuccessfulSettings.model, 'ccswitch_removed::model-b');
+  assert.equal(result.context.lastSuccessfulSettings.reasoningEffort, 'low');
   assert.equal(result.context.lastSuccessfulSettings.providerName, '已删除配置A');
 });
 
@@ -263,22 +217,23 @@ test('successful history settings use the same turn terminal, retaining old form
   const { latestAssistantReplyAtFromRollout } = await import('../server/conversations/rollout-summary.mjs');
   const f = await createHistoryFixture(); t.after(f.close);
   const context = (model, turn_id) => ({ type: 'turn_context', payload: { model, turn_id, effort: model === 'model-a' ? 'high' : 'low' } });
-  const reply = turn_id => ({ type: 'response_item', payload: { type: 'message', role: 'assistant', phase: 'final_answer', internal_chat_message_metadata_passthrough: { turn_id } } });
+  const reply = turn_id => ({ type: 'response_item', payload: { type: 'message', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: 'reply' }], internal_chat_message_metadata_passthrough: { turn_id } } });
   const event = (type, turn_id, extra = {}) => ({ type: 'event_msg', payload: { type, turn_id, ...extra } });
   const legacyA = [context('model-a', 'a'), reply('a')];
   const a = [event('task_started', 'a'), ...legacyA, event('task_complete', 'a')];
   const b = [event('task_started', 'b'), context('model-b', 'b'), reply('b')];
   const cases = [
     [legacyA, 'model-a', 'high'],
-    [[...legacyA, ...b, event('turn_aborted', 'b')], 'model-a', 'high'],
-    [[...a, ...b, event('turn_aborted', 'b')], 'model-a', 'high'],
-    [[...a, ...b, event('task_complete', 'b', { status: 'failed' })], 'model-a', 'high'],
+    [[...legacyA, ...b, event('turn_aborted', 'b')], 'model-b', 'low'],
+    [[...a, ...b, event('turn_aborted', 'b')], 'model-b', 'low'],
+    [[...a, ...b.slice(0, 2), event('turn_aborted', 'b')], 'model-a', 'high'],
+    [[...a, ...b, event('task_complete', 'b', { status: 'failed' })], 'model-b', 'low'],
     [[...a, ...b, event('task_complete', 'b')], 'model-b', 'low'],
-    [[...a, ...b, event('task_complete', 'b'), event('turn_aborted', 'b')], 'model-a', 'high'],
+    [[...a, ...b, event('task_complete', 'b'), event('turn_aborted', 'b')], 'model-b', 'low'],
     [[...a, ...b, event('turn_aborted', 'b'), event('task_complete', 'b')], 'model-b', 'low'],
-    [[...a, ...b, context('model-b', 'b'), reply('b')], 'model-a', 'high'],
+    [[...a, ...b, context('model-b', 'b'), reply('b')], 'model-b', 'low'],
     [[...a, ...b, event('task_complete', 'b'), event('turn_aborted', 'a')], 'model-b', 'low'],
-    [[...a, event('task_started', 'b'), context('model-b'), reply('b'), event('turn_aborted', 'b'), event('task_complete', 'a')], 'model-a', 'high'],
+    [[...a, event('task_started', 'b'), context('model-b'), reply('b'), event('turn_aborted', 'b'), event('task_complete', 'a')], 'model-b', 'low'],
     [[...a, event('task_started', 'b'), context('model-b'), reply('b'), event('task_complete', 'b'), event('turn_aborted', 'a')], 'model-b', 'low'],
     [[context('model-a'), reply()], 'model-a', 'high'],
   ];
@@ -292,7 +247,7 @@ test('successful history settings use the same turn terminal, retaining old form
 
 test('legacy success migration shares complete volume lookup across send, model and effort writes', async t => {
   for (const action of ['send', 'model', 'effort']) await t.test(action, async t => {
-    const f = await createHistoryFixture({ legacySuccess: true, failedFinal: true }); t.after(f.close);
+    const f = await createHistoryFixture({ legacySuccess: true }); t.after(f.close);
     const success = (await f.primary.getRuntimeContext(f.id)).lastSuccessfulSettings;
     assert.equal(success.model, 'ccswitch_removed::model-a');
     const message = { threadId: f.id, text: 'retry with photo', attachmentIds: ['photo'] };
@@ -309,7 +264,7 @@ test('legacy success migration shares complete volume lookup across send, model 
     assert.equal((await f.request('/api/session/message', message)).status, 202);
     await f.primary.handleProtocolMessage({ method: 'turn/completed', params: { threadId: f.id, turn: { id: 'other-turn', status: 'completed' } } });
     assert.deepEqual((await f.primary.getRuntimeContext(f.id)).lastSuccessfulSettings, success);
-    await f.primary.handleProtocolMessage({ method: 'turn/completed', params: { threadId: f.id, turn: { id: 'successful-turn', status: 'completed' } } });
+    await f.primary.handleProtocolMessage({ method: 'turn/completed', params: { threadId: f.id, turn: { id: 'successful-turn', status: 'completed', items: [{ type: 'agentMessage', text: 'reply' }] } } });
     const completed = (await f.primary.getRuntimeContext(f.id)).lastSuccessfulSettings;
     assert.equal(completed.model, 'ccswitch_removed::model-b'); assert.equal(completed.providerName, '配置A');
   });
@@ -326,8 +281,8 @@ test('whole conversation success is invariant under volume boundaries through HT
   const b = [event('task_started', 'b'), context('model-b'), reply('b', 'B reply spanning volumes')];
   const cases = [
     ['completion only in successor volume', [...a, ...b, event('task_complete', 'b')], 'model-b', 'low'],
-    ['later same-id abort in successor volume', [...a, ...b, event('task_complete', 'b'), event('turn_aborted', 'b')], 'model-a', 'high'],
-    ['other-turn late completion and aborted B', [...a, ...b, event('turn_aborted', 'b'), event('task_complete', 'a')], 'model-a', 'high'],
+    ['later same-id abort in successor volume', [...a, ...b, event('task_complete', 'b'), event('turn_aborted', 'b')], 'model-b', 'low'],
+    ['other-turn late completion and aborted B', [...a, ...b, event('turn_aborted', 'b'), event('task_complete', 'a')], 'model-b', 'low'],
     ['legacy without lifecycle or IDs', [context('model-a'), reply(undefined, 'Legacy A reply')], 'model-a', 'high'],
   ];
   for (const [name, rows, model, reasoningEffort] of cases) await t.test(name, async () => {

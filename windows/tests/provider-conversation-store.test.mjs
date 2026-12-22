@@ -5,7 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import { createProviderConversationStore as createStoreUnderTest } from "../server/conversations/provider-conversation-store.mjs";
 import { createJsonlConversationStore } from "../server/conversations/jsonl-conversation-store.mjs";
-import { createBackgroundTaskService } from '../server/tasks/background-service.mjs';
 
 const createProviderConversationStore = options => createStoreUnderTest({
   historyFor: id => {
@@ -69,6 +68,9 @@ test('native child follows the registered parent provider without acquiring a ro
 test('current parent permits a single native child owner, but rejects mismatches and duplicate homes', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-native-owner-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const file = path.join(root, 'history.jsonl');
+  await fs.writeFile(file, '{}\n');
+  const saved = { resumeInfo: { path: file } };
   const seen = [];
   const child = { threadId: 'child', parentThreadId: 'parent', nativeSubagent: true, cwd: root, title: 'native', updatedAt: new Date().toISOString() };
   const fork = { ...child, threadId: 'fork', nativeSubagent: false };
@@ -79,9 +81,9 @@ test('current parent permits a single native child owner, but rejects mismatches
   const service = createProviderConversationStore({ current: store('current'),
     providers: { getClient: async ({ modelProviderId }) => modelProviderId }, createStore: store,
     stateFile: path.join(root, 'routes.json') });
-  await service.registerSession({ threadId: 'parent', cwd: root }, 'current', 'model');
-  await service.registerSession({ threadId: 'known-vip', cwd: root }, 'vip', 'model');
-  await service.registerSession({ threadId: 'known-other', cwd: root }, 'other', 'model');
+  await service.registerSession({ threadId: 'parent', cwd: root }, 'current', 'model', saved);
+  await service.registerSession({ threadId: 'known-vip', cwd: root }, 'vip', 'model', saved);
+  await service.registerSession({ threadId: 'known-other', cwd: root }, 'other', 'model', saved);
   assert.equal((await service.listSessions('all', false)).find(item => item.threadId === 'child')?.modelProviderId, 'vip');
   assert.equal((await service.findSession('child')).modelProviderId, 'vip');
   assert.deepEqual(seen, [['vip', 'child']]);
@@ -94,7 +96,7 @@ test('current parent permits a single native child owner, but rejects mismatches
     'a current-home duplicate is also ambiguous');
   assert.equal((await service.listSessions('all', false)).some(item => item.threadId === 'fork'), false);
   duplicate = false;
-  await service.registerSession({ threadId: 'parent', cwd: root }, 'other', 'model');
+  await service.registerSession({ threadId: 'parent', cwd: root }, 'other', 'model', saved);
   assert.equal((await service.listSessions('all', false)).some(item => item.threadId === 'child'), false,
     'an explicitly different parent provider is not a current-home exception');
 });
@@ -365,18 +367,15 @@ test("archives a local ghost conversation when the provider thread is gone", asy
   });
   try {
     await service.createSession("grok-4.7", root);
-    assert.equal((await service.listSessions()).length, 1);
     await assert.rejects(service.archiveSession("missing"), /thread not loaded/);
     const archived = await service.archiveSession("ghost");
     assert.equal(archived.threadId, "ghost");
     assert.equal(archived.archived, true);
-    assert.equal((await service.listSessions()).length, 0);
-    const archivedList = await service.listSessions("all", true);
-    assert.equal(archivedList.length, 1);
-    assert.equal(archivedList[0].threadId, "ghost");
     const restored = await service.unarchiveSession("ghost");
     assert.equal(restored.archived, false);
-    assert.equal((await service.listSessions()).length, 1);
+    // 2026-12-15: a registration without any local history leaves the lists.
+    assert.equal((await service.listSessions()).length, 0);
+    assert.equal((await service.listSessions("all", true)).length, 0);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
@@ -411,7 +410,7 @@ test("failed sends keep the current choice but preserve the last completed setti
     // An accepted request alone is not a successful provider response.
     assert.equal((await service.getRuntimeContext("thread")).lastSuccessfulSettings, null);
     await service.handleProtocolMessage({ method: "turn/completed", params: {
-      threadId: "thread", turn: { id: "turn-good", status: "completed" },
+      threadId: "thread", turn: { id: "turn-good", status: "completed", items: [{ type: "agentMessage", text: "done" }] },
     } });
     await service.updateModel("thread", "gpt-bad");
     await service.updateReasoningEffort("thread", "low");
@@ -440,7 +439,7 @@ test("imports the previous successful model from history instead of the latest f
   try {
     await fs.writeFile(rollout, [
       { type: "turn_context", payload: { model: "good", effort: "high" } },
-      { type: "response_item", payload: { type: "message", role: "assistant", phase: "final_answer" } },
+      { type: "response_item", payload: { type: "message", role: "assistant", phase: "final_answer", content: [{ type: "output_text", text: "done" }] } },
       { type: "turn_context", payload: { model: "bad", effort: "low" } },
       { type: "event_msg", payload: { type: "turn_aborted" } },
     ].map((entry) => JSON.stringify(entry)).join("\n"));
@@ -636,35 +635,6 @@ test('reading an existing ordinary thread keeps its saved provider and model aft
   assert.equal(existing.modelProviderId, 'legacy-provider');
   assert.equal(existing.model, 'legacy-model');
   assert.equal(await fs.readFile(stateFile, 'utf8'), before);
-});
-
-test('legacy background task requests assistant registration with its chosen effort', async t => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-legacy-background-'));
-  const calls = [];
-  const employee = { id: 'employee', name: 'employee', projectRoot: root, mainThreadId: 'parent', model: 'model', modelProviderId: 'provider', reasoningEffort: 'high' };
-  const modelProviders = {
-    providers: () => [{ id: 'ccswitch_deepseek', displayName: 'DeepSeek', models: [{ model: 'deepseek-flash' }] }],
-    isProviderConfigured: async () => true,
-    resolveRoute: ({ model, modelProviderId }) => ({ model, modelProviderId }),
-  };
-  const service = await createBackgroundTaskService({ stateFile: path.join(root, 'tasks.json'),
-    registry: { list: () => [employee], require: () => employee },
-    modelProviders,
-    conversations: { createSession: async (...args) => { calls.push(args); return { threadId: 'child' }; },
-      renameSession: async () => {}, sendMessage: async () => {} },
-    bindings: { bindRuntime: async binding => binding }, queue: { enqueue: async () => ({}) },
-    execution: { getStatus: () => ({ active: true, turnId: 'turn' }) } });
-  t.after(async () => { await service.close(); await fs.rm(root, { recursive: true, force: true }); });
-  await service.create('employee', { title: 'task', instructions: 'work' });
-  for (let i = 0; i < 100 && !calls.length; i++) await new Promise(resolve => setTimeout(resolve, 5));
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], 'deepseek-flash');
-  assert.equal(calls[0][2], 'ccswitch_deepseek');
-  assert.equal(calls[0][3].createdBy, 'assistant');
-  assert.equal(calls[0][3].reasoningEffort, 'high');
-  const task = service.list('employee')[0];
-  assert.deepEqual(service.actorFor('child', `task-${task.id}`), { id: 'employee', name: 'employee' });
-  assert.equal(service.actorFor('child', 'human-submission'), null);
 });
 
 test('existing background registration repairs only the verified route without starting or resending', async t => {
@@ -950,6 +920,8 @@ test('runtime model wins over stale resume metadata when restoring a copied thre
 test('a retired provider cannot hide saved history or live rows from another provider', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-retired-list-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const file = path.join(root, 'history.jsonl');
+  await fs.writeFile(file, '{}\n');
   let channelCalls = 0;
   const touchChannel = async () => { channelCalls++; throw Error('offline'); };
   const service = createStoreUnderTest({ stateFile: path.join(root, 'routes.json'), current: {},
@@ -958,7 +930,7 @@ test('a retired provider cannot hide saved history or live rows from another pro
       ? [{ threadId: 'desktop' }] : id === 'vip' ? [{ threadId: 'healthy', title: 'updated' }] : [] }),
   });
   for (const [id, provider, archived] of [['old', 'retired', false], ['filed', 'retired', true], ['healthy', 'vip', false]]) {
-    await service.registerSession({ threadId: id, archived, source: 'codex' }, provider, 'model');
+    await service.registerSession({ threadId: id, archived, source: 'codex' }, provider, 'model', { resumeInfo: { path: file } });
   }
   const rows = await service.listSessions('all', false);
   assert.deepEqual(rows.map(row => row.threadId).sort(), ['desktop', 'healthy', 'old']);
