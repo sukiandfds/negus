@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import { defaultReply, launchBrowser, serveUi } from './browser.mjs';
 
-const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.PLAYWRIGHT_PATH || '/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+const ui = await serveUi();
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 page.setDefaultTimeout(4000);
 const calls = [];
@@ -39,12 +38,12 @@ await page.addInitScript(({ cached, sessions, stamp }) => {
 await page.route('**/*', async route => {
   const req = route.request();
   const url = new URL(req.url());
-  if (url.origin !== 'http://127.0.0.1:5201') return route.abort();
+  if (url.origin !== ui.origin) return route.abort();
   if (!url.pathname.startsWith('/api/')) return route.continue();
   const body = req.postDataJSON();
   calls.push({ path: url.pathname, query: url.search, method: req.method(), body });
   const id = url.searchParams.get('threadId') || body?.threadId || 'thread-00';
-  let data = {};
+  let data = defaultReply(new URL(route.request().url()));
   if (url.pathname === '/api/project') data = { name: '项目', root: '/fixture', mode: 'interactive' };
   else if (url.pathname === '/api/sessions') data = sessions;
   else if (url.pathname === '/api/project-directory') data = { projects: [{ id: 'developer', name: '技术研发', kind: 'employee', employeeId: 'developer', mainThreadId: 'thread-00', mainConversationId: 'employee-conversation', conversations: [{ id: 'employee-conversation', threadId: 'thread-00', conversationId: 'employee-conversation', title: '技术研发', main: true }] }] };
@@ -57,7 +56,7 @@ await page.route('**/*', async route => {
   else if (url.pathname === '/api/session/context/compact') data = { type: 'context_status', threadId: id, model: '', reasoningEffort: '', phase: 'compacting', message: '正在压缩上下文', updatedAt: stamp };
   else if (url.pathname === '/api/models') data = [];
   else if (url.pathname === '/api/model-channels') data = { channels: [] };
-  else if (url.pathname === '/api/model-defaults') data = { model: '', effort: '', providerId: '' };
+  else if (url.pathname === '/api/model-defaults') data = defaultReply(url);
   else if (url.pathname === '/api/session/message') { await new Promise(resolve => { releaseSend = resolve; }); data = { threadId: id, turnId: 'new-turn', status: 'inProgress' }; }
   else if (url.pathname === '/api/session/queue' && body?.action === 'sendNow') {
     await new Promise(resolve => { releaseQueue = resolve; });
@@ -71,7 +70,7 @@ await page.route('**/*', async route => {
 });
 const check = async (name, fn) => { try { await fn(); checks.push(name); console.log('PASS', name); } catch (error) { failures.push({ name, error: String(error) }); console.error('FAIL', name, String(error)); } };
 try {
-  await page.goto('http://127.0.0.1:5201/?thread=thread-00');
+  await page.goto(ui.origin + '/?thread=thread-00');
   await check('cached message visible while session API waits', async () => { await page.getByText('缓存先显示').first().waitFor(); for (let i = 0; i < 40 && !releaseSession; i++) await page.waitForTimeout(50); assert.ok(releaseSession); });
   releaseSession?.();
   await check('old link employee identity', async () => { await page.getByText('技术研发', { exact: true }).first().waitFor(); });
@@ -162,6 +161,6 @@ try {
   releaseSession?.(); releaseSend?.();
   console.log('REQUESTS', JSON.stringify(calls));
   console.log('RESULT', JSON.stringify({ checks, failures, errors, body: (await page.locator('body').innerText()).slice(0, 2500) }));
-  await browser.close();
+  await browser.close(); await ui.close();
 }
 if (failures.length) process.exitCode = 1;

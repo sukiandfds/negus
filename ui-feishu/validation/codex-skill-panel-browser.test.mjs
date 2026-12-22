@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { createServer } from 'vite';
 import { nativeCodexRoutes } from '../../windows/server/execution/native-codex.mjs';
+import { launchBrowser, serveUi } from './browser.mjs';
 
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH
-  || '/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const defaults = ['social-link-notes', 'negus-image', 'idle-process-cleanup', 'skill-creator', 'skill-installer'];
 const names = [...defaults, 'cloudflare', 'imagegen'];
 const screenshotDir = process.env.SKILL_PANEL_SCREENSHOT_DIR;
@@ -33,13 +30,7 @@ const createRoute = () => nativeCodexRoutes({
 });
 let route = createRoute();
 const uiRoot = new URL('..', import.meta.url).pathname;
-const server = await createServer({
-  root: uiRoot,
-  configFile: false,
-  esbuild: { jsx: 'automatic' },
-  define: { __APP_BUILD_ID__: JSON.stringify('skill-panel-fixture'), __PLUGINS__: '[]' },
-  resolve: { dedupe: ['react', 'react-dom'] },
-  server: { host: '127.0.0.1', port: 0, hmr: false, fs: { allow: [path.resolve(uiRoot, '..')] } },
+const server = await serveUi({
   plugins: [{
     name: 'isolated-codex-skills',
     configureServer(vite) {
@@ -82,8 +73,7 @@ const server = await createServer({
 });
 let browser;
 try {
-  await server.listen();
-  browser = await chromium.launch({ channel: 'chrome', headless: true });
+  browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.setDefaultTimeout(10000);
   const pageErrors = [];
@@ -92,7 +82,7 @@ try {
     contentType: 'text/html',
     body: '<div id="root"></div><script type="module" src="/validation/codex-skill-panel.fixture.tsx"></script>',
   }));
-  const base = server.resolvedUrls.local[0];
+  const base = server.origin + '/';
   const load = async view => {
     await page.goto(`${base}fixture.html?view=${view}`);
   };

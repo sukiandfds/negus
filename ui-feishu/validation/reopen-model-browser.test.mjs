@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { createServer } from 'vite';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createModelExecutionRecords } from '../../windows/server/models/model-execution-records.mjs';
 import { employeeSelection, employeeContext } from '../../windows/server/employees/employee-model.mjs';
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || '/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+import { launchBrowser, serveUi } from './browser.mjs';
 const home = mkdtempSync(path.join(tmpdir(),'model-reopen-'));
 const oldHome = process.env.HOME;
 process.env.HOME = home;
@@ -27,18 +25,17 @@ const ordinary = records.lastSuccess('ordinary');
 assert.equal(records.lastSuccess('explicit').reasoningEffort,'high');
 records.close();
 process.env.HOME = oldHome;
-const vite=await createServer({root:path.resolve('ui-feishu'),configFile:false,optimizeDeps:{include:['react','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime','lucide-react']},esbuild:{jsx:'automatic'},define:{__APP_BUILD_ID__:'"reopen"'},server:{host:'127.0.0.1',port:0}});
-await vite.listen();
-const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
+const vite = await serveUi();
+const browser=await launchBrowser();
 try {
   const page=await browser.newPage({viewport:{width:410,height:900}});
-  page.setDefaultTimeout(3000);await page.route(vite.resolvedUrls.local[0]+'api/**',r=>r.fulfill({json:{providerId:'current',model:'gpt-6.2-sol',effort:'medium',archivedProviderIds:[]}}));
+  page.setDefaultTimeout(3000);await page.route(vite.origin + '/'+'api/**',r=>r.fulfill({json:{providerId:'current',model:'gpt-6.2-sol',effort:'medium',archivedProviderIds:[]}}));
   await page.route('**/test-reopen',r=>r.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
-  await page.goto(vite.resolvedUrls.local[0]+'test-reopen?agent=employee');
+  await page.goto(vite.origin + '/'+'test-reopen?agent=employee');
   page.on('pageerror',e=>console.error(e.message));
-  await page.evaluate(async()=>{
-    const {createElement:h}=(await import('/node_modules/.vite/deps/react.js')).default;
-    const {createRoot}=(await import('/node_modules/.vite/deps/react-dom_client.js')).default;
+  await page.evaluate(async deps=>{
+    const {createElement:h}=(await import(deps + 'react.js')).default;
+    const {createRoot}=(await import(deps + 'react-dom_client.js')).default;
     const {useConversationModel}=await import('/shared/features/conversations/hooks/useConversationModel.ts');
     const {ModelSettingsControl}=await import('/shared/features/models/components/ModelSettingsControl.tsx');
     const {acceptSavedDefaults}=await import('/shared/features/models/model/modelDefaults.ts');
@@ -51,7 +48,7 @@ try {
       return h(ModelSettingsControl,{models:c.models,currentModel:c.visibleModel,currentEffort:c.visibleEffort,onModelChange:c.changeModel});
     }
     window.show=(id,context)=>root.render(h(App,{id,context}));
-  });
+  },vite.depsPath);
   const show=async(id,context)=>{await page.evaluate(([id,c])=>window.show(id,c),[id,context]);await page.waitForFunction(()=>document.querySelector('button'));await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));return page.locator('body').innerText()};
   const pending=await show('employee');
   await page.evaluate(()=>history.replaceState(null,'','?thread=employee'));

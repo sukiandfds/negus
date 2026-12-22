@@ -3,10 +3,8 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { realpathSync } from 'node:fs';
 
-import { homedir } from 'node:os';
+import { launchBrowser } from './browser.mjs';
 const require = createRequire(realpathSync(new URL('../node_modules/vite/package.json', import.meta.url)));
-const { chromium } = require(require.resolve('playwright',{paths:[new URL('..',import.meta.url).pathname,
-  homedir()+'/.cache/codex-runtimes/codex-primary-runtime/dependencies/node']}));
 
 test('message link focuses loaded and isolated messages, preserves position on miss',async t=>{
   const bundle=await require('esbuild').build({stdin:{contents:`
@@ -18,7 +16,7 @@ test('message link focuses loaded and isolated messages, preserves position on m
     window.render=extra=>root.render(<ConversationView session={{threadId:'t',messages:extra?[extra,...messages]:messages}} executionStatus={{active:false,phase:'idle'}} queue={[]} />);
     window.render();`,loader:'tsx',resolveDir:new URL('..',import.meta.url).pathname},
     bundle:true,write:false,jsx:'automatic',loader:{'.module.css':'empty','.css':'empty'},define:{'process.env.NODE_ENV':'"production"'}});
-  const browser=await chromium.launch({channel:'chrome'});
+  const browser=await launchBrowser();
   t.after(()=>browser.close());
   const page=await browser.newPage({permissions:['clipboard-read','clipboard-write']});
   page.setDefaultTimeout(3000);

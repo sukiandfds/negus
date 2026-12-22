@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || '/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+import { launchBrowser, serveUi } from './browser.mjs';
+const ui = await serveUi();
+const browser = await launchBrowser();
 const stamp = '2026-11-04T12:00:00Z';
 const agents = [{ id: 'manager', name: '运营管理', shortName: '运营', responsibility: '协调', phase: 'idle', active: false, threadId: null }];
 try {
@@ -32,7 +32,7 @@ try {
       }
       return route.fulfill({ json: {} });
     });
-    await page.goto('http://127.0.0.1:4320/validation/group-workspace.html');
+    await page.goto(ui.origin + '/validation/group-workspace.html');
     try { await page.locator('textarea').waitFor(); } catch (error) { console.error('BODY', await page.locator('body').innerText(), 'REQUESTS', seen); throw error; }
     assert.equal(await page.getByRole('dialog').count(), 0);
     const member = await page.evaluate(() => JSON.parse(localStorage.getItem('negus-group-member')));
@@ -73,7 +73,7 @@ try {
     }
     return route.fulfill({ json: url.pathname === '/api/group/rooms' ? { rooms: [] } : {} });
   });
-  await page.goto('http://127.0.0.1:4320/validation/group-workspace.html');
+  await page.goto(ui.origin + '/validation/group-workspace.html');
   await page.getByText('缓存先显示').waitFor();
   await page.getByRole('button', { name: '切换测试群' }).click();
   await page.getByText('新群内容').waitFor();
@@ -82,4 +82,4 @@ try {
   assert.equal(await page.getByText('旧群晚响应').count(), 0);
   assert.deepEqual(requested, ['room-a', 'room-b']);
   await page.close();
-} finally { await browser.close(); }
+} finally { await browser.close(); await ui.close(); }

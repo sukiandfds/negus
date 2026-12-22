@@ -2,12 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs, { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createServer } from 'vite';
 import { createCcSwitchConfigService } from '../../windows/server/models/cc-switch-config-service.mjs';
 import { modelWorkflow } from '../../windows/tests/model-workflow.fixture.mjs';
+import { defaultReply, launchBrowser, serveUi } from './browser.mjs';
 
 for (const retry of [false,true]) test(retry ? '全局同步失败后同渠道重新设为默认、重开及研发派工' : '编辑默认配置后首页新建首发和研发派工', {timeout:45000}, async t=>{
   let provider;
@@ -31,11 +29,9 @@ for (const retry of [false,true]) test(retry ? '全局同步失败后同渠道�
   const previous=process.env.NEGUS_INSTALL_ROOT;process.env.NEGUS_INSTALL_ROOT=f.root;
   t.after(()=>{if(previous===undefined)delete process.env.NEGUS_INSTALL_ROOT;else process.env.NEGUS_INSTALL_ROOT=previous;});
   await writeFile(path.join(f.root,'runtime/model-routing.json'),JSON.stringify({version:1,channels:[{name:'验收渠道'}]}));
-  const vite=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),configFile:false,cacheDir:path.join(f.root,'vite'),
-    optimizeDeps:{include:['react/jsx-dev-runtime']},esbuild:{jsx:'automatic'},define:{__APP_BUILD_ID__:'"fixture"'},resolve:{dedupe:['react','react-dom']},server:{host:'127.0.0.1',port:0}});
-  t.after(()=>vite.close());await vite.listen();
-  const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH||'/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-  const browser=await chromium.launch({channel:'chrome'});t.after(()=>browser.close());
+  const vite = await serveUi();
+  t.after(()=>vite.close());
+  const browser=await launchBrowser();t.after(()=>browser.close());
   const page=await browser.newPage();
   page.setDefaultTimeout(7000);
   await page.addInitScript(()=>{window.EventSource=class {readyState=1;constructor(){setTimeout(()=>this.onopen?.(),0);}close(){} };});
@@ -50,9 +46,9 @@ for (const retry of [false,true]) test(retry ? '全局同步失败后同渠道�
     if(u.pathname==='/api/sessions')return reply([{threadId:id,title,cwd:f.root,source:'codex',model:'',messageCount:0,updatedAt:'2026-11-29T00:00:00.000Z'}]);
     if(/^\/api\/(?:models$|session(?:\/|$)|model-(?:channels|defaults))/.test(u.pathname))
       return route.fulfill({response:await route.fetch({url:f.origin+u.pathname+u.search})});
-    return reply({});
+    return reply(defaultReply(u));
   });
-  await page.goto('http://127.0.0.1:'+vite.httpServer.address().port+'/?'+new URLSearchParams({thread:id,agent:worker.id,conversationId}));
+  await page.goto(vite.origin+'/?'+new URLSearchParams({thread:id,agent:worker.id,conversationId}));
   const control=page.locator('.chat-composer button[aria-haspopup="dialog"]:visible').first();
   await control.click().catch(async e=>{console.log(await page.locator('body').innerText());throw e;});
   const button=name=>page.getByRole('button',{name,exact:true});

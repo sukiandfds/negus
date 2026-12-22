@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || '/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const browser = await chromium.launch({headless:true, executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
+import { defaultReply, launchBrowser, serveUi } from './browser.mjs';
+const ui = await serveUi();
+const browser = await launchBrowser();
 const page = await browser.newPage();
 page.setDefaultTimeout(6000);
 const stamp='2026-10-30T00:00:00Z';
@@ -27,7 +27,7 @@ await page.addInitScript(({summaries,details,stamp})=>{
 await page.route('**/api/**',async route=>{
  const u=new URL(route.request().url()),p=u.pathname,id=u.searchParams.get('threadId')||'t0',n=Number(id.slice(1));calls.push([p,id,u.searchParams.get('sourceRevision')]);
  if(!p.startsWith('/api/'))return route.continue();
- let data={};
+ let data = defaultReply(u);
  if(p==='/api/project')data={name:'项目',root:'/fixture',mode:'interactive'};
  else if(p==='/api/project-directory')data={projects:[{id:'fixture-project',name:'验收项目',conversations:[{id:'t5',threadId:'t5',title:'旧目录标题'}]}]};
  else if(p==='/api/sessions')data=summaries.filter(s=>u.searchParams.has('archived')?(archived&&s.threadId==='t5'):(!archived||s.threadId!=='t5')).map(s=>({...s,archived:s.threadId==='t5'&&archived,title:s.title.replace('缓存','最新'),latestMessage:s.latestMessage.replace('缓存','最新')}));
@@ -57,7 +57,7 @@ await page.route('**/api/**',async route=>{
  await route.fulfill({json:data});
 });
 try{
- await page.goto('http://127.0.0.1:5201/?thread=t0');
+ await page.goto(ui.origin + '/?thread=t0');
  await page.getByText('缓存正文t0',{exact:true}).waitFor();
  releaseSelected();
  await page.waitForTimeout(700);
@@ -89,7 +89,7 @@ try{
    await page.getByText('最新正文t0-实时回复',{exact:true}).waitFor();
    assert.equal(await page.getByText('最新正文t11',{exact:true}).count(),0,'slow old history must remain pending');
    console.log('PASS current reply publishes while older conversation is still blocked');
-   releaseRest();await browser.close();process.exit(0);
+   releaseRest();await browser.close(); await ui.close();process.exit(0);
  }
  releaseRest();await page.getByText('最新标题11',{exact:true}).waitFor();
  if(process.env.NEGUS_TEST_STREAM_PERSIST==='1'){
@@ -130,7 +130,7 @@ try{
    assert.equal(calls.slice(beforeClick).filter(([path,id])=>path==='/api/session'&&id==='t5').length,0,'cached clicks must not read details');
    assert.deepEqual(errors,[]);
    console.log('PASS 20 streaming events: zero snapshot writes and detail requests; real changes and cached clicks');
-   await browser.close();process.exit(0);
+   await browser.close(); await ui.close();process.exit(0);
  }
  if(failNinth&&process.env.NEGUS_TEST_AUTO_RETRY!=='1'){
    await page.waitForFunction(()=>document.querySelector('button[aria-label="刷新会话"]')?.getAttribute('aria-busy')==='false');
@@ -140,7 +140,7 @@ try{
    await page.getByText('最新标题9',{exact:true}).waitFor();
    await page.getByText(/个对话同步失败/).first().waitFor({state:'detached'});
    assert.equal(ninthAttempts,3);
-   console.log('PASS failed conversation retries twice and clears its error');await browser.close();process.exit(0);
+   console.log('PASS failed conversation retries twice and clears its error');await browser.close(); await ui.close();process.exit(0);
  }
  if(process.env.NEGUS_TEST_FAILED_REFRESH==='1'){
    const composer=page.getByPlaceholder('给 Codex 发送指令').filter({visible:true});
@@ -150,12 +150,12 @@ try{
    await page.reload();
    await page.getByText('刷新后保留的失败消息',{exact:true}).waitFor();
    await page.getByText('模拟发送失败',{exact:true}).waitFor();
-   console.log('PASS failed message and error survive browser refresh');await browser.close();process.exit(0);
+   console.log('PASS failed message and error survive browser refresh');await browser.close(); await ui.close();process.exit(0);
  }
  if(process.env.NEGUS_TEST_REMAINDER_FAILURE==='1'){
    await page.getByText(/1 个对话同步失败/).first().waitFor();
    assert.equal(await page.getByRole('button',{name:'刷新会话',exact:true}).getAttribute('aria-busy'),'false','older failures must not keep first-ten spinner active');
-   console.log('PASS remainder failure retains error without spinning');await browser.close();process.exit(0);
+   console.log('PASS remainder failure retains error without spinning');await browser.close(); await ui.close();process.exit(0);
  }
  if(process.env.NEGUS_TEST_BATCH_CLICK==='1'){
    const beforeClick=calls.length;
@@ -165,7 +165,7 @@ try{
    const detailPaths=new Set(['/api/session','/api/session/context','/api/session/goal','/api/session/queue','/api/session/user-input','/api/execution-status']);
    const reads=calls.slice(beforeClick).filter(([path,id])=>id==='t5'&&detailPaths.has(path));
    assert.deepEqual(reads,[],'opening an already committed conversation must not reload its details');
-   console.log('PASS committed conversation opens without duplicate detail reads');await browser.close();process.exit(0);
+   console.log('PASS committed conversation opens without duplicate detail reads');await browser.close(); await ui.close();process.exit(0);
  }
  if(failNinth){failNinth=false;await page.getByRole('button',{name:'刷新会话',exact:true}).click();await page.getByText('最新标题9',{exact:true}).waitFor();assert.equal(await page.getByText(/个对话同步失败/).count(),0,'refresh retries failure and clears error');}
  await page.waitForTimeout(1200);
@@ -217,4 +217,4 @@ try{
  assert.deepEqual(errors,[]);
  console.log('PASS cached full view; first ten atomic; state withheld; remainder atomic; failed row retained, logged and refreshed='+(syncErrors.length>0)+'; no page exceptions');
  await page.screenshot({path:'/tmp/negus-conversation-batch-browser.png'});
-}finally{console.log(JSON.stringify({errors,body:(await page.locator('body').innerText()).slice(0,3000),calls}));releaseFirst();releaseRest();await browser.close();}
+}finally{console.log(JSON.stringify({errors,body:(await page.locator('body').innerText()).slice(0,3000),calls}));releaseFirst();releaseRest();await browser.close(); await ui.close();}

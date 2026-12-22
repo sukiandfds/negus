@@ -1,21 +1,11 @@
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { createServer } from "vite";
+import { launchBrowser, serveUi } from './browser.mjs';
 
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || "/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright");
 const root = fileURLToPath(new URL("..", import.meta.url));
-const vite = await createServer({
-  root,
-  configFile: false,
-  esbuild: { jsx: "automatic" },
-  resolve: { dedupe: ["react", "react-dom"] },
-  server: { host: "127.0.0.1", port: 0, strictPort: false },
-});
-await vite.listen();
-const address = vite.httpServer.address();
-const base = `http://127.0.0.1:${address.port}`;
-const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
+const vite = await serveUi();
+const base = vite.origin;
+const browser = await launchBrowser();
 
 const proposal = status => ({ id: "rule-1", kind: "rule", text: "调研必须标注一手来源", status, createdAt: "2026-11-09T00:00:00.000Z" });
 const openPanel = async ({ onDisable }) => {

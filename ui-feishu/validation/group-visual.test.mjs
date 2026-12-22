@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || '/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+import { launchBrowser, serveUi } from './browser.mjs';
+const ui = await serveUi();
+const browser = await launchBrowser();
 try {
   for (const [label, viewport] of [['desktop', { width: 1280, height: 900 }], ['mobile', { width: 390, height: 844 }]]) {
     const page = await browser.newPage({ viewport });
@@ -11,7 +11,7 @@ try {
     const messageClasses = [];
     let groupPresentation;
     for (const view of ['group', 'background']) {
-      await page.goto(`http://127.0.0.1:4320/validation/group-visual.html${view === 'background' ? '?background=1' : ''}`);
+      await page.goto(`${ui.origin}/validation/group-visual.html${view === 'background' ? '?background=1' : ''}`);
       await page.getByText('已完成检查，结果正常。').waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       assert.equal(await page.locator('textarea').isVisible(), true);
@@ -58,4 +58,4 @@ try {
     assert.deepEqual(errors, []);
     await page.close();
   }
-} finally { await browser.close(); }
+} finally { await browser.close(); await ui.close(); }

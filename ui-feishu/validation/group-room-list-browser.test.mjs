@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import { launchBrowser, serveUi } from './browser.mjs';
 
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || '/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+const ui = await serveUi();
+const browser = await launchBrowser();
 
 try {
   const page = await browser.newPage();
@@ -14,7 +14,7 @@ try {
       { id: 'room-b', name: '群聊 B', projectId: 'p', lastActivityAt: '2026-11-18T01:00:00Z' },
     ] } });
   });
-  await page.goto('http://127.0.0.1:5197/validation/group-room-list.html');
+  await page.goto(ui.origin + '/validation/group-room-list.html');
   await page.waitForFunction(() => document.querySelector('[data-room-list]')?.textContent.includes('room-a'));
   assert.equal(roomRequests, 1);
   assert.match(await page.locator('[data-room-list]').textContent(), /已保存消息/);
@@ -95,7 +95,7 @@ try {
       { id: 'room-b', name: '群聊 B', projectId: 'p', lastActivityAt: '2026-11-18T01:07:00Z' },
     ] } });
   });
-  await racePage.goto('http://127.0.0.1:5197/validation/group-room-list.html');
+  await racePage.goto(ui.origin + '/validation/group-room-list.html');
   await racePage.waitForFunction(() => document.querySelector('[data-room-list]')?.textContent.includes('room-b'));
   await racePage.evaluate(async () => {
     const { publishProjectStream } = await import('/src/projectEvents.ts');
@@ -125,5 +125,5 @@ try {
     newerServerTime: afterNewer.rooms.find(room => room.id === 'room-a').lastActivityAt }));
   await racePage.close();
 } finally {
-  await browser.close();
+  await browser.close(); await ui.close();
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || '/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const browser = await chromium.launch({ headless: true, executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+import { defaultReply, launchBrowser, serveUi } from './browser.mjs';
+const ui = await serveUi();
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 page.setDefaultTimeout(10000);
 const stamp = '2026-11-01T00:00:00Z', calls = [], errors = [];
@@ -36,7 +36,7 @@ await page.route('**/api/**', async route => {
   const body = request.method() === 'POST' ? request.postDataJSON() : null;
   const id = url.searchParams.get('threadId') || body?.threadId || 'ordinary';
   calls.push({ path, method: request.method(), id, query: url.search, body });
-  let data = {};
+  let data = defaultReply(new URL(route.request().url()));
   if (path === '/api/project') data = { name: '个人项目', root: '/personal', mode: 'interactive' };
   else if (path === '/api/project-directory') {
     directoryReads++;
@@ -68,7 +68,7 @@ const bodyReads = () => calls.filter(c => c.path === '/api/session' && c.method 
 const row = name => page.getByRole('button', { name, exact: true });
 const settle = () => page.waitForTimeout(500);
 try {
-  await page.goto('http://127.0.0.1:5201/?thread=ordinary');
+  await page.goto(ui.origin + '/?thread=ordinary');
   await page.getByRole('button', { name: '上下文 0.1k / 1k（12%）', exact: true }).waitFor();
   await page.waitForFunction(() => window.fixtureStore?.synced.has('employee'));
   await settle();
@@ -239,4 +239,4 @@ try {
   assert.equal(calls.some(c => c.path.includes('/employees/') && c.method === 'POST'), false);
   assert.deepEqual(errors, []);
   console.log('PASS employee -> new ordinary conversation: clean URL/header, personal root, deferred create, ordinary send without employee scope');
-} catch (error) { console.log(JSON.stringify({ calls, errors, text: await page.locator('body').innerText(), context: await page.evaluate(() => window.fixtureStore?.get('ordinary').contextStatus) })); throw error; } finally { await browser.close(); }
+} catch (error) { console.log(JSON.stringify({ calls, errors, text: await page.locator('body').innerText(), context: await page.evaluate(() => window.fixtureStore?.get('ordinary').contextStatus) })); throw error; } finally { await browser.close(); await ui.close(); }

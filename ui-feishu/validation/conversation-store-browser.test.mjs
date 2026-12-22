@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || '/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const browser = await chromium.launch({ headless: true, executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+import { defaultReply, launchBrowser, serveUi } from './browser.mjs';
+const ui = await serveUi();
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
 page.setDefaultTimeout(7000);
 const stamp = '2026-11-01T00:00:00Z', errors = [], calls = [], sends = [];
@@ -42,7 +42,7 @@ await page.route('**/api/**', async route => {
   const body = ['POST', 'DELETE'].includes(method) && path !== '/api/uploads' ? request.postDataJSON() : {};
   const id = url.searchParams.get('threadId') || body?.threadId || 'a';
   calls.push({ path, method, id, view: url.searchParams.get('view'), sourceRevision: url.searchParams.get('sourceRevision'), body });
-  let data = {};
+  let data = defaultReply(new URL(route.request().url()));
   if (path === '/api/project') data = { name: '项目', root: '/fixture', mode: 'interactive' };
   else if (path === '/api/project-directory') data = { projects: directoryProjects };
   else if (path === '/api/sessions') data = summaries;
@@ -119,7 +119,7 @@ try {
   if (process.env.NEGUS_TEST_INITIAL_STATUS === '1') {
     heldId = 'a'; holdRead = true; readGate = new Promise(resolve => releaseRead = resolve);
   }
-  await page.goto('http://127.0.0.1:5201/?thread=a');
+  await page.goto(ui.origin + '/?thread=a');
   await bubble('历史a').waitFor();
   if (process.env.NEGUS_TEST_INITIAL_STATUS === '1') {
     await wait(() => calls.some(call => call.path === '/api/session' && call.id === 'a'));
@@ -130,7 +130,7 @@ try {
     await page.waitForFunction(() => document.querySelector('button[aria-label="刷新会话"]')?.getAttribute('aria-busy') === 'false');
     assert.deepEqual(errors, []);
     console.log('PASS initial uncommitted status remains behind batch');
-    await browser.close(); process.exit(0);
+    await browser.close(); await ui.close(); process.exit(0);
   }
   await page.waitForFunction(() => document.querySelector('button[aria-label="刷新会话"]')?.getAttribute('aria-busy') === 'false');
   if (process.env.NEGUS_TEST_TERMINAL_LIVE === '1') {
@@ -192,7 +192,7 @@ try {
     await page.waitForFunction(() => !document.body.innerText.includes('正在处理后台任务') && !document.body.innerText.includes('助手正在运行'));
     assert.deepEqual(errors, []);
     console.log('PASS refresh, reconnect/page restore and cached reload keep terminal idle');
-    await browser.close(); process.exit(0);
+    await browser.close(); await ui.close(); process.exit(0);
   }
   if (process.env.NEGUS_TEST_LIST_TERMINAL === '1') {
     const running = { ...idle('a'), phase: 'working', active: true, turnId: 'compact-turn', startedAt: stamp, label: '运行' };
@@ -218,7 +218,7 @@ try {
     assert.equal(await page.getByRole('button', { name: '打开对话a' }).getByText('正在压缩对话...').count(), 0, 'failed snapshot must not restore stale compaction state');
     assert.deepEqual(errors, []);
     console.log('PASS selected terminal status remains consistent during slow and failed snapshot');
-    await browser.close(); process.exit(0);
+    await browser.close(); await ui.close(); process.exit(0);
   }
   assert.equal(await page.evaluate(() => window.sources.length), 1, 'directory must not open a second event entrance');
   assert.ok(calls.some(call => call.path === '/api/session' && call.id === 'b' && call.view === '1' && !call.sourceRevision), 'a partial cache must load its body even with a matching source signature');
@@ -371,5 +371,5 @@ try {
 } finally {
   releaseSend?.(); releaseCreate?.(); releaseRead?.();
   if (errors.length) console.error(errors);
-  await browser.close();
+  await browser.close(); await ui.close();
 }

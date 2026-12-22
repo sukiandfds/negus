@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || '/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const browser = await chromium.launch({ headless: true, executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+import { defaultReply, launchBrowser, serveUi } from './browser.mjs';
+const ui = await serveUi();
+const browser = await launchBrowser();
 const page = await browser.newPage();
 page.setDefaultTimeout(10000);
 const stamp = '2026-10-30T00:00:00Z';
@@ -20,7 +20,7 @@ await page.addInitScript(({ summaries, details, stamp }) => {
 await page.route('**/api/**', async route => {
   const u = new URL(route.request().url()), p = u.pathname, id = u.searchParams.get('threadId') || 't0';
   if (!p.startsWith('/api/')) return route.continue();
-  let data = {};
+  let data = defaultReply(u);
   if (p === '/api/project') data = { name: '项目', root: '/fixture', mode: 'interactive' };
   else if (p === '/api/project-directory') data = { projects: [] };
   else if (p === '/api/sessions') data = summaries;
@@ -36,7 +36,7 @@ await page.route('**/api/**', async route => {
   await route.fulfill({ json: data });
 });
 try {
-  await page.goto('http://127.0.0.1:5297/?thread=t0');
+  await page.goto(ui.origin + '/?thread=t0');
   await page.waitForFunction(() => document.querySelector('button[aria-label="刷新会话"]')?.getAttribute('aria-busy') === 'false');
   assert.deepEqual([...new Set(calls.map(call => call.id))].sort(), summaries.map(s => s.threadId).sort());
   assert.ok(calls.every(call => call.limit === '5'));
@@ -72,4 +72,4 @@ try {
   await page.getByText('历史t22', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ result: 'PASS', initialUnique: new Set(calls.slice(0, settled).map(call => call.id)).size, peak, initialRequests: settled, totalRequests: calls.length, calls }));
-} finally { console.log(JSON.stringify({ errors, calls, body: (await page.locator('body').innerText()).slice(0, 2000) })); await browser.close(); }
+} finally { console.log(JSON.stringify({ errors, calls, body: (await page.locator('body').innerText()).slice(0, 2000) })); await browser.close(); await ui.close(); }

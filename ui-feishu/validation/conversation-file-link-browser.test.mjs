@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import { defaultReply, launchBrowser, serveUi } from './browser.mjs';
 
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH
-  || '/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const browser = await chromium.launch({ headless: true, executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+const ui = await serveUi();
+const browser = await launchBrowser();
 const page = await browser.newPage();
 page.setDefaultTimeout(8000);
 const stamp = '2026-11-13T00:00:00Z';
@@ -19,7 +18,7 @@ await page.route('**/api/**', async route => {
   const url = new URL(route.request().url()), path = url.pathname;
   if (!path.startsWith('/api/')) return route.continue();
   const id = url.searchParams.get('threadId') || 't0';
-  let data = {};
+  let data = defaultReply(url);
   if (path === '/api/project') data = { name: '项目', root: '/fixture', mode: 'interactive' };
   else if (path === '/api/project-directory') {
     data = { projects: directoryReady ? [{
@@ -42,7 +41,7 @@ await page.route('**/api/**', async route => {
 });
 
 try {
-  await page.goto('http://127.0.0.1:5201/?thread=t0');
+  await page.goto(ui.origin + '/?thread=t0');
   const link = page.getByRole('link', { name: '文档', exact: true });
   await link.waitFor();
   const before = await link.getAttribute('href');
@@ -66,5 +65,5 @@ try {
   console.log(JSON.stringify({ result: 'PASS', before, after }));
 } finally {
   console.log(JSON.stringify({ errors, body: (await page.locator('body').innerText()).slice(0, 1200) }));
-  await browser.close();
+  await browser.close(); await ui.close();
 }

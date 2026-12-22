@@ -1,16 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { defaultReply, launchBrowser, serveUi } from './browser.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url)), out=process.env.IDENTITY_OUTPUT || join(root,'../output/employee-identity');
-const cacheDir=await mkdtemp(join(tmpdir(),'negus-list-'));
-const vite=await createServer({root,cacheDir,configFile:false,esbuild:{jsx:'automatic'},
-  define:{__APP_BUILD_ID__:'"fixture"'},resolve:{dedupe:['react','react-dom']},server:{host:'127.0.0.1',port:0}});
-const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH||'/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const vite = await serveUi();
 const roster={researcher:'产品分析',developer:'技术研发',reviewer:'风控质量',manager:'运营管理',grok:'Grok 助手','material-notes':'资料总结','negus-assistant':'negus助手'};
 const now='2026-12-12T08:00:00Z';
 const entry=(id,title,main=false)=>({id,title,main,threadId:id,conversationId:main?id:'task-'+id,lastActivityAt:now});
@@ -25,14 +20,14 @@ const messages={cross:body('user','请核对附件',{authorId:'researcher',autho
 const summaries=projects.flatMap(p=>p.conversations.map(c=>({threadId:c.id,title:c.title,source:'codex',sourceRevision:'r1',messageCount:1,updatedAt:now,latestUser:'',latestAssistant:''})));
 let held=null, release, browser;
 try {
-  await vite.listen(); await mkdir(out,{recursive:true});
-  browser=await chromium.launch({channel:'chrome'});
+  await mkdir(out,{recursive:true});
+  browser=await launchBrowser();
   const page=await browser.newPage({viewport:{width:1280,height:900}});page.setDefaultTimeout(12000);
   await page.addInitScript(()=>{window.EventSource=class{constructor(){window.fixtureSource=this;setTimeout(()=>this.onopen?.(),0)}close(){}}});
   await page.route('**/api/**',async route=>{
     const u=new URL(route.request().url()),id=u.searchParams.get('threadId');
     if(!u.pathname.startsWith('/api/'))return route.continue();
-    let json={};
+    let json = defaultReply(u);
     if(u.pathname==='/api/project')json={name:'普通项目',root:'/fixture',mode:'interactive'};
     if(u.pathname==='/api/project-directory')json={projects};
     if(u.pathname==='/api/sessions'){if(held)await held;json=summaries}
@@ -49,7 +44,7 @@ try {
     }
     return route.fulfill({json});
   });
-  await page.goto(vite.resolvedUrls.local[0]+'?thread=normal');
+  await page.goto(vite.origin + '/'+'?thread=normal');
   const button=name=>page.getByRole('button',{name,exact:true});
   const row=name=>button('打开'+name);
   const preview=async(name,value)=>{await row(name).locator('.contact-preview').getByText(value,{exact:true}).waitFor()};
@@ -104,4 +99,4 @@ try {
   await writeFile(join(out,'result.json'),JSON.stringify({passed:true,roster,icons,filters:['全部','员工','后台'],expected,
     ordinary:'助手：项目答复',cold:{structured:expected.执行摘要,legacy:'助手：旧版原文'},restored:expected.派工摘要,statusAndResidentDot:true},null,2));
   console.log('PASS employee identity, authors, files, residency, activity and cold cache restoration');
-} finally {release?.();await browser?.close();await vite.close();await rm(cacheDir,{recursive:true,force:true})}
+} finally {release?.();await browser?.close();await vite.close()}

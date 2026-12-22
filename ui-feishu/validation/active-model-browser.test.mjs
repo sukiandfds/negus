@@ -1,15 +1,12 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { mkdtemp, rm, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
-import { createServer } from 'vite';
 import { createCcSwitchConfigService } from '../../windows/server/models/cc-switch-config-service.mjs';
 import { createSystemRoutes } from '../../windows/server/http/system-routes.mjs';
-const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.PLAYWRIGHT_PATH || '/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+import { launchBrowser, serveUi } from './browser.mjs';
 const root = await mkdtemp(path.join(os.tmpdir(), 'active-model-browser-'));
 const database = path.join(root, 'fixture.db');
 const config = createCcSwitchConfigService({ database });
@@ -29,21 +26,22 @@ const routes = createSystemRoutes({ projectRoot:root, fushengUsage:{readChannelR
   refreshShared: async () => { if (failSync) { failSync=false; throw Error('fixture sync'); } } } });
 globalThis.fetch = realFetch;
 const uiRoot = fileURLToPath(new URL('../',import.meta.url));
-const server = await createServer({root:uiRoot, configFile:false, esbuild:{jsx:'automatic'}, server:{host:'127.0.0.1',port:0},plugins:[{
+const server = await serveUi({
+  plugins:[{
   name:'isolated-api',configureServer(server){server.middlewares.use(async(req,res,next)=>{
     if (!req.url.startsWith('/api/')) return next();
     try { if (!await routes(req,res,new URL(req.url,'http://localhost'))) throw Error('Unexpected endpoint'); }
     catch(e){res.writeHead(e.statusCode||500,{'Content-Type':'application/json'});res.end(JSON.stringify({error:e.message}));}
   });}
-}]});
-const browser=await chromium.launch({channel:'chrome'});
+}],
+});
+const browser=await launchBrowser();
 try {
-  await server.listen();
   const page=await browser.newPage();
   page.setDefaultTimeout(5000);
   await page.route('**/fixture.html',r=>r.fulfill({contentType:'text/html',body:'<div id="root"></div><script type="module" src="/validation/active-model.fixture.tsx"></script>'}));
   page.on('dialog',d=>d.accept());
-  await page.goto(server.resolvedUrls.local[0]+'fixture.html');
+  await page.goto(server.origin + '/'+'fixture.html');
   const button=name=>page.getByRole('button',{name,exact:true});
   const open=async()=>{await button('操作 共享夹具').click();await page.getByRole('menuitem',{name:'编辑',exact:true}).click();};
   const model=page.getByLabel('默认模型',{exact:true});
