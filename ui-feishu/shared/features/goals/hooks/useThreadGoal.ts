@@ -91,7 +91,9 @@ export function useThreadGoal(threadId: string, store: ConversationStore) {
       await goalApi.clear(targetId, undefined, currentConversationId(targetId) || value.conversationId, completed, preserveCompletion);
       if (completed && !preserveCompletion) store.dismissedGoals.set(targetId, goalCompletionKey(completed));
       const sameGoal = !completed || (value.goal?.status === "complete" && goalCompletionKey(value.goal) === goalCompletionKey(completed));
-      if (value.revision === revision && sameGoal) {
+      // The user closed this completion. A cleared event during the request does not bring it back.
+      const dismissed = completed && !preserveCompletion;
+      if ((value.revision === revision || dismissed) && sameGoal) {
         value.goal = preserveCompletion && completed ? { ...completed, cleared: true } : null;
       }
       if (completed) {
