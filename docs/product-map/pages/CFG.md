@@ -205,7 +205,7 @@
 - MCP cfg\_image · image\_config\_list [windows/server/external-assistant/system-tools.mjs](<../../../windows/server/external-assistant/system-tools.mjs>)
 - MCP model\_catalog · list\_image\_models · pricing 可选，返回模型及首个候选 [windows/server/external-assistant/output-tools.mjs](<../../../windows/server/external-assistant/output-tools.mjs>)
 - 业务 publicImageSettings · 供应商配置摘要、默认编号和修订号 [windows/server/image-generation/image-settings.mjs](<../../../windows/server/image-generation/image-settings.mjs>)
-- 业务 createConfiguredImageClient · 图片模型及可选价格 [windows/server/image-generation/configured-image-client.mjs](<../../../windows/server/image-generation/configured-image-client.mjs>)
+- 业务 createImageService · 图片模型及可选价格 [windows/server/image-generation/image-service.mjs](<../../../windows/server/image-generation/image-service.mjs>)
 - 相关能力 [CAP-CFG-011](CFG.md#cap-cfg-011)、[CAP-CFG-012](CFG.md#cap-cfg-012)、[CAP-CFG-013](CFG.md#cap-cfg-013)
 - 差异 设置页没有对应 list\_image\_models 的价格查询控件，分组查询使用另一条探测路径。
 

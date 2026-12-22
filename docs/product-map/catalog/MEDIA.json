@@ -851,8 +851,8 @@
           "data": "原生会话工具上下文及图片参数"
         },
         {
-          "function": "createConfiguredImageClient",
-          "file": "windows/server/image-generation/configured-image-client.mjs",
+          "function": "createImageService",
+          "file": "windows/server/image-generation/image-service.mjs",
           "data": "配置的图片供应商、模型和输出目录"
         },
         {
@@ -932,8 +932,8 @@
           "data": "原生会话工具上下文及图片参数"
         },
         {
-          "function": "createConfiguredImageClient",
-          "file": "windows/server/image-generation/configured-image-client.mjs",
+          "function": "createImageService",
+          "file": "windows/server/image-generation/image-service.mjs",
           "data": "配置的图片供应商、模型和输出目录"
         },
         {
