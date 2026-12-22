@@ -173,6 +173,11 @@
   transition:background var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
 }
 .detail-action:active { transform:scale(var(--press-scale)); }
+/* The list shows this error on wide screens. On a phone the details page covers the list. */
+.detail-archive-error { display:none; }
+@media (max-width: 760px) {
+  .detail-archive-error { display:block; margin:8px 0 0; color:var(--color-danger); font-size:var(--text-label); }
+}
 .content-panel { flex:1; overflow:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding:28px; }
 .panel-title { display:flex; align-items:center; gap:10px; margin-bottom:24px; color:var(--color-text-secondary); }
 .panel-title h2 { font-size:var(--text-heading); margin:0; }
