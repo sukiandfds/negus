@@ -28,7 +28,7 @@ export function createChatPluginAttachments(media) {
       handles.delete(key);
     }
     if (handles.size >= 1024) handles.delete(handles.keys().next().value);
-    handles.set(key, { id: entry.id, signature: entry.signature, actor, until: now + handleTtl });
+    handles.set(key, { id: entry.id, path: entry.path, signature: entry.signature, actor, until: now + handleTtl });
     return key;
   };
   const deps = {
@@ -64,6 +64,16 @@ export function createChatPluginAttachments(media) {
     outputKey(file, actor) {
       const key = actor + ':' + file;
       return handles.has(key) ? key : null;
+    },
+    outputPath(reference, actor, allowLocalPath) {
+      const output = state.outputKey(reference, actor);
+      if (output) return resolve(output, actor).path;
+      if (allowLocalPath) return reference;
+      for (const [key, entry] of handles) {
+        if (entry.actor === actor && entry.path === reference)
+          return resolve(key, actor).path;
+      }
+      throw workError('请使用当前任务生成的图片编号作为参考图或蒙版。');
     },
     ...deps,
     checkAttachment: resolve,

@@ -160,9 +160,12 @@ export function externalTools(deps) {
         }
         if (p) auditProject = p.projectId;
         await events.append(auditProject,{actor:original.actor,tool:name,callId,state:'started'});
-        const chat = original.nativeTools && deps.chatPluginAttachments;
+        const taskImages = Boolean(original.runtime && original.taskId && original.threadIds?.length);
+        const chat = (original.nativeTools || taskImages) && deps.chatPluginAttachments;
         const outputKey = chat && args.file && chat.outputKey(args.file, original.id);
-        const nativeAttachment = Boolean(options.nativeAttachment && chat && (outputKey || original.pluginActor) && args.project === undefined);
+        const nativeAttachment = Boolean(options.nativeAttachment && chat && (outputKey || (original.nativeTools && original.pluginActor)) && args.project === undefined);
+        if (options.nativeAttachment && taskImages && !args.project && !nativeAttachment)
+          throw workError('请在出图的原对话读取，或使用当前任务生成的图片编号。项目文件请指定所属项目。');
         if (!catalog && !p && !nativeAttachment) throw denied();
         if (p && historyScope) {
           const row = p.conversations.find(item => item.threadId === args.thread);
@@ -179,7 +182,7 @@ export function externalTools(deps) {
           const current = await access.identify(secret);
           if (current.revision !== original.revision) throw denied();
         };
-        const ctx = { outputKey, checkIdentity, callId, actor:original.actor, credentialId:original.id, signal:signals.length ? AbortSignal.any(signals) : undefined,
+        const ctx = { outputKey, taskImages, checkIdentity, callId, actor:original.actor, credentialId:original.id, signal:signals.length ? AbortSignal.any(signals) : undefined,
           taskId: original.taskId, nativeTools: original.nativeTools === true, threadIds: original.threadIds || [], dotOrigin: original.dotOrigin, dotAgent: original.dotAgent, pluginActor: nativeAttachment ? original.pluginActor : undefined, requestId:args.requestId };
         stage = 'business_action';
         mcpStage('mcp_action_start');

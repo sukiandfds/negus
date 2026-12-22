@@ -286,6 +286,10 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     const additionalContext = parent
       ? { 'negus.parent': { kind: 'application', value: [parent.instructions, parent.result].filter(Boolean).join('\n') } }
       : task.source?.action === 'task_followup' ? museMessages.turnContext(threadId) : {};
+    if (task.background && !task.resume) additionalContext['negus.task'] = {
+      kind: 'application',
+      value: '当前对话已创建，标题和编号仅作识别：' + JSON.stringify({ title: task.title, threadId }),
+    };
     if (targetRoot) additionalContext['negus.project'] = {
       kind: 'application', value: '回忆某个标题下的约定、旧消息或讨论时，默认先用 conversation_list 按标题过滤，再用 message_list 读取。只总结原文事实。用户未指定本地资料时，不遍历磁盘找聊天内容。当前任务所属项目编号（project）：' + task.source.projectId,
     };

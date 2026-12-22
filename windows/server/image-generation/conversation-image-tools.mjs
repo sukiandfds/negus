@@ -1,6 +1,5 @@
 import fs from "node:fs/promises";
 import { defaultOutputDirectory } from "./image-settings.mjs";
-import { denied } from "../external-assistant/access.mjs";
 import { z } from "zod";
 import { createImageService } from "./image-service.mjs";
 import { imageProviderOptions, imageReferenceIndex } from "./image-tool-inputs.mjs";
@@ -61,7 +60,14 @@ export function registerConversationImageTools(register, client = createImageSer
   outputDirectory: defaultOutputDirectory,
 }), deps = {}) {
   const execute = (action, label) => async (args, _, __, ctx) => {
-    if (!ctx.nativeTools) throw denied();
+    const chat = deps.chatPluginAttachments;
+    if (!ctx.nativeTools && !(ctx.taskImages && chat))
+      throw Object.assign(new Error("请在 Negus 对话或后台任务内使用对话生图和改图。"), { publicWorkError: true });
+    if (action === "edit" && chat) {
+      const resolve = file => chat.outputPath(file, ctx.credentialId, ctx.nativeTools);
+      args = { ...args, image_paths: args.image_paths.map(resolve) };
+      if (args.mask_path) args.mask_path = resolve(args.mask_path);
+    }
     return toolResult(() => client[action](args, {
       idempotencyKey: ctx.callId || ctx.requestId,
       scope: `conversation:${ctx.credentialId || ctx.actor?.id || "native"}`,
@@ -74,7 +80,7 @@ export function registerConversationImageTools(register, client = createImageSer
   register("edit_image", "按原附件顺序编辑参考图片并显示在当前对话。", {
     ...commonInput,
     image_paths: z.array(z.string().min(1)).min(1).max(16),
-    aspect_source_image_index: imageReferenceIndex(16),
+    aspect_source_image_index: imageReferenceIndex(16).describe("参考图序号从 1 开始，只有一张时省略。"),
     mask_path: z.string().min(1).optional(),
   }, execute("edit", "Edited"), true, true, options);
 }
