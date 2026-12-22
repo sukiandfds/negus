@@ -12,6 +12,12 @@ const parseDate = (value: DateValue) => {
 };
 const pad = (value: number) => String(value).padStart(2, "0");
 
+// Hours run from 00 to 23 in zh-CN.
+export const timeOfDay = (value: string | number | Date) =>
+  new Date(value).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+export const monthDayTime = (value: string | number | Date) =>
+  new Date(value).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
 export const localDay = (date: Date) => Number.isNaN(date.getTime()) ? ""
   : `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 
@@ -25,8 +31,8 @@ export const formatTimestamp = (value: DateValue, includeSeconds = false) => {
 export const formatConversationTimestamp = (value: DateValue) => {
   const date = parseDate(value);
   if (!date) return "";
-  const monthDayTime = `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-  return date.getFullYear() === new Date().getFullYear() ? monthDayTime : `${date.getFullYear()}-${monthDayTime}`;
+  const withoutYear = `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  return date.getFullYear() === new Date().getFullYear() ? withoutYear : `${date.getFullYear()}-${withoutYear}`;
 };
 
 export const formatRecordedTimestamp = (value: DateValue) => {

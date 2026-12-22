@@ -7,6 +7,7 @@ import { taskPreview, type CurrentTask } from "../../../../windows/server/deskto
 import { useCurrentTasks } from "./useCurrentTasks";
 import styles from "./CurrentTasksWidget.module.css";
 import type { SessionDetail } from "../conversations/model/types";
+import { monthDayTime } from "../../shared/format/dateTime";
 
 const shortStatus = (task: CurrentTask) => task.label.includes("等待") ? "待确认" : task.label.includes("恢复") || task.label.includes("待确认") ? "待同步" : task.category === "completed" ? "完成" : task.category === "running" ? task.label.includes("回复") ? "回复中" : "运行中" : task.label;
 
@@ -56,7 +57,7 @@ export function CurrentTasksWidget({ directory, active, connected, onSelect, cac
     }}>
       <span className={`${styles.dot} ${task.category === "running" ? task.attention ? styles.attention : styles.running : ""}`} />
       <span className={styles.text}><strong>{task.conversation.nativeSubagent ? 'Codex 子代理 · ' : ''}{detail?.title || task.title}</strong><p className={styles.instruction}>{instruction || (detail ? "暂无文字指令" : "…")}</p>{detailed && <span>{task.project.name}{task.goal ? " · Goal" : ""}</span>}
-        {detailed && task.updatedAt && <time dateTime={task.updatedAt}>更新于 {new Date(task.updatedAt).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>}
+        {detailed && task.updatedAt && <time dateTime={task.updatedAt}>更新于 {monthDayTime(task.updatedAt)}</time>}
       </span><span className={styles.status} title={task.label}>{detailed ? task.label : shortStatus(task)}</span><ArrowUpRight size={14} aria-hidden="true" />
     </a>
   </li>; })}</ul>;

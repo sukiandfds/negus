@@ -1,22 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import { useOpenDialog } from '../../../shared/hooks/useOpenDialog';
+import { localDay } from '../../../shared/format/dateTime';
 import styles from '../../conversations/components/ConversationActions.module.css';
 import type { Conversation, ConversationState } from '../model/workspaceTypes';
 
-const dateOf = (time?: string | null) => {
-  const date = new Date(time || '');
-  return Number.isFinite(date.getTime()) ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` : '';
-};
+const dateOf = (time?: string | null) => localDay(new Date(time || ''));
 const flatten = (items: Conversation[]): Conversation[] => items.flatMap(item => [item, ...flatten(item.children || [])]);
 
 export function ArchiveRangeDialog({ items, archive, onClose }: { items: Conversation[]; archive: ConversationState['archiveSession']; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useOpenDialog();
   const [start, setStart] = useState('');
   const [end, setEnd] = useState(dateOf(new Date().toISOString()));
   const [confirmed, setConfirmed] = useState<Conversation[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [processed, setProcessed] = useState(0);
   const [result, setResult] = useState('');
-  useEffect(() => { dialog.current?.showModal(); }, []);
   const matches = [...new Map(flatten(items).filter(item => item.threadId && !item.roomId && item.kind !== 'project' && !(item.main && item.agentId)
     && !item.pending && dateOf(item.time) && dateOf(item.time) >= start && dateOf(item.time) <= end)
     .map(item => [item.threadId!, item])).values()];

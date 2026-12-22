@@ -4,6 +4,7 @@ import { Maximize2, RefreshCw, X, Clock3 } from "lucide-react";
 import { fetchJson } from "../../shared/api/http";
 import { createCachedResource } from "../../shared/state/localCache";
 import styles from "./AutomationsWidget.module.css";
+import { monthDayTime } from "../../shared/format/dateTime";
 
 type Run = { threadId: string; status: string; createdAt: number; updatedAt: number };
 type Automation = { id: string; name: string; status: string; schedule: string; kind: string; nextRunAt: number | null; lastRunAt: number | null; threadId: string | null; notificationPolicy: string | null; source: string; runs: Run[]; warning?: string };
@@ -13,7 +14,7 @@ const valid = (value: unknown): value is Snapshot => Boolean(value && typeof val
 const automations = createCachedResource(key, valid, (result, previous) => result.warnings.length && previous
   ? { ...result, checkedAt: previous.checkedAt, items: [...new Map([...previous.items, ...result.items].map((item) => [item.id, item])).values()] }
   : result);
-const time = (value: number | null) => value ? new Date(value).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }) : "未提供";
+const time = (value: number | null) => value ? monthDayTime(value) : "未提供";
 const statusName = (value: string) => ({ ACTIVE: "已启用", PAUSED: "已暂停", DISABLED: "已停用", DELETED: "已删除", ARCHIVED: "已归档", IN_PROGRESS: "执行中", RUNNING: "执行中", COMPLETED: "已完成", SUCCESS: "成功", FAILED: "失败", ERROR: "异常", PENDING_REVIEW: "待查看" }[value] || value || "未知");
 export function scheduleLabel(rule: string) {
   const fields: Record<string, string> = Object.fromEntries(rule.replace(/^RRULE:/, "").split(";").map((part) => part.split("=")));
