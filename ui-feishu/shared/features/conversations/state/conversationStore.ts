@@ -25,6 +25,12 @@ const signature = (value: unknown, omitStream = false) => JSON.stringify(value,
         || (key === 'detail' && this.phase === 'working' && (this.type === 'execution_status' || this.id === 'reasoning-current')))) ? undefined : field;
   });
 const refreshSession = (current: SessionDetail, incoming: SessionDetail) => {
+  if (incoming.messages.some(message => !message.createdAt)) {
+    // A record without its own time keeps the time already shown beside the bubble.
+    const times = new Map(current.messages.map(message => [message.id, message.createdAt]));
+    incoming = { ...incoming, messages: incoming.messages.map(message => message.createdAt ? message
+      : { ...message, createdAt: times.get(message.id) }) };
+  }
   // A complete read replaces the tail, including deletions. Only keep history before an overlapping page.
   if (!incoming.hasMore) return incoming;
   const first = current.messages.findIndex(message => message.id === incoming.messages[0]?.id);
