@@ -1,5 +1,6 @@
-import { Component, lazy, Suspense, type ComponentType, type ReactNode } from 'react';
+import { lazy, type ComponentType } from 'react';
 import { Image, Puzzle } from 'lucide-react';
+import { LazyPage } from '../shared/components/LazyPage';
 import { recordUse } from '../shared/shared/api/recordUse';
 
 type PageProps = { onBack: () => void; recordUse: typeof recordUse };
@@ -24,22 +25,10 @@ export const plugins = __PLUGINS__.flatMap(({ id, view, name, icon, load }) => {
 
 export const pluginSection = (view: string) => plugins.find(plugin => plugin.view === view)?.id;
 
-class PluginBoundary extends Component<{ children: ReactNode; onBack: () => void }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() {
-    return this.state.failed
-      ? <button onClick={this.props.onBack}>插件加载失败，返回消息</button>
-      : this.props.children;
-  }
-}
-
 export function PluginPage({ section, onBack }: { section: string; onBack: () => void }) {
   const plugin = plugins.find(item => item.id === section);
   if (!plugin) return null;
-  return <PluginBoundary onBack={onBack}>
-    <Suspense fallback={<span>正在加载{plugin.name}…</span>}>
-      <plugin.Page onBack={onBack} recordUse={recordUse} />
-    </Suspense>
-  </PluginBoundary>;
+  return <LazyPage name={plugin.name} onBack={onBack}>
+    <plugin.Page onBack={onBack} recordUse={recordUse} />
+  </LazyPage>;
 }

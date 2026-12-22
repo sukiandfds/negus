@@ -2,14 +2,14 @@ import { recordUse } from '../shared/shared/api/recordUse';
 import { onFeatureChange } from '../shared/shared/api/projectEvents';
 import { refreshModelDefaults } from '../shared/features/models/model/modelDefaults';
 import { navigateChat, readRoute } from '../shared/features/conversations/model/chatRoute';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { useThreadResidency } from '../shared/features/conversations/hooks/useThreadResidency';
 import { useProjectConversations } from '../shared/features/conversations/hooks/useProjectConversations';
 import { useProjectDirectory } from '../shared/features/project-directory/hooks/useProjectDirectory';
 import { SecretInputDialog } from '../shared/features/conversations/components/SecretInputDialog';
 import { UserInputDialog } from '../shared/features/conversations/components/UserInputDialog';
 import { openAgentConversation } from '../shared/features/agent-sharing/navigation/openAgentConversation';
-import { SettingsPage } from '../shared/features/settings/SettingsPage';
+import { LazyPage } from '../shared/components/LazyPage';
 import { ShareConversationDialog } from '../shared/features/conversation-sharing/components/ShareConversationDialog';
 import { useUsageMonitor } from '../shared/features/usage-monitor/hooks/useUsageMonitor';
 import { useDeviceInfo } from '../shared/features/device/hooks/useDeviceInfo';
@@ -28,6 +28,8 @@ import { readValidStorage } from '../shared/shared/state/storage';
 import { useWorkspacePreference } from '../shared/features/desktop/useWorkspacePreference';
 import { AppUpdateNotice } from '../shared/features/app-update/components/AppUpdateNotice';
 import { latencyChatActive } from '../shared/features/conversations/realtime/latencyReceipts';
+
+const SettingsPage = lazy(async () => ({ default: (await import('../shared/features/settings/SettingsPage')).SettingsPage }));
 
 const defaultOrigins = ['user', 'assistant', 'employee'];
 const originsStorageKey = 'negus:conversation-origins';
@@ -382,18 +384,20 @@ export function FeishuApp() {
       <UserInputDialog request={viewC.userInputRequest} busy={c.userInputBusy} error={c.userInputError} onSubmit={c.answerUserInput} />
       {settings && (
         <div className="settings-overlay">
-          <SettingsPage
-            rooms={groups.rooms}
-            workspace={{ source: c, directory: viewDirectory, onThread: setDesktopId }}
-            projects={directory.projects}
-            models={c.models}
-            currentModel={c.visibleModel}
-            onClose={closeSettings}
-            connected={c.connected}
-            device={device}
-            projectId={personalProject?.projectId || ''}
-            projectRoot={c.project?.root || ''}
-          />
+          <LazyPage name="设置" onBack={closeSettings}>
+            <SettingsPage
+              rooms={groups.rooms}
+              workspace={{ source: c, directory: viewDirectory, onThread: setDesktopId }}
+              projects={directory.projects}
+              models={c.models}
+              currentModel={c.visibleModel}
+              onClose={closeSettings}
+              connected={c.connected}
+              device={device}
+              projectId={personalProject?.projectId || ''}
+              projectRoot={c.project?.root || ''}
+            />
+          </LazyPage>
         </div>
       )}
     </div>

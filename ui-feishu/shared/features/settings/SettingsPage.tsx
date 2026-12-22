@@ -52,7 +52,7 @@ export function SettingsPage({ models, currentModel, projects, rooms, workspace,
   ];
   const selected = categories.find(entry => entry.id === category) ?? categories.find(entry => entry.id === 'image') ?? categories[0];
   const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { title.current?.focus(); window.dispatchEvent(new Event("negus:app-ready")); }, []);
+  useEffect(() => { title.current?.focus(); }, []);
   useEffect(() => {
     const unload = (event: BeforeUnloadEvent) => { if (dirty) event.preventDefault(); };
     window.addEventListener('beforeunload', unload);
