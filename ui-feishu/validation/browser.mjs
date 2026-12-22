@@ -28,8 +28,16 @@ export const serveUi = async (options = {}) => {
     resolve: { dedupe: ['react', 'react-dom'] },
     optimizeDeps: { entries: ['index.html', 'validation/*.html'], include: ['react', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'lucide-react'] },
     server: { host: '127.0.0.1', port: 0, hmr: false, watch: null },
+    // An open, silent event stream, as when nothing happens on the service.
+    plugins: [{ name: 'quiet-events', configureServer(server) {
+      server.middlewares.use('/events', (_request, response) => {
+        response.writeHead(200, { 'Content-Type': 'text/event-stream' }).flushHeaders();
+      });
+    } }],
   }, options));
   process.once('exit', () => rmSync(cacheDir, { recursive: true, force: true }));
+  const { close } = vite;
+  vite.close = () => { vite.httpServer.closeAllConnections(); return close(); };
   await vite.listen();
   vite.origin = `http://127.0.0.1:${vite.httpServer.address().port}`;
   vite.depsPath = `/${cache}/deps/`;

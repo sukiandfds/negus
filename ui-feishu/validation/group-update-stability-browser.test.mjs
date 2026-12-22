@@ -43,7 +43,7 @@ try {
     await page.addStyleTag({ content: 'main.show-chat{height:100dvh;display:flex;flex-direction:column}.show-chat>.group-workspace{flex:1;min-height:0}' });
     await page.getByRole('region', { name: '群聊工作区' }).waitFor();
     await page.evaluate(async () => {
-      const { publishProjectStream } = await import('/src/projectEvents.ts');
+      const { publishProjectStream } = await import('/shared/shared/api/projectEvents.ts');
       window.emit = event => publishProjectStream('message', new MessageEvent('message', { data: JSON.stringify(event) }));
       publishProjectStream('open', new Event('open'));
       const scroll = [...document.querySelectorAll('*')].find(element => {

@@ -19,7 +19,7 @@ try {
   assert.equal(roomRequests, 1);
   assert.match(await page.locator('[data-room-list]').textContent(), /已保存消息/);
   await page.evaluate(async () => {
-    const { publishProjectStream } = await import('/src/projectEvents.ts');
+    const { publishProjectStream } = await import('/shared/shared/api/projectEvents.ts');
     window.emit = event => publishProjectStream('message', new MessageEvent('message', { data: JSON.stringify(event) }));
   });
   for (let second = 1; second <= 5; second += 1) {
@@ -98,7 +98,7 @@ try {
   await racePage.goto(ui.origin + '/validation/group-room-list.html');
   await racePage.waitForFunction(() => document.querySelector('[data-room-list]')?.textContent.includes('room-b'));
   await racePage.evaluate(async () => {
-    const { publishProjectStream } = await import('/src/projectEvents.ts');
+    const { publishProjectStream } = await import('/shared/shared/api/projectEvents.ts');
     window.emit = event => publishProjectStream('message', new MessageEvent('message', { data: JSON.stringify(event) }));
   });
   await racePage.evaluate(() => window.emit({ type: 'sessions_changed', roomId: 'room-b' }));

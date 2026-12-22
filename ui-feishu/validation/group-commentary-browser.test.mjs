@@ -20,7 +20,7 @@ try {
   });
   await page.goto(`${ui.origin}/validation/group-workspace.html`);
   await page.getByRole('region',{name:'群聊工作区'}).waitFor();
-  await page.evaluate(async()=>{ const {publishProjectStream}=await import('/src/projectEvents.ts');
+  await page.evaluate(async()=>{ const {publishProjectStream}=await import('/shared/shared/api/projectEvents.ts');
    window.emit=event=>publishProjectStream('message',new MessageEvent('message',{data:JSON.stringify(event)}));
    window.reopen=()=>publishProjectStream('open',new Event('open')); window.reopen(); });
   for (const work of works) await page.evaluate(work=>window.emit({type:'group_agent_started',roomId:'room-a',...work}),work);
@@ -35,7 +35,7 @@ try {
   await page.evaluate(()=>window.reopen());
   await page.getByText(c.text,{exact:true}).waitFor();
   await page.reload(); await page.getByText(c.text,{exact:true}).waitFor();
-  await page.evaluate(async()=>{const {publishProjectStream}=await import('/src/projectEvents.ts');window.emit=event=>publishProjectStream('message',new MessageEvent('message',{data:JSON.stringify(event)}));});
+  await page.evaluate(async()=>{const {publishProjectStream}=await import('/shared/shared/api/projectEvents.ts');window.emit=event=>publishProjectStream('message',new MessageEvent('message',{data:JSON.stringify(event)}));});
   for(const m of [a,b,c]) assert.equal(await page.getByText(m.text,{exact:true}).count(),1);
   const final=message('final','manager','最终回复',4,'');
   const stopped={...message('stop','developer','任务已停止',5,''),type:'system',authorId:'system'};

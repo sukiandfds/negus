@@ -7,9 +7,10 @@ const require = createRequire(realpathSync(new URL('../node_modules/vite/package
 const { build } = require('esbuild');
 globalThis.window = { location: { search: '' }, localStorage: { getItem: () => null } };
 const bundle = await build({
-  stdin: { contents: `export { isInternalTaskResult, isVisibleTaskMessage, visibleTaskPreview } from './src/taskNotice';
+  stdin: { contents: `export { visibleTaskPreview } from './shared/features/conversations/model/taskNotice';
+    export { isInternalTaskResult, isVisibleTaskMessage } from '../windows/server/conversations/content-preview.mjs';
     export { FollowUpQueue } from './shared/features/conversations/components/FollowUpQueue';
-    export { ConversationRows } from './src/components/ConversationRows';
+    export { ConversationRows } from './shared/features/project-directory/components/ConversationRows';
     export { createElement } from 'react'; export { renderToStaticMarkup } from 'react-dom/server';`,
     resolveDir: new URL('..', import.meta.url).pathname, loader: 'ts' },
   bundle: true, platform: 'node', format: 'cjs', write: false, loader: { '.css': 'empty', '.module.css': 'empty' },

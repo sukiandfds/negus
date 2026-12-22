@@ -81,7 +81,7 @@ test('result waits for the current reply, then wakes the idle assistant exactly 
   assert.match(f.sent[0], /调研结果/);
   assert.match(f.sent[0], /对照用户原始要求和验收证据核验/);
   assert.match(f.sent[0], /达到要求后简洁汇报实际结果/);
-  assert.match(f.sent[0], /证据缺失、矛盾时，在原授权内继续处理或只补派缺项/);
+  assert.match(f.sent[0], /证据缺失、矛盾时，在原要求内继续处理或只补派缺项/);
   assert.match(f.sent[0], /不重复执行已验证工作/);
   assert.match(f.sent[0], /仅需用户决策时询问用户/);
   await f.queue.handleTurnTerminal({ threadId: 'main', status: 'completed' });
