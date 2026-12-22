@@ -4,8 +4,18 @@ import { createExecutionTracker } from '../server/execution/execution-tracker.mj
 import assert from "node:assert/strict";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createContextManagementService } from "../server/context-management/context-management-service.mjs";
+
+// The verified window comes from the model catalog in the user's home. Use a fixed one here.
+const home = mkdtempSync(path.join(os.tmpdir(), "negus-context-home-"));
+mkdirSync(path.join(home, ".codex"));
+writeFileSync(path.join(home, ".codex/negus-models.json"), JSON.stringify({ models: [
+  { slug: "gpt-5.6-sol", context_window: 272000, effective_context_window_percent: 95 },
+] }));
+process.env.HOME = home;
+after(() => rmSync(home, { recursive: true, force: true }));
 
 const createService = async ({ active = false } = {}) => {
   const events = [];
@@ -29,10 +39,10 @@ test("accepted compaction reports asynchronous quota failure without treating re
   assert.equal(service.getStatus("thread-1").phase, "compacting");
   service.handleProtocolMessage({ method: "error", params: { threadId: "thread-1", error, willRetry: false } });
   assert.equal(service.getStatus("thread-1").phase, "failed");
-  assert.equal(events.filter(event => event.type === "context_status").at(-1).message, error.message);
+  assert.equal(events.filter(event => event.type === "context_status").at(-1).message, "计费渠道余额不足");
   await service.requestCompaction("thread-1");
   service.handleProtocolMessage({ method: "turn/completed", params: { threadId: "thread-1", turn: { status: "failed", error } } });
-  assert.equal(service.getStatus("thread-1").message, error.message);
+  assert.equal(service.getStatus("thread-1").message, "计费渠道余额不足");
   await service.close();
 });
 
@@ -278,7 +288,7 @@ test('late compact rejection belongs only to its still-active revision', async t
     t.mock.timers.tick(1000);
     const error = new Error('late request failure');
     pending[0].reject(error);
-    await assert.rejects(first, e => e === error);
+    await assert.rejects(first, { message: '上下文压缩失败' });
     assert.deepEqual(errors, [error]);
     if (scenario === 'own-failure') {
       assert.equal(service.getStatus('t').phase, 'failed');
@@ -327,12 +337,12 @@ test('production compaction error adapter preserves execution for stale requests
     const beforeContext = service.getStatus('t'), broadcasts = executionEvents.length, contextBroadcasts = contextEvents.length;
     t.mock.timers.tick(1000);
     const error = new Error('late failure with sensitive text omitted from log');
-    pending[0].reject(error); await assert.rejects(first, e => e === error);
+    pending[0].reject(error); await assert.rejects(first, { message: '上下文压缩失败' });
     assert.deepEqual(errors, [{ id: 't', error, meta: { current: scenario === 'own-failure', compactionRevision: 1 } }]);
     if (scenario === 'own-failure') {
       assert.equal(service.getStatus('t').phase, 'failed');
       assert.equal(service.getStatus('t').compactionRevision, 2);
-      assert.equal(service.getStatus('t').message, error.message);
+      assert.equal(service.getStatus('t').message, '上下文压缩失败');
       assert.deepEqual(execution.getStatus('t'), beforeExecution);
       assert.equal(executionEvents.length, broadcasts);
       assert.equal(logs.length, 0);
@@ -354,11 +364,11 @@ test('production compaction error adapter preserves execution for stale requests
       const third = service.requestCompaction('t');
       assert.equal(service.getStatus('t').compactionRevision, 5);
       const currentError = new Error('current failure');
-      pending[2].reject(currentError); await assert.rejects(third, e => e === currentError);
+      pending[2].reject(currentError); await assert.rejects(third, { message: '上下文压缩失败' });
       assert.deepEqual(errors.at(-1).meta, { current: true, compactionRevision: 5 });
       assert.equal(service.getStatus('t').compactionRevision, 6);
       assert.equal(service.getStatus('t').phase, 'failed');
-      assert.equal(service.getStatus('t').message, currentError.message);
+      assert.equal(service.getStatus('t').message, '上下文压缩失败');
       assert.deepEqual(execution.getStatus('t'), beforeExecution);
     }
     await service.close();

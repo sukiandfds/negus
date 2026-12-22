@@ -18,6 +18,8 @@ export function modelFailure(error) {
   const balance = status === 402 || (!httpStatus && !rateLimited && !timedOut &&
     /\b402\b(?=\s*(?:payment required|insufficient balance|\)|:|$))|\binsufficient[_ ](?:account[_ ])?balance\b|余额不足/iu.test(message));
   if (balance) return { code: 'balance', reason: '计费渠道余额不足（402）' };
+  // Billing gateways report an exhausted quota as 403. The key itself is valid.
+  if (!rateLimited && /额度不足|预扣费额度失败|insufficient[_ ](?:user[_ ])?quota/iu.test(message)) return { code: 'balance', reason: '计费渠道余额不足' };
   if (rateLimited) return { code: 'rate_limit', reason: '渠道请求受到限流，请稍后重试' };
   if (timedOut) return { code: 'timeout', reason: '渠道请求超时，请重试' };
   if ([401, 403].includes(status) || /\b(?:401|403)\b|unauthori[sz]ed|invalid (?:api key|token)|凭据|鉴权/iu.test(message)) return { code: 'authentication', reason: '渠道认证失败，请核对配置' };
