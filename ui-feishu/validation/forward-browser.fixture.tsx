@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ChatWorkspace } from '../src/components/ChatWorkspace';
+import { ChatWorkspace } from '../shared/features/conversations/components/ChatWorkspace.tsx';
 import { CurrentTasksWidget } from '../shared/features/desktop/CurrentTasksWidget';
 import { openAgentConversation } from '../shared/features/agent-sharing/navigation/openAgentConversation';
 import '../src/style.css';

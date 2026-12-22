@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createTaskKernel } from '../kernel/task-kernel.mjs';
-import { routeMessage } from '../kernel/message-routing.mjs';
-import { createTaskTools } from '../kernel/task-tools.mjs';
+import { createTaskKernel } from '../../windows/server/tasks/task-kernel.mjs';
+import { routeMessage } from '../../windows/server/group-chat/message-routing.mjs';
+import { createTaskTools } from '../../windows/server/tasks/task-tools.mjs';
 
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 async function until(check) {

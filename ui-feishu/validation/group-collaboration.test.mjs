@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { createGroupTaskService } from '../server/group-task-service.mjs';
-import { createGroupRoomStore } from '../../windows/server/group-room-store.mjs';
+import { createGroupTaskService } from '../../windows/server/group-chat/group-task-service.mjs';
+import { createGroupRoomStore } from '../../windows/server/group-chat/group-room-store.mjs';
 const until = async check => { for (let i = 0; i < 800; i++) { if (check()) return; await new Promise(r => setTimeout(r, 5)); } assert.fail('condition timed out'); };
 async function fixture(t, roomId = 'room', options = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-collaboration-'));

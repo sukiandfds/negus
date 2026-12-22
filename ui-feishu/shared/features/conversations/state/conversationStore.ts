@@ -1,5 +1,5 @@
 import { executionOrder, newerExecution, terminalExecution, withStreamingStatus } from "./executionOrder";
-export { newerExecution, terminalExecution, withStreamingStatus } from "./executionOrder";
+export { newerExecution, terminalExecution } from "./executionOrder";
 import { isOptimisticId } from "../../../../../windows/server/conversations/message-identity.mjs";
 import { PAGE_SIZE, PREVIEW_SIZE } from "../data/conversationSnapshot";
 import { historyReadIsStale } from "./historyMerge.ts";

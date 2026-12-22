@@ -41,11 +41,11 @@ node ui-feishu/node_modules/vite/bin/vite.js --config ui-feishu/vite.config.ts
 
 根目录 `employees/` 是唯一员工配置来源。员工配置在启动时读取，修改后通过受控重启生效。
 
-`server/group-extension.mjs` 复用房间目录、存储和执行服务，`server/register.mjs` 接入主线后端。日志可能包含访问凭据，不应公开。
+后端服务在 `../windows/server/`。日志可能包含访问凭据，不应公开。
 
-`server/execution-policy.mjs`统一单聊、员工、群聊、外派任务的直接执行策略，新建与恢复对话均应用相同配置。员工无需单独确认修改权限。公网发布使用49974的静态构建与原有访问凭据，不能将附加内部认证的5180开发代理直接暴露到公网。
+`../windows/server/execution/execution-policy.mjs`统一单聊、员工、群聊、外派任务的直接执行策略，新建与恢复对话均应用相同配置。员工无需单独确认修改权限。公网发布使用49974的静态构建与原有访问凭据，不能将附加内部认证的5180开发代理直接暴露到公网。
 
-`server/employee-provider-integration.mjs`让员工主对话支持切换供应商，复用供应商服务的原生记录复制能力，保留 Thread、对话编号与全部历史；成功恢复后才保存新配置，失败继续使用原配置。思考强度单独修改不会改变供应商，切换与发送按顺序执行；过期的忙碌状态会核对原生任务状态。回归测试：`node --test validation/employee-provider.test.mjs`。
+员工主对话支持切换供应商，复用供应商服务的原生记录复制能力，保留 Thread、对话编号与全部历史；成功恢复后才保存新配置，失败继续使用原配置。思考强度单独修改不会改变供应商，切换与发送按顺序执行；过期的忙碌状态会核对原生任务状态。
 
 Vite仅监听本机，读取既有后端访问凭据，为API代理附加认证。凭据不写入新UI源码、不传入客户端构建、不放在浏览器地址中。
 
@@ -58,8 +58,7 @@ Vite仅监听本机，读取既有后端访问凭据，为API代理附加认证�
 ```sh
 node ../ui-feishu/node_modules/typescript/bin/tsc -p tsconfig.json
 node ../ui-feishu/node_modules/vite/bin/vite.js build --config vite.config.ts
-node validation/directory-check.mjs
-node --test validation/group-extension.test.mjs
+node --test ../windows/tests/*.test.mjs
 ```
 
 实际浏览器验证结果及限制见[验证记录](../docs/negus-knowledge/records/RESULTS.md)。各项功能是否通过验收以对应记录为准。
@@ -68,4 +67,4 @@ node --test validation/group-extension.test.mjs
 
 手机端复用同一导航组件显示底部消息、工作伙伴、任务和设置；聊天独占屏幕，输入区按可视窗口与安全区适配。
 
-`server/existing-projects.mjs`从原安装目录的项目索引接入已有项目，复用原生会话、供应商路由与历史读取服务。原记录不搬迁、不重建；同一会话在当前与原环境同时出现时优先当前环境，读取、回复、重命名、归档、分叉继续由对应会话服务处理。原供应商的可用性仍由其实际配置决定。
+`../windows/server/project-directory/existing-projects.mjs`从原安装目录的项目索引接入已有项目，复用原生会话、供应商路由与历史读取服务。原记录不搬迁、不重建；同一会话在当前与原环境同时出现时优先当前环境，读取、回复、重命名、归档、分叉继续由对应会话服务处理。原供应商的可用性仍由其实际配置决定。

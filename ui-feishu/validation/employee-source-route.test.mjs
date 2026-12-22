@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { extendEmployeeTasks } from '../server/employee-task-extension.mjs';
+import { extendEmployeeTasks } from '../../windows/server/tasks/employee-task-extension.mjs';
 
 const until = async fn => { const end = Date.now() + 3000; while (!fn()) { if (Date.now() > end) throw Error('timeout'); await new Promise(r => setTimeout(r, 5)); } };
 

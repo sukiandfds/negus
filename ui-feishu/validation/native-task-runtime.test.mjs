@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createNativeTaskRuntime } from '../kernel/native-task-runtime.mjs';
+import { createNativeTaskRuntime } from '../../windows/server/tasks/native-task-runtime.mjs';
 const turnEvent = (method, id = 'turn', extra = {}) => ({ method, params: { threadId: 'thread', turnId: id, ...extra } });
 function fixture(request, previousTurnIds = []) {
   const listeners = new Set(); const calls = []; const checkpoints = [];

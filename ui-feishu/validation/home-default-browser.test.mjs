@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createServer } from 'vite';
-import { createCcSwitchConfigService } from '../../windows/server/cc-switch-config-service.mjs';
+import { createCcSwitchConfigService } from '../../windows/server/models/cc-switch-config-service.mjs';
 import { modelWorkflow } from '../../windows/tests/model-workflow.fixture.mjs';
 
 for (const retry of [false,true]) test(retry ? '全局同步失败后同渠道重新设为默认、重开及研发派工' : '编辑默认配置后首页新建首发和研发派工', {timeout:45000}, async t=>{
@@ -90,7 +90,7 @@ for (const retry of [false,true]) test(retry ? '全局同步失败后同渠道�
     await page.getByRole('menuitem',{name:'编辑',exact:true}).click();
     assert.equal(await page.getByLabel('默认模型',{exact:true}).inputValue(),'fixture-b');
   }
-  const {routeForTask}=await import('../../windows/server/background-tasks/model-policy.mjs');
+  const {routeForTask}=await import('../../windows/server/tasks/model-policy.mjs');
   const route=await routeForTask(f.providers,{id:'developer'},{},[]);
   assert.equal(route.model,'fixture-b');assert.equal(route.modelProviderId,provider);
   if(retry) return;

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createTaskKernel } from '../kernel/task-kernel.mjs';
-import { extendEmployeeTasks } from '../server/employee-task-extension.mjs';
-import { createFollowUpQueueService } from '../../windows/server/follow-up-queue-service.mjs';
+import { createTaskKernel } from '../../windows/server/tasks/task-kernel.mjs';
+import { extendEmployeeTasks } from '../../windows/server/tasks/employee-task-extension.mjs';
+import { createFollowUpQueueService } from '../../windows/server/follow-up-queue/follow-up-queue-service.mjs';
 
 const until = async check => {
   const end = Date.now() + 1500;
