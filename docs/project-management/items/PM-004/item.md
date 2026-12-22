@@ -4,7 +4,7 @@ type: maintenance
 title: 用户原话与澄清的持续维护
 category: maintenance
 status: in_progress
-updated_at: 2026-12-12 15:20 +08:00
+updated_at: 2026-12-22
 updated_by_type: employee
 updated_by_id: 产品分析
 ---
@@ -38,6 +38,47 @@ updated_by_id: 产品分析
 - 复用现有项目管理条目，不增加第二套需求系统。具体工作步骤统一放在根目录 AI_ASSISTANT_WORK_RULES.md，其他入口引用。
 - 只有未被当前用户明确替代的真实冲突才询问；已澄清的要求不反复提问。
 - 助手实现建议不是用户原话或已确认产品决定。发言日期不明时记录收录日期，不倒推日期。
+
+<a id="repo-cleanup"></a>
+## 2026-12-22 · 仓库只留核心文件，同一件事只写一处
+
+来源：仓库审查对话。用户原话：
+
+> 你能对代码进行审查吗?比如哪些逻辑和功能或者样式,是可以共用文件只在需要的时候调用,来维护代码仓库整洁干净,并且只维护核心相关文件,做到多处统一管理?
+
+> 看起来就是不是真实的测试.
+
+> 我建议你把你觉得能做的都做了直接提交,然后等审查决定哪些修改留下.
+
+### 目的
+
+1. **少**：仓库只留运行、维护和追溯需求要用的文件。
+2. **一处**：同一段逻辑、格式或样式只写一次，改一处，各处生效。
+3. **真**：测试按现行产品行为判断对错，换台机器也能跑。
+4. **可选**：每类改动单独提交，用户审查后可以逐项保留或撤回。
+
+### 完成标准
+
+| 目的 | 标准 | 2026-12-22 |
+| --- | --- | --- |
+| 少 | 没有临时产物和无引用代码 | 已移除约 1,200 个文件 |
+| 一处 | 新增代码先用现有共用函数 | 逐字重复的代码占 0.11% |
+| 真 | `windows/tests`、`macos/tests` 全部通过 | 剩 1 项，需要 `lynn-photo-workbench` 仓库；用户决定暂时保持失败 |
+| 真 | `ui-feishu/validation` 全部通过 | 51 个文件中 25 个通过，清理前为 8 个 |
+| 真 | 上线前由助手通过 MCP 实际执行，并读回结果 | 未做，需要在运行 Negus 的电脑上进行 |
+
+### 页面检查脚本的共用入口
+
+`ui-feishu/validation/browser.mjs` 统一负责找浏览器、启动页面和提供默认接口数据。新脚本使用它，不再写死路径或端口。机器较慢时减少同时运行的数量。
+
+### 剩余的页面检查脚本
+
+脚本停在哪一步已查到，但预期与现行页面不同。逐项核对需求后，再决定改脚本还是改产品：
+
+- **调用已移除的助手专用接口 `negus_handoffs`**，要改为通用 MCP：`employee-source-route`、`employee-task-extension`、`group-collaboration`、`group-task-service`、`task-kernel`。
+- **预读和缓存规则已变**：`conversation-batch`、`conversation-bounded20`、`conversation-refresh-policy`、`conversation-store`、`conversation-summary`、`history-readonly`、`workspace`、`four-usage-fixes`。
+- **页面文字、布局或组件参数已变**：`employee-identity`、`forward`、`group-visual`、`group-workspace`、`internal-task-notice`、`message-link`、`topic-periods`、`external-assistant`、`model-workflow`、`direct-handoff`、`employee-insert`。
+- **运行条件不足**：`group-isolated-app` 需要先启动一套隔离服务；`task-send-origin` 直接加载了 Node 无法运行的 TypeScript 写法。
 
 <a id="frontend-preview"></a>
 ## 2026-12-12 · 前端设计先并排预览，再确认样式

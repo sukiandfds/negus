@@ -17,6 +17,7 @@ last_updated: "2026-12-14"
 
 | 功能 | 阅读入口 |
 | --- | --- |
+| 仓库清理、共用代码、测试整理 → 目的、标准与剩余工作 | [PM-004 · 仓库清理](items/PM-004/item.md#repo-cleanup) |
 | Dot（旧版已移除，等待重做）→ 个人助理、持续交办、主动跟进、提醒与进度 | [FEAT-028 · Dot](items/FEAT-028/item.md#dot) |
 | 员工开工 → 能力索引、查询同事任务进度与原链接 | [CAP-INDEX-01](items/FEAT-025/员工能力索引.md) |
 | 消息 → 员工与后台任务头像、摘要署名 | [FEAT-027 · 员工识别](items/FEAT-027/item.md#employee-identity) |
