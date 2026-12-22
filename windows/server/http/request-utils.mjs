@@ -42,3 +42,12 @@ export const paginationFrom = (url) => {
     contentVersion: Number.isSafeInteger(contentVersion) && contentVersion >= 0 ? contentVersion : undefined,
   };
 };
+
+// Conversation routes name their thread in the query or the body.
+export const requireThreadScope = (source, response) => {
+  const read = key => String((source instanceof URLSearchParams ? source.get(key) : source[key]) || "").trim();
+  const scope = { threadId: read("threadId"), conversationId: read("conversationId") };
+  if (scope.threadId) return scope;
+  sendJson(response, { error: "threadId is required" }, 400);
+  return null;
+};
