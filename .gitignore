@@ -16,6 +16,7 @@ summary-*.log
 
 # local agent context
 AGENTS.md
+!/AGENTS.md
 TASK_PROGRESS.md
 # The base prompt every agent starts from is product source, not local context.
 !windows/server/AGENTS.md
@@ -36,3 +37,11 @@ ui-feishu/package-lock.json
 
 # One-off local patch scripts
 .tmp-*
+
+# Scratch work stays local. Only written evidence cited by requirement documents is tracked.
+/work/**
+!/work/**/
+!/work/**/*.md
+
+# Third-party source snapshots. The research reports link to the pinned upstream commits.
+/docs/negus-knowledge/research/*/sources/github/*/
