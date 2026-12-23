@@ -133,7 +133,7 @@ test('cold and position-only reads through the webpage route and MCP share histo
     await files.rm(projectRoot, { recursive: true, force: true });
   });
   await client.connect(new StreamableHTTPClientTransport(new URL(config.url), { requestInit:{headers: config.http_headers} }));
-  assert.equal((await client.listTools()).tools.length, 48);
+  assert.equal((await client.listTools()).tools.length, 49);
   const web = async (options = {}) => {
     const response = await fetch(`http://127.0.0.1:${server.address().port}/api/session?${new URLSearchParams({ threadId, ...options })}`);
     return { status: response.status, body: await response.json() };

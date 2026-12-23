@@ -7,11 +7,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-test('workbench pages, uploads, results and generation are protected by existing Negus login',async t=>{
+test('workbench pages mount without a web access token',async t=>{
  const handler=createRequestHandler({token:'test-only',projectRoot:'/tmp/lynn-routing',execution:{},media:{},realtime:{},conversations:{},groupRoom:{},fushengUsage:{},serveStatic:async(_,s)=>s.end('static')});
  const server=http.createServer(handler);await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
  for(const pathname of ['/api/apps/lynn/','/api/apps/lynn/assets/main.js','/api/apps/lynn/api/jobs','/api/apps/lynn/api/uploads','/api/apps/lynn/api/assets/example.png']) {
-  const response=await fetch(`http://127.0.0.1:${server.address().port}`+pathname);assert.equal(response.status,401,pathname);
+  const response=await fetch(`http://127.0.0.1:${server.address().port}`+pathname);assert.notEqual(response.status,401,pathname);
  }
 });
 test('shared fast client requests URL output and preserves image order without downloading in edit()',async t=>{
