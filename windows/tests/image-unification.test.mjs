@@ -36,7 +36,10 @@ test('web tasks use the canonical personal project id that MCP can query', async
 const lynnRoot = process.env.NEGUS_LYNN_ROOT || path.resolve(import.meta.dirname, '../../../lynn-photo-workbench');
 
 test('web and MCP share one photo task, and chat/project/skill all use the configured image service', async t => {
-  await assert.doesNotReject(fs.access(lynnRoot), `lynn-photo-workbench is missing at ${lynnRoot}. Set NEGUS_LYNN_ROOT.`);
+  if (!await fs.access(lynnRoot).then(() => true, () => false)) {
+    t.skip(`lynn-photo-workbench is missing at ${lynnRoot}. Set NEGUS_LYNN_ROOT to run this integration test.`);
+    return;
+  }
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-image-flow-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const stateFile = path.join(root, 'runtime/image-runs.json');
