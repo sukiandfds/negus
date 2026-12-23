@@ -12,19 +12,33 @@ import { invoke } from './invoke.mjs';
 import { readPins } from '../project-directory/routes.mjs';
 import { mainMessageTime, sortPinned } from '../project-directory/conversation-order.mjs';
 
-export function registerConversationTools({ deps, register, thread, select, id, workError, rooms, threadFields, ownedTasks, archived, protectedValues=[] }) {
+export function registerConversationTools({ deps, register, thread, select, id, workError, rooms, threadFields, ownedTasks, archived, conversations, protectedValues=[] }) {
   const { conversationRoutes, conversationForward, followUpQueue, museMessages, execution } = deps;
   const text = z.string().trim().min(1).max(32000);
   const title = z.string().trim().min(1).max(120);
   const fields = [...threadFields, 'archived', 'main','nativeSubagent'];
-  const pagination = {archive:z.boolean().optional(),archived:z.boolean().optional(),cursor:id.optional(),limit:z.int().min(1).max(200).optional()};
+  const archiveScope = z.union([z.boolean(), z.literal('all')]).optional();
+  const pagination = {archive:archiveScope,archived:archiveScope,cursor:id.optional(),limit:z.int().min(1).max(200).optional()};
   async function list(a,p) {
     if (a.archive !== undefined && a.archived !== undefined && a.archive !== a.archived)
       throw workError('归档筛选请只指定一个值');
-    const inArchive = a.archived ?? a.archive ?? false;
-    let rows = inArchive ? await archived(p) : p.conversations.filter(c => !c.archived);
+    const scope = a.archived ?? a.archive ?? false;
+    let rows;
+    if (scope === 'all') {
+      const activeRows = p.conversations.filter(c => !c.archived);
+      const activeIds = new Set(activeRows.map(row => row.threadId));
+      const archivedRows = (await archived(p)).filter(row => !activeIds.has(row.threadId));
+      rows = [...activeRows, ...archivedRows.map(row => ({ ...row, archived: true }))];
+    } else {
+      rows = scope ? await archived(p) : p.conversations.filter(c => !c.archived);
+    }
     const term = (a.query || a.filter)?.toLowerCase();
-    const search = a.query && await searchConversations(deps,a.query,inArchive,AbortSignal.timeout(30000));
+    let search;
+    if (a.query) {
+      const result = await Promise.all((scope === 'all' ? [false, true] : [Boolean(scope)]).map(flag =>
+        searchConversations(deps, a.query, flag, AbortSignal.timeout(30000))));
+      search = { matches: new Set(result.flatMap(row => [...row.matches])), failed: result.some(row => row.failed) };
+    }
     if (term) rows = rows.filter(c=>c.title?.toLowerCase().includes(term) || search?.matches.has(c.threadId));
     const { times } = await readPins(deps.projectRoot);
     rows = sortPinned(rows.map(row => {
@@ -36,11 +50,28 @@ export function registerConversationTools({ deps, register, thread, select, id, 
     const start = a.cursor ? rows.findIndex(c=>c.threadId === a.cursor) + 1 : 0;
     if (a.cursor && !start) throw denied();
     const page = rows.slice(start,start+(a.limit ?? rows.length));
-    return {threads:page.map(row=>select(row,fields)),next:start+page.length<rows.length?page.at(-1)?.threadId:null,
+    return {threads:page.map(row=>select(row,fields)),total:rows.length,next:start+page.length<rows.length?page.at(-1)?.threadId:null,
       ...(search?.failed ? {partial:true} : {})};
   }
-  register('conversation_list','按项目查会话，可筛选标题或归档记录',{...pagination,filter:title.optional()},list);
+  register('conversation_list','按项目查会话，可筛选标题或归档记录（archive 传 all 时同时列出活跃和归档）；total 为筛选后的总数，下一页把 next 传回 cursor',{...pagination,filter:title.optional()},list);
   register('conversation_search','按标题或消息正文搜索本项目会话',{...pagination,query:title},list);
+  register('conversation_count','一次返回各项目及所有项目的活跃、归档和总对话数',{},async (_,__,projects)=>{
+    let allArchived;
+    const listing = () => allArchived ??= conversations.listSessions('all', true);
+    const counts = [];
+    for (const project of projects) {
+      const activeRows = project.conversations.filter(row => !row.archived);
+      const activeIds = new Set(activeRows.map(row => row.threadId));
+      const archivedCount = (await archived(project, listing)).filter(row => !activeIds.has(row.threadId)).length;
+      counts.push({projectId:project.projectId,name:project.name,active:activeRows.length,archived:archivedCount,total:activeRows.length+archivedCount});
+    }
+    return {
+      total:counts.reduce((sum,row)=>sum+row.total,0),
+      active:counts.reduce((sum,row)=>sum+row.active,0),
+      archived:counts.reduce((sum,row)=>sum+row.archived,0),
+      projects:counts,
+    };
+  },true);
 
   function command(name, description, schema, action, map = () => ({})) {
     register(name,description,{thread:id,...schema},async (a,p,_,ctx)=>{

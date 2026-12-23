@@ -5,7 +5,7 @@ title: 内测访问入口与共享链接
 category: delivery
 priority: null
 status: retired
-updated_at: 2026-09-16 23:15 +08:00
+updated_at: 2026-12-23 17:40 +08:00
 source: docs/negus-knowledge/features/feature-records/FEAT-020-beta-access-entry.md
 related: [FEAT-006]
 ---
@@ -22,7 +22,7 @@ related: [FEAT-006]
 
 ## 具体内容
 
-当前用户通过分享入口生成链接；访问令牌进入 HttpOnly Cookie，页面地址不长期保留令牌。该能力仍是单工作区共享访问令牌，不是账号注册、成员邀请或细粒度权限系统。
+2026-12-23 起网页访问令牌拦截已删除（见 [FEAT-006](../FEAT-006/item.md)），分享入口直接复制当前站内地址和二维码，不再附加 token；本能力不是账号注册、成员邀请或细粒度权限系统。
 
 ## 预计效果
 
@@ -30,13 +30,12 @@ related: [FEAT-006]
 
 ## 当前状态
 
-重复的“内测入口”已删除，功能标记为已替代。分享链接、Cookie 和访问控制仍保留，真实手机和公网体验不是本条目新增开发内容。
+重复的“内测入口”已删除，功能标记为已替代。分享链接保留，网页 token/Cookie 访问控制在 2026-12-23 删除；真实手机和公网体验不是本条目新增开发内容。
 
 ## 当前证据
 
 - `docs/negus-knowledge/features/feature-records/FEAT-020-beta-access-entry.md`
 - `ui-feishu/shared/features/conversation-sharing/components/ShareConversationDialog.tsx`
-- `windows/server/http/access-control.mjs`
 
 <a id="qa-1214"></a>
 

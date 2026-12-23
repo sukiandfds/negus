@@ -13,7 +13,6 @@ import { createImageSettingsStore } from "../image-generation/image-settings.mjs
 import { createImageService } from "../image-generation/image-service.mjs";
 import { createConversationForwardRoutes } from "../conversation-forward/routes.mjs";
 import { createMaintenanceGate, serviceBlockers } from "./maintenance-gate.mjs";
-import { authorized, rememberAuthorizedDevice } from "./access-control.mjs";
 import { sendJson } from "./request-utils.mjs";
 import { latencyRoutes } from '../ops-latency/routes.mjs';
 import { featureUsage } from './feature-usage.mjs';
@@ -151,8 +150,7 @@ export const createRequestHandler = ({
       finally { maintenance.release(request); }
       return;
     }
-    if (url.pathname === '/' && url.searchParams.get('view') === 'tasks' && url.searchParams.has('task')
-      && authorized(request, token)) {
+    if (url.pathname === '/' && url.searchParams.get('view') === 'tasks' && url.searchParams.has('task')) {
       const task = agentTasks?.taskById(url.searchParams.get('task'));
       if (task?.kind === 'assistant' && task.runtime.threadId) {
         response.writeHead(302, {Location: taskChatUrl(task), 'Cache-Control':'no-store'});
@@ -160,21 +158,15 @@ export const createRequestHandler = ({
         return;
       }
     }
-    const protectedRoute = url.pathname.startsWith("/api/") || url.pathname === "/events";
-    if (protectedRoute && !authorized(request, token)) {
-      response.writeHead(401);
-      response.end("Unauthorized");
-      return;
-    }
-    rememberAuthorizedDevice(request, response, url, token);
+    const apiRoute = url.pathname.startsWith("/api/") || url.pathname === "/events";
 
     if (maintenance(request, response, url)) return;
-    const complete = protectedRoute && usage.observe(request, response, url);
+    const complete = apiRoute && usage.observe(request, response, url);
     try {
       for (const route of routes) {
         if (await route(request, response, url)) return;
       }
-      if (protectedRoute) {
+      if (apiRoute) {
         sendJson(response, { error: "Not found" }, 404);
         return;
       }

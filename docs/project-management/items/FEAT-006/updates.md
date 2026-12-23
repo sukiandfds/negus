@@ -50,3 +50,12 @@
 - 本次更新：2026-12-14 MCP 实测 ingress_status 返回 configured=true、running=true，share_link 可生成站内链接；访问控制由 windows/server/http/access-control.mjs 共用。公网图片上传速度未测。旧证据的 windows/server/routes/system-routes.mjs 已迁移至 windows/server/http/system-routes.mjs。
 - 用户影响：公网入口运行中、分享链接生成正常；公网大文件上传速度未在本轮复测。
 - 证据：work/quality-review-20261214/report.md；work/quality-review-20261214/results-read1.json
+
+### 2026-12-23 删除网页访问令牌拦截
+
+- 状态：已发布（2026-12-23，重启作业 1798018955818-85710，运行版本 feishu-mxzy24ve）
+- 用户原话：“吃屎吧这个傻逼逻辑赶紧删掉”。
+- 用户影响：普通链接、书签和 PWA 直接打开网页和 API，不再提示“访问令牌无效”，不再要求重开带 token 的完整链接。
+- 实现：删除 `windows/server/http/access-control.mjs` 及 `request-handler.mjs` 中的 401 拦截和 Cookie 下发；删除 `/api/share-link` 与分享二维码里的 token；前端不再读取或拼接 token。
+- 边界：外部助手 `/mcp/muse` 的 Bearer 接入鉴权保留；删除后公网入口只靠链接地址访问，知道地址的人可以直接进入网页。
+- 验证：定向测试 21/21 通过，前端类型检查通过；上线后无 token、无 Cookie 访问本机 `/api/project` 返回 200，公网 `https://codex.negus.us.ci/` 与 `/api/project` 均返回 200。

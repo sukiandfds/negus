@@ -5,7 +5,7 @@ title: 固定公网入口与正式访问控制
 category: maintenance
 priority: null
 status: in_progress
-updated_at: 2026-11-12 17:45 +08:00
+updated_at: 2026-12-23 17:40 +08:00
 source: docs/negus-knowledge/features/feature-records/FEAT-006-stable-remote-access.md
 related: [FEAT-004, FEAT-009]
 ---
@@ -66,3 +66,9 @@ related: [FEAT-004, FEAT-009]
 - **涉及文件：** scripts/negus-tunnel.mjs；scripts/negus-tunnel-config.mjs；windows/server/http/{access-control,request-handler}.mjs；windows/server/media/cos-attachments.mjs；windows/server/external-assistant/{access,routes}.mjs。
 - **共用与差异：** 网页与 MCP 使用同一站点与鉴权层；网页走 Cookie/令牌，MCP 走接入凭证。
 - **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
+
+## 2026-12-23 删除网页访问令牌拦截
+
+用户原话：“吃屎吧这个傻逼逻辑赶紧删掉”。
+
+本条替代 2026-11-12 的网页访问规则：删除网页与 `/api/`、`/events` 的 query token/Cookie 校验、Cookie 下发及“访问令牌无效，请使用启动命令输出的完整链接”提示。普通链接、书签和 PWA 直接进入，分享链接不再附带 token。外部助手 `/mcp/muse` 的 Bearer 接入凭证保留。

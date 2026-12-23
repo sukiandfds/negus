@@ -14,20 +14,15 @@ import { toolCall } from "./fixtures/mcp-call.mjs";
 import { createMediaService } from "../server/media/media-service.mjs";
 import { createCosAttachments } from "../server/media/cos-attachments.mjs";
 import { createMediaRoutes } from "../server/media/routes.mjs";
-import { authorized } from "../server/http/access-control.mjs";
 
 async function web(t, media) {
-  const token = randomUUID();
   const route = createMediaRoutes(media);
   const server = createServer((req, res) => {
-    if (!authorized(req, token)) return res.writeHead(401).end();
     return route(req, res, new URL(req.url, "http://localhost"));
   });
   await new Promise(done => server.listen(0, "127.0.0.1", done));
   t.after(() => server.close());
-  return (path, options = {}, auth = true) => fetch("http://127.0.0.1:" + server.address().port + path, {
-    ...options, headers: { ...options.headers, cookie: auth ? "codex_demo_token=" + token : "" },
-  });
+  return (path, options = {}) => fetch("http://127.0.0.1:" + server.address().port + path, options);
 }
 
 test("private preview plan, cache, expiry, local fallback and original", async t => {
@@ -46,10 +41,9 @@ test("private preview plan, cache, expiry, local fallback and original", async t
   const get = await web(t, media);
   const bytes = await sharp({create:{width:2304,height:1000,channels:3,background:"red"}}).png().toBuffer();
   const row = await media.store(bytes, {name:"sample.png"});
-  const plan = (from = origin, auth = true) => get("/api/media/previews", {
+  const plan = (from = origin) => get("/api/media/previews", {
     method:"POST", headers:{origin:from}, body:JSON.stringify({ids:[row.id]}),
-  }, auth);
-  assert.equal((await plan(origin,false)).status,401);
+  });
   assert.deepEqual(await (await plan("https://other.example")).json(),{});
   assert.deepEqual(await readdir(root), ["uploads"]);
   assert.equal(uploadsStarted,0);

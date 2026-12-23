@@ -13,7 +13,7 @@ const createObserverReader = (observerPort) => async (threadId = "") => {
 };
 
 export const createSystemRoutes = options => {
-  const { token, project, projectRoot, device, observerPort, realtime } = options;
+  const { project, projectRoot, device, observerPort, realtime } = options;
   const readObserverStatus = createObserverReader(observerPort);
   const channels = options.channelRoutes || createModelChannelRoutes(options);
   return async (request, response, url) => {
@@ -23,10 +23,6 @@ export const createSystemRoutes = options => {
     }
     if (url.pathname === "/api/device") {
       sendJson(response, device);
-      return true;
-    }
-    if (url.pathname === "/api/share-link" && request.method === "GET") {
-      sendJson(response, { token });
       return true;
     }
     if (url.pathname === "/api/status") {

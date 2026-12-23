@@ -2,7 +2,6 @@ import { recordUse } from "../../../shared/api/recordUse";
 import { copyWithFallback } from "../../../shared/api/clipboard";
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Link, X } from "lucide-react";
-import { fetchJson } from "../../../shared/api/http";
 import styles from "./ShareConversationDialog.module.css";
 
 interface ShareConversationDialogProps {
@@ -31,13 +30,10 @@ export function ShareConversationDialog({ open, title, heading = "分享当前�
     setCopied(false);
     setCopyFailed(false);
 
-    void Promise.all([
-      fetchJson<{ token: string }>("/api/share-link"),
-      import("qrcode"),
-    ])
-      .then(([{ token }, { toDataURL }]) => {
+    void import("qrcode")
+      .then(({ toDataURL }) => {
         const url = new URL(window.location.href);
-        url.searchParams.set("token", token);
+        url.searchParams.delete("token");
         const completeUrl = url.toString();
         if (!cancelled) setShareUrl(completeUrl);
         return toDataURL(completeUrl, {

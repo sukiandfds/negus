@@ -309,7 +309,7 @@ export function externalTools(deps) {
   registerConnectionTools(register, deps.connection, deps.openSecret);
   registerComputerTools(register, deps.computerCommand);
   registerApprovals(tools);
-  register('project_list','列出项目',{},async (a,p,projects)=>({projects:projects.map(v=>select(v,projectFields))}),true);
+  register('project_list','列出项目；查各项目对话数用 conversation_count',{},async (a,p,projects)=>({projects:projects.map(v=>select(v,projectFields))}),true);
   register('feature_use','记录一次实际执行的客户端功能；业务调用的结果由原工具自动记录',
     {feature:id},a=>{
       if (!isClientFeature(a.feature)) throw workError('请按实际操作填写功能名，例如展开话题用 topic_get、预览图片用 image_view');

@@ -54,7 +54,7 @@ test('directory retries only recoverable failures, retains cache and stops after
 test('GET status metadata preserves messages and POST error behavior', async t => {
   const originalFetch = globalThis.fetch; t.after(() => { globalThis.fetch = originalFetch; });
   globalThis.fetch = async () => failure(401);
-  await assert.rejects(fetchJson('/api/project-directory'), e => e.status === 401 && e.message === '访问令牌无效，请使用启动命令输出的完整链接');
+  await assert.rejects(fetchJson('/api/project-directory'), e => e.status === 401 && e.message === 'fixture 401');
   globalThis.fetch = async () => failure(404);
   await assert.rejects(fetchJson('/api/project-directory'), e => e.status === 404 && e.message === '请求的项目会话不存在');
   globalThis.fetch = async () => failure(403);

@@ -97,8 +97,7 @@ test('DeepSeek effective context follows official capacity and native 95 percent
     const start = () => Promise.all(Array.from({ length: 16 }, () => sharedModelCatalogArguments(home)));
     for (const args of await start()) assert.deepEqual(args, ['-c', `model_catalog_json=${JSON.stringify(copy)}`]);
     assert.equal(await fs.readFile(catalog, 'utf8'), original);
-    assert.deepEqual(JSON.parse(await fs.readFile(copy, 'utf8')).models, JSON.parse(original).models.map(model =>
-      ({ ...model, tool_mode: null, supports_search_tool: false })));
+    assert.deepEqual(JSON.parse(await fs.readFile(copy, 'utf8')).models, JSON.parse(original).models);
     await start();
     assert.equal(writes.mock.callCount(), 1);
     await fs.writeFile(catalog, '{"models":[]}');

@@ -1269,3 +1269,9 @@ context-management-service.mjs增加8行，补原生轮次完成/中断终态收
 - 改后：新增按 provider 持久化的 Negus 偏好 `runtime/codex-skill-panel-preferences.json`，默认只让 social-link-notes、negus-image、idle-process-cleanup、skill-creator、skill-installer 在面板显示；其余技能默认隐藏但保持 Codex `enabled=true`。设置页列出全部技能，分别控制“助手可用”和“技能面板显示”；网页与 MCP 共用 `/api/codex/skills`，`panelVisible` 与旧 `enabled` 参数兼容。
 - 验证：`node --test windows/tests/native-codex-skills.test.mjs` 2/2 通过；真实 Codex 环境 31 个技能全部 enabled，默认面板恰为 5 个，MCP 打开 cloudflare 面板后重建路由保持且未写入 Codex 启用状态；系统注入目录包含 cloudflare 等隐藏技能，只读 Codex 会话识别到其技能路径。隔离 Chrome 桌面与 390px 手机验证双开关、环境切换、刷新、错误提示及技能面板过滤；TypeScript `--noEmit` 通过。
 - 状态：2026-12-19 已提交（d8753b7）并发布，release 1797650851650-28f19dc6，前端 feishu-mxtuwjjp；后端受控重启完成，服务健康。线上 MCP 读回 31 个技能全部 `enabled=true`，仅 5 个 `panelVisible=true`。
+
+### 2026-12-23 · 修复 astr 因本地 web.run 与上游保留工具冲突失败
+
+- 改前：共享模型目录把所有模型的 `supports_search_tool` 置为 false、`tool_mode` 置为 null；Codex 0.180.0-alpha.5 对 astr 发送本地 `web.run`，上游以保留名称和 schema 不符拒绝。
+- 改后：原样保留模型目录字段，Codex 在支持原生搜索的模型上发送原生搜索请求。vip 和 astr 新对话均恢复，联网搜索能力保留。
+- 验证：与本次修改相关的模型目录测试通过；隔离 Codex 探测中 astr 完成真实联网搜索，vip、astr、DeepSeek、OpenKodo 均正常回复。受控重启作业 `1798000486388-78287` 完成，运行 release `1798000479064-b07fddb7` / build `feishu-mxzn29iv`；线上新建 vip、astr 测试对话分别返回 `OK`，旧 astr 测试对话切模型再切回后也恢复。

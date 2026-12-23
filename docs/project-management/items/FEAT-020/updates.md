@@ -13,3 +13,8 @@
 - 本次更新：2026-12-14 MCP 实测 share_link 返回站内 /?thread=… 链接；旧“内测入口”已删除，访问控制仍在 windows/server/http/access-control.mjs。
 - 用户影响：共享链接可用，无新增开发。
 - 证据：work/quality-review-20261214/report.md
+
+### 2026-12-23 分享链接不再附加访问令牌
+
+- 用户原话：“吃屎吧这个傻逼逻辑赶紧删掉”。
+- 本次更新：分享弹窗直接使用当前地址生成链接和二维码，去掉 token 参数；删除 `/api/share-link` 与网页访问鉴权模块，详见 [FEAT-006](../FEAT-006/updates.md)。

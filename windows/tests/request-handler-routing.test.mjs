@@ -56,7 +56,6 @@ test("dispatches feature routes and preserves static fallback", async () => {
   await withServer(async (baseUrl) => {
     const request = (pathname) => fetch(`${baseUrl}${pathname}${pathname.includes("?") ? "&" : "?"}token=test-token`);
     assert.deepEqual(await (await request("/api/project")).json(), { name: "demo", root: "C:\\demo", mode: "interactive" });
-    assert.deepEqual(await (await request("/api/share-link")).json(), { token: "test-token" });
     assert.deepEqual(await (await request("/api/models")).json(), [{ id: "model" }]);
     assert.equal((await (await request("/api/group/snapshot")).json()).room.id, "room");
     assert.deepEqual(await (await request("/api/artifacts")).json(), [{ id: "artifact" }]);
@@ -70,12 +69,12 @@ test("dispatches feature routes and preserves static fallback", async () => {
   });
 });
 
-test("keeps API routes protected after route extraction", async () => {
+test("serves API routes without a web access token", async () => {
   await withServer(async (baseUrl) => {
-    for (let attempt = 0; attempt < 12; attempt += 1) {
-      const response = await fetch(`${baseUrl}/api/project?token=wrong-${attempt}`);
-      assert.equal(response.status, 401);
-      assert.equal(await response.text(), "Unauthorized");
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const response = await fetch(`${baseUrl}/api/project`);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { name: "demo", root: "C:\\demo", mode: "interactive" });
     }
   });
 });

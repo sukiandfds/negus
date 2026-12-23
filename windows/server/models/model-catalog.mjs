@@ -38,7 +38,6 @@ function sharedCatalog() {
   const { mtimeMs, size } = fs.statSync(file);
   if (cachedCatalog?.file !== file || cachedCatalog.mtimeMs !== mtimeMs || cachedCatalog.size !== size) {
     const catalog = JSON.parse(fs.readFileSync(file, 'utf8'));
-    for (const model of catalog.models) Object.assign(model, { tool_mode: null, supports_search_tool: false });
     cachedCatalog = { file, mtimeMs, size, catalog, entries: new Map(catalog.models.map(entry => [entry.slug, entry])) };
   }
   return cachedCatalog;
