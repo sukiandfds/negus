@@ -58,7 +58,7 @@ test("combined session view reuses ordinary/employee readers and can skip unchan
       getGoal: async () => ({ goal: null }), getPendingUserInput: async () => null,
       supportsEmployee: () => true, ownsConversation: () => true,
     };
-    const route = createConversationRoutes({
+    const route = createConversationRoutes({ projectRoot: process.cwd(),
       conversations: employee ? {} : reader, employeeRuntime: employee ? reader : null,
       agentConversationStore: employee ? { resolve: async () => binding } : null,
       execution: { getStatus: () => ({ phase: "working", active: true }) },
@@ -70,7 +70,7 @@ test("combined session view reuses ordinary/employee readers and can skip unchan
     await full.promise;
     assert.equal(full.response.status, 200);
     assert.deepEqual(JSON.parse(full.response.body), { session, context: { model: "model-a", reasoningEffort: "high" },
-      status: { phase: "working", active: true }, goal: null, queue: [{ id: "queued" }], input: null, sourceRevision: "r1", historyFormatVersion: 5 });
+      status: { phase: "working", active: true }, goal: null, queue: [{ id: "queued" }], input: null, sourceRevision: "r1", historyFormatVersion: 6 });
     const reused = invokeGet(route, `${path}&sourceRevision=r1`);
     await reused.promise;
     assert.equal(JSON.parse(reused.response.body).session, null);
@@ -91,7 +91,7 @@ test("combined session view reuses ordinary/employee readers and can skip unchan
 });
 
 test("combined session view preserves ready body and reports the failed component", async () => {
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     conversations: { findSession: async () => ({ messages: [] }), getGoal: async () => { throw new Error("goal failed"); }, getPendingUserInput: async () => null },
     contextManagement: { load: async () => ({}) }, execution: { getStatus: () => ({}) }, followUpQueue: { list: () => [] },
   });
@@ -105,7 +105,7 @@ test("combined session view preserves ready body and reports the failed componen
 
 test("combined session view keeps independent fields and requests body refresh after a version change", async () => {
   let revision = "r1";
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     conversations: { getSourceRevision: async () => revision, findSession: async () => ({ messages: [] }),
       getGoal: async () => ({ goal: null }), getPendingUserInput: async () => null },
     contextManagement: { load: async () => { revision = "r2"; return {}; } },
@@ -115,7 +115,8 @@ test("combined session view keeps independent fields and requests body refresh a
   await call.promise;
   const result = JSON.parse(call.response.body);
   assert.equal(result.refreshBody, true);
-  assert.equal(Object.hasOwn(result, 'session'), false);
+  assert.equal(result.session, null, 'the unchanged body is not sent again');
+  assert.equal(Object.hasOwn(result, 'context'), false);
   assert.equal(result.goal, null);
 });
 
@@ -132,7 +133,7 @@ test("combined ordinary and employee views check revision after slow context com
       getGoal: async () => ({ goal: null }), getPendingUserInput: async () => null,
       supportsEmployee: () => true, ownsConversation: () => true,
     };
-    const route = createConversationRoutes({
+    const route = createConversationRoutes({ projectRoot: process.cwd(),
       conversations: employee ? {} : reader, employeeRuntime: employee ? reader : null,
       agentConversationStore: employee ? { resolve: async () => ({ runtimeSessionId: "t1", conversationKind: "direct", agentId: "engineer" }) } : null,
       contextManagement: { load: async () => { contextStarted(); await waiting; return {}; } },
@@ -177,7 +178,7 @@ test("reads and answers the matching Codex user-input request", async () => {
   const submitted = [];
   const events = [];
   const statuses = [];
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     conversations: {
       getPendingUserInput: async () => pending,
       respondToUserInput: async (...args) => submitted.push(args),
@@ -232,7 +233,7 @@ test("shows the real Runtime thread for a group employee conversation while keep
     ],
   };
   const reads = [];
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     conversations: {
       findSession: async (...args) => {
         reads.push(args);
@@ -269,7 +270,7 @@ test("reuses the in-flight result for a repeated submission id", async t => {
   const gate = new Promise((resolve) => { release = resolve; });
   let sendCalls = 0;
   const events = [];
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     conversations: {
       sendMessage: async () => {
         sendCalls += 1;
@@ -318,7 +319,7 @@ test("reuses the in-flight result for a repeated submission id", async t => {
 
 test("routes image requests through the real Codex turn without a web-side bypass", async () => {
   const codexCalls = [];
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     conversations: {
       sendMessage: async (threadId, text, attachments) => {
         codexCalls.push({ threadId, text, attachments });
@@ -352,7 +353,7 @@ test("routes image requests through the real Codex turn without a web-side bypas
 });
 
 test("returns the new real thread id after migrating a legacy image conversation", async () => {
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     conversations: {
       sendMessage: async () => ({
         threadId: "real-thread",
@@ -395,7 +396,7 @@ test("routes direct employee text through employee runtime", async () => {
   const employeeCalls = [];
   const events = [];
   let genericCalls = 0;
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     conversations: {
       sendMessage: async () => { genericCalls += 1; throw new Error("generic conversation path used"); },
       steerMessage: async () => { genericCalls += 1; throw new Error("generic conversation path used"); },
@@ -460,7 +461,7 @@ test("reads an external-provider employee session through employee runtime", asy
     conversationKind: "direct",
   };
   let genericReads = 0;
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     conversations: {
       findSession: async () => { genericReads += 1; throw new Error("generic path used"); },
     },
@@ -494,7 +495,7 @@ test("reads an external-provider employee session through employee runtime", asy
 
 test("ordinary and employee model menus return the same already merged catalog", async () => {
   const models = [{ model: "vip::gpt-6.2-sol", supportedReasoningEfforts: [{ reasoningEffort: "ultra" }] }];
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     conversations: { listModels: async () => models },
     modelProviders: { listModels: () => { throw Error("catalog merged twice"); } },
   });
@@ -509,7 +510,7 @@ test("ordinary and employee model menus return the same already merged catalog",
 test("employee model switch preserves an explicitly cleared effort", async () => {
   const binding = { conversationId: "employee", runtimeSessionId: "thread", conversationKind: "direct", agentId: "developer" };
   let selected;
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     conversations: {}, execution: { getStatus: () => ({ active: false }) },
     followUpQueue: { withThreadLock: async (_id, run) => run() },
     agentConversationStore: { resolve: async () => binding },
@@ -532,7 +533,7 @@ test("routes employee attachments through employee runtime", async () => {
   };
   const employeeCalls = [];
   const attachment = { id: "file-1", name: "test.txt", mimeType: "text/plain", path: "/tmp/test.txt" };
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     conversations: { sendMessage: async () => { throw new Error("generic path used"); } },
     execution: { getStatus: () => ({ active: false, turnId: "" }) },
     contextManagement: {},
@@ -570,7 +571,7 @@ test("keeps an older direct binding on the generic conversation path", async () 
   };
   let genericCalls = 0;
   let employeeCalls = 0;
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     conversations: {
       sendMessage: async () => {
         genericCalls += 1;
@@ -660,7 +661,7 @@ test("a room and an employee copy use the same user-chat destination, including 
 test('task binding opens, steers and stops its own thread while leader is busy', async () => {
   const binding = { conversationId: 'task-chat', runtimeSessionId: 'worker', agentId: 'researcher', runtimeKind: 'codex', conversationKind: 'task' };
   const calls = [];
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     agentTasks: { ownsThread: id => id === 'worker', cancelRelatedTasks: async (...args) => { calls.push(['related', ...args]); } },
     agentConversationStore: { findByRuntimeSession: () => binding, resolve: async () => binding },
     employeeRuntime: { supportsEmployee: () => true, ownsConversation: () => false, sendMessage: () => assert.fail('must not send to leader') },
@@ -687,7 +688,7 @@ test('task binding opens, steers and stops its own thread while leader is busy',
 test('editing reverts the original thread and refuses to change an active conversation', async () => {
   const calls = [];
   let active = false;
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     conversations: createConversationService({ primary: { revertSession: async (...args) => calls.push(args) }, fallback: {} }),
     execution: { getStatus: () => ({ active }) },
   });
@@ -710,7 +711,7 @@ const callGoalWithAttachment = async (route, pathname, body) => {
 
 test('goal submission with attachment records and broadcasts the submitted message', async () => {
   const events = [];
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     conversations: { setGoal: async () => ({ goal: { status: 'active' } }) },
     followUpQueue: { withThreadLock: async (_id, run) => run() },
     media: { resolveMany: ids => ids?.length ? [{ id: 'file-1', name: 'note.txt', mimeType: 'text/plain', url: '/media/file-1', path: '/tmp/note.txt' }] : [] },
@@ -726,7 +727,7 @@ test('goal submission with attachment records and broadcasts the submitted messa
 });
 
 test('unversioned supplemental content does not trigger an endless body refresh', async () => {
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     conversations: { getSourceRevision: async () => null, findSession: async () => ({ messages: [], sourceRevision: 'disk-only' }),
       getGoal: async () => ({ goal: null }), getPendingUserInput: async () => null },
     contextManagement: { load: async () => ({}) }, execution: { getStatus: () => ({}) }, followUpQueue: { list: () => [] },

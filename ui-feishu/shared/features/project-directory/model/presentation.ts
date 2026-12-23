@@ -1,11 +1,11 @@
 import type { ProjectRuntimeStatus } from './types';
-const timeFormatter = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
+import { timeOfDay } from '../../../shared/format/dateTime';
 const monthDayFormatter = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric' });
 export const compactTime = (value?: string | null) => {
   if (!value || !Number.isFinite(Date.parse(value))) return '';
   const date = new Date(value);
   return date.toDateString() === new Date().toDateString()
-    ? timeFormatter.format(date)
+    ? timeOfDay(date)
     : monthDayFormatter.format(date);
 };
 

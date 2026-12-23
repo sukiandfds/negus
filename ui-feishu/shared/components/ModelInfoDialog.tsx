@@ -1,11 +1,11 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { type ReactNode } from "react";
+import { useOpenDialog } from "../shared/hooks/useOpenDialog";
 import styles from "./ModelInfoDialog.module.css";
 
 export function ModelInfoDialog({ label, className, onClose, children }: {
   label: string; className: string; onClose: () => void; children: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { ref.current?.showModal(); }, []);
+  const ref = useOpenDialog();
 
   return <dialog ref={ref} className={`${styles.dialog} ${className}`} role="dialog" aria-label={label}
     onCancel={event => { event.preventDefault(); onClose(); }}

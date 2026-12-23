@@ -8,9 +8,9 @@ import path from 'node:path';
 import {createServer} from 'node:http';
 import {externalRoutes} from '../../windows/server/external-assistant/routes.mjs';
 import {sendJson} from '../../windows/server/http/request-utils.mjs';
+import { launchBrowser } from './browser.mjs';
 const require=createRequire(realpathSync(new URL('../node_modules/vite/package.json',import.meta.url)));
 const {build}=require('esbuild');
-const {chromium}=require(process.env.PLAYWRIGHT_PATH||'/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 test('本人在设置中授权、取得链接、查看项目调用和待审版本，撤销后客户端失效',async t=>{
  const root=await mkdtemp(path.join(os.tmpdir(),'negus-panel-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const bundle=await build({stdin:{contents:`import React from 'react';import{createRoot}from'react-dom/client';import{SettingsPage}from'./shared/features/settings/SettingsPage';createRoot(document.querySelector('main')).render(<SettingsPage onClose={()=>{}} rooms={[]} projects={[]} models={[]} connected={false} device={null} projectId="project1" projectRoot="" currentModel=""/>);`,loader:'tsx',resolveDir:new URL('..',import.meta.url).pathname},bundle:true,jsx:'automatic',write:false,loader:{'.css':'empty','.module.css':'empty'},define:{'process.env.NODE_ENV':'"production"',__APP_BUILD_ID__:'"test"'}});
@@ -24,7 +24,7 @@ test('本人在设置中授权、取得链接、查看项目调用和待审版�
  else if(u.pathname==='/'){res.setHeader('content-type','text/html; charset=utf-8');res.end('<meta charset=utf-8><main></main><script src="/app.js"></script>');}else sendJson(res,{},404);
  }catch(e){sendJson(res,{error:e.message},e.statusCode||500);}});
  await new Promise(r=>host.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>host.close(r)));
- const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});t.after(()=>browser.close());
+ const browser=await launchBrowser();t.after(()=>browser.close());
  const page=await browser.newPage();page.setDefaultTimeout(8000);page.on('pageerror',e=>console.error('测试页面异常:',e.message));page.on('dialog',d=>d.accept());
  await page.goto('http://127.0.0.1:'+host.address().port+'/?settings=external');
  await page.getByLabel('账号邮箱').waitFor().catch(async e=>{throw Error((await page.locator('body').innerText()).slice(0,400)+' '+e.message)});await page.getByLabel('账号邮箱').fill('owner@example.org');await page.getByRole('button',{name:'发送验证码'}).click();

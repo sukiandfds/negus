@@ -60,8 +60,9 @@ test('active default edit across ordinary, direct employee and two group employe
   };
   const g1=await say('one');
   const body={action:'saveDefaultModel',id,model:B,expectedVersion:opened.version};
-  for(const extra of [{name:'bad'},{reasoningEffort:''},{keyMode:'clear'},{multiplier:'2'}])
+  for(const extra of [{name:'bad'},{keyMode:'clear'},{multiplier:'2'}])
     await api('/api/model-channels',{...body,...extra},400);
+  await api('/api/model-channels',{...body,reasoningEffort:''},409);
   await api('/api/model-channels',body);
   assert.equal((await getEntry()).model,B);
   const refreshed=await api('/api/model-defaults');

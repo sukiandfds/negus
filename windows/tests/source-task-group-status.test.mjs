@@ -11,7 +11,7 @@ import { externalRoutes } from '../server/external-assistant/routes.mjs';
 import { listenRuntimeMcp } from '../server/external-assistant/runtime-mcp.mjs';
 import { toolCall } from './fixtures/mcp-call.mjs';
 import { createTaskRoutes } from '../server/tasks/task-routes.mjs';
-import { until } from './fixtures/dot-fixture.mjs';
+import { until } from './fixtures/until.mjs';
 
 async function groupFixture(t, assignments = [], { recoverChild = false, targetProject = 'fixture' } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), 'negus-source-task-group-'));

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import { launchBrowser, serveUi } from './browser.mjs';
 
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || '/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+const ui = await serveUi();
+const browser = await launchBrowser();
 const stamp = '2026-11-18T01:30:00Z';
 const roomId = 'room-a';
 const workId = 'work-stability';
@@ -39,11 +39,11 @@ try {
       if (url.pathname === '/api/group/rooms') return route.fulfill({ json: { rooms: [{ id: roomId, name: '更新稳定性', projectId: 'p' }] } });
       return route.fulfill({ json: {} });
     });
-    await page.goto('http://127.0.0.1:5197/validation/group-workspace.html');
+    await page.goto(ui.origin + '/validation/group-workspace.html');
     await page.addStyleTag({ content: 'main.show-chat{height:100dvh;display:flex;flex-direction:column}.show-chat>.group-workspace{flex:1;min-height:0}' });
     await page.getByRole('region', { name: '群聊工作区' }).waitFor();
     await page.evaluate(async () => {
-      const { publishProjectStream } = await import('/src/projectEvents.ts');
+      const { publishProjectStream } = await import('/shared/shared/api/projectEvents.ts');
       window.emit = event => publishProjectStream('message', new MessageEvent('message', { data: JSON.stringify(event) }));
       publishProjectStream('open', new Event('open'));
       const scroll = [...document.querySelectorAll('*')].find(element => {
@@ -150,5 +150,5 @@ try {
     await page.close();
   }
 } finally {
-  await browser.close();
+  await browser.close(); await ui.close();
 }

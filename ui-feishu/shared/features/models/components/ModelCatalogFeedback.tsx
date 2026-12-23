@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { useOpenDialog } from "../../../shared/hooks/useOpenDialog";
 import { createPortal } from "react-dom";
 import { postJson } from "../../../shared/api/http";
 import type { CatalogResult } from "../data/modelCatalogRefresh";
@@ -9,11 +10,10 @@ export function ModelCatalogFeedback({ results, onClose, onDeleted }: {
   onClose: () => void;
   onDeleted: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useOpenDialog();
   const [busy, setBusy] = useState(false);
   const [outcomes, setOutcomes] = useState<Record<string, string> | null>(null);
   const deletable = results.filter(entry => entry.ticket);
-  useEffect(() => { dialog.current?.showModal(); }, []);
   const remove = async () => {
     setBusy(true);
     try {

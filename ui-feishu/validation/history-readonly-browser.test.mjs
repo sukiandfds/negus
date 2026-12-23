@@ -1,20 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import { createServer } from '../node_modules/vite/dist/node/index.js';
 import { createHistoryFixture } from '../../windows/tests/history-readonly.fixture.mjs';
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || '/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+import { defaultReply, launchBrowser, serveUi } from './browser.mjs';
 const failedFinal = process.env.NEGUS_HISTORY_FAILED_FINAL === '1';
 const f = await createHistoryFixture({ legacySuccess: true, failedFinal });
 const artifactRoot = path.resolve('work/history-readonly-20261120/sol-fix3', failedFinal ? 'failed-final' : 'normal');
 await fs.mkdir(artifactRoot, { recursive: true });
-const vite = await createServer({ configFile: false, root: path.resolve('ui-feishu'),
-  define: { __APP_BUILD_ID__: JSON.stringify('isolated-history-readonly') }, esbuild: { jsx: 'automatic' }, optimizeDeps: { include: ['react/jsx-runtime', 'react/jsx-dev-runtime', 'react', 'react-dom/client'] },
-  server: { host: '127.0.0.1', port: 0, fs: { allow: [process.cwd()] } } });
-await vite.listen();
-const origin = vite.resolvedUrls.local[0];
-const browser = await chromium.launch({ headless: true, executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+const vite = await serveUi();
+const origin = vite.origin + '/';
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 480, height: 950 }, isMobile: true, hasTouch: true });
 page.setDefaultTimeout(10000);
 const errors = [], calls = [], timings = [];
@@ -47,7 +42,7 @@ await page.route('**/api/**', async route => {
     timings.push({ pathname, query: url.search, status: response.status, ms: Math.round(performance.now() - start), fields: Object.keys(JSON.parse(content)) });
     return route.fulfill({ status: response.status, contentType: 'application/json', body: content });
   }
-  let data = {};
+  let data = defaultReply(new URL(route.request().url()));
   if (pathname === '/api/project') data = { name: '隔离项目', root: f.root, mode: 'interactive' };
   else if (pathname === '/api/project-directory') data = { projects: [] };
   else if (pathname === '/api/sessions') data = [summary];

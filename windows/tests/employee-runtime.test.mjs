@@ -774,8 +774,8 @@ test('product leader starts with task tools and sends first message without resu
   assert.equal(f.calls.filter(c => c.method === 'thread/resume').length, 0);
   const start = f.calls.find(c => c.method === 'thread/start');
   assert.ok(start.params.config['mcp_servers.negus']);
-  assert.match(start.params.developerInstructions, /dispatch\/SKILL\.md|MCP 工具名 `source_task`/);
-  assert.match(f.calls.find(c => c.method === 'turn/start').params.developerInstructions, /dispatch\/SKILL\.md|MCP 工具名 `source_task`/);
+  assert.match(start.params.developerInstructions, /直接用当前会话的 `source_task`/);
+  assert.match(f.calls.find(c => c.method === 'turn/start').params.developerInstructions, /直接用当前会话的 `source_task`/);
 });
 
 for (const state of ['idle', 'active', 'unknown']) test(`existing product leader tool reload does not gate on ${state} state`, async t => {

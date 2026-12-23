@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { GroupWorkspace } from '../src/components/GroupWorkspace';
+import { GroupWorkspace } from '../shared/features/group-chat/components/GroupWorkspace.tsx';
 import '../src/style.css';
 
 function Fixture() {

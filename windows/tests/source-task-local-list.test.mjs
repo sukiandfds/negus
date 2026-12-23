@@ -52,6 +52,6 @@ test('local MCP source_task.list_tasks reads project tasks, task IDs and delegat
   assert.deepEqual(delegates.delegates.map(row => row.id), ['dev', 'qa']);
 
   const noSource = await call({});
-  assert.deepEqual(noSource.tasks, []);
+  assert.deepEqual(noSource.tasks.map(row => row.id).sort(), ['task-1', 'task-2'], 'without a filter every project is read');
   assert.deepEqual(noSource.delegates.map(row => row.id), ['dev', 'qa']);
 });

@@ -17,7 +17,7 @@
 | [CAP-PROJ-012](#cap-proj-012) | 查看管理条目原话、更新和证据 |  | 设置 → 项目管理 / 计划、分类、最近更新或关联条目 | project\_read · project\_entry\_get |
 | [CAP-PROJ-013](#cap-proj-013) | 生成项目页面预览草稿 |  | 设置 → 项目管理 / 填写需求和位置 → 生成预览草稿 | project\_draft\_create |
 | [CAP-PROJ-014](#cap-proj-014) | 查看页面草稿列表与内容 |  | 设置 → 项目管理 / 草稿数量 → 页面草稿卡片 | project\_read · project\_drafts |
-| [CAP-PROJ-016](#cap-proj-016) | 读取指定公开网页作为项目资料 |  | Dot → 持续事项 / 添加文件或公开网页 → 公开网页<br>Dot → 持续事项 / 进展、成果和依据 | public\_source\_read<br>dot\_ongoing\_create |
+| [CAP-PROJ-016](#cap-proj-016) | 读取指定公开网页作为项目资料 |  |  | public\_source\_read |
 
 ## CAP-PROJ-001
 
@@ -237,15 +237,10 @@ project\_pin 调用 POST /api/project-directory/pin 写入置顶时间，取消�
 
 业务操作 · 仅限无查询参数和登录信息的公开 HTTPS 页面。交办持续事项会建立记录，单次读取无需创建事项。
 
-持续事项可指定最多三个公开地址，执行时读取并记录依据。单次读取工具直接返回来源、状态、类型、文本和截断标记。
+单次读取工具直接返回来源、状态、类型、文本和截断标记。
 
 - 需求 [docs/project-management/items/FEAT-028/item.md#L53](<../../../docs/project-management/items/FEAT-028/item.md#L53>)、[docs/project-management/items/FEAT-025/item.md#ai-parity](<../../../docs/project-management/items/FEAT-025/item.md#ai-parity>)、[docs/project-management/对外助手接口-功能清单.md#L192](<../../../docs/project-management/%E5%AF%B9%E5%A4%96%E5%8A%A9%E6%89%8B%E6%8E%A5%E5%8F%A3-%E5%8A%9F%E8%83%BD%E6%B8%85%E5%8D%95.md#L192>)
-- 网页 Dot → 持续事项 / 添加文件或公开网页 → 公开网页 · submit · POST /api/dot/ongoing [ui-feishu/shared/features/dot/OngoingDot.tsx](<../../../ui-feishu/shared/features/dot/OngoingDot.tsx>)
-- 网页 Dot → 持续事项 / 进展、成果和依据 · 展开 details · GET /api/dot/ongoing [ui-feishu/shared/features/dot/OngoingDot.tsx](<../../../ui-feishu/shared/features/dot/OngoingDot.tsx>)
 - MCP public\_source\_read · project、publicRef，公开 HTTPS 地址 [windows/server/external-assistant/system-tools.mjs](<../../../windows/server/external-assistant/system-tools.mjs>)
-- MCP dot\_ongoing\_create · project、requestId、goal、publicRefs，外部助手需同项目 thread，仅用于已授权的持续事项 [windows/server/dot/tools.mjs](<../../../windows/server/dot/tools.mjs>)
-- 业务 create · 事项目标、授权项目与指定的公开地址 [windows/server/dot/ongoing.mjs#L138](<../../../windows/server/dot/ongoing.mjs#L138>)
-- 业务 readSources · 事项范围中的 publicRefs 和结果依据 [windows/server/dot/ongoing.mjs](<../../../windows/server/dot/ongoing.mjs>)
 - 业务 publicSource · 通过 publicSourceUrl 校验的公开页面响应，最多读取 200000 字节 [windows/server/external-assistant/public-source.mjs](<../../../windows/server/external-assistant/public-source.mjs>)
 - 相关能力 [CAP-MEDIA-013](MEDIA.md#cap-media-013)、[CAP-MEDIA-015](MEDIA.md#cap-media-015)
-- 差异 网页通过持续事项使用公开来源，没有独立的即时读取控件。public\_source\_read 接受具体地址，未提供关键词搜索。
+- 差异 网页入口原属 Dot 持续事项，已随旧版 Dot 移除，重做时补上。public\_source\_read 接受具体地址，未提供关键词搜索。

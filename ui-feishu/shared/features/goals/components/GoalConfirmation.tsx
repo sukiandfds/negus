@@ -1,11 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useOpenDialog } from "../../../shared/hooks/useOpenDialog";
 import { createPortal } from "react-dom";
 import styles from "./GoalConfirmation.module.css";
 export function GoalConfirmation({ objective, attachmentNames, onCancel, onConfirm }: {
   objective: string; attachmentNames: string[]; onCancel: () => void; onConfirm: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { dialog.current?.showModal(); }, []);
+  const dialog = useOpenDialog();
   const title = "替换当前目标吗？";
   return createPortal(<dialog ref={dialog} className={styles.dialog} aria-label={title} onCancel={onCancel}>
     <form onSubmit={(event) => { event.preventDefault(); onConfirm(); }}>

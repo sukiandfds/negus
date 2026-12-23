@@ -16,7 +16,7 @@ export type ConversationRead = {
     modelSettings?: import("../model/types").SubmissionModelSettings; state: "pending" | "failed"; error?: string }[];
   session?: SessionDetail | null; context?: ContextStatus; status: ExecutionStatus;
   goal?: ThreadGoal | null; queue: FollowUpQueueItem[]; input?: UserInputRequest | null;
-  sourceRevision: string | null; historyFormatVersion?: number; details?: string;
+  sourceRevision: string | null; historyFormatVersion?: number;
   refreshBody?: boolean;
   detailErrors?: Record<string, { message: string; statusCode: number }>;
 };
@@ -24,15 +24,13 @@ export type ConversationRead = {
 export const conversationApi = {
   snapshot: async (threadId: string, sourceRevision: string, signal?: AbortSignal, conversationId = currentConversationId(threadId), limit = PAGE_SIZE): Promise<ConversationRead> => {
     let pathname = `/api/session?threadId=${encodeURIComponent(threadId)}&limit=${limit}&view=1${sourceRevision ? `&sourceRevision=${encodeURIComponent(sourceRevision)}` : ''}${conversationQuery(conversationId)}`;
-    const result = await fetchConversationJson<ConversationRead>(pathname, signal).catch(async error => {
+    return fetchConversationJson<ConversationRead>(pathname, signal).catch(async error => {
       if (conversationId || !(error instanceof HttpError) || error.status !== 409) throw error;
       const binding = await resolveConversationId(threadId);
       if (!binding) throw error;
       pathname += conversationQuery(binding);
       return fetchConversationJson<ConversationRead>(pathname, signal);
     });
-    if (!result.details) return result;
-    return fetchConversationJson<ConversationRead>(`${pathname}&details=${encodeURIComponent(result.details)}`, signal);
   },
   project: (signal?: AbortSignal) => fetchConversationJson<ProjectInfo>("/api/project", signal),
   sessions: (archived = false, signal?: AbortSignal) => fetchConversationJson<SessionSummary[]>(`/api/sessions?source=all${archived ? "&archived=1" : ""}`, signal),

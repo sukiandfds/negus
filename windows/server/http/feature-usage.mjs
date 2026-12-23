@@ -30,7 +30,7 @@ const commands = new Map(Object.entries({
   'codex/skills': 'codex_skill_set', 'codex/experiments': 'codex_experiment_set',
   'model-defaults': 'model_defaults_set', 'model-defaults/selection': 'model_defaults_set',
   'fusheng/models/check': 'provider_model_check', 'usage/fusheng/credentials': 'usage_credentials_set',
-  'connections/secret-input': 'secret_input', 'dot/follow': 'dot_follow',
+  'connections/secret-input': 'secret_input',
 }));
 const actions = new Map(Object.entries({
   'session/queue': { enqueue:'queue_add', edit:'queue_edit', move:'queue_move', remove:'queue_remove', retry:'queue_retry', sendNow:'queue_dispatch' },
@@ -58,7 +58,6 @@ function featureFor({ pathname, searchParams }, method, body) {
   }
   if (!['POST','PATCH','DELETE'].includes(method)) return;
   if (route === 'feature-use') return isClientFeature(body.feature) ? body.feature : undefined;
-  if (route === 'dot/ongoing' && ['create','control'].includes(body.operation)) return 'dot_ongoing_' + body.operation;
   if (route === 'session/goal') return method === 'DELETE' ? 'goal_clear' : 'goal_set';
   if (route === 'group/message') return method === 'PATCH' ? 'room_message_edit' : 'room_post';
   if (route === 'group/rooms') return method === 'PATCH' ? 'room_update' : 'room_create';

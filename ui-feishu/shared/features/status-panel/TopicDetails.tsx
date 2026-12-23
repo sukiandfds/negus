@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { ChevronRight, Code2, GitCommitHorizontal, MessageCircle, MessagesSquare, Rocket, Search, TestTubeDiagonal } from 'lucide-react';
 import { SmallTag, detailTone } from '../../components/SmallTag';
 import { localDay } from '../../shared/format/dateTime';
-import { time } from './ActivitySteps';
+import { timeOfDay } from '../../shared/format/dateTime';
 
 type TopicAction = {kind:'change'|'commit';text:string;ref:string;at:string|null};
 type TopicSource = {id:string;at?:string;day?:string;turnId?:string;summary?:string;requirement?:string};
@@ -55,7 +55,7 @@ export function TopicActions({actions=[],classified=false}:{actions?:TopicAction
   return rows.map(({action,rank},i)=><div className="sp-detail" key={i}>
     <SmallTag>{['需求更新','代码改动',classified?'代码提交':'提交'][rank]}</SmallTag>
     <strong><TopicText text={action.text}/></strong>
-    {action.at && <time>{time(action.at)}</time>}
+    {action.at && <time>{timeOfDay(action.at)}</time>}
     {action.ref && <FileReference value={action.ref}/>}
   </div>);
 }
@@ -74,7 +74,7 @@ export function ExpandableMatter({row,expanded,toggle,children,stable=true}:{row
       {(stable||!expanded)&&<i data-morandi={detailTone(stage, 'icon')}><Icon size={14}/></i>}
       <span><span className="sp-topic-title"><strong>{row.title}</strong>
         {stage && !['闲聊','聊天'].includes(stage) && <SmallTag>{stage}</SmallTag>}
-        {row.at&&<time>{time(row.at)}</time>}</span>
+        {row.at&&<time>{timeOfDay(row.at)}</time>}</span>
         {(stable||!expanded)&&row.summary&&<small><TopicText text={row.summary} compact={!expanded}/></small>}
       </span>
     </summary>

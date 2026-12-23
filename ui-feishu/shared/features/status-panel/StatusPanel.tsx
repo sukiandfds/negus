@@ -17,7 +17,8 @@ import { Avatar } from '../../components/Avatar';
 import { WorkOutputs } from './WorkOutputs';
 import './panel.css';
 
-import { ActivitySteps, Badge, time, type Step } from './ActivitySteps';
+import { timeOfDay } from '../../shared/format/dateTime';
+import { ActivitySteps, Badge, type Step } from './ActivitySteps';
 type Work = {id:string;steps:Step[]};
 type Schedule = {id:string;name:string;schedule:string;status:string;nextRunAt:number|null;runs:{createdAt:number;status:string}[]};
 type Task = {id:string;title:string;state:string;result:string;at:string;check?:{next:number;last?:number;text?:string;error?:string}};
@@ -97,9 +98,9 @@ export function StatusPanel({thread,conversationId='',revision,name,connected,st
       {goal?.threadId===thread && <p><Badge kind="goal" label={goalStatusLabels[goal.status]}/> {goal.displayObjective||goal.objective}</p>}
       {schedules.data && <details className="sp-section sp-schedules" data-empty={!schedules.data.length} open><summary>{schedules.data.length} 项日程<ChevronDown size={16}/></summary>{schedules.data.map(s=><div className="sp-entry" key={s.id}><i><CalendarClock size={17}/></i><div>{s.name}<small>{scheduleLabel(s.schedule)}</small></div></div>)}<button className="sp-all" onClick={()=>select('schedule')}>查看全部日程</button></details>}
       {(tasks.error||stopError) && <p role="alert">{tasks.error||stopError}</p>}
-      {tasks.data?.map(t=><details key={t.id}><summary><Badge kind="dispatch" label="后台任务"/><strong>{t.title}</strong>{t.check && t.state==='running' && <small>最迟 {time(t.check.next)} 确认后台任务状态</small>}</summary>
+      {tasks.data?.map(t=><details key={t.id}><summary><Badge kind="dispatch" label="后台任务"/><strong>{t.title}</strong>{t.check && t.state==='running' && <small>最迟 {timeOfDay(t.check.next)} 确认后台任务状态</small>}</summary>
         <p>{({queued:'等待派发',starting:'正在启动',running:'已派发后台任务',completed:'已完成',failed:'失败',interrupted:'已中断'} as Record<string,string>)[t.state]||t.state}</p>
-        {['queued','starting','running','paused','recovering','needs-reconciliation'].includes(t.state)&&<button type="button" disabled={!connected} onClick={()=>void stopTask(t)}>停止此任务</button>}{t.result&&<p>{t.result}</p>}{t.check && t.state==='running' && <p>{t.check.error||t.check.text}{t.check.last?' · '+time(t.check.last)+' 已检查':''}</p>}</details>)}
+        {['queued','starting','running','paused','recovering','needs-reconciliation'].includes(t.state)&&<button type="button" disabled={!connected} onClick={()=>void stopTask(t)}>停止此任务</button>}{t.result&&<p>{t.result}</p>}{t.check && t.state==='running' && <p>{t.check.error||t.check.text}{t.check.last?' · '+timeOfDay(t.check.last)+' 已检查':''}</p>}</details>)}
       {history.error?<p role="alert">{history.error}</p>:!topics.data&&!topics.error?<p>正在读取话题…</p>:topics.data&&!groups.size?<p>暂无话题总结</p>:null}
       {!!groups.size && <h3 className="sp-history-heading">话题记录</h3>}
       {[...groups].map(([day,group])=><details className="sp-section" open key={day}><summary>{day}<ChevronDown size={16}/></summary>{group.map(w=>{

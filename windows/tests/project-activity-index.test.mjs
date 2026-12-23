@@ -144,7 +144,7 @@ test("builds one read-only daily index without mixing projects or duplicate mess
   assert.deepEqual(result.warnings, []);
 });
 
-test("rejects invalid dates, unknown projects, and employee projects", async () => {
+test("rejects invalid dates and unknown projects, and reads employee projects", async () => {
   const conversations = { listSessions: async () => [], findSession: async () => null };
   const identities = new Map([
     [project.projectId, project],
@@ -169,10 +169,8 @@ test("rejects invalid dates, unknown projects, and employee projects", async () 
     () => index.read({ projectId: "missing", date: "2026-08-14", timeZoneOffsetMinutes: 480 }),
     (error) => error?.statusCode === 404,
   );
-  await assert.rejects(
-    () => index.read({ projectId: "project:employee:developer", date: "2026-08-14", timeZoneOffsetMinutes: 480 }),
-    (error) => error?.statusCode === 409,
-  );
+  const employee = await index.read({ projectId: "project:employee:developer", date: "2026-08-14", timeZoneOffsetMinutes: 480 });
+  assert.deepEqual(employee.activities, [], "an employee project reads only its own sessions");
 });
 
 test("reports archived project threads without treating them as active", async () => {
@@ -234,10 +232,10 @@ test("exposes the activity index through a read-only route", async () => {
   }]);
 });
 
-test("MCP project_activity exposes employee exclusion but hides unmarked conflicts", async (t) => {
+test("MCP project_activity reads employee projects and hides unmarked conflicts", async (t) => {
   const { Client, InMemoryTransport } = await import("@modelcontextprotocol/client");
   const { externalTools } = await import("../server/external-assistant/tools.mjs");
-  const employee = { projectId: "project:employee:developer", kind: "employee", name: "Developer" };
+  const employee = { projectId: "project:employee:developer", kind: "employee", name: "Developer", root: process.cwd() };
   const projects = [project, employee];
   let conflict = false;
   const projectActivityIndex = createProjectActivityIndex({
@@ -250,7 +248,7 @@ test("MCP project_activity exposes employee exclusion but hides unmarked conflic
   });
   const server = externalTools({
     projectRoot: process.cwd(), conversations: {}, projectActivityIndex,
-    access: { authorize: async () => ({ actor: "fixture", projects: projects.map(p => p.projectId) }) },
+    access: { identify: async () => ({ actor: "fixture", projects: projects.map(p => p.projectId) }) },
     directory: { list: async () => ({ projects }) },
     events: { async append() {}, history: async () => [], currentState: event => event },
   });
@@ -265,7 +263,7 @@ test("MCP project_activity exposes employee exclusion but hides unmarked conflic
     assert.equal(Boolean(result.isError), expectedError, result.content[0].text);
     return JSON.parse(result.content[0].text);
   };
-  assert.equal((await query(employee, true)).error, "员工项目不纳入项目日历和审阅索引，请选择普通项目查询活动。");
+  assert.deepEqual((await query(employee, false)).activities, []);
   assert.deepEqual((await query(project, false)).activities, []);
   conflict = true;
   assert.equal((await query(project, true)).error, "对象状态发生变化，请重新读取后操作");

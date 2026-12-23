@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { useGroupChats } from '../src/useGroupChats';
+import { useGroupChats } from '../shared/features/group-chat/hooks/useGroupChats.ts';
 
 function Fixture() {
   const { rooms } = useGroupChats();

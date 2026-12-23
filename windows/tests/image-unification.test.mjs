@@ -32,7 +32,14 @@ test('web tasks use the canonical personal project id that MCP can query', async
   assert.equal(id, 'project:personal:negus');
 });
 
+// The photo task code lives in its own repository beside this one.
+const lynnRoot = process.env.NEGUS_LYNN_ROOT || path.resolve(import.meta.dirname, '../../../lynn-photo-workbench');
+
 test('web and MCP share one photo task, and chat/project/skill all use the configured image service', async t => {
+  if (!await fs.access(lynnRoot).then(() => true, () => false)) {
+    t.skip(`lynn-photo-workbench is missing at ${lynnRoot}. Set NEGUS_LYNN_ROOT to run this integration test.`);
+    return;
+  }
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'negus-image-flow-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const stateFile = path.join(root, 'runtime/image-runs.json');
@@ -65,7 +72,7 @@ test('web and MCP share one photo task, and chat/project/skill all use the confi
 
   const dataDir = path.join(root, 'lynn/data/mobile');
   const lynn = createLynnWorkbenchRoutes({
-    imageService, projectId: 'allowed', root: '/Users/hans/myproject/lynn-photo-workbench', dataDir,
+    imageService, projectId: 'allowed', root: lynnRoot, dataDir,
   });
   const webServer = http.createServer(async (request, response) => {
     if (!await lynn.route(request, response, new URL(request.url, 'http://localhost'))) {

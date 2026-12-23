@@ -24,7 +24,6 @@
 | [CAP-MEDIA-019](#cap-media-019) | 增加白边、预览和下载成品 |  | 自制插件 / 增加边框 → 选择图片 → 下载默认尺寸或原尺寸<br>对话输入框 / 给已发送的图片增加边框 | image\_border |
 | [CAP-MEDIA-020](#cap-media-020) | 进入仿拍生图工作台并提交照片 |  | 个人工作台 / 退出编辑 → 仿拍生图<br>外部助手项目活动 / 选择项目 → 待审批事项 | photo\_job · photo\_job\_create |
 | [CAP-MEDIA-021](#cap-media-021) | 查看仿拍任务状态并取得成品 |  | 个人工作台 / 仿拍生图 → 进入独立工作台 | photo\_job · photo\_job\_get<br>media\_file · file\_read |
-| [CAP-MEDIA-022](#cap-media-022) | 自动登记并下载持续事项的核验成果 |  | 持续事项 / 委派草稿 → 把核验通过的草稿保存为项目成果<br>持续事项 / 最新成果或历史结果 → 下载项目成果 | dot\_ongoing\_create<br>dot\_ongoing\_list<br>media\_file · file\_read |
 
 ## CAP-MEDIA-001
 
@@ -208,7 +207,7 @@
 - MCP media\_artifact · artifact\_record · 原动作=首次登记；task、file，可用 message 关联本助手在项目群的消息 [windows/server/external-assistant/output-tools.mjs#L48](<../../../windows/server/external-assistant/output-tools.mjs#L48>)
 - 业务 createArtifactRoutes · 成果编号和请求参数 [windows/server/artifacts/routes.mjs](<../../../windows/server/artifacts/routes.mjs>)
 - 业务 publish · 任务、来源文件、作者、关联消息、既有成果和预期版本 [windows/server/artifacts/artifact-service.mjs#L127](<../../../windows/server/artifacts/artifact-service.mjs#L127>)
-- 相关能力 [CAP-MEDIA-001](MEDIA.md#cap-media-001)、[CAP-MEDIA-012](MEDIA.md#cap-media-012)、[CAP-MEDIA-013](MEDIA.md#cap-media-013)、[CAP-SYS-015](SYS.md#cap-sys-015)、[CAP-SYS-017](SYS.md#cap-sys-017)、[CAP-MEDIA-022](MEDIA.md#cap-media-022)
+- 相关能力 [CAP-MEDIA-001](MEDIA.md#cap-media-001)、[CAP-MEDIA-012](MEDIA.md#cap-media-012)、[CAP-MEDIA-013](MEDIA.md#cap-media-013)、[CAP-SYS-015](SYS.md#cap-sys-015)、[CAP-SYS-017](SYS.md#cap-sys-017)
 - 差异 当前网页没有直接选择任意项目文件登记成果的控件。持续事项只自动保存核验通过的草稿。
 
 ## CAP-MEDIA-012
@@ -222,7 +221,7 @@
 - 需求 [docs/project-management/items/FEAT-007/item.md](<../../../docs/project-management/items/FEAT-007/item.md>)、[docs/project-management/items/FEAT-025/item.md](<../../../docs/project-management/items/FEAT-025/item.md>)
 - MCP media\_artifact · artifact\_record · 原动作=新版本；task、file、previous，可指定 expectedVersion [windows/server/external-assistant/output-tools.mjs#L48](<../../../windows/server/external-assistant/output-tools.mjs#L48>)
 - 业务 createArtifactRoutes · 成果编号和请求参数 [windows/server/artifacts/routes.mjs](<../../../windows/server/artifacts/routes.mjs>)
-- 业务 records · 按项目任务或群消息归属筛选成果及版本 [windows/server/external-assistant/project-data.mjs#L84](<../../../windows/server/external-assistant/project-data.mjs#L84>)
+- 业务 records · 按项目任务或群消息归属筛选成果及版本 [windows/server/external-assistant/project-data.mjs](<../../../windows/server/external-assistant/project-data.mjs>)
 - 业务 publish · 任务、来源文件、作者、关联消息、既有成果和预期版本 [windows/server/artifacts/artifact-service.mjs#L127](<../../../windows/server/artifacts/artifact-service.mjs#L127>)
 - 相关能力 [CAP-MEDIA-011](MEDIA.md#cap-media-011)、[CAP-MEDIA-013](MEDIA.md#cap-media-013)、[CAP-SYS-015](SYS.md#cap-sys-015)、[CAP-SYS-017](SYS.md#cap-sys-017)
 - 差异 POST /api/artifacts/publish 支持 artifactId 和 expectedVersion，当前网页未提供选择旧成果提交新版的控件。
@@ -238,8 +237,8 @@
 - 需求 [docs/project-management/items/FEAT-007/item.md](<../../../docs/project-management/items/FEAT-007/item.md>)、[docs/project-management/items/FEAT-025/item.md](<../../../docs/project-management/items/FEAT-025/item.md>)
 - 网页 外部助手项目活动 / 选择项目 → 待审批事项 · setWaiting · GET /api/external-assistant?waiting=… [ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx#L36](<../../../ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx#L36>)
 - MCP media\_artifact · artifact\_list · 无业务筛选参数，按授权项目列出 [windows/server/external-assistant/tools.mjs#L181](<../../../windows/server/external-assistant/tools.mjs#L181>)
-- 业务 records · 按项目任务或群消息归属筛选成果及版本 [windows/server/external-assistant/project-data.mjs#L84](<../../../windows/server/external-assistant/project-data.mjs#L84>)
-- 业务 reviews · 各成果当前版本的审核决定 [windows/server/external-assistant/project-data.mjs#L85](<../../../windows/server/external-assistant/project-data.mjs#L85>)
+- 业务 records · 按项目任务或群消息归属筛选成果及版本 [windows/server/external-assistant/project-data.mjs](<../../../windows/server/external-assistant/project-data.mjs>)
+- 业务 reviews · 各成果当前版本的审核决定 [windows/server/external-assistant/project-data.mjs](<../../../windows/server/external-assistant/project-data.mjs>)
 - 业务 list · 成果集合，可按消息或任务筛选 [windows/server/artifacts/artifact-service.mjs#L215](<../../../windows/server/artifacts/artifact-service.mjs#L215>)
 - 业务 get · 成果编号 [windows/server/artifacts/artifact-service.mjs#L209](<../../../windows/server/artifacts/artifact-service.mjs#L209>)
 - 相关能力 [CAP-MEDIA-011](MEDIA.md#cap-media-011)、[CAP-MEDIA-012](MEDIA.md#cap-media-012)、[CAP-SYS-015](SYS.md#cap-sys-015)、[CAP-SYS-017](SYS.md#cap-sys-017)、[CAP-MEDIA-015](MEDIA.md#cap-media-015)
@@ -261,7 +260,7 @@ PDF 可由浏览器内嵌打开。GET /api/artifacts/:id/open-html 校验当前 
 - 业务 previewForArtifact · 当前 HTML 成果和限时预览地址 [windows/server/artifacts/web-output-service.mjs#L182](<../../../windows/server/artifacts/web-output-service.mjs#L182>)
 - 业务 readPreview · 预览票据与 HTML 内容 [windows/server/artifacts/web-output-service.mjs#L195](<../../../windows/server/artifacts/web-output-service.mjs#L195>)
 - 业务 serve · 媒体编号、预览规格与下载标记 [windows/server/media/media-service.mjs#L235](<../../../windows/server/media/media-service.mjs#L235>)
-- 业务 records · 按项目任务或群消息归属筛选成果及版本 [windows/server/external-assistant/project-data.mjs#L84](<../../../windows/server/external-assistant/project-data.mjs#L84>)
+- 业务 records · 按项目任务或群消息归属筛选成果及版本 [windows/server/external-assistant/project-data.mjs](<../../../windows/server/external-assistant/project-data.mjs>)
 - 相关能力 [CAP-MEDIA-009](MEDIA.md#cap-media-009)、[CAP-MEDIA-013](MEDIA.md#cap-media-013)、[CAP-MEDIA-016](MEDIA.md#cap-media-016)
 - 差异 当前网页缺少成对的 HTML 和 PDF 成果预览控件。正文链接打开 HTML 源码，artifact\_open 返回文件引用，均未使用网页成果预览票据。
 
@@ -296,7 +295,7 @@ PDF 可由浏览器内嵌打开。GET /api/artifacts/:id/open-html 校验当前 
 - MCP chat\_image · generate\_image · prompt，可选 size、resolution、n（1 至 20） [windows/server/image-generation/conversation-image-tools.mjs#L52](<../../../windows/server/image-generation/conversation-image-tools.mjs#L52>)
 - MCP project\_image · image\_generate · task、prompt，可选 size、resolution、count（1 至 4） [windows/server/external-assistant/output-tools.mjs#L121](<../../../windows/server/external-assistant/output-tools.mjs#L121>)
 - 业务 registerConversationImageTools · 原生会话工具上下文及图片参数 [windows/server/image-generation/conversation-image-tools.mjs#L44](<../../../windows/server/image-generation/conversation-image-tools.mjs#L44>)
-- 业务 createConfiguredImageClient · 配置的图片供应商、模型和输出目录 [windows/server/image-generation/configured-image-client.mjs](<../../../windows/server/image-generation/configured-image-client.mjs>)
+- 业务 createImageService · 配置的图片供应商、模型和输出目录 [windows/server/image-generation/image-service.mjs](<../../../windows/server/image-generation/image-service.mjs>)
 - 业务 toolImageBlocks · 工具结果内的图片和媒体引用 [windows/server/media/content-media.mjs#L56](<../../../windows/server/media/content-media.mjs#L56>)
 - 业务 executeApproved · 本人已批准的操作、项目授权和版本 [windows/server/external-assistant/approval-tools.mjs#L50](<../../../windows/server/external-assistant/approval-tools.mjs#L50>)
 - 业务 executeOutput · 复核素材与配置后执行项目请求 [windows/server/external-assistant/output-tools.mjs#L181](<../../../windows/server/external-assistant/output-tools.mjs#L181>)
@@ -318,7 +317,7 @@ PDF 可由浏览器内嵌打开。GET /api/artifacts/:id/open-html 校验当前 
 - MCP chat\_image · edit\_image · prompt、image\_paths 1 至 16 项，可选 mask\_path、aspect\_source\_image\_index [windows/server/image-generation/conversation-image-tools.mjs#L54](<../../../windows/server/image-generation/conversation-image-tools.mjs#L54>)
 - MCP project\_image · image\_edit · task、prompt、inputs 1 至 6 项，可选 aspect\_source\_image\_index [windows/server/external-assistant/output-tools.mjs#L123](<../../../windows/server/external-assistant/output-tools.mjs#L123>)
 - 业务 registerConversationImageTools · 原生会话工具上下文及图片参数 [windows/server/image-generation/conversation-image-tools.mjs#L44](<../../../windows/server/image-generation/conversation-image-tools.mjs#L44>)
-- 业务 createConfiguredImageClient · 配置的图片供应商、模型和输出目录 [windows/server/image-generation/configured-image-client.mjs](<../../../windows/server/image-generation/configured-image-client.mjs>)
+- 业务 createImageService · 配置的图片供应商、模型和输出目录 [windows/server/image-generation/image-service.mjs](<../../../windows/server/image-generation/image-service.mjs>)
 - 业务 toolImageBlocks · 工具结果内的图片和媒体引用 [windows/server/media/content-media.mjs#L56](<../../../windows/server/media/content-media.mjs#L56>)
 - 业务 executeApproved · 本人已批准的操作、项目授权和版本 [windows/server/external-assistant/approval-tools.mjs#L50](<../../../windows/server/external-assistant/approval-tools.mjs#L50>)
 - 业务 executeOutput · 复核素材与配置后执行项目请求 [windows/server/external-assistant/output-tools.mjs#L181](<../../../windows/server/external-assistant/output-tools.mjs#L181>)
@@ -378,22 +377,3 @@ PDF 可由浏览器内嵌打开。GET /api/artifacts/:id/open-html 校验当前 
 - 业务 saveImage · 工作台 PNG 字节及任务编号 [windows/server/external-assistant/output-tools.mjs#L152](<../../../windows/server/external-assistant/output-tools.mjs#L152>)
 - 相关能力 [CAP-MEDIA-005](MEDIA.md#cap-media-005)、[CAP-MEDIA-020](MEDIA.md#cap-media-020)
 - 差异 GET /api/apps/lynn/api/jobs/:job 与 assets/:job.png 由独立应用处理。本仓库只可定位网页启动入口，助手查询还要求项目审批记录。
-
-## CAP-MEDIA-022
-
-### 自动登记并下载持续事项的核验成果
-
-业务操作
-
-授权保存后，草稿通过核验才登记。按事项和子任务复用发布编号，最新成果与历史结果均可下载。
-
-- 需求 [docs/project-management/items/FEAT-028/item.md#L49](<../../../docs/project-management/items/FEAT-028/item.md#L49>)、[docs/project-management/items/FEAT-007/item.md](<../../../docs/project-management/items/FEAT-007/item.md>)、[docs/project-management/items/FEAT-025/item.md](<../../../docs/project-management/items/FEAT-025/item.md>)
-- 网页 持续事项 / 委派草稿 → 把核验通过的草稿保存为项目成果 · submit · POST /api/dot/ongoing [ui-feishu/shared/features/dot/OngoingDot.tsx#L142](<../../../ui-feishu/shared/features/dot/OngoingDot.tsx#L142>)
-- 网页 持续事项 / 最新成果或历史结果 → 下载项目成果 · href · GET /api/media/:id [ui-feishu/shared/features/dot/OngoingDot.tsx#L159-L165](<../../../ui-feishu/shared/features/dot/OngoingDot.tsx#L159-L165>)
-- MCP dot\_ongoing\_create · delegation 和 saveArtifact 开启，按事项提供目标及来源 [windows/server/dot/tools.mjs#L32](<../../../windows/server/dot/tools.mjs#L32>)
-- MCP dot\_ongoing\_list · 可按 project 和 item 查看成果 [windows/server/dot/tools.mjs#L21](<../../../windows/server/dot/tools.mjs#L21>)
-- MCP media\_file · file\_read · file，offset 和 size 按字节，单段最多 65536 字节 [windows/server/external-assistant/file-tools.mjs#L58](<../../../windows/server/external-assistant/file-tools.mjs#L58>)
-- 业务 createOngoingDot · 核验结果、草稿任务和发布决定 [windows/server/dot/ongoing.mjs#L77](<../../../windows/server/dot/ongoing.mjs#L77>)
-- 业务 publish · 任务、来源文件、作者、关联消息、既有成果和预期版本 [windows/server/artifacts/artifact-service.mjs#L127](<../../../windows/server/artifacts/artifact-service.mjs#L127>)
-- 业务 serve · 媒体编号、预览规格与下载标记 [windows/server/media/media-service.mjs#L235](<../../../windows/server/media/media-service.mjs#L235>)
-- 相关能力 [CAP-MEDIA-011](MEDIA.md#cap-media-011)、[CAP-MEDIA-013](MEDIA.md#cap-media-013)

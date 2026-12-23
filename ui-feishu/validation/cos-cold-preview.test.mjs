@@ -3,18 +3,18 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { realpathSync, existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, readdir } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import sharp from 'sharp';
 import { createMediaService } from '../../windows/server/media/media-service.mjs';
 import { createMediaRoutes } from '../../windows/server/media/routes.mjs';
+import { launchBrowser } from './browser.mjs';
 
 const ui = new URL('..', import.meta.url).pathname;
 const require = createRequire(realpathSync(new URL('../node_modules/vite/package.json', import.meta.url)));
-const { chromium } = require(require.resolve('playwright', { paths: [ui, homedir()+'/.cache/codex-runtimes/codex-primary-runtime/dependencies/node'] }));
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await launchBrowser();
 after(() => browser.close());
 
 async function bundle(before) {

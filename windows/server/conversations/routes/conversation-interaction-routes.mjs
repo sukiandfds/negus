@@ -2,18 +2,15 @@ import { invoke } from "../../external-assistant/invoke.mjs";
 import { authorFor } from "../../external-assistant/messages.mjs";
 import { publishSubmitted } from "../conversation-input.mjs";
 import { resolveIncoming } from "../../media/cos-attachments.mjs";
-import { readJson, sendJson } from "../../http/request-utils.mjs";
+import { readJson, requireThreadScope, sendJson } from "../../http/request-utils.mjs";
 
 export const createConversationInteractionRoutes = ({ execution, latency, media, followUpQueue, publishThreadEvent, authorizeAgentThread, sessionSource, pendingQuestion, messageRoute, publicAttachment }) => {
   return async (request, response, url) => {
   if (url.pathname === "/api/session/user-input" && request.method === "GET") {
-    const threadId = String(url.searchParams.get("threadId") || "").trim();
-    const conversationId = String(url.searchParams.get("conversationId") || "").trim();
-    if (!threadId) {
-      sendJson(response, { error: "threadId is required" }, 400);
-      return true;
-    }
-    const binding = await authorizeAgentThread({ threadId, conversationId });
+    const scope = requireThreadScope(url.searchParams, response);
+    if (!scope) return true;
+    const { threadId } = scope;
+    const binding = await authorizeAgentThread(scope);
     sendJson(response, { request: await pendingQuestion(sessionSource(binding), threadId) });
     return true;
   }
@@ -90,13 +87,10 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
     return true;
   }
   if (url.pathname === "/api/session/goal" && request.method === "GET") {
-    const threadId = String(url.searchParams.get("threadId") || "").trim();
-    const conversationId = String(url.searchParams.get("conversationId") || "").trim();
-    if (!threadId) {
-      sendJson(response, { error: "threadId is required" }, 400);
-      return true;
-    }
-    const binding = await authorizeAgentThread({ threadId, conversationId });
+    const scope = requireThreadScope(url.searchParams, response);
+    if (!scope) return true;
+    const { threadId } = scope;
+    const binding = await authorizeAgentThread(scope);
     const source = sessionSource(binding);
     const result = await source.getGoal(threadId);
     const completed = execution.completedGoal?.(threadId);
@@ -105,13 +99,10 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
   }
   if (url.pathname === "/api/session/goal" && request.method === "POST") {
     const body = await readJson(request);
-    const threadId = String(body.threadId || "").trim();
-    const conversationId = String(body.conversationId || "").trim();
-    if (!threadId) {
-      sendJson(response, { error: "threadId is required" }, 400);
-      return true;
-    }
-    const binding = await authorizeAgentThread({ threadId, conversationId });
+    const scope = requireThreadScope(body, response);
+    if (!scope) return true;
+    const { threadId } = scope;
+    const binding = await authorizeAgentThread(scope);
     const source = sessionSource(binding);
     const goalAttachments = await resolveIncoming(media, body.attachmentIds);
     if (Array.isArray(body.attachmentIds) && goalAttachments.length !== new Set(body.attachmentIds).size) {
@@ -189,13 +180,10 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
   }
   if (url.pathname === "/api/session/goal" && request.method === "DELETE") {
     const body = await readJson(request);
-    const threadId = String(body.threadId || "").trim();
-    const conversationId = String(body.conversationId || "").trim();
-    if (!threadId) {
-      sendJson(response, { error: "threadId is required" }, 400);
-      return true;
-    }
-    const binding = await authorizeAgentThread({ threadId, conversationId });
+    const scope = requireThreadScope(body, response);
+    if (!scope) return true;
+    const { threadId } = scope;
+    const binding = await authorizeAgentThread(scope);
     const source = sessionSource(binding);
     const cleared = await followUpQueue.withThreadLock(threadId, async () => {
       if (body.completion) {

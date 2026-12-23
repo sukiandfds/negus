@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { useOpenDialog } from '../../../shared/hooks/useOpenDialog';
 import { LockKeyhole, X } from 'lucide-react';
+import { fetchJson, postJson } from '../../../shared/api/http';
 import styles from './UserInputDialog.module.css';
 
 type Ask = { id: string; label: string; instruction: string };
@@ -11,11 +13,8 @@ export function SecretInputDialog({ thread }: { thread: string }) {
     const poll = async () => {
       try {
         if (document.hidden) return;
-        const response = await fetch(endpoint, { cache: 'no-store' });
-        if (response.ok) {
-          const data = await response.json();
-          if (live) setAsk(data.request);
-        }
+        const data = await fetchJson<{ request: Ask | null }>(endpoint);
+        if (live) setAsk(data.request);
       } catch { /* Retry on the next poll. */ }
       finally { if (live) timer = setTimeout(poll, 3500); }
     };
@@ -28,15 +27,12 @@ export function SecretInputDialog({ thread }: { thread: string }) {
 function CredentialForm({ ask, endpoint, onDone }: { ask: Ask; endpoint: string; onDone: () => void }) {
   const [error, fail] = useState(''), [busy, wait] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { dialog.current?.showModal(); }, []);
+  const dialog = useOpenDialog();
   async function finish(dismiss: boolean) {
     if (busy) return;
     wait(true); fail('');
     try {
-      const response = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(dismiss ? { id: ask.id, dismiss: true } : { id: ask.id, value: input.current?.value }) });
-      if (!response.ok) throw Error((await response.json()).error);
+      await postJson(endpoint, dismiss ? { id: ask.id, dismiss: true } : { id: ask.id, value: input.current?.value });
       onDone();
     } catch (e) { fail(e instanceof Error ? e.message : '请求失败，请重试'); }
     finally { wait(false); }

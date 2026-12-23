@@ -582,8 +582,7 @@
         "CAP-MEDIA-012",
         "CAP-MEDIA-013",
         "CAP-SYS-015",
-        "CAP-SYS-017",
-        "CAP-MEDIA-022"
+        "CAP-SYS-017"
       ],
       "gaps": [
         "当前网页没有直接选择任意项目文件登记成果的控件。持续事项只自动保存核验通过的草稿。"
@@ -614,7 +613,7 @@
         },
         {
           "function": "records",
-          "file": "windows/server/external-assistant/project-data.mjs#L84",
+          "file": "windows/server/external-assistant/project-data.mjs",
           "data": "按项目任务或群消息归属筛选成果及版本"
         },
         {
@@ -661,12 +660,12 @@
       "business": [
         {
           "function": "records",
-          "file": "windows/server/external-assistant/project-data.mjs#L84",
+          "file": "windows/server/external-assistant/project-data.mjs",
           "data": "按项目任务或群消息归属筛选成果及版本"
         },
         {
           "function": "reviews",
-          "file": "windows/server/external-assistant/project-data.mjs#L85",
+          "file": "windows/server/external-assistant/project-data.mjs",
           "data": "各成果当前版本的审核决定"
         },
         {
@@ -746,7 +745,7 @@
         },
         {
           "function": "records",
-          "file": "windows/server/external-assistant/project-data.mjs#L84",
+          "file": "windows/server/external-assistant/project-data.mjs",
           "data": "按项目任务或群消息归属筛选成果及版本"
         }
       ],
@@ -852,8 +851,8 @@
           "data": "原生会话工具上下文及图片参数"
         },
         {
-          "function": "createConfiguredImageClient",
-          "file": "windows/server/image-generation/configured-image-client.mjs",
+          "function": "createImageService",
+          "file": "windows/server/image-generation/image-service.mjs",
           "data": "配置的图片供应商、模型和输出目录"
         },
         {
@@ -933,8 +932,8 @@
           "data": "原生会话工具上下文及图片参数"
         },
         {
-          "function": "createConfiguredImageClient",
-          "file": "windows/server/image-generation/configured-image-client.mjs",
+          "function": "createImageService",
+          "file": "windows/server/image-generation/image-service.mjs",
           "data": "配置的图片供应商、模型和输出目录"
         },
         {
@@ -1135,72 +1134,6 @@
       "gaps": [
         "GET /api/apps/lynn/api/jobs/:job 与 assets/:job.png 由独立应用处理。本仓库只可定位网页启动入口，助手查询还要求项目审批记录。"
       ]
-    },
-    {
-      "id": "CAP-MEDIA-022",
-      "title": "自动登记并下载持续事项的核验成果",
-      "requirements": [
-        "docs/project-management/items/FEAT-028/item.md#L49",
-        "docs/project-management/items/FEAT-007/item.md",
-        "docs/project-management/items/FEAT-025/item.md"
-      ],
-      "entries": [
-        {
-          "page": "持续事项",
-          "control": "委派草稿 → 把核验通过的草稿保存为项目成果",
-          "event": "submit",
-          "file": "ui-feishu/shared/features/dot/OngoingDot.tsx#L142",
-          "api": "POST /api/dot/ongoing"
-        },
-        {
-          "page": "持续事项",
-          "control": "最新成果或历史结果 → 下载项目成果",
-          "event": "href",
-          "file": "ui-feishu/shared/features/dot/OngoingDot.tsx#L159-L165",
-          "api": "GET /api/media/:id"
-        }
-      ],
-      "interaction": "授权保存后，草稿通过核验才登记。按事项和子任务复用发布编号，最新成果与历史结果均可下载。",
-      "mcp": [
-        {
-          "tool": "dot_ongoing_create",
-          "file": "windows/server/dot/tools.mjs#L32",
-          "params": "delegation 和 saveArtifact 开启，按事项提供目标及来源"
-        },
-        {
-          "tool": "dot_ongoing_list",
-          "file": "windows/server/dot/tools.mjs#L21",
-          "params": "可按 project 和 item 查看成果"
-        },
-        {
-          "tool": "media_file",
-          "file": "windows/server/external-assistant/file-tools.mjs#L58",
-          "params": "file，offset 和 size 按字节，单段最多 65536 字节",
-          "action": "file_read"
-        }
-      ],
-      "business": [
-        {
-          "function": "createOngoingDot",
-          "file": "windows/server/dot/ongoing.mjs#L77",
-          "data": "核验结果、草稿任务和发布决定"
-        },
-        {
-          "function": "publish",
-          "file": "windows/server/artifacts/artifact-service.mjs#L127",
-          "data": "任务、来源文件、作者、关联消息、既有成果和预期版本"
-        },
-        {
-          "function": "serve",
-          "file": "windows/server/media/media-service.mjs#L235",
-          "data": "媒体编号、预览规格与下载标记"
-        }
-      ],
-      "related": [
-        "CAP-MEDIA-011",
-        "CAP-MEDIA-013"
-      ],
-      "gaps": []
     }
   ]
 }

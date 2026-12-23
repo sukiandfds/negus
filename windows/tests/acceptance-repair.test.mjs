@@ -89,8 +89,8 @@ test('development MCP with temporary project data', {timeout:180000}, async t=>{
     assert.equal((await call('approval_list',{id:req.id})).items[0].state,'pending');
   });
   await check('CFG-013 missing image configuration is actionable without a provider call',async()=>{
-    const {defaultId}=await call('image_config_list');
-    for(const mode of ['discover','test']) await write('image_config_probe',{id:defaultId,mode},/请填写分组 Key/);
+    assert.equal((await call('image_config_list')).defaultId,'');
+    for(const mode of ['discover','test']) await write('image_config_probe',{id:'missing',mode},/配置已不存在/);
   });
   await check('SYS-007 feature use and invalid action',async()=>{
     assert.equal((await call('feature_use',{feature:'topic_get'})).feature,'topic_get');

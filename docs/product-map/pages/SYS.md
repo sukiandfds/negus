@@ -33,7 +33,6 @@
 | [CAP-SYS-027](#cap-sys-027) | 创建项目代码修复任务 |  |  | project\_assignment · repair\_task\_create |
 | [CAP-SYS-028](#cap-sys-028) | 查看修复任务结果和代码差异 |  | 对话详情 · 活动 / 展开关联后台任务 | project\_task · repair\_diff |
 | [CAP-SYS-029](#cap-sys-029) | 查询项目分支和近期提交 |  |  | system\_view · repository\_get |
-| [CAP-SYS-030](#cap-sys-030) | 打开 Dot 工作简报（本阶段未展开） |  | 主导航 / Dot | dot\_briefing |
 | [CAP-SYS-031](#cap-sys-031) | 展开当前轮次的执行活动 |  | 对话正文 / 执行状态栏 → 展开／收起 | conv\_queue · activity\_list |
 | [CAP-SYS-032](#cap-sys-032) | 查看公网入口配置和连接进程状态 |  |  | instance\_admin · ingress\_status |
 | [CAP-SYS-033](#cap-sys-033) | 查看和刷新钱包用量、余额与分组倍率 |  | 标题栏 / 钱包 → 刷新用量 | instance\_admin · usage\_get |
@@ -279,7 +278,7 @@
 - 网页 外部助手活动 / 查看范围 → 等待本人审批 · setProject · GET /api/external-assistant?waiting=… [ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx](<../../../ui-feishu/shared/features/external-assistant/ExternalAssistant.tsx>)
 - MCP approval · approval\_list · id 或 pendingOnly [windows/server/external-assistant/tools.mjs](<../../../windows/server/external-assistant/tools.mjs>)
 - 业务 list · 根据项目审批事件还原申请、决定和执行结果 [windows/server/external-assistant/approvals.mjs](<../../../windows/server/external-assistant/approvals.mjs>)
-- 业务 reviews · 项目成果的当前版本和审核决定 [windows/server/external-assistant/project-data.mjs#L85](<../../../windows/server/external-assistant/project-data.mjs#L85>)
+- 业务 reviews · 项目成果的当前版本和审核决定 [windows/server/external-assistant/project-data.mjs](<../../../windows/server/external-assistant/project-data.mjs>)
 - 相关能力 [CAP-SYS-005](SYS.md#cap-sys-005)、[CAP-SYS-016](SYS.md#cap-sys-016)、[CAP-SYS-017](SYS.md#cap-sys-017)
 - 差异 网页收件箱只列待审项，已处理记录需查看活动时间线。
 
@@ -497,21 +496,6 @@
 - 相关能力 [CAP-SYS-026](SYS.md#cap-sys-026)、[CAP-SYS-028](SYS.md#cap-sys-028)
 - 差异 网页未找到同一提交列表控件，工具不返回提交间差异。
 - 差异 repository\_get 只读取分支和近期提交，未返回原对外助手操作清单要求的 PR 状态和检查结果。
-
-## CAP-SYS-030
-
-### 打开 Dot 工作简报（本阶段未展开）
-
-业务操作
-
-进入 Dot 查看工作简报。本阶段仅登记入口，内部操作暂缓展开。
-
-- 需求 [docs/project-management/items/FEAT-028/item.md](<../../../docs/project-management/items/FEAT-028/item.md>)
-- 网页 主导航 / Dot · section === dot · GET /api/dot/briefing [ui-feishu/src/FeishuApp.tsx](<../../../ui-feishu/src/FeishuApp.tsx>)
-- MCP dot\_briefing · project、updatesOnly 可选 [windows/server/dot/tools.mjs](<../../../windows/server/dot/tools.mjs>)
-- 业务 createDotRoutes · 简报请求 [windows/server/dot/routes.mjs](<../../../windows/server/dot/routes.mjs>)
-- 业务 briefing · 可见项目的简报数据 [windows/server/dot/briefing.mjs](<../../../windows/server/dot/briefing.mjs>)
-- 相关能力 [CAP-SYS-008](SYS.md#cap-sys-008)
 
 ## CAP-SYS-031
 

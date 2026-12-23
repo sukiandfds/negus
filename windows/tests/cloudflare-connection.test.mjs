@@ -107,6 +107,7 @@ test('shared MCP stays available before authorization and never exposes credenti
   const status = await client.callTool(toolCall('cloudflare_status', {}));
   assert.equal(JSON.parse(status.content[0].text).connected, false);
   const discovery = await client.callTool(toolCall('cloudflare_discover', {}));
-  assert.equal(discovery.isError, true);
+  assert.deepEqual(JSON.parse(discovery.content[0].text).tools, []);
+  assert.equal(JSON.parse(discovery.content[0].text).connected, false);
   assert.ok(!/access_token|refresh_token/.test(discovery.content[0].text));
 });

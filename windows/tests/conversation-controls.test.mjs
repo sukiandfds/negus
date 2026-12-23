@@ -394,7 +394,7 @@ test("reads recent turns with the native page and exposes its older cursor", asy
     client,
   });
 
-  const session = await store.findSession("thread-1", "all", { limit: 60 });
+  const session = await store.findSession("thread-1", "all", { limit: 2 });
 
   assert.deepEqual(session.messages.map((message) => message.text), ["First", "Second"]);
   assert.equal(session.messageCount, null);
@@ -404,7 +404,7 @@ test("reads recent turns with the native page and exposes its older cursor", asy
   assert.deepEqual(calls[1].params, {
     threadId: "thread-1",
     cursor: null,
-    limit: 34,
+    limit: 20,
     sortDirection: "desc",
     itemsView: "full",
   });
@@ -567,7 +567,7 @@ test("falls back to the installed item pagination method when turns pagination i
     client,
   });
 
-  const session = await store.findSession("thread-1", "all", { limit: 60 });
+  const session = await store.findSession("thread-1", "all", { limit: 2 });
 
   assert.deepEqual(session.messages.map((message) => message.text), ["First", "Second"]);
   assert.deepEqual(session.messages.map((message) => message.turnId), ["turn-1", "turn-2"]);
@@ -1269,7 +1269,7 @@ test("unloaded settings reuse project history metadata without resuming a thread
   await writeFile(file, [
     { type: 'session_meta', payload: { id: 'old', cwd: root } },
     { type: 'turn_context', payload: { model: 'saved-model', effort: 'high' } },
-    { type: 'response_item', payload: { type: 'message', role: 'assistant', phase: 'final_answer' } },
+    { type: 'response_item', payload: { type: 'message', role: 'assistant', phase: 'final_answer', content: [{ type: 'output_text', text: '完成' }] } },
   ].map(JSON.stringify).join('\n') + '\n');
   const history = createJsonlConversationStore({ sessionRoot: sessions, projectRoot: root, registerMedia: () => null, onChange: () => {} });
   const calls = [];

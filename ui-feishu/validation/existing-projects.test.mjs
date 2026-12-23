@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { combineConversations } from '../server/existing-projects.mjs';
+import { combineConversations } from '../../windows/server/project-directory/existing-projects.mjs';
 
 test('existing chats retain their owner for reads, edits, send, archive, forks and provider copies', async () => {
  const calls=[];

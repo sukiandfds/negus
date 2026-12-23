@@ -42,7 +42,7 @@ test('MCP stops a turn before the provider responds; reopening preserves the sto
       assert.equal(restarted.getStatus('comparison').interruptionReason, 'serviceRestart');
     },
   };
-  const conversationRoutes = createConversationRoutes({ conversations, execution });
+  const conversationRoutes = createConversationRoutes({ projectRoot: process.cwd(), conversations, execution });
   const directory = { list: async () => ({ projects: [{ projectId: 'work', conversations: [{ threadId: 'stopped' }] }] }) };
   const external = externalRoutes({ projectRoot, directory, execution, conversations, conversationRoutes });
   const access = externalAccess(projectRoot);
@@ -105,7 +105,7 @@ test('conversation stop cancels an employee task queued for release recovery', a
   const binding = { conversationId: 'stops', conversationKind: 'task', runtimeSessionId: 'stops' };
   const execution = createExecutionTracker({ broadcast() {} });
   execution.publishStatus('stops', { phase: 'interrupted', turnId: 'original' });
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     execution, agentTasks: { ownsThread: id => id === 'stops', tasks: kernel.list, cancelTask: kernel.cancel },
     agentConversationStore: { resolve: async () => binding },
   });

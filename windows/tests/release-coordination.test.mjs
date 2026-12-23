@@ -109,7 +109,7 @@ test('two registered tasks release their lanes, one release, two original histor
   assert.equal(extension.hasPendingWork(),false);
   await advance();assert.match((await job()).reason,/other-task/);releaseOther();while(other.hasPendingWork()) await new Promise(r=>setTimeout(r,5));
   await fs.writeFile(existingFile,JSON.stringify({id:'older',phase:'stopping'}));await advance();assert.match((await job()).reason,/older/);await fs.rm(existingFile);
-  await fs.writeFile(src,'other');assert.equal((await workspace()).head,scope.head);await advance();assert.match((await job()).reason,/重新核对/);
+  await fs.writeFile(src,'other');assert.equal((await workspace()).head.split('+')[0],scope.head.split('+')[0]);await advance();assert.match((await job()).reason,/重新核对/);
   assert.equal((await job()).attempts,0);
   const revised=await workspace();await fs.writeFile(approval,JSON.stringify({...manifest,...revised}));
   for(const o of origins) await releaseCommand(['recheck',o.id,approval]);

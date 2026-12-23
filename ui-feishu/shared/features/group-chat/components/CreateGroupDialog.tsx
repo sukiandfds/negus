@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useOpenDialog } from '../../../shared/hooks/useOpenDialog';
 import { X } from 'lucide-react';
 import { postJson } from '../../../shared/api/http';
 import styles from '../../conversations/components/ConversationActions.module.css';
@@ -6,7 +7,7 @@ import type { DirectoryState } from '../../project-directory/model/workspaceType
 import type { ChatRoom } from '../hooks/useGroupChats';
 
 export function CreateGroupDialog({ directory, onClose, onCreated }: { directory: DirectoryState; onClose: () => void; onCreated: (room: ChatRoom) => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useOpenDialog();
   const [name, setName] = useState('');
   const projects = directory.projects;
   const [projectId, setProjectId] = useState(projects[0]?.projectId || projects[0]?.id || '');
@@ -14,7 +15,6 @@ export function CreateGroupDialog({ directory, onClose, onCreated }: { directory
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const request = useRef({ signature: '', id: '' });
-  useEffect(() => { dialog.current?.showModal(); }, []);
   const create = async () => {
     if (busy) return;
     const body = { name: name.trim(), projectId, agentIds: agents };

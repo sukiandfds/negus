@@ -2,13 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile,readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
-import {createRequire} from 'node:module';
 import path from 'node:path';
-import {fileURLToPath,pathToFileURL} from 'node:url';
-import {createServer} from 'vite';
+import { pathToFileURL } from 'node:url';
 import {modelWorkflow} from '../../windows/tests/model-workflow.fixture.mjs';
 
 import {matterRecords,matterSection,checkMatter} from './detail-matter-acceptance.mjs';
+import { launchBrowser, serveUi } from './browser.mjs';
 for(const [matter,name] of [[true,'正式详情入口：今天开合与多阶段日结'],[false,'通过普通与员工主对话的真实详情按钮展开周结、月结及来源']])
 test(name, {timeout:60000}, async t=>{
   const f=await modelWorkflow(t);
@@ -18,15 +17,11 @@ test(name, {timeout:60000}, async t=>{
   const {statusPanelRoute}=await import(routeModule);
   let origin=process.env.PERIOD_APP_ORIGIN;
   if(!origin){
-    const vite=await createServer({root:fileURLToPath(new URL('..',import.meta.url)),configFile:false,
-      esbuild:{jsx:'automatic'},define:{__APP_BUILD_ID__:JSON.stringify('fixture-topic-periods')},
-      resolve:{dedupe:['react','react-dom']},server:{host:'127.0.0.1',port:0}});
+    const vite = await serveUi();
     t.after(()=>vite.close());
-    await vite.listen();
-    origin=vite.resolvedUrls.local[0];
+    origin=vite.origin + '/';
   }
-  const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH||'playwright');
-  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined});
+  const browser=await launchBrowser();
   t.after(()=>browser.close());
   const worker=f.workers[0],employee=f.registry.require(worker.id),now=new Date();
   const date=(months,day)=>new Date(now.getFullYear(),now.getMonth()-months,day,12).toISOString();

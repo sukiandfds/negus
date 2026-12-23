@@ -2,22 +2,16 @@ import { codexMessageId } from '../../windows/server/conversations/message-ident
 import { appendFile } from 'node:fs/promises';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
 import { modelWorkflow } from '../../windows/tests/model-workflow.fixture.mjs';
+import { defaultReply, launchBrowser, serveUi } from './browser.mjs';
 
 test('Chrome: employee main conversation keeps live execution below successive inserts', { timeout: 60000 }, async t => {
   const f=await modelWorkflow(t);
-  const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || 'playwright');
-  const vite=await createServer({root:fileURLToPath(new URL('..',import.meta.url)),configFile:false,
-    esbuild:{jsx:'automatic'}, define:{__APP_BUILD_ID__:JSON.stringify('fixture-direct-handoff'),__PLUGINS__:'[]'},
-    resolve:{dedupe:['react','react-dom']}, server:{host:'127.0.0.1',port:0,strictPort:false}});
+  const vite = await serveUi();
   t.after(()=>vite.close());
-  await vite.listen();
-  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||undefined});
+  const browser=await launchBrowser();
   t.after(()=>browser.close());
-  const origin='http://127.0.0.1:'+vite.httpServer.address().port;
+  const origin=vite.origin;
 
   for(const [index,width] of [1280,390].entries()){
     const worker=f.workers[index], employee=f.registry.require(worker.id);
@@ -65,7 +59,7 @@ test('Chrome: employee main conversation keeps live execution below successive i
         }
         if(url.pathname==='/api/dot/briefing')return reply({unreadCount:0,updates:[]});
         if(url.pathname==='/api/group/rooms')return reply({rooms:[]});
-        if(url.pathname==='/api/desktop/workspace')return reply({revision:0,value:url.searchParams.get('key')==='origins'?['user','employee','assistant']:[]});
+        if(url.pathname==='/api/desktop/workspace')return reply(defaultReply(url));
         return reply({});
       });
       await page.goto(origin+'/?'+params);

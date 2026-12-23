@@ -562,8 +562,8 @@
           "data": "供应商配置摘要、默认编号和修订号"
         },
         {
-          "function": "createConfiguredImageClient",
-          "file": "windows/server/image-generation/configured-image-client.mjs",
+          "function": "createImageService",
+          "file": "windows/server/image-generation/image-service.mjs",
           "data": "图片模型及可选价格"
         }
       ],

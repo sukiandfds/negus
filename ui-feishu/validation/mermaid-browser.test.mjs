@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-const require = createRequire(import.meta.url);
-const { chromium } = require('/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const browser = await chromium.launch({ headless: true, executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+import { launchBrowser, serveUi } from './browser.mjs';
+const ui = await serveUi();
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1000, height: 800 } });
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
 try {
-  await page.goto(`${process.env.VALIDATION_ORIGIN || 'http://127.0.0.1:5198'}/validation/mermaid.html`);
+  await page.goto(`${ui.origin}/validation/mermaid.html`);
   const diagram = page.getByLabel('Mermaid 流程图');
   await diagram.locator('svg').waitFor();
   assert.match(await diagram.innerText(), /输入代码/);
@@ -28,4 +27,4 @@ try {
   await page.screenshot({ path: 'work/mermaid-20261116/browser.png' });
   assert.deepEqual(errors, []);
   console.log('PASS: flowchart, ordinary code, invalid/streaming recovery, sequence, strict security, mobile width; no page errors.');
-} finally { await browser.close(); }
+} finally { await browser.close(); await ui.close(); }

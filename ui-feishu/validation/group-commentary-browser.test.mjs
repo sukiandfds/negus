@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-const { chromium }=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || '/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
+import { launchBrowser, serveUi } from './browser.mjs';
+const ui = await serveUi();
+const browser = await launchBrowser();
 try {
  for (const width of [1280,390]) {
   const page=await browser.newPage({viewport:{width,height:844}}); page.setDefaultTimeout(7000);
@@ -18,9 +18,9 @@ try {
    if(url.pathname==='/api/group/snapshot')return route.fulfill({json:snapshot});
    return route.fulfill({json:url.pathname==='/api/group/rooms'?{rooms:[]}: {}});
   });
-  await page.goto(`${process.env.GROUP_FIXTURE_URL || 'http://127.0.0.1:5197'}/validation/group-workspace.html`);
+  await page.goto(`${ui.origin}/validation/group-workspace.html`);
   await page.getByRole('region',{name:'群聊工作区'}).waitFor();
-  await page.evaluate(async()=>{ const {publishProjectStream}=await import('/src/projectEvents.ts');
+  await page.evaluate(async()=>{ const {publishProjectStream}=await import('/shared/shared/api/projectEvents.ts');
    window.emit=event=>publishProjectStream('message',new MessageEvent('message',{data:JSON.stringify(event)}));
    window.reopen=()=>publishProjectStream('open',new Event('open')); window.reopen(); });
   for (const work of works) await page.evaluate(work=>window.emit({type:'group_agent_started',roomId:'room-a',...work}),work);
@@ -35,7 +35,7 @@ try {
   await page.evaluate(()=>window.reopen());
   await page.getByText(c.text,{exact:true}).waitFor();
   await page.reload(); await page.getByText(c.text,{exact:true}).waitFor();
-  await page.evaluate(async()=>{const {publishProjectStream}=await import('/src/projectEvents.ts');window.emit=event=>publishProjectStream('message',new MessageEvent('message',{data:JSON.stringify(event)}));});
+  await page.evaluate(async()=>{const {publishProjectStream}=await import('/shared/shared/api/projectEvents.ts');window.emit=event=>publishProjectStream('message',new MessageEvent('message',{data:JSON.stringify(event)}));});
   for(const m of [a,b,c]) assert.equal(await page.getByText(m.text,{exact:true}).count(),1);
   const final=message('final','manager','最终回复',4,'');
   const stopped={...message('stop','developer','任务已停止',5,''),type:'system',authorId:'system'};
@@ -52,4 +52,4 @@ try {
   console.log(JSON.stringify({width,completedCommentary:3,duplicateCount:0,reconnect:true,refresh:true,stopPreserved:true,roomIsolation:true,order}));
   await page.close();
  }
-}finally{await browser.close();}
+}finally{await browser.close(); await ui.close();}

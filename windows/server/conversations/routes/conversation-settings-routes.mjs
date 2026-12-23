@@ -1,6 +1,6 @@
 import { updateConversationModel } from "../submission-model-settings.mjs";
 import { isReasoningEffort } from '../../models/reasoning-efforts.mjs';
-import { readJson, sendJson } from "../../http/request-utils.mjs";
+import { readJson, requireThreadScope, sendJson } from "../../http/request-utils.mjs";
 
 export const createConversationSettingsRoutes = ({ conversations, execution, followUpQueue, publishThreadEvent, contextManagement, employeeRuntime, modelProviders, authorizeAgentThread, isEmployeeDirectBinding, sessionSource }) => {
   return async (request, response, url) => {
@@ -75,49 +75,37 @@ export const createConversationSettingsRoutes = ({ conversations, execution, fol
     return true;
   }
   if (url.pathname === "/api/session/context" && request.method === "GET") {
-    const threadId = url.searchParams.get("threadId") || "";
-    const conversationId = url.searchParams.get("conversationId") || "";
-    if (!threadId) {
-      sendJson(response, { error: "threadId is required" }, 400);
-      return true;
-    }
-    await authorizeAgentThread({ threadId, conversationId });
+    const scope = requireThreadScope(url.searchParams, response);
+    if (!scope) return true;
+    const { threadId } = scope;
+    await authorizeAgentThread(scope);
     sendJson(response, await contextManagement.load(threadId));
     return true;
   }
   if (url.pathname === "/api/session/context/settings" && request.method === "POST") {
     const body = await readJson(request);
-    const threadId = String(body.threadId || "").trim();
-    const conversationId = String(body.conversationId || "").trim();
-    if (!threadId) {
-      sendJson(response, { error: "threadId is required" }, 400);
-      return true;
-    }
-    await authorizeAgentThread({ threadId, conversationId });
+    const scope = requireThreadScope(body, response);
+    if (!scope) return true;
+    const { threadId } = scope;
+    await authorizeAgentThread(scope);
     const threshold = body.autoCompactThreshold === null ? null : Number(body.autoCompactThreshold);
     sendJson(response, await contextManagement.setThreshold(threadId, threshold));
     return true;
   }
   if (url.pathname === "/api/session/context/compact" && request.method === "POST") {
     const body = await readJson(request);
-    const threadId = String(body.threadId || "").trim();
-    const conversationId = String(body.conversationId || "").trim();
-    if (!threadId) {
-      sendJson(response, { error: "threadId is required" }, 400);
-      return true;
-    }
-    await authorizeAgentThread({ threadId, conversationId });
+    const scope = requireThreadScope(body, response);
+    if (!scope) return true;
+    const { threadId } = scope;
+    await authorizeAgentThread(scope);
     sendJson(response, await contextManagement.requestCompaction(threadId), 202);
     return true;
   }
   if (url.pathname === "/api/execution-status") {
-    const threadId = url.searchParams.get("threadId") || "";
-    const conversationId = url.searchParams.get("conversationId") || "";
-    if (!threadId) {
-      sendJson(response, { error: "threadId is required" }, 400);
-      return true;
-    }
-    const binding = await authorizeAgentThread({ threadId, conversationId });
+    const scope = requireThreadScope(url.searchParams, response);
+    if (!scope) return true;
+    const { threadId } = scope;
+    const binding = await authorizeAgentThread(scope);
     const current = execution.getStatus(threadId);
     if (current.active && url.searchParams.get("reconcile") === "1") {
       try {

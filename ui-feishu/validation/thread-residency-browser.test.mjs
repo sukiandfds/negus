@@ -1,20 +1,10 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { createServer } from '../node_modules/vite/dist/node/index.js';
+import { defaultReply, launchBrowser, serveUi } from './browser.mjs';
 
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || '/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const vite = await createServer({
-  configFile: false,
-  root: new URL('..', import.meta.url).pathname,
-  define: { __APP_BUILD_ID__: JSON.stringify('isolated-residency') },
-  esbuild: { jsx: 'automatic' },
-  optimizeDeps: { include: ['react', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime'] },
-  server: { host: '127.0.0.1', port: 0, fs: { allow: [process.cwd()] } },
-});
-await vite.listen();
+const vite = await serveUi();
 let browser;
 try {
-  browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+  browser = await launchBrowser();
   const page = await browser.newPage();
   page.setDefaultTimeout(20000);
   await page.addInitScript(() => {
@@ -41,10 +31,10 @@ try {
       : url.pathname === '/api/sessions' ? sessions
       : url.pathname === '/api/session' ? { session: { ...(sessions.find(s => s.threadId === url.searchParams.get('threadId')) || sessions[0]), messages: [] },
         status: url.searchParams.get('threadId') === 'user' ? status : { phase: 'idle', active: false, turnId: '' }, queue: [], goal: null, input: null }
-      : url.pathname === '/api/group/rooms' ? { rooms: [] } : {};
+      : url.pathname === '/api/group/rooms' ? { rooms: [] } : defaultReply(url);
     return route.fulfill({ json: data });
   });
-  await page.goto(new URL('?thread=unknown', vite.resolvedUrls.local[0]).href);
+  await page.goto(new URL('?thread=unknown', vite.origin + '/').href);
   const row = name => page.locator('.contact-row').filter({ has: page.getByText(name, { exact: true }) });
   const dot = name => row(name).locator('.avatar i');
   const unlit = async name => {

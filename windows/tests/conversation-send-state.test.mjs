@@ -227,7 +227,7 @@ test('first send creates one draft with final settings and survives navigating a
   assert.equal(calls.some(call => call[0] === 'model'), false);
   assert.equal(calls.filter(call => call[0] === 'create').length, 1);
   const sent = calls.find(call => call[0] === 'send');
-  assert.deepEqual(sent.slice(1), ['hello', ['attachment'], 'receipt', 'real', 'scope-a', false, undefined]);
+  assert.deepEqual(sent.slice(1), ['hello', ['attachment'], 'receipt', 'real', 'scope-a', false, { model: 'chosen', reasoningEffort: 'high' }]);
   assert.equal(selectedId, 'b');
   assert.equal(sessions.get('real').messages[0].deliveryState, 'failed');
 });
@@ -453,7 +453,7 @@ test('a delayed older contentVersion cannot replace a newer body and concurrent 
 });
 
 
-test('optimistic archive cancels only its pending context notification before the API resolves', async () => {
+test('archive keeps the row until confirmation and cancels only its pending context notification', async () => {
   const gate = deferred();
   const render = await harness('features/conversations/hooks/useConversationCatalog.ts', {
     conversationApi: { archive: () => gate.promise },
@@ -466,19 +466,21 @@ test('optimistic archive cancels only its pending context notification before th
   const setArchived = store.setArchived;
   store.setArchived = (...args) => { confirmations++; return setArchived(...args); };
   const selection = { store, selectedIdRef: { current: 'b' }, clearSelection() {} };
-  const hook = render('useConversationCatalog', initial, selection, '');
+  const list = () => render('useConversationCatalog', initial, selection, '', undefined);
+  const hook = list();
   store.subscribe(() => notifications++);
-  for (const id of ['a', 'b']) store.update(id, { contextStatus: { ...store.empty(id).contextStatus, usedTokens: 1 } }, false, true);
   const archiving = hook.archiveSession('a');
-  await new Promise(resolve => setTimeout(resolve, 220));
   assert.equal(confirmations, 0, 'archive API is still pending');
-  assert.deepEqual(render('useConversationCatalog', initial, selection, '').sessions.map(item => item.threadId), ['b']);
-  assert.equal(notifications, 1, 'only the other thread timer fires after optimistic removal');
-  await new Promise(resolve => setTimeout(resolve, 200));
-  assert.equal(notifications, 1, 'removed thread has no delayed notification');
+  assert.deepEqual(list().sessions.map(item => item.threadId), ['a', 'b'], 'the row stays until the service confirms');
+  assert.equal(list().archiveBusyIds.has('a'), true);
+  for (const id of ['a', 'b']) store.update(id, { contextStatus: { ...store.empty(id).contextStatus, usedTokens: 1 } }, false, true);
   gate.resolve({ threadId: 'a', archived: true });
   assert.equal(await archiving, true);
   assert.equal(confirmations, 1);
+  assert.deepEqual(list().sessions.map(item => item.threadId), ['b']);
+  const confirmed = notifications;
+  await new Promise(resolve => setTimeout(resolve, 420));
+  assert.equal(notifications - confirmed, 1, 'only the other thread timer fires after confirmation');
 });
 
 test('slow aggregate keeps usage calibration only for matching live model and body', async () => {

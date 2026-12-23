@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import { launchBrowser, serveUi } from './browser.mjs';
 
-const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.PLAYWRIGHT_PATH || '/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
-const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+const ui = await serveUi();
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
 page.setDefaultTimeout(6000);
 const errors = [];
@@ -34,7 +33,7 @@ const choose = async id => {
   await page.getByRole('dialog', { name: '转发消息' }).getByRole('button', { name: '转发', exact: true }).click();
 };
 try {
-  await page.goto(`${process.env.VALIDATION_ORIGIN || 'http://127.0.0.1:5199'}/validation/forward-browser.html`);
+  await page.goto(`${ui.origin}/validation/forward-browser.html`);
   const sourceMessage = page.locator('[data-message-id="first"] article');
   const userMessage = page.locator('[data-message-id="file"] article');
   assert.equal(await sourceMessage.locator('span').first().innerText(), '研发员工');
@@ -131,5 +130,5 @@ try {
   console.error('Browser errors:', errors, 'Page:', (await page.locator('body').innerText()).slice(0, 1500));
   throw error;
 } finally {
-  await browser.close();
+  await browser.close(); await ui.close();
 }

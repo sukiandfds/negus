@@ -134,7 +134,7 @@ last_user_visible_change: 网页生图已进入真实 Codex Thread/Turn；2.35�
 
 - **现状：** 读取图片模型目录与配置成功；未发起生成/改图审批。
 - **后续代码审核：** M8 供应商地址与默认模型配置、M11 客户端公共解析已通过代码审核，生产原入口待复验。
-- **涉及文件：** windows/server/image-generation/{configured-image-client,happyevering-client,fast-image-client,image-contract,image-settings,image-output,routes,lynn-workbench-routes}.mjs；windows/server/external-assistant/{tools,output-tools}.mjs；ui-feishu/shared/features/image-generation/ImageSettings.tsx。
+- **涉及文件：** windows/server/image-generation/{image-service,happyevering-client,fast-image-client,image-contract,image-settings,image-output,routes,lynn-workbench-routes}.mjs；windows/server/external-assistant/{tools,output-tools}.mjs；ui-feishu/shared/features/image-generation/ImageSettings.tsx。
 - **共用与差异：** MCP image_generate/edit_image 与网页经同一配置/路由进入图片服务。
 - **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
 

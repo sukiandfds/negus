@@ -5,7 +5,7 @@ import { z } from "zod";
 import { registerConversationTools } from "../server/external-assistant/conversation-tools.mjs";
 import { createConversationRoutes as createRoutes } from "../server/conversations/routes/conversation-routes.mjs";
 const createConversationRoutes = options => createRoutes({
-  followUpQueue: { withThreadLock: (_, run) => run() }, ...options,
+  followUpQueue: { withThreadLock: (_, run) => run() }, execution: {}, ...options,
 });
 const call = async (route, pathname, body, method = "POST") => {
  const request = Readable.from([Buffer.from(JSON.stringify(body))]); request.method = method;
@@ -14,7 +14,7 @@ const call = async (route, pathname, body, method = "POST") => {
 };
 test("native goal creation resolves attachments without sending a model message", async () => {
  const calls = [];
- const route = createConversationRoutes({
+ const route = createConversationRoutes({ projectRoot: process.cwd(),
   conversations: { setGoal: async (...args) => { calls.push(args); return { goal: { status: "active" } }; } },
   media: { resolveMany: ids => ids?.length ? [{ id:"f", name:"notes.txt", path:"D:/uploads/notes.txt" }] : [] },
  });
@@ -24,7 +24,7 @@ test("native goal creation resolves attachments without sending a model message"
 });
 test("stop pauses the native goal before interrupting its turn", async () => {
  const calls=[];
- const route=createConversationRoutes({conversations:{
+ const route=createConversationRoutes({ projectRoot: process.cwd(), conversations:{
   getGoal:async()=>({goal:{status:"active"}}),
   setGoal:async(id,patch)=>calls.push(["pause",id,patch]),
   interrupt:async(...args)=>calls.push(["interrupt",...args]),
@@ -35,7 +35,7 @@ test("stop pauses the native goal before interrupting its turn", async () => {
 });
 test("a failed goal pause still interrupts the current turn and reports the failure", async () => {
  let interrupted=false;
- const route=createConversationRoutes({conversations:{
+ const route=createConversationRoutes({ projectRoot: process.cwd(), conversations:{
   getGoal:async()=>({goal:{status:"active"}}),setGoal:async()=>{throw Error("pause failed");},
   interrupt:async()=>{interrupted=true;},
  },execution:{getStatus:()=>({active:true,turnId:"turn"})}});
@@ -47,7 +47,7 @@ test("a failed goal pause still interrupts the current turn and reports the fail
 
 test("stop also pauses an active goal between turns", async () => {
  let paused=false;
- const route=createConversationRoutes({conversations:{
+ const route=createConversationRoutes({ projectRoot: process.cwd(), conversations:{
   getGoal:async()=>({goal:{status:"active"}}),
   setGoal:async()=>{paused=true;},
  },execution:{getStatus:()=>({active:false,turnId:null})}});
@@ -57,7 +57,7 @@ test("stop also pauses an active goal between turns", async () => {
 test("employee goal controls use the employee runtime, never the ordinary provider", async () => {
  const binding={conversationId:"employee:1",runtimeSessionId:"employee-thread",conversationKind:"direct",agentId:"developer"};
  const calls=[];
- const route=createConversationRoutes({
+ const route=createConversationRoutes({ projectRoot: process.cwd(),
   conversations:{setGoal:async()=>{throw Error("wrong runtime");}},
   agentConversationStore:{findByRuntimeSession:()=>binding,resolve:async()=>binding},
   employeeRuntime:{supportsEmployee:()=>true,ownsConversation:()=>true,setGoal:async(...args)=>{calls.push(args);return {goal:{status:"active"}};}},
@@ -77,7 +77,7 @@ for (const [input, patch, reason, expected, getGoal = async () => ({ goal: null 
   [{ objective: "Read notes" }, { objective: "Read notes" }, "internal failure\n    at private.js:10", "目标保存失败，请刷新目标状态后重试"],
 ]) {
   test("web and MCP goal_set return the same safe error for " + JSON.stringify(input), async () => {
-    const route = createConversationRoutes({
+    const route = createConversationRoutes({ projectRoot: process.cwd(),
       conversations: {
         getGoal,
         setGoal: async () => { throw Error(reason); },

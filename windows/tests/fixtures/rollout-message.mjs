@@ -8,6 +8,7 @@ export function visibleMessage({ timestamp, payload }) {
     payload: {
       type: role === 'user' ? 'user_message' : 'agent_message',
       id, phase, content, turn_id: internal_chat_message_metadata_passthrough?.turn_id,
+      ...(role === 'assistant' && content?.every(part => part.type === 'output_text') ? { message: content?.map(part => part.text || '').join('') } : {}),
     },
   };
 }

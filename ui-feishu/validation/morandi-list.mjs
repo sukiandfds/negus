@@ -1,20 +1,17 @@
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
-import {createServer} from 'vite';
-const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH||'playwright');
+import { launchBrowser, serveUi } from './browser.mjs';
 const out=fileURLToPath(new URL('../../output/morandi-review/acceptance/',import.meta.url));
-const server=await createServer({root:fileURLToPath(new URL('../',import.meta.url)),configFile:false,esbuild:{jsx:'automatic'},resolve:{dedupe:['react','react-dom']},server:{host:'127.0.0.1',port:0}});
-await server.listen();
+const server = await serveUi();
 try{
-  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH});
+  const browser=await launchBrowser();
   try{
     await mkdir(out,{recursive:true});
     for(const width of [320,1280]){
       const page=await browser.newPage({viewport:{width,height:900}});
       await page.route('**/list-fixture',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset=utf-8><main class="contacts-scroll" style="max-width:354px"></main><script type=module src="/validation/morandi-list.fixture.tsx"></script>'}));
-      await page.goto(server.resolvedUrls.local[0]+'list-fixture');
+      await page.goto(server.origin + '/'+'list-fixture');
       await page.locator('.avatar').last().waitFor();
       const rows=await page.locator('.contact-main').evaluateAll(nodes=>nodes.map(n=>{
         const avatar=n.querySelector('.avatar'),box=avatar.getBoundingClientRect(),s=getComputedStyle(avatar),tag=n.querySelector('.contact-top [data-morandi]');

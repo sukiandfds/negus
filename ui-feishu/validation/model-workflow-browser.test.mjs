@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {realpathSync} from 'node:fs';
 import {migrationTargets, modelWorkflow, vip} from '../../windows/tests/model-workflow.fixture.mjs';
+import { launchBrowser } from './browser.mjs';
 
 const require=createRequire(realpathSync(new URL('../node_modules/vite/package.json',import.meta.url)));
 const {build}=require('esbuild');
-const {chromium}=require(process.env.PLAYWRIGHT_PATH||'/Users/hans/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 
 test('real external activity page keeps the caller, original conversation and switch state after reload',async t=>{
   const bundle=await build({stdin:{contents:`import React from 'react';import{createRoot}from'react-dom/client';
@@ -24,7 +24,7 @@ else fetch('/api/session?threadId='+query.get('thread')+'&conversationId='+query
     if(u.pathname==='/'){res.setHeader('content-type','text/html; charset=utf-8');res.end('<meta charset=utf-8><main></main><script src="/app.js"></script>');return true;}
     return false;
   });
-  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+  const browser=await launchBrowser();
   t.after(()=>browser.close());
   const context=await browser.newContext();
   await context.route('**/*',r=>r.request().url().startsWith(f.origin+'/')?r.continue():r.abort());

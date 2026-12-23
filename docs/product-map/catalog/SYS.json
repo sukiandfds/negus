@@ -683,7 +683,7 @@
         },
         {
           "function": "reviews",
-          "file": "windows/server/external-assistant/project-data.mjs#L85",
+          "file": "windows/server/external-assistant/project-data.mjs",
           "data": "项目成果的当前版本和审核决定"
         }
       ],
@@ -1258,46 +1258,6 @@
         "网页未找到同一提交列表控件，工具不返回提交间差异。",
         "repository_get 只读取分支和近期提交，未返回原对外助手操作清单要求的 PR 状态和检查结果。"
       ]
-    },
-    {
-      "id": "CAP-SYS-030",
-      "title": "打开 Dot 工作简报（本阶段未展开）",
-      "requirements": [
-        "docs/project-management/items/FEAT-028/item.md"
-      ],
-      "entries": [
-        {
-          "page": "主导航",
-          "control": "Dot",
-          "event": "section === dot",
-          "file": "ui-feishu/src/FeishuApp.tsx",
-          "api": "GET /api/dot/briefing"
-        }
-      ],
-      "interaction": "进入 Dot 查看工作简报。本阶段仅登记入口，内部操作暂缓展开。",
-      "mcp": [
-        {
-          "tool": "dot_briefing",
-          "file": "windows/server/dot/tools.mjs",
-          "params": "project、updatesOnly 可选"
-        }
-      ],
-      "business": [
-        {
-          "function": "createDotRoutes",
-          "file": "windows/server/dot/routes.mjs",
-          "data": "简报请求"
-        },
-        {
-          "function": "briefing",
-          "file": "windows/server/dot/briefing.mjs",
-          "data": "可见项目的简报数据"
-        }
-      ],
-      "related": [
-        "CAP-SYS-008"
-      ],
-      "gaps": []
     },
     {
       "id": "CAP-SYS-031",

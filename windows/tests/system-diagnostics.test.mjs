@@ -13,9 +13,9 @@ test("diagnostics_list reads back a project mismatch through MCP", async t => {
   const projectRoot = await mkdtemp(tmpdir()+"/diagnostics-");
   t.after(()=>rm(projectRoot,{recursive:true,force:true}));
   const events = projectEvents(projectRoot);
-  const directory = {list:async()=>({projects:["A","B"].map(projectId=>({projectId,conversations:[]}))})};
+  const directory = {list:async()=>({projects:["A"].map(projectId=>({projectId,conversations:[]}))})};
   async function call(actor,name,project) {
-    const access = {authorize:async()=>({actor,projects:["A"],revision:1})};
+    const access = {identify:async()=>({actor,projects:["A"],revision:1})};
     const reply = await dispatchMcpHttp(externalTools({events,projectRoot,directory,access,conversations:{}}),
       {accept:"application/json, text/event-stream","content-type":"application/json"},
       {jsonrpc:"2.0",id:1,method:"tools/call",params:toolCall(name, {project})});

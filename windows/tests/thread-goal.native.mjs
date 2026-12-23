@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { createAppServerClient } from "../server/app-server-client.mjs";
+import { createAppServerClient } from "../server/execution/app-server-client.mjs";
 const root = await fs.mkdtemp(path.join(os.tmpdir(),"negus-goal-native-"));
 const client = createAppServerClient({ codexHome: path.resolve("runtime/model-providers/ccswitch_default/codex-home"), workingDirectory: root, label: "goal-native-test", requestTimeoutMs: 30000 });
 let threadId, activeTurn;

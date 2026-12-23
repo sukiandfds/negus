@@ -3,7 +3,7 @@
 // NEGUS_PLAYWRIGHT_MODULE must point to an already-installed playwright/index.mjs.
 import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
-import { readDesktopAutomations } from "../server/desktop-automations.mjs";
+import { readDesktopAutomations } from "../server/desktop/desktop-automations.mjs";
 const automationSnapshot = await readDesktopAutomations();
 const { chromium } = await import(pathToFileURL(process.env.NEGUS_PLAYWRIGHT_MODULE).href);
 const browser = await chromium.launch({ channel: "msedge", headless: true });

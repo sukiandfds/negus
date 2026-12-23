@@ -1,23 +1,36 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { createProjectStatusService, createModelSummarizer } from "../server/project-status/project-status-service.mjs";
 
-test("summary uses provider credentials without auth.json and never falls back to the chat model", async () => {
+test("summary uses the background route at low effort and passes its failure on", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "negus-summary-"));
+  const previousRoot = process.env.NEGUS_INSTALL_ROOT;
+  process.env.NEGUS_INSTALL_ROOT = root;
+  t.after(async () => {
+    if (previousRoot === undefined) delete process.env.NEGUS_INSTALL_ROOT;
+    else process.env.NEGUS_INSTALL_ROOT = previousRoot;
+    await rm(root, { recursive: true, force: true });
+  });
+  await mkdir(path.join(root, "runtime"));
+  await writeFile(path.join(root, "runtime/model-routing.json"), JSON.stringify({ version: 1, channels: [{ name: "test" }] }));
+  await writeFile(path.join(root, "runtime/model-defaults.json"), JSON.stringify({ providerId: "test", model: "summary-model", effort: "high" }));
   const requests = [];
   const summarize = createModelSummarizer({
-    readFile: async (file) => {
-      if (file.endsWith("auth.json")) throw Object.assign(new Error("missing"), { code: "ENOENT" });
-      return 'model_provider = "test"\nmodel = "expensive-chat-model"\n[model_providers.test]\nbase_url = "https://example.invalid/v1"\nexperimental_bearer_token = "test-secret"';
-    },
-    fetchResponse: async (_url, options) => {
-      requests.push(options);
-      return { ok: false, status: 503, json: async () => ({}) };
+    providers: () => [{ id: "test", displayName: "test", defaultModel: "summary-model", models: [{ model: "summary-model" }] }],
+    isProviderConfigured: async () => true,
+    resolveRoute: ({ model, modelProviderId }) => ({ model, modelProviderId }),
+    complete: async (route, options) => {
+      requests.push({ route, options });
+      throw Object.assign(new Error("upstream 503"), { statusCode: 503 });
     },
   });
   await assert.rejects(summarize({ dayKey: "2026-09-17" }), /503/);
-  assert.equal(requests.length, 1);
-  assert.equal(requests[0].headers.Authorization, "Bearer test-secret");
-  assert.equal(JSON.parse(requests[0].body).model, "gpt-5.6-terra");
+  assert.equal(requests.length, 1, "a failed summary is not sent again");
+  assert.equal(requests[0].route.reasoningEffort, "low");
+  assert.match(requests[0].options.input, /2026-09-17/);
 });
 
 const identity = { projectId: "project:personal:test", name: "测试项目", root: "D:\\test" };

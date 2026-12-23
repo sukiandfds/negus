@@ -24,7 +24,7 @@ test('queued assistant reports retain their native actor before and after dispat
 
 const viewFixture = () => {
   let revision = 'native'; let actorRevision = 'actor-a'; let reads = 0; let actorReads = 0;
-  const route = createConversationRoutes({
+  const route = createConversationRoutes({ projectRoot: process.cwd(),
     conversations: { getSourceRevision: async () => revision,
       findSession: async () => { reads++; return { threadId: 'thread', messages: [] }; },
       getGoal: async () => ({ goal: null }), getPendingUserInput: async () => null },
@@ -47,7 +47,7 @@ const viewFixture = () => {
 test('actor changes refresh cached bodies while unchanged native and actor versions reuse them', async () => {
   const view = viewFixture();
   const first = await view.read();
-  assert.equal(view.actorReads(), 1, 'first load derives one stable final actor revision');
+  assert.equal(view.actorReads(), 2, 'the first load compares the actor revision before and after the body');
   assert.equal((await view.read(first.sourceRevision)).session, null);
   view.setActor('actor-b');
   const changed = await view.read(first.sourceRevision);

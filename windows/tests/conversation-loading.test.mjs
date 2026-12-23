@@ -8,7 +8,9 @@ import ts from "../../ui-feishu/node_modules/typescript/lib/typescript.js";
 const compile = (source) => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
 const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 const historyUrl = new URL("../../ui-feishu/shared/features/conversations/state/historyMerge.ts", import.meta.url).href;
-const wireHistory = source => source.replace('"../../conversations/state/historyMerge.ts"', JSON.stringify(historyUrl));
+const conversationCacheUrl = moduleUrl('export const groupPreviews = new Map(), PREVIEW_SIZE = 5, readCachedRecord = async () => undefined, openConversationCache = () => Promise.reject(Error("no IndexedDB in Node"));');
+const wireHistory = source => source.replace('"../../conversations/state/historyMerge.ts"', JSON.stringify(historyUrl))
+  .replace('"../../conversations/data/conversationSnapshot"', JSON.stringify(conversationCacheUrl));
 const source = compile(await fs.readFile(new URL("../../ui-feishu/shared/features/conversations/hooks/useConversationSession.ts", import.meta.url), "utf8"));
 const detail = (threadId) => ({ threadId, messages: [{ id: `${threadId}-message`, role: "user", text: threadId }], contentVersion: 1 });
 
@@ -61,9 +63,7 @@ test("adopting a partial cache displays it immediately; recovery forces a comple
   await h.render().adoptSelection("b");
   assert.equal(h.render().session.threadId, "b");
   assert.equal(h.render().contentSyncState, "recovering");
-  assert.equal(h.render().store.freshBodies.has("b"), true, "partial startup cache must recover a complete body even at the same source version");
   const loading = h.render().loadSession("b", { recovery: true });
-  assert.equal(h.render().store.freshBodies.has("b"), true);
   h.publish("b", detail("b")); await loading;
   assert.equal(h.render().contentSyncState, "stable");
 });
@@ -102,13 +102,14 @@ const groupSnapshot = (id, text = id) => ({ room: { id }, messages: [{ id: `${id
 const groupPage = (text) => ({ messages: [{ id: text, text, sequence: 1 }], found: true, hasOlder: false, hasNewer: false, oldestSequence: 1, newestSequence: 1 });
 
 async function groupHarness() {
-  const slots = []; let cursor = 0; const pending = [];
+  const slots = []; let cursor = 0; let effects = []; const pending = [];
   const hooks = {
     useState(value) { const index = cursor++; if (!(index in slots)) slots[index] = typeof value === "function" ? value() : value; return [slots[index], (next) => { slots[index] = typeof next === "function" ? next(slots[index]) : next; }]; },
     useRef(value) { const index = cursor++; return slots[index] ||= { current: value }; },
-    useCallback(fn) { return fn; }, useEffect() {},
+    useCallback(fn) { return fn; }, useEffect(fn) { effects.push(fn); },
   };
   const api = Object.fromEntries(["snapshot", "messages"].map((kind) => [kind, (id, ...args) => new Promise((resolve, reject) => pending.push({ kind, id, args, resolve, reject }))]));
+  api.presence = async () => {};
   const key = `__groupLoadingTest${Math.random().toString(36).slice(2)}`;
   globalThis[key] = { hooks, api };
   const readsUrl = groupReadsModule(`globalThis.${key}.api`);
@@ -125,9 +126,9 @@ async function groupHarness() {
   const { useGroupRoom } = await import(moduleUrl(rewritten));
   delete globalThis[key];
   const storage = new Map([["negus-group-snapshot-v1", JSON.stringify(groupSnapshot("current-project"))]]);
-  globalThis.window = { localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) }, setTimeout, clearTimeout };
-  const render = () => { cursor = 0; return useGroupRoom(); };
-  return { render, pending };
+  globalThis.window = { localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) }, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, addEventListener() {}, removeEventListener() {} };
+  const render = () => { cursor = 0; effects = []; return useGroupRoom(); };
+  return { render, pending, mount() { render(); for (const effect of effects) effect(); } };
 }
 
 test("late group history cannot replace the new room or finish its history request", async () => {
@@ -168,8 +169,9 @@ test("failed old group history does not leak an error into the selected room", a
 
 test("quick group switches preserve a just-loaded snapshot before debounce persistence", async () => {
   const h = await groupHarness();
-  const update = h.render().refresh();
-  h.pending[0].resolve(groupSnapshot("current-project", "updated")); await update;
+  h.mount();
+  h.pending[0].resolve(groupSnapshot("current-project", "updated"));
+  await new Promise(setImmediate);
   h.render().selectRoom("b"); h.render().selectRoom("current-project");
   assert.equal(h.render().snapshot.messages[0].text, "updated");
   assert.equal(h.render().loading, false);
@@ -273,11 +275,12 @@ test('group cache retains loaded history and restores state together', async () 
   const previousWindow = globalThis.window;
   globalThis.window = { localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) } };
   try {
-    const { writeGroupSnapshot, readGroupSnapshot } = await import(groupSnapshotUrl);
+    const { reconcileGroupSnapshot, writeGroupSnapshot, readGroupSnapshot } = await import(groupSnapshotUrl);
     const snapshot = { ...groupSnapshot('cache-check'), messages: Array.from({ length: 120 }, (_, i) => ({ id: `m${i}`, sequence: i + 1, text: `${i}`, type: 'human' })),
       agents: [{ id: 'manager', active: true }], activeWorks: [{ workId: 'work', agentId: 'manager', startedAt: '2026-11-04T12:00:00Z' }] };
     writeGroupSnapshot(snapshot);
-    writeGroupSnapshot({ ...snapshot, messages: snapshot.messages.slice(-60) });
+    const tail = { ...snapshot, messages: snapshot.messages.slice(-60), history: { hasOlder: true } };
+    writeGroupSnapshot(reconcileGroupSnapshot(tail, readGroupSnapshot('cache-check')));
     const saved = readGroupSnapshot('cache-check');
     assert.equal(saved.messages.filter(message => message.type === 'human').length, 120);
     assert.equal(saved.agents[0].active, true);

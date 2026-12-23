@@ -321,26 +321,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     taskById: id => kernel.get(id), recordInput: (...args) => kernel.recordInput(...args), closing: () => closing,
     releaseDirectory, execution, registry, providerForThread, employeeSourceClient, clientFor, sourceActor, queue,
   });
-  const dotExecutor = Promise.withResolvers();
-  const dotShutdown = new AbortController();
-  kernel = await createTaskKernel({ deferStart: true, stateFile: path.join(stateRoot, 'tasks.json'), log, runtime: {
-    ...runtime,
-    async execute(task, controls) {
-      if (task.kind !== 'dot') return runtime.execute(task, controls);
-      const signal = AbortSignal.any([dotShutdown.signal, controls.signal]);
-      if (signal.aborted) return { status: 'interrupted' };
-      let abort;
-      const stopped = new Promise(resolve => {
-        abort = () => resolve(null);
-        signal.addEventListener('abort', abort, { once: true });
-      });
-      const executor = await Promise.race([dotExecutor.promise, stopped]);
-      signal.removeEventListener('abort', abort);
-      return executor ? executor(task, { ...controls, signal }) : { status: 'interrupted' };
-    },
-    cancel: task => task.kind === 'dot' ? undefined : runtime.cancel(task),
-    detach: () => { dotShutdown.abort(); return runtime.detach(); },
-  },
+  kernel = await createTaskKernel({ deferStart: true, stateFile: path.join(stateRoot, 'tasks.json'), log, runtime,
     prepareTask: (task, parent) => prepareAssistantTask(task, parent, { registry, bindings, projectIdentity, conversations }),
     broadcast(event) {
       if (!['task_accepted', 'task_progress', 'task_started', 'task_terminal'].includes(event.event)) return broadcast(event);
@@ -351,7 +332,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     },
     recoverDelivery: delivery.recoverDelivery,
     onDeliveryState: (task, stage) => {
-      if (task.kind === 'dot' || task.kind === 'external' || task.kind === 'followup' && !task.assistantFollowup) return;
+      if (task.kind === 'external' || task.kind === 'followup' && !task.assistantFollowup) return;
       latency?.turn(task.runtime.threadId,task.runtime.turnId,stage);
     },
     validate: input => {
@@ -364,7 +345,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       } else registry.require(input.agentId);
       if (input.kind === 'external' && (!input.runtime.threadId || !input.runtime.turnId)) throw Error('缺少来源执行信息'); },
     deliver: async ({ id, task, retryRequested, attempts }) => {
-      if (task.kind === 'dot') return { internal: true }; // The owning matter verifies and publishes the result.
+      if (task.kind === 'dot') return { internal: true }; // Ledger rows left by the removed Dot never reached a conversation.
       if (task.kind === 'external' || (task.kind === 'followup' && !task.assistantFollowup)) return { nativeTurnId: task.runtime.turnId };
       if (task.kind === 'followup' && task.cancelRequested) return { nativeTurnId: task.runtime.turnId };
       if (task.assistantFollowup) task.source = task.assistantFollowup.source || handoffSource(taskTarget(task.assistantFollowup.sourceTaskId).task);
@@ -393,15 +374,6 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     await bindTaskThread(bindings, task);
   }
   return { ...original,
-    setDotExecutor: executor => dotExecutor.resolve(executor),
-    dotTask: key => kernel.list().find(task => task.kind === 'dot' && task.dotJobKey === key),
-    enqueueDotTask: ({ id, jobKey, projectId, title, source, agentId }) => kernel.enqueue({
-      kind: 'dot', dotItemId: id, dotJobKey: jobKey, agentId, title, workProjectId: projectId,
-      lane: 'dot:' + id, requestKey: jobKey, conversationId: source.conversationId || source.threadId,
-      source: { kind: 'dot', matterSource: source.kind, actor: { id: source.agentId || source.actor, name: source.actor },
-        projectId, threadId: source.threadId, messageId: source.turnId, callId: source.callId },
-      instructions: '', suppressContinuation: true,
-    }),
     ...assistantTaskOperations({ kernel, modelProviders, registry, projectRoot }),
     registerExistingBackground: async input => {
       const session = await conversations.registerExistingBackground(input);

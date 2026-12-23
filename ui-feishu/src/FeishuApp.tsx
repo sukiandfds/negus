@@ -2,14 +2,14 @@ import { recordUse } from '../shared/shared/api/recordUse';
 import { onFeatureChange } from '../shared/shared/api/projectEvents';
 import { refreshModelDefaults } from '../shared/features/models/model/modelDefaults';
 import { navigateChat, readRoute } from '../shared/features/conversations/model/chatRoute';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { useThreadResidency } from '../shared/features/conversations/hooks/useThreadResidency';
 import { useProjectConversations } from '../shared/features/conversations/hooks/useProjectConversations';
 import { useProjectDirectory } from '../shared/features/project-directory/hooks/useProjectDirectory';
 import { SecretInputDialog } from '../shared/features/conversations/components/SecretInputDialog';
 import { UserInputDialog } from '../shared/features/conversations/components/UserInputDialog';
 import { openAgentConversation } from '../shared/features/agent-sharing/navigation/openAgentConversation';
-import { SettingsPage } from '../shared/features/settings/SettingsPage';
+import { LazyPage } from '../shared/components/LazyPage';
 import { ShareConversationDialog } from '../shared/features/conversation-sharing/components/ShareConversationDialog';
 import { useUsageMonitor } from '../shared/features/usage-monitor/hooks/useUsageMonitor';
 import { useDeviceInfo } from '../shared/features/device/hooks/useDeviceInfo';
@@ -28,6 +28,8 @@ import { readValidStorage } from '../shared/shared/state/storage';
 import { useWorkspacePreference } from '../shared/features/desktop/useWorkspacePreference';
 import { AppUpdateNotice } from '../shared/features/app-update/components/AppUpdateNotice';
 import { latencyChatActive } from '../shared/features/conversations/realtime/latencyReceipts';
+
+const SettingsPage = lazy(async () => ({ default: (await import('../shared/features/settings/SettingsPage')).SettingsPage }));
 
 const defaultOrigins = ['user', 'assistant', 'employee'];
 const originsStorageKey = 'negus:conversation-origins';
@@ -94,7 +96,7 @@ export function FeishuApp() {
   const [sharing, setSharing] = useState(false);
   const closeSharing = useCallback(() => setSharing(false), []);
   const [tab, setTab] = useState<ChatTab>('messages');
-  const [mobileChat, setMobileChat] = useState(initialView !== 'dot' && (initialRoute.hasChat || initialView === 'group'));
+  const [mobileChat, setMobileChat] = useState(initialRoute.hasChat || initialView === 'group');
   const [railOpen, setRailOpen] = useState(false);
   const groupRoom = roomId ? groups.rooms.find(room => room.id === roomId) : undefined;
   const employee = viewDirectory.projects.find(
@@ -127,16 +129,13 @@ export function FeishuApp() {
         setSection('messages');
         setRailOpen(false);
         setSharing(false);
-      } else if (next.view === 'dot') setSection('messages');
-      else if (next.view === 'employees') setSection('employees');
+      } else if (next.view === 'employees') setSection('employees');
       else if (next.view === 'tasks') setSection('tasks');
       else if (plugin) setSection(plugin);
       else if (next.view === 'group' || next.view === 'conversation' || next.agentId) setSection('messages');
-      // The home page and direct ?thread= links have no explicit view.
-      else setSection(current => current === 'dot' ? 'messages' : current);
       setTab('messages');
       setDetails(false);
-      setMobileChat(next.view !== 'dot' && (next.hasChat || next.view === 'group'));
+      setMobileChat(next.hasChat || next.view === 'group');
     };
     window.addEventListener('negus:navigate', navigate);
     window.addEventListener('popstate', navigate);
@@ -156,7 +155,7 @@ export function FeishuApp() {
     replaceRoute(url);
   }, [groups.rooms, legacyGroup, roomId]);
   useEffect(() => {
-    if (section === 'dot' || !agentId || new URLSearchParams(location.search).get('thread') || autoOpenedAgent.current === agentId) return;
+    if (!agentId || new URLSearchParams(location.search).get('thread') || autoOpenedAgent.current === agentId) return;
     const target = viewDirectory.projects.find(project => project.employeeId === agentId);
     if (!target) return;
     autoOpenedAgent.current = agentId;
@@ -167,15 +166,8 @@ export function FeishuApp() {
     }).catch(() => {
       autoOpenedAgent.current = '';
     });
-  }, [agentId, viewDirectory.projects, section]);
+  }, [agentId, viewDirectory.projects]);
   const changeSection = useCallback((next: Section) => {
-    const url = new URL(location.href);
-    if (next === 'dot') next = 'messages';
-    if ( url.searchParams.get('view') === 'dot') {
-      if (next === 'employees' || next === 'tasks') url.searchParams.set('view', next);
-      else url.searchParams.set('view', url.searchParams.get('roomId') ? 'group' : 'conversation');
-      replaceRoute(url);
-    }
     setSection(next);
     setMobileChat(false);
   }, []);
@@ -277,7 +269,7 @@ export function FeishuApp() {
           tab !== 'messages'
         ) || undefined
       }
-      className={`feishu-app ${mobileChat ? 'show-chat' : ''} ${railOpen ? 'rail-open' : ''} ${section === 'dot' ? 'dot-open' : ''} ${section.startsWith('plugin:') ? 'plugin-open' : ''}`}
+      className={`feishu-app ${mobileChat ? 'show-chat' : ''} ${railOpen ? 'rail-open' : ''} ${section.startsWith('plugin:') ? 'plugin-open' : ''}`}
     >
       <AppUpdateNotice surface="conversation" />
       <AppRail
@@ -392,18 +384,20 @@ export function FeishuApp() {
       <UserInputDialog request={viewC.userInputRequest} busy={c.userInputBusy} error={c.userInputError} onSubmit={c.answerUserInput} />
       {settings && (
         <div className="settings-overlay">
-          <SettingsPage
-            rooms={groups.rooms}
-            workspace={{ source: c, directory: viewDirectory, onThread: setDesktopId }}
-            projects={directory.projects}
-            models={c.models}
-            currentModel={c.visibleModel}
-            onClose={closeSettings}
-            connected={c.connected}
-            device={device}
-            projectId={personalProject?.projectId || ''}
-            projectRoot={c.project?.root || ''}
-          />
+          <LazyPage name="设置" onBack={closeSettings}>
+            <SettingsPage
+              rooms={groups.rooms}
+              workspace={{ source: c, directory: viewDirectory, onThread: setDesktopId }}
+              projects={directory.projects}
+              models={c.models}
+              currentModel={c.visibleModel}
+              onClose={closeSettings}
+              connected={c.connected}
+              device={device}
+              projectId={personalProject?.projectId || ''}
+              projectRoot={c.project?.root || ''}
+            />
+          </LazyPage>
         </div>
       )}
     </div>

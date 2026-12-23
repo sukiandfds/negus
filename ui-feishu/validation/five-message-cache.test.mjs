@@ -8,10 +8,8 @@ import { tmpdir } from 'node:os';
 import { createMediaService } from '../../windows/server/media/media-service.mjs';
 import { createMediaRoutes } from '../../windows/server/media/routes.mjs';
 import { realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { launchBrowser } from './browser.mjs';
 const require = createRequire(realpathSync(new URL('../node_modules/vite/package.json', import.meta.url)));
-const { chromium } = require(require.resolve('playwright',{paths:[new URL('..',import.meta.url).pathname,
-  homedir()+'/.cache/codex-runtimes/codex-primary-runtime/dependencies/node']}));
 
 test('list restores five from IndexedDB before the conditional response, archived pages persist and images stay closed', async t => {
   const bundle = await require('esbuild').build({stdin:{contents:`
@@ -38,7 +36,7 @@ test('list restores five from IndexedDB before the conditional response, archive
     }
     createRoot(document.body).render(<List/>);`,loader:'tsx',resolveDir:new URL('..',import.meta.url).pathname},
     bundle:true,write:false,jsx:'automatic',loader:{'.module.css':'empty','.css':'empty'},define:{'process.env.NODE_ENV':'"production"'}});
-  const browser=await chromium.launch({channel:'chrome'});
+  const browser=await launchBrowser();
   t.after(()=>browser.close());
   const root=await mkdtemp(join(tmpdir(),'negus-five-'));
   t.after(()=>rm(root,{recursive:true,force:true}));

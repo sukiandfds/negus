@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createTaskKernel } from '../kernel/task-kernel.mjs';
-import { extendEmployeeTasks } from '../server/employee-task-extension.mjs';
-import { createFollowUpQueueService } from '../../windows/server/follow-up-queue-service.mjs';
+import { createTaskKernel } from '../../windows/server/tasks/task-kernel.mjs';
+import { extendEmployeeTasks } from '../../windows/server/tasks/employee-task-extension.mjs';
+import { createFollowUpQueueService } from '../../windows/server/follow-up-queue/follow-up-queue-service.mjs';
 
 const until = async check => {
   const end = Date.now() + 1500;
@@ -81,7 +81,7 @@ test('result waits for the current reply, then wakes the idle assistant exactly 
   assert.match(f.sent[0], /调研结果/);
   assert.match(f.sent[0], /对照用户原始要求和验收证据核验/);
   assert.match(f.sent[0], /达到要求后简洁汇报实际结果/);
-  assert.match(f.sent[0], /证据缺失、矛盾时，在原授权内继续处理或只补派缺项/);
+  assert.match(f.sent[0], /证据缺失、矛盾时，在原要求内继续处理或只补派缺项/);
   assert.match(f.sent[0], /不重复执行已验证工作/);
   assert.match(f.sent[0], /仅需用户决策时询问用户/);
   await f.queue.handleTurnTerminal({ threadId: 'main', status: 'completed' });
