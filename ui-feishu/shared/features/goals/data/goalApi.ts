@@ -1,5 +1,6 @@
 import { currentConversationId } from "../../../shared/api/conversationScope";
 import { deleteJson, postJson } from "../../../shared/api/http";
+import type { SubmissionModelSettings } from "../../conversations/model/types";
 import type { GoalResponse, GoalStatus, ThreadGoal } from "../model/types";
 
 export const goalApi = {
@@ -9,7 +10,9 @@ export const goalApi = {
     tokenBudget?: number;
     attachmentIds?: string[];
     submissionId?: string;
-  }, signal?: AbortSignal, conversationId = currentConversationId()) => postJson<GoalResponse>(
+    modelSettings?: SubmissionModelSettings;
+    queue?: boolean;
+  }, signal?: AbortSignal, conversationId = currentConversationId()) => postJson<GoalResponse | { queued: { id: string } }>(
     "/api/session/goal",
     { threadId, ...patch, ...(conversationId ? { conversationId } : {}) },
     signal,

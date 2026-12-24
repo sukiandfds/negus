@@ -203,6 +203,7 @@ export function employeeEvents({
     if (method === 'turn/started' && !initialStatus.active && !alreadyPublic
       && registry.get(employeeId)?.mainThreadId === threadId && params.turn?.id
       && execution?.canStartGoalTurn?.(threadId, params.turn.id)) {
+      records?.startGoalTurn?.(threadId, params.turn.id, registry.require(employeeId));
       publishStatus(employeeId, { phase: 'working', label: '正在处理', detail: '', active: true, turnId: params.turn.id }, false);
     }
     if (bufferEarlyEvent(initialSubmission, initialStatus, threadId, message)) return;

@@ -175,7 +175,7 @@ const conversationStoreOptions = {
     }
     message = appServerConversations.publicProtocolMessage(message);
     if (!message) return;
-    void appServerConversations.handleProtocolMessage(message).catch((error) => {
+    void appServerConversations.handleProtocolMessage(message, execution).catch((error) => {
       console.error("[model-settings] Could not save successful selection:", error.message);
     });
     const turn = message?.method === 'turn/completed' && message.params?.turn;
@@ -289,9 +289,12 @@ contextManagement = await createContextManagementService({
   getRuntimeContext: (threadId) => employeeRuntime?.ownsThread?.(threadId)
     ? employeeRuntime.getRuntimeContext(threadId)
     : conversations.getRuntimeContext(threadId),
-  compactContext: (threadId) => employeeRuntime?.ownsThread?.(threadId)
-    ? employeeRuntime.compactContext(threadId)
-    : conversations.compactContext(threadId),
+  compactContext: async threadId => {
+    await followUpQueue.beforeCompaction(threadId);
+    return employeeRuntime?.ownsThread?.(threadId)
+      ? employeeRuntime.compactContext(threadId)
+      : conversations.compactContext(threadId);
+  },
 });
 const runtimeMcpReady = Promise.withResolvers();
 const runtimeMcp = await listenRuntimeMcp(async (...args) => (await runtimeMcpReady.promise)(...args));

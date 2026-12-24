@@ -92,7 +92,7 @@ export function registerConversationTools({ deps, register, thread, select, id, 
           summary:name==='goal_set'?'替换当前目标 · '+mapped.objective.slice(0,300):'启动原生代码审查'});
       }
       const session = result?.session || result;
-      return {threadId:session?.threadId || a.thread,...select(session,['title','createdBy','creatorName','model','modelProvider','reasoningEffort','archived','status','goal','operation','autoCompactThreshold','phase'])};
+      return {threadId:session?.threadId || a.thread,...select(session,['title','createdBy','creatorName','model','modelProvider','reasoningEffort','archived','status','goal','queued','operation','autoCompactThreshold','phase'])};
     },false,true);
   }
   command('conversation_rename','改名后按回执 threadId、title 核验',{title},'name',a=>({name:a.title}));
@@ -118,11 +118,12 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   command('context_policy_set','设置自动压缩阈值，null 恢复默认',{threshold:z.int().positive().nullable()},
     'context/settings',a=>({autoCompactThreshold:a.threshold}));
   command('context_compact','请求立即压缩上下文',{},'context/compact');
+  const submissionModels = z.strictObject({model:id,reasoningEffort:z.string().refine(isReasoningEffort),continueCurrent:z.boolean().optional(),initialOnly:z.boolean().optional()}).optional();
   command('goal_set','设置原生目标、预算或状态，提供新目标会替换原目标',{objective:z.string().trim().min(1).max(1000000).optional(),files:z.array(id).max(maxFiles).optional(),budget:z.int().positive().optional(),
-    state:z.enum(['active','paused','complete']).optional()},'goal',(a,ctx)=>{
+    queue:z.boolean().optional(),modelSettings:submissionModels,state:z.enum(['active','paused','complete']).optional()},'goal',(a,ctx)=>{
     if (!a.objective && !a.budget && !a.state) throw workError('请指定目标、预算或状态');
     if (a.files?.length && !a.objective) throw workError('请填写附件对应的目标');
-    return {objective:a.objective,status:a.state,tokenBudget:a.budget,attachmentIds:a.files,submissionId:ctx.callId};
+    return {objective:a.objective,status:a.state,queue:a.queue,modelSettings:a.modelSettings,tokenBudget:a.budget,attachmentIds:a.files,submissionId:ctx.callId};
   });
   const query = (p,t,action) => invoke(conversationRoutes,'/api/session/'+action,{query:binding(p,thread(p,t))});
   const panel = (p,t,section) => invoke(conversationRoutes,'/api/session/status-panel',
@@ -207,7 +208,6 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   });
   const message = {text:z.string().trim().max(32000).default(''),attachment:attachmentInput.optional(),
     files:z.array(id).max(maxFiles).optional()};
-  const submissionModels = z.strictObject({model:id,reasoningEffort:z.string().refine(isReasoningEffort),continueCurrent:z.boolean().optional(),initialOnly:z.boolean().optional()}).optional();
   const limits = '支持单个 base64 附件 attachment 或 file_upload 返回的 files 编号，合计最多 6 件，每件 20 MiB。';
   async function send(a,p,_,ctx) {
     if (a.employee && p.employeeId !== a.employee) throw denied();

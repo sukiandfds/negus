@@ -365,6 +365,10 @@ export const createEmployeeRuntimeService = ({
     getModelSelection: models.getModelSelection,
     restoreFailedModel: models.restoreFailedModel,
     updateModelSettings: models.updateModelSettings,
+    applyGoalSelection: async employeeId => {
+      const pending = registry.require(employeeId).pendingModelSettings;
+      if (pending) await models.applyPending(employeeId, pending);
+    },
     getRuntimeContext: models.getRuntimeContext,
     acceptsProtocolMessage: events.acceptsProtocolMessage,
     publicProtocolMessage: events.publicProtocolMessage,

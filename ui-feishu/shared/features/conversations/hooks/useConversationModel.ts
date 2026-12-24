@@ -17,6 +17,7 @@ export function useConversationModel(
   status: ReturnType<typeof useCodexExecution>["status"],
   editingMessageRef: RefObject<SessionMessage | null>,
   conversationScope: string,
+  activeGoal: boolean,
 ) {
   const [providerSwitch, setProviderSwitch] = useState<{
     threadId: string;
@@ -53,8 +54,10 @@ export function useConversationModel(
     || (!loadingHistory && !task && resolveVisibleModel(modelManager.models, modelDefaults, "", ""));
   const key = task ? `task:${selection.composerKey}:${persistedModel}:${task.reasoningEffort}` : selection.composerKey;
   const [opened, setOpened] = useState<{ key: string; model: string; reasoningEffort: string }>();
-  // Freeze the initial choice for this composer, including the pending-to-created transition.
-  const initial = opened?.key === key ? opened : undefined;
+  // Keep the initial choice through creation until the first recorded response.
+  const refreshed = !pending && !task && successfulSettings && persistedModel &&
+    (persistedModel !== opened?.model || (successfulSettings.reasoningEffort || "") !== opened?.reasoningEffort);
+  const initial = opened?.key === key && !refreshed ? opened : undefined;
   if (!initial && initialModel && selection.session && (pending || task || successfulSettings || contextManagement.ready)) {
     const reasoningEffort = saved ? saved.reasoningEffort || "" : modelDefaults.effort;
     setOpened({ key, model: initialModel, reasoningEffort });
@@ -74,25 +77,6 @@ export function useConversationModel(
     contextSettled: contextManagement.status.threadId === selection.selectedId && !selection.loadingSession
       && (selection.store.synced.has(selection.selectedId) || Boolean(contextManagement.status.updatedAt) || contextManagement.status.phase === "failed"),
   };
-  const commitSettings = async (threadId: string, model: string, reasoningEffort: string, scope = conversationScope, continueSubmission = "") => {
-    if (!model) return { threadId };
-    const result = await modelApi.update(threadId, model, undefined, reasoningEffort, scope, continueSubmission);
-    const target = result.threadId || threadId;
-    if (reasoningEffort && result.reasoningEffort !== reasoningEffort) {
-      await modelApi.updateReasoningEffort(target, reasoningEffort, undefined, scope);
-    }
-    contextManagement.markSubmitted(target, { model, reasoningEffort });
-    return { threadId: target, switched: result.switched, provider: result.modelProvider };
-  };
-  const stageUnrecordedModel = async (threadId: string) => {
-    if (selection.selectedIdRef.current !== threadId) throw new Error("对话已切换，操作已取消");
-    if (!isPendingThread(threadId) && providerIdForModel(modelManager.models, visibleModel)
-      !== providerIdForModel(modelManager.models, persistedModel)) {
-      throw new Error("请先发送一条消息确认切换配置");
-    }
-    await commitSettings(threadId, visibleModel, visibleEffort);
-  };
-
   const providerOf = (model: string) => providerIdForModel(modelManager.models, model);
   const currentProvider = () => (selection.session?.modelProviderId || providerIdForModel(modelManager.models, persistedModel));
   const switchesProvider = (model: string) => Boolean(!pending && !selection.session?.unboundCopy && model && providerOf(model) !== currentProvider());
@@ -103,6 +87,7 @@ export function useConversationModel(
     continueChoice.current = "";
     setSendPreparationError(null);
     const fail = (message: string) => { setSendPreparationError({ threadId, message }); return false as const; };
+    if (activeGoal && status.active && !queue && !retrySettings) return threadId;
     const model = retrySettings?.model || visibleModel;
     if (!model && !pending && !task) return fail("正在读取上次使用的模型，请稍后发送或先选择模型");
     if (employeeDirect || !switchesProvider(model)) return threadId;
@@ -177,12 +162,12 @@ export function useConversationModel(
 
   return {
     draftSettingsRef, modelChoiceRef, providerOf, currentProvider, crossProvider, continueChoice,
-    markSubmitted: contextManagement.markSubmitted, stageUnrecordedModel, prepareSend, visibleModel, visibleEffort,
+    markSubmitted: contextManagement.markSubmitted, prepareSend, visibleModel, visibleEffort,
     openedSettings,
     controls: {
       providerSwitch, providerSwitchBusy, providerSwitchError,
       confirmProviderSwitch, continueProviderSwitch, cancelProviderSwitch,
-      queueProviderSwitch: crossProvider && status.active,
+      queueProviderSwitch: crossProvider && status.active && !activeGoal,
       visibleModel, visibleEffort, models: modelManager.models, modelsLoading: modelManager.loading,
       modelChanging: false, modelError: modelManager.error, changeModel,
       changeReasoningEffort: (reasoningEffort: string) => changeModel(visibleModel, reasoningEffort),

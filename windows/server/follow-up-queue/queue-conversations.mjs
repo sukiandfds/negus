@@ -5,6 +5,11 @@ import { sendQueuedConversation } from "../conversations/conversation-input.mjs"
 export function queueConversations(conversations, registry, runtime) {
   const employeeThread = threadId => registry.list().find(employee => employee.mainThreadId === threadId);
   return {
+    goalTarget: threadId => {
+      const employee = employeeThread(threadId);
+      return employee ? { source: runtime(), employee: { id: employee.id, runtime: runtime() } }
+        : { source: conversations };
+    },
     assertSendAvailable: (threadId, options) => {
       const employee = employeeThread(threadId);
       return employee ? runtime().assertSendAvailable(employee.id, options)

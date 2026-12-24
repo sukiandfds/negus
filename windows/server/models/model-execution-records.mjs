@@ -100,19 +100,31 @@ export function createModelExecutionRecords(file) {
     const row = hasStore() && store().prepare('SELECT data FROM successful WHERE thread=?').get(threadId);
     return row ? JSON.parse(row.data) : null;
   };
+  // Native goal turns have no message submission. Keep the runtime snapshot
+  // only until output/terminal, without creating a retryable user message.
+  const goalTurns = new Map();
+  const startGoalTurn = (threadId, turnId, {model, modelProviderId, reasoningEffort}) => {
+    if (threadId && turnId && model && goalTurns.get(threadId)?.turnId !== turnId)
+      goalTurns.set(threadId, {turnId, model, modelProviderId, reasoningEffort});
+  };
   const recordedTurns = new Map();
   const recordOutput = (threadId, turnId) => {
-    if (!threadId || !turnId || !hasStore() || recordedTurns.get(threadId) === turnId) return;
-    const attempt = store().prepare(
+    if (!threadId || !turnId || recordedTurns.get(threadId) === turnId) return;
+    const native = goalTurns.get(threadId);
+    const goal = native?.turnId === turnId;
+    const attempt = !goal && hasStore() && store().prepare(
       "SELECT data FROM attempts WHERE thread=? AND turn=? AND state='running' ORDER BY rowid LIMIT 1"
     ).get(threadId, turnId);
-    const row = attempt && JSON.parse(attempt.data);
+    const row = goal ? native : attempt && JSON.parse(attempt.data);
     if (!row?.model) return;
     const { model, modelProviderId, reasoningEffort = '', providerName } = row;
-    rememberSuccess(threadId, { model, modelProviderId, reasoningEffort, providerName });
+    const settings = { model, modelProviderId, reasoningEffort, providerName };
+    rememberSuccess(threadId, settings);
     recordedTurns.set(threadId, turnId);
+    if (goal) return settings;
   };
   const terminal = (threadId, turnId, error, { failed = false } = {}) => {
+    if (turnId && goalTurns.get(threadId)?.turnId === turnId) goalTurns.delete(threadId);
     if (!threadId || !turnId || !hasStore()) return false;
     if (recordedTurns.get(threadId) === turnId) recordedTurns.delete(threadId);
     const data = store();
@@ -152,7 +164,7 @@ export function createModelExecutionRecords(file) {
       else if (turn.status === 'failed' || turn.error && turn.status !== 'interrupted') fail({ ...input, turnId }, turn.error);
     }, close: () => unsubscribe?.() };
   };
-  return { fail, active, terminal, list, submission, failedSubmission, task, revision, observe, recordOutput, rememberSuccess, lastSuccess,
+  return { fail, active, startGoalTurn, terminal, list, submission, failedSubmission, task, revision, observe, recordOutput, rememberSuccess, lastSuccess,
     close: () => { if (db) { db.close(); db = null; } } };
 }
 

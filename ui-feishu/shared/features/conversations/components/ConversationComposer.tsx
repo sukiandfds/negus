@@ -58,9 +58,9 @@ interface ConversationComposerProps {
   goal: ThreadGoal | null;
   goalBusy: boolean;
   goalError: string;
-  onChangeGoalStatus: (status: EditableGoalStatus) => Promise<boolean>;
+  onChangeGoalStatus: (status: EditableGoalStatus, queue?: boolean) => Promise<boolean>;
   onClearGoal: () => Promise<boolean>;
-  onSetGoal: (objective: string, attachments?: MediaFile[]) => Promise<boolean>;
+  onSetGoal: (objective: string, attachments?: MediaFile[], queue?: boolean) => Promise<boolean>;
   onEditGoal: (objective: string) => Promise<boolean>;
   onCompactContext: () => Promise<boolean>;
   onAutoCompactThresholdChange: (threshold: number | null) => Promise<boolean>;
@@ -236,9 +236,10 @@ export function ConversationComposer({
       setQuote(current => current === submittedQuote ? null : current);
       const accepted = goalMatch
         ? (goalMatch[1]?.trim() || submittedAttachments.length
-          ? await onSetGoal(goalMatch[1]?.trim() || "", submittedAttachments)
-          : await onChangeGoalStatus("active"))
+          ? await onSetGoal(goalMatch[1]?.trim() || "", submittedAttachments, sendToQueue)
+          : await onChangeGoalStatus("active", sendToQueue))
         : await send(submittedAttachments);
+      if (accepted && goalMatch) setQueueNext(false);
       if (!accepted) restoreDraft();
     } catch {
       restoreDraft();

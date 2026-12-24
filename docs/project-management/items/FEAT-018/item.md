@@ -83,3 +83,24 @@ last_user_visible_change: 单聊直接设置原生目标，输入框上方同步
 - **共用与差异：** MCP goal_get/set/clear_request 调同一 /api/session/goal 路由。
 - **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
 - **底稿：** [第二批-MCP只读.json](../../../../work/quality-audit-20261214/第二批-MCP只读.json) · [专项逐项验收.tsv](../../../../work/quality-audit-20261214/专项逐项验收.tsv)
+
+<a id="goal-model-20261224"></a>
+### 2026-12-24 · 目标运行中发送、压缩排队与重试
+
+- **决定与用户原话** 见 [FEAT-001 同日记录](../FEAT-001/对话模型切换.md)。补充原有目标提交和员工追加逻辑，不改变普通压缩终态判定。
+- **入口与结果** 目标执行中普通消息默认同轮插入，点“等候队列”可改为排队。发送 /goal 跨渠道先确认，点取消保留输入，设置失败点“重新确认指令”仍设置目标。编辑和恢复控件不提交模型草稿。压缩中目标操作和消息使用同一队列，压缩结束先派发可用的用户消息，再续未完成目标。仅恢复本次为让队列先发而暂停的目标，主动暂停、停止、清除均取消续跑。
+- **前端文件** ConversationComposer.tsx、useProjectConversations.ts、useConversationModel.ts、useConversationDelivery.ts、goalApi.ts、useThreadGoal.ts。
+- **涉及文件** windows/server 下 external-assistant/conversation-tools.mjs 的 goal_set 和网页共用 conversations/routes/conversation-interaction-routes.mjs、goals/submit-goal.mjs。message_submit 与网页共用 conversation-message-routes.mjs。排队由 follow-up-queue 下 follow-up-queue-service.mjs、follow-up-queue-store.mjs、queue-conversations.mjs 处理，原生事件和成功记录见 FEAT-001。定向测试 windows/tests/goal-model-records.test.mjs。
+- **助手检查评价（2026-12-24）** 线上 feishu-mxzy24ve 复现，修改只在工作区。隔离调用注册的 MCP 业务处理器并连接原生 Astra。员工 01a2a5de-48f0-7b20-aecf-e016a91c4b4f 无追加自动完成两轮，各轮记录 medium。普通 01a2a5e0-3e45-7f61-9bca-9f42742d07ea 插入与原轮同号，回复“春风拂面”，读回 astr、gpt-6.3-astra、medium。
+- **压缩验收** 普通 01a2a5dd-784e-7d22-8a71-77995cc11486 原生压缩轮 01a2a5dd-86fc-7231-8847-f5d442e35f7b 完成，queued-0a507638-c957-4549-8adf-a465a0cf4bca 从等待转派发、出队，先收到“队列消息已收到”，后续跑“第二步”，目标达成。01a2a5df-1707-7080-a1d4-6e31c31c9716 在压缩时经 goal_set 新建目标，queued-880ce99c-867f-4b37-a410-bd6d948a2302 压缩完成后出队，目标达成。两条队列均读回为空。
+- **浏览器验收** 隔离构建配测试接口，Chrome 实点原控件核对失败重试、切换渠道取消和继续、运行时选其他渠道再插入、手动排队按钮、成功配置原页刷新和重开。主动暂停和停止用业务层定向用例核对。未用两个真实计费渠道切换，未在生产运行改后代码。
+- **用户体验评价（2026-12-24）** 同日反馈见 MODEL-20261224-01，修后待实际使用。
+
+<a id="goal-cross-provider-20261224"></a>
+#### 2026-12-24 · 跨渠道确认继续补验
+
+- **助手检查评价** 原隔离环境的 Chrome 打开“【测试】跨渠道继续目标”，从 vip 的 gpt-6.1-sol、low 改选 astr 的 gpt-6.3-astra、medium。确认前无提交。点击“继续当前会话”后，测试适配层将控件提交的目标、状态和模型设置交给已注册的 MCP `goal_set` 处理器，经共用目标路由执行一次。仅目标渠道运行模型。
+- **真实结果** 公开线程 `01a2a5e6-9097-7bf0-b21f-f6f7210d1572` 保持不变。astr 原生线程 `01a2a5e7-50ec-79e1-9997-ebe8910d7a98`，轮次 `01a2a5e7-5109-7cb3-b437-8a1ef2a4b489`。原生轮次上下文记录 gpt-6.3-astra、medium，回复“春山”，轮次 completed，MCP 目标 complete。原生开始至完成 11.238 秒。
+- **重开核对** 关闭并重读隔离成功表、重新载入路由，`conversation_model_get` 前后相同，最后有响应配置为 astr、gpt-6.3-astra、medium。原公开线程历史读回“春山”，Chrome 重载原链接后输入框显示 Astra、Medium。此前缺少的双渠道实测已补齐。未改业务代码，未发布。
+
+- **2026-12-24 上线核验** 作业 1798084577073-16454 已完成，版本 feishu-my114mnt。线上独立测试对话 01a2a631-95ce-78f0-b7fa-73823b104f25 仅设置目标，首轮回复“春山”并达成。成功记录与 Chrome 原链接首次打开、刷新后均为 astr 的 GPT-6.3 Astra · Medium，正文各一份。

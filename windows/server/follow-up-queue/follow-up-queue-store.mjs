@@ -20,6 +20,7 @@ const normalizeItem = (threadId, item, index = 0) => {
     ...(item?.fingerprint ? { fingerprint: item.fingerprint } : {}),
     ...(item?.held ? { held: true } : {}),
     text: String(item?.text || "").trim(),
+    ...(item?.goalRequest && { goalRequest: item.goalRequest }),
     ...(item?.modelPolicy && { modelPolicy: item.modelPolicy }),
     ...(item?.modelSettings?.model ? { modelSettings: { model: String(item.modelSettings.model), reasoningEffort: String(item.modelSettings.reasoningEffort || ""), ...(item.modelSettings.continueCurrent === true && { continueCurrent: true }), ...(item.modelSettings.initialOnly === true && { initialOnly: true }) } } : {}),
     attachmentIds: [...new Set(Array.isArray(item?.attachmentIds) ? item.attachmentIds.map(String) : [])].slice(0, 6),
@@ -91,7 +92,7 @@ export const createFollowUpQueueStore = ({ stateFile = "" } = {}) => {
   const find = (threadId, itemId) => itemsFor(threadId).find((item) => item.id === itemId) || null;
   const findBySubmissionId = (threadId, submissionId) => itemsFor(threadId).find((item) => item.submissionId === submissionId) || null;
 
-  const enqueue = ({ threadId, text, attachmentIds = [], attachments = [], submissionId = "", modelSettings, modelPolicy, stableDispatchId = "", held = false, resumeStopped, fingerprint, restartTurnId }) => {
+  const enqueue = ({ threadId, text, goalRequest, attachmentIds = [], attachments = [], submissionId = "", modelSettings, modelPolicy, stableDispatchId = "", held = false, resumeStopped, fingerprint, restartTurnId }) => {
     const existing = submissionId ? findBySubmissionId(threadId, submissionId) : null;
     if (existing) return { ...existing };
     if (itemsFor(threadId).length >= maxItemsPerThread) throw Object.assign(new Error("排队消息已满，请先处理已有消息"), { statusCode: 409 });
@@ -104,7 +105,7 @@ export const createFollowUpQueueStore = ({ stateFile = "" } = {}) => {
       text,
       attachmentIds,
       attachments,
-      modelSettings, modelPolicy,
+      modelSettings, modelPolicy, goalRequest,
       state: "pending",
       createdAt: now,
       updatedAt: now,

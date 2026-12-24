@@ -29,7 +29,7 @@ type SendOptions = {
   finishUpload?: (submissionId: string) => Promise<MediaFile[]>;
 };
 
-const attachmentsFromMessage = (message: SessionMessage): MediaFile[] => {
+export const attachmentsFromMessage = (message: SessionMessage): MediaFile[] => {
   const attachments = new Map<string, MediaFile>();
   for (const block of message.blocks || []) {
     if ("file" in block && block.file) attachments.set(block.file.id, block.file);
@@ -279,7 +279,7 @@ export function useConversationDelivery(
     const threadId = selection.selectedId;
     if (!threadId || isPendingThread(threadId)) return;
     for (const message of selection.session?.messages || []) {
-      if (isOptimisticId(message.id) && message.submissionId && message.deliveryState === "pending") {
+      if (message.source !== "native-goal" && isOptimisticId(message.id) && message.submissionId && message.deliveryState === "pending") {
         void reconcileMessage(threadId, message.id, message.submissionId, conversationScope);
       }
     }

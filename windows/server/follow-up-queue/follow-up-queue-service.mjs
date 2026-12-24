@@ -1,3 +1,4 @@
+import { submitGoal } from "../goals/submit-goal.mjs";
 import { acceptedInputEvent, assertTurnReady, deliverInput } from "../conversations/conversation-input.mjs";
 import { assertSameRequest } from "../http/request-fingerprint.mjs";
 import { createFollowUpQueueStore } from "./follow-up-queue-store.mjs";
@@ -21,9 +22,9 @@ export const createFollowUpQueueService = ({
   const delivery = {execution, conversations, museMessages, publishThreadEvent, latency, submissionStore, modelProviders};
   const actorFor = item => sourceActorFor(item.threadId, item.submissionId)
     || (item.stableDispatchId ? sourceActorFor(item.threadId, item.stableDispatchId) : null);
-  const publicItem = ({ fingerprint, resumeStopped, receipt, modelPolicy, steerTurnId, restartTurnId, ...item }) => ({ ...item,
+  const publicItem = ({ goalRequest, fingerprint, resumeStopped, receipt, modelPolicy, steerTurnId, restartTurnId, ...item }) => ({ ...item,
     attachments: (item.attachments || []).map(attachment => ({ ...attachment })),
-    ...(actorFor(item) || {}),
+    ...(goalRequest?.author || actorFor(item) || {}),
   });
 
   const list = threadId => store.list(threadId).filter(item => !item.receipt && !item.restartTurnId).map(publicItem);
@@ -72,7 +73,7 @@ export const createFollowUpQueueService = ({
         latency?.queueDispatch(threadId, entry.submissionId, parts[index].submissionId);
       }
       status = execution.getStatus(threadId);
-      if (isCompacting(threadId) || (batch && status.active)) {
+      if (isCompacting(threadId) || ((batch || item.goalRequest) && status.active)) {
         if (batch) store.setBatch(threadId, submissionId, null);
         for (const entry of items) store.update(threadId, entry.id,
           { state: "pending", sentAt: "", dispatchSubmissionId: "" }, { allowDispatching: true });
@@ -87,6 +88,19 @@ export const createFollowUpQueueService = ({
         broadcastQueue(threadId, "removed");
         return { ...item, state: "cancelled" };
       }
+      if (item.goalRequest) {
+        const target = conversations.goalTarget(threadId);
+        if (item.goalRequest.createOnly && item.goalRequest.hasObjective) {
+          const {goal} = await target.source.getGoal(threadId);
+          if (goal && goal.status !== "complete") return fail("已有目标，请重新确认替换");
+        }
+        await submitGoal({ ...target, execution, publishThreadEvent }, {
+          ...item, queueSubmissionId: item.submissionId,
+        }, attachments);
+        cancelGoalContinuation(threadId);
+        await finishDelivery(item);
+        return { ...item, state: "accepted" };
+      }
       receipt = await deliverInput(delivery, status, {
         threadId, submissionId, text: parts.map(part => part.text).join("\n\n"), attachments,
         parts, publicFiles: item.attachments,
@@ -99,7 +113,7 @@ export const createFollowUpQueueService = ({
         await store.flush().catch(() => {});
         return verifyQueuedSteer(pending);
       }
-      return fail(error);
+      return fail(item.goalRequest ? "目标设置失败，请检查目标与模型配置后重试" : error);
     }
     await settleParts(threadId, items, parts, receipt);
     return { ...item, state: "accepted" };
@@ -171,6 +185,49 @@ export const createFollowUpQueueService = ({
   const canDispatch = (item, stopped) => item.state === "pending" && !item.held
     && (!stopped || item.resumeStopped);
 
+  // Only our own temporary pause can be undone. User pause/stop/clear
+  // invalidates it even when the native status is already paused.
+  const deferredGoals = new Map();
+  const cancelGoalContinuation = (threadId, userStop = false) => {
+    let cancelled = deferredGoals.delete(threadId);
+    if (userStop) {
+      for (const item of store.list(threadId)) {
+        if (item.state !== "pending" || !item.goalRequest || item.goalRequest.hasObjective) continue;
+        store.markFailed(threadId, item.id, "目标已暂停或清除，恢复前请先确认当前目标");
+        broadcastQueue(threadId, "failed");
+        cancelled = true;
+      }
+    }
+    return cancelled;
+  };
+  const deferGoal = async threadId => {
+    if (!execution.hasActiveGoal?.(threadId) || deferredGoals.has(threadId)) return;
+    const { source } = conversations.goalTarget(threadId);
+    const marker = {};
+    deferredGoals.set(threadId, marker);
+    try {
+      const { goal } = await source.getGoal(threadId);
+      if (goal?.status !== "active" || deferredGoals.get(threadId) !== marker) return;
+      const result = await source.setGoal(threadId, {status:"paused"});
+      if (result.goal?.status === "paused") marker.paused = result.goal;
+    } finally {
+      if (!marker.paused && deferredGoals.get(threadId) === marker) deferredGoals.delete(threadId);
+    }
+  };
+  const resumeGoal = async threadId => {
+    const marker = deferredGoals.get(threadId);
+    if (!marker?.paused) return null;
+    const { source } = conversations.goalTarget(threadId);
+    const { goal } = await source.getGoal(threadId);
+    if (deferredGoals.get(threadId) !== marker) return null;
+    deferredGoals.delete(threadId);
+    // SQLite exposes milliseconds, while native goal replies use seconds.
+    if (goal?.status === "paused" && goal.objective === marker.paused.objective
+      && Math.floor(goal.createdAt) === Math.floor(marker.paused.createdAt)
+      && Math.floor(goal.updatedAt) === Math.floor(marker.paused.updatedAt)
+      && !execution.getStatus(threadId).active) await source.setGoal(threadId, {status:"active"});
+    return null;
+  };
   const dispatchNext = (threadId, compacted = false) => withThreadLock(threadId, async () => {
     const status = execution.getStatus(threadId);
     if (isCompacting(threadId) || status.active || ["waitingOnApproval", "waitingOnUserInput"].includes(status.phase)) {
@@ -179,13 +236,19 @@ export const createFollowUpQueueService = ({
     const stopped = !compacted && isStopped(status);
     const ready = store.list(threadId).filter(item => canDispatch(item,
       stopped && !(status.phase === "failed" && item.modelSettings?.continueCurrent)));
-    if (!ready.length) return null;
+    if (!ready.length) {
+      if (stopped) return null;
+      return resumeGoal(threadId).catch(error => console.warn("[queue] 目标续跑失败",error.message));
+    }
+    if (deferredGoals.has(threadId) || compacted || ready.some(item => item.goalRequest?.afterCompaction)) {
+      ready.sort((a,b) => Number(Boolean(a.goalRequest)) - Number(Boolean(b.goalRequest)));
+    }
     // A turn has one model and one author. Never merge internal triggers or
     // delegated work into a user's input. Keep incompatible turns in queue order.
     const group = item => JSON.stringify([item.modelSettings?.model, item.modelSettings?.reasoningEffort,
       item.modelSettings?.continueCurrent, item.modelSettings?.initialOnly]);
     const first = ready[0];
-    const separate = item => item.restartTurnId || item.submissionId.startsWith("muse-") || actorFor(item);
+    const separate = item => item.goalRequest || item.restartTurnId || item.submissionId.startsWith("muse-") || actorFor(item);
     const boundary = ready.findIndex(item => separate(item) || group(item) !== group(first));
     const selected = boundary < 0 ? ready : ready.slice(0, Math.max(1, boundary));
     const items = selected.map(item => store.claim(threadId, item.id));
@@ -206,7 +269,8 @@ export const createFollowUpQueueService = ({
     if (!input.restartTurnId && !modelSettings?.continueCurrent) await conversations.assertQueuedModel?.(threadId, modelSettings);
     if (input.restartTurnId && !canContinue(execution.getStatus(threadId), input.restartTurnId)) return null;
     const resumeStopped = explicit && !held && isStopped(execution.getStatus(threadId));
-    const item = store.enqueue({ ...input, resumeStopped });
+    const goalRequest = input.goalRequest && { ...input.goalRequest, afterCompaction: isCompacting(threadId) };
+    const item = store.enqueue({ ...input, goalRequest, resumeStopped });
     try { await store.flush(); }
     catch (error) {
       if (!existing) store.remove(threadId, item.id);
@@ -215,6 +279,9 @@ export const createFollowUpQueueService = ({
     latency?.queueEnter(threadId,item.submissionId,identifyLatencyThread(threadId),input.latencyBrowser,input.latencyReceivedAt);
     latency?.markOperation(threadId,item.submissionId,"queue_ack");
     broadcastQueue(threadId, "queued");
+    if (!held && isCompacting(threadId)) {
+      await deferGoal(threadId).catch(error => console.warn("[queue] 目标暂停失败",error.message));
+    }
     const status = execution.getStatus(threadId);
     if (!status.active && !item.held) void dispatchNext(threadId);
     return publicItem(item);
@@ -232,7 +299,16 @@ export const createFollowUpQueueService = ({
     const item = store.find(threadId, itemId);
     if (!item) throw Object.assign(new Error("排队指令不存在"), { statusCode: 404 });
     if (item.state === "dispatching") throw Object.assign(new Error("该指令正在发送，暂时不能编辑"), { statusCode: 409 });
-    const updated = store.update(threadId, itemId, { text: String(text || "").trim(), error: "" });
+    if (item.goalRequest && !/^\/goal(?:\s|$)/iu.test(text.trim()))
+      throw Object.assign(Error("编辑目标请保留 /goal，改发普通消息请先撤回"), {statusCode:409});
+    const nextText = String(text || "").trim();
+    const changes = { text: nextText, error: "" };
+    if (item.goalRequest) {
+      const hasObjective = Boolean(nextText.slice(5).trim() || item.attachmentIds.length);
+      if (hasObjective !== item.goalRequest.hasObjective)
+        throw Object.assign(Error("请保留原目标操作，切换操作请先撤回"), {statusCode:409});
+    }
+    const updated = store.update(threadId, itemId, changes);
     if (!updated?.text && !updated?.attachmentIds?.length) throw Object.assign(new Error("指令内容不能为空"), { statusCode: 400 });
     broadcastQueue(threadId, "edited");
     return publicItem(updated);
@@ -270,7 +346,7 @@ export const createFollowUpQueueService = ({
   const sendNow = async (threadId, itemId, options) => withThreadLock(threadId, async () => {
     const status = execution.getStatus(threadId);
     const waiting = store.find(threadId,itemId);
-    if (waiting && (isCompacting(threadId) || (status.active && waiting.modelSettings?.continueCurrent))) {
+    if (waiting && (isCompacting(threadId) || (status.active && (waiting.goalRequest || waiting.modelSettings?.continueCurrent)))) {
       if (waiting.held && options?.releaseHeld) return release(threadId,itemId);
       return publicItem(waiting);
     }
@@ -329,6 +405,8 @@ export const createFollowUpQueueService = ({
       return item?.receipt ? null : item;
     },
     enqueue,
+    cancelGoalContinuation,
+    beforeCompaction: threadId => store.list(threadId).some(item => canDispatch(item,false)) ? deferGoal(threadId) : undefined,
     isCompacting,
     release,
     edit,

@@ -94,13 +94,15 @@ export const createConversationMessageRoutes = (context) => {
     const run = async () => {
       const status = execution.getStatus(threadId);
       const publicFiles = attachments.map(publicAttachment);
-      if (followUpQueue?.isCompacting?.(threadId) || (status.active && modelSettings?.continueCurrent && followUpQueue)) {
+      const insertingIntoGoal = status.active && execution.hasActiveGoal?.(threadId);
+      if (followUpQueue?.isCompacting?.(threadId) || (status.active && !insertingIntoGoal && modelSettings?.continueCurrent && followUpQueue)) {
         const item = await followUpQueue.enqueue({threadId, submissionId, text, fingerprint, explicit:true,
           attachmentIds:attachments.map(file => file.id), attachments:publicFiles, stableDispatchId:submissionId, modelSettings, modelPolicy});
         return {statusCode:202,body:{threadId,submissionId,itemId:item?.id,status:"pending"}};
       }
       latency?.stage(trace, 'dequeued');
-      return deliverInput(context, status, {threadId,submissionId,text,attachments,publicFiles,createdAt,modelSettings,modelPolicy,
+      return deliverInput(context, status, {threadId,submissionId,text,attachments,publicFiles,createdAt,
+        modelSettings: insertingIntoGoal ? undefined : modelSettings, modelPolicy,
         employee:employeeDirect ? {id:binding.agentId,runtime:employeeRuntime} : null});
     };
     const delivery = { text, attachments: attachments.map(publicAttachment), modelSettings };
@@ -216,6 +218,7 @@ export const createConversationMessageRoutes = (context) => {
       await execution.recordUserStop?.(threadId, status.turnId);
       await agentTasks?.cancelRelatedTasks?.(threadId, status.turnId);
     }
+    const deferredGoal = followUpQueue?.cancelGoalContinuation?.(threadId, true);
     const goalSource = sessionSource(binding);
     let activeGoal = false;
     let pauseError = null;
@@ -226,6 +229,7 @@ export const createConversationMessageRoutes = (context) => {
     } catch (error) { pauseError = error; }
     if (!status.active || !status.turnId) {
       if (pauseError) throw pauseError;
+      activeGoal ||= Boolean(deferredGoal);
       sendJson(response, activeGoal ? { threadId, status: "paused" } : { error: "当前没有可停止的任务" }, activeGoal ? 202 : 409);
       return true;
     }

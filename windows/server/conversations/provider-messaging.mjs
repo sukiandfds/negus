@@ -2,19 +2,31 @@ import { hasModelOutput, finalModelError, modelFailure } from "../models/model-e
 
 export function createProviderMessaging({ index, models, providers, ready, save, storeFor, publicResult }) {
   const { routes, routesLoaded, owner, nativeId } = index;
-  const handleProtocolMessage = async ({ method, params = {} } = {}) => {
+  const handleProtocolMessage = async ({ method, params = {} } = {}, execution) => {
+    const id = params.threadId;
     const finalError = finalModelError(method, params);
     const output = hasModelOutput(method, params);
     if (!output && method !== "turn/started" && method !== "turn/completed" && !finalError) return;
     const turnId = params.turn?.id || params.turnId || params.item?.turnId;
-    if (output && !routes[params.threadId]?.attemptSettings) {
-      providers.executionRecords?.recordOutput?.(params.threadId, turnId);
+    const current = routes[id];
+    if (method === "turn/started" && current && !current.attemptSettings && execution?.canStartGoalTurn(id, turnId)) {
+      const previous = current.pendingProviderId ? providers.executionRecords?.lastSuccess(id) : null;
+      providers.executionRecords?.startGoalTurn?.(id, turnId, {
+        modelProviderId: owner(id),
+        model: current.activeModel || (current.pendingProviderId ? previous?.model : current.runtimeModel || current.model),
+        reasoningEffort: previous?.reasoningEffort ?? current.reasoningEffort,
+      });
     }
+    const goalSettings = output && !current?.attemptSettings && providers.executionRecords?.recordOutput?.(id, turnId);
     if (finalError) providers.executionRecords?.terminal(params.threadId, turnId, params.error, { failed: true });
     if (method === "turn/completed") providers.executionRecords?.terminal(params.threadId, turnId,
       params.turn?.error, {
         failed: params.turn?.status === 'failed' || Boolean(params.turn?.error) && params.turn?.status !== 'interrupted',
       });
+    if (goalSettings && current) {
+      current.lastSuccessfulSettings = goalSettings;
+      return save();
+    }
     await ready();
     const route = routes[params.threadId];
     if (!route?.attemptSettings) return;

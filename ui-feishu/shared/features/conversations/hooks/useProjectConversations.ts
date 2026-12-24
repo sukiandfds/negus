@@ -20,7 +20,7 @@ import { isPendingThread } from "../model/pendingThread";
 import type { SessionMessage } from "../model/types";
 import { createOptimisticMessage, createSubmissionId } from "../state/optimisticMessage";
 import { useConversationDrafts } from "./useConversationDrafts";
-import { useConversationDelivery } from "./useConversationDelivery";
+import { attachmentsFromMessage, useConversationDelivery } from "./useConversationDelivery";
 import { useConversationLocationSync } from "./useConversationLocationSync";
 
 export function useProjectConversations(shared?: SharedCatalog & { store: ConversationStore; connected: boolean }) {
@@ -42,8 +42,8 @@ export function useProjectConversations(shared?: SharedCatalog & { store: Conver
   const realtimeRecoveryRef = useRef<{ threadId: string; task: Promise<boolean> } | null>(null);
   const contextManagement = useContextManagement(serverThreadId, selection.store);
   const catalog = useConversationCatalog(initial, selection, contextManagement.status.model, shared);
-  const model = useConversationModel(selection, catalog, contextManagement, execution.status, editingMessageRef, conversationScope);
-  const { stageUnrecordedModel, prepareSend, visibleModel, visibleEffort, controls } = model;
+  const model = useConversationModel(selection, catalog, contextManagement, execution.status, editingMessageRef, conversationScope, goal.goal?.status === "active");
+  const { prepareSend, visibleModel, visibleEffort, controls } = model;
 
   const cancelEditMessage = useCallback(() => {
     editingMessageRef.current = null;
@@ -97,18 +97,24 @@ export function useProjectConversations(shared?: SharedCatalog & { store: Conver
 
   useConversationLocationSync(selection, catalog, !shared);
 
-  const setGoal = async (objective: string, attachments: MediaFile[] = [], appendTranscript = true) => {
-    const requestedId = selection.selectedIdRef.current;
+  const setGoal = async (objective?: string, attachments: MediaFile[] = [], appendTranscript = true,
+    queue = false, retry?: SessionMessage) => {
+    const queued = queue || contextManagement.status.phase === "compacting";
+    const applyChoice = appendTranscript && (queued || !execution.status.active);
+    const requestedId = applyChoice ? await prepareSend(queued) : selection.selectedIdRef.current;
+    if (!requestedId) return false;
+    const continued = applyChoice && model.continueChoice.current === requestedId;
+    if (applyChoice) model.continueChoice.current = "";
     const threadId = await waitForThread(requestedId, true);
     if (!threadId || selection.selectedIdRef.current !== threadId) return false;
     try {
-      if (!execution.status.active) {
-        await stageUnrecordedModel(threadId);
-      }
-      if (selection.selectedIdRef.current !== threadId) return false;
-      const message = appendTranscript
-        ? { ...createOptimisticMessage("/goal " + objective, attachments, createSubmissionId()), source: "native-goal" }
+      const modelSettings = applyChoice && visibleModel
+        ? { model: visibleModel, reasoningEffort: visibleEffort, ...(continued && { continueCurrent: true }) } : undefined;
+      if (goal.busy) return false;
+      const message = appendTranscript && objective !== undefined
+        ? { ...createOptimisticMessage("/goal " + objective, attachments, createSubmissionId()), source: "native-goal", sendModelSettings: modelSettings }
         : null;
+      if (retry) selection.removeOptimisticMessage(threadId, retry.id);
       if (message) {
         selection.addOptimisticMessage(threadId, message);
         markLocalSend();
@@ -117,7 +123,7 @@ export function useProjectConversations(shared?: SharedCatalog & { store: Conver
       const result = await goal
         .update(
           {
-            objective,
+            objective, modelSettings, queue: queued,
             status: "active",
             attachmentIds: attachments.map(file => file.id),
             ...(message ? { submissionId: message.submissionId } : {}),
@@ -128,6 +134,7 @@ export function useProjectConversations(shared?: SharedCatalog & { store: Conver
           failure = (reason instanceof Error ? reason.message : String(reason)) || failure;
           return null;
         });
+      if (result === "queued" && message) selection.removeOptimisticMessage(threadId, message.id);
       if (!result) {
         if (message) selection.updateOptimisticMessage(threadId, message.id, { deliveryState: "failed", deliveryError: failure });
         return false;
@@ -330,7 +337,9 @@ export function useProjectConversations(shared?: SharedCatalog & { store: Conver
     forkingMessageId,
     editingMessage,
     editingMessageId: editingMessage?.id || "",
-    retryPendingMessage,
+    retryPendingMessage: (message: SessionMessage) => message.source === "native-goal"
+      ? setGoal(message.text.replace(/^\/goal\s*/iu, ""), attachmentsFromMessage(message), true, false, message)
+      : retryPendingMessage(message),
     retryingMessageId,
     localSendVersion,
     historyEdit,
@@ -372,23 +381,10 @@ export function useProjectConversations(shared?: SharedCatalog & { store: Conver
     goal: goal.goal,
     goalBusy: goal.busy,
     goalError: goal.error,
-    setGoal,
+    setGoal: (objective: string, files?: MediaFile[], queue?: boolean) => setGoal(objective, files, true, queue),
     editGoal: (objective: string) => setGoal(objective, [], false),
-    changeGoalStatus: async (status: "active" | "paused") => {
-      const threadId = selection.selectedIdRef.current;
-      if (status === "active") {
-        try {
-          if (!execution.status.active) {
-            await stageUnrecordedModel(threadId);
-          }
-          if (selection.selectedIdRef.current !== threadId) return false;
-        } catch (error) {
-          if (selection.selectedIdRef.current === threadId) selection.setSessionError(presentConversationError(error));
-          return false;
-        }
-      }
-      return Boolean(await goal.update({ status }, threadId));
-    },
+    changeGoalStatus: async (status: "active" | "paused", queue = false) => status === "active"
+      ? setGoal(undefined, [], false, queue) : Boolean(await goal.update({ status })),
     clearGoal: () => goal.clear(),
     archivedByThread: catalog.archivedByThread,
     refresh: onSessionsChanged,

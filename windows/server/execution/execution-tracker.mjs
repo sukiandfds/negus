@@ -483,6 +483,7 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
   };
 
   return {
+    hasActiveGoal: threadId => activeGoals.has(threadId),
     canStartGoalTurn: (threadId, turnId) => activeGoals.has(threadId) && !knownFinishedTurn(threadId, turnId),
     hasPendingWork: (background = []) => activeGoals.size > 0 || [...statuses.values()].some(status => status.active
       && !background.some(run => run.threadId === status.threadId && run.turnId === status.turnId)),

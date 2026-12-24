@@ -48,7 +48,7 @@ export function useThreadGoal(threadId: string, store: ConversationStore) {
   }, [store, threadId]);
 
   const update = useCallback(async (
-    patch: { objective?: string; status?: EditableGoalStatus; tokenBudget?: number; attachmentIds?: string[]; submissionId?: string },
+    patch: Parameters<typeof goalApi.set>[1],
     targetId = threadId,
   ) => {
     if (!targetId) return null;
@@ -62,6 +62,7 @@ export function useThreadGoal(threadId: string, store: ConversationStore) {
     notify(targetId);
     try {
       const result = await goalApi.set(targetId, patch, undefined, value.conversationId);
+      if ("queued" in result) return "queued" as const;
       // A newer native notification or snapshot wins over an older HTTP response.
       if (value.revision === revision) accept(targetId, result.goal);
       return result.goal;

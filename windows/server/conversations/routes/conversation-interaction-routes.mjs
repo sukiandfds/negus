@@ -1,10 +1,12 @@
 import { invoke } from "../../external-assistant/invoke.mjs";
 import { authorFor } from "../../external-assistant/messages.mjs";
-import { publishSubmitted } from "../conversation-input.mjs";
+import { randomUUID } from "node:crypto";
+import { readSubmissionModelSettings } from "../submission-model-settings.mjs";
+import { submitGoal } from "../../goals/submit-goal.mjs";
 import { resolveIncoming } from "../../media/cos-attachments.mjs";
 import { readJson, requireThreadScope, sendJson } from "../../http/request-utils.mjs";
 
-export const createConversationInteractionRoutes = ({ execution, latency, media, followUpQueue, publishThreadEvent, authorizeAgentThread, sessionSource, pendingQuestion, messageRoute, publicAttachment }) => {
+export const createConversationInteractionRoutes = ({ execution, latency, media, followUpQueue, publishThreadEvent, authorizeAgentThread, isEmployeeDirectBinding, sessionSource, pendingQuestion, messageRoute, publicAttachment }) => {
   return async (request, response, url) => {
   if (url.pathname === "/api/session/user-input" && request.method === "GET") {
     const scope = requireThreadScope(url.searchParams, response);
@@ -109,18 +111,12 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
       sendJson(response, { error: "目标附件已失效，请重新上传" }, 400);
       return true;
     }
-    const objectiveText = String(body.objective || "").trim();
-    const objective = body.objective === undefined ? undefined : [
-      objectiveText,
-      ...goalAttachments.map((file) => file.mimeType?.startsWith("image/")
-        ? "Referenced image files:\n- " + file.name + ": " + file.path
-        : "Referenced pasted text files:\n- pasted text file: " + file.path + ". Read this file before continuing."),
-    ].filter(Boolean).join("\n\n");
+    const objective = body.objective === undefined ? undefined : String(body.objective || "").trim();
     const status = body.status === undefined ? undefined : String(body.status || "").trim();
     const tokenBudget = body.tokenBudget === undefined || body.tokenBudget === null
       ? undefined
       : Number(body.tokenBudget);
-    if (objective !== undefined && (!objective || objective.length > 1000000)) {
+    if (objective !== undefined && ((!objective && !goalAttachments.length) || objective.length > 1000000)) {
       sendJson(response, { error: "objective must contain 1 to 1000000 characters" }, 400);
       return true;
     }
@@ -133,14 +129,29 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
       return true;
     }
     const result = await followUpQueue.withThreadLock(threadId, async () => {
-      if (objective && body.createOnly) {
+      if (objective !== undefined && body.createOnly) {
         const { goal } = await source.getGoal(threadId);
         if (goal && goal.status !== "complete") return { confirmReplacement: true };
       }
+      const activating = status !== "paused" && status !== "complete" && (objective !== undefined || status === "active");
+      const queued = activating && (followUpQueue.isCompacting?.(threadId) || body.queue === true);
+      const submissionId = String(body.submissionId || (queued || body.modelSettings ? randomUUID() : ""));
+      const input = {
+        threadId, submissionId, text: objective === undefined ? "/goal" : "/goal " + objective,
+        attachmentIds: goalAttachments.map(file => file.id), attachments: goalAttachments.map(publicAttachment),
+        modelSettings: activating ? readSubmissionModelSettings(body.modelSettings) : undefined,
+        goalRequest: { hasObjective: objective !== undefined, status, tokenBudget, createOnly: body.createOnly,
+          transcript: Boolean(body.submissionId),
+          author: request.externalActor ? authorFor(request.externalActor) : {} },
+      };
+      if (queued) {
+        const item = await followUpQueue.enqueue({ ...input, explicit: true });
+        return { queued: { id: item.id, submissionId: item.submissionId, state: item.state } };
+      }
+      if (status || objective !== undefined) followUpQueue.cancelGoalContinuation?.(threadId, status === "paused" || status === "complete");
       try {
-        const updated = await source.setGoal(threadId, { objective, status, tokenBudget });
-        execution.rememberGoal?.(threadId, updated.goal);
-        return updated;
+        const employee = isEmployeeDirectBinding(binding) ? { id: binding.agentId, runtime: source } : null;
+        return await submitGoal({ source, employee, execution, publishThreadEvent }, input, goalAttachments);
       } catch (error) {
         // Only expose fixed messages. Native errors can contain private runtime details.
         if (/timeout|timed out|超时/i.test(error?.message)) {
@@ -162,19 +173,6 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
       sendJson(response, { error: result.error }, 409);
       return true;
     }
-    if (!result.confirmReplacement && objective !== undefined && body.submissionId) {
-      const submissionId = String(body.submissionId);
-      const createdAt = new Date().toISOString();
-      const author = request.externalActor ? authorFor(request.externalActor) : {};
-      const message = { ...author, id: `goal:${submissionId}`, role: "user", text: "/goal " + objectiveText,
-        submissionId, createdAt, serverTimestamp: true, source: "native-goal",
-        blocks: [{ id: `goal:${submissionId}:text`, type: "markdown", text: "/goal " + objectiveText },
-          ...goalAttachments.map(file => ({ id: file.id, type: file.mimeType?.startsWith("image/") ? "image" : "file", source: file.url, file: publicAttachment(file) }))] };
-      execution.recordMessage?.(threadId, message);
-      publishSubmitted(publishThreadEvent, { ...author, threadId, submissionId, messageId: message.id,
-        text: message.text, attachments: goalAttachments.map(publicAttachment), createdAt });
-      publishThreadEvent(threadId, { type: "sessions_changed", threadId });
-    }
     sendJson(response, result);
     return true;
   }
@@ -186,6 +184,7 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
     const binding = await authorizeAgentThread(scope);
     const source = sessionSource(binding);
     const cleared = await followUpQueue.withThreadLock(threadId, async () => {
+      if (!body.completion) followUpQueue.cancelGoalContinuation?.(threadId, true);
       if (body.completion) {
         const { goal } = await source.getGoal(threadId);
         const completed = goal || execution.completedGoal?.(threadId);
