@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { nativeInput } from '../server/execution/input-questions.mjs';
 import { externalRoutes } from '../server/external-assistant/routes.mjs';
 import { createWebOutputService, findEdgeBinary } from '../server/artifacts/web-output-service.mjs';
 import { createAcceptanceWorkspace } from './fixtures/acceptance-workspace.mjs';
@@ -192,9 +193,9 @@ test('development MCP with temporary project data', {timeout:180000}, async t=>{
 test('draft on an active MCP turn, publish once and read back profile candidates',async t=>{
   const {modelWorkflow}=await import('./model-workflow.fixture.mjs');
   const {readStoredTopics}=await import('../server/status-panel/topics.mjs');
-  const f=await modelWorkflow(t);
+  const f=await modelWorkflow(t,undefined,undefined,{ordinaryTitle:'【测试】对话提问与话题归档'});
   const base={project:'ordinary',thread:f.ordinaryId};
-  const start=await f.call('message_submit',{...base,submissionId:'topic-test',text:'topic test'});
+  const start=await f.call('message_submit',{...base,submissionId:'topic-test',text:'请先问我下一步的选择和补充说明。'});
   const turn=start.turnId;
   assert.ok(turn,JSON.stringify(start));
   const write=(name,args)=>f.call(name,{...base,turn,...args,requestId:randomUUID()});
@@ -202,21 +203,23 @@ test('draft on an active MCP turn, publish once and read back profile candidates
   assert.equal(put.state,'draft',JSON.stringify(put));
   const run=f.controls.starts.at(-1);
   const client=f.clients.get(run.provider);
-  let answers;
-  client.getPendingUserInput=()=>answers?null:{id:41,method:'item/tool/requestUserInput',params:{
-    threadId:run.threadId,turnId:turn,itemId:'item',questions:[
+  const replies=[];
+  f.execution.handleProtocolMessage({id:41,method:'item/tool/requestUserInput',
+    [nativeInput]:{answer:data=>replies.push(data)},
+    params:{threadId:base.thread,turnId:turn,itemId:'item',questions:[
       {id:'pick',question:'choose',options:[{label:'go',description:'continue'}]},
       {id:'note',question:'details',isOther:true}
-    ]}};
-  client.respondToUserInput=(thread,id,data)=>{assert.equal(id,41);answers=data;};
+    ]}});
   const asked=await f.call('question_get',base);
   assert.equal(asked.question?.requestId,41,JSON.stringify(asked));
   const answer=choices=>f.call('question_answer',{...base,question:'41',choices,requestId:randomUUID()});
   assert.ok((await answer({pick:'go'})).isError);
   const replied=await answer({pick:'go',note:'ok'});
   assert.ok(!replied.isError,JSON.stringify(replied));
-  assert.deepEqual(answers,{pick:{answers:['go']},note:{answers:['ok']}});
+  assert.equal(replied.requestId,41);
+  assert.equal((await f.call('question_get',base)).question,null);
   assert.ok((await answer({pick:'go',note:'ok'})).isError);
+  assert.deepEqual(replies,[{pick:{answers:['go']},note:{answers:['ok']}}]);
   await client.finish(run.threadId);
   let saved=[];
   for(let i=0;i<100 && !saved.length;i++){
