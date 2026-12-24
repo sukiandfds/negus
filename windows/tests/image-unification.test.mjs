@@ -71,8 +71,10 @@ test('web and MCP share one photo task, and chat/project/skill all use the confi
   });
 
   const dataDir = path.join(root, 'lynn/data/mobile');
+  const cardPath = path.join(root, 'card.png');
+  await fs.writeFile(cardPath, png);
   const lynn = createLynnWorkbenchRoutes({
-    imageService, projectId: 'allowed', root: lynnRoot, dataDir,
+    imageService, projectId: 'allowed', root: lynnRoot, dataDir, cardPath,
   });
   const webServer = http.createServer(async (request, response) => {
     if (!await lynn.route(request, response, new URL(request.url, 'http://localhost'))) {
@@ -90,7 +92,7 @@ test('web and MCP share one photo task, and chat/project/skill all use the confi
   };
   const jobId = randomUUID();
   const job = {
-    id: jobId, persona: await upload(), reference: await upload(), outfit_group: '白色连衣裙',
+    id: jobId, persona: 'default', reference: await upload(), outfit_group: '白色连衣裙',
     outfit_evidence: '同一套服装', prompt: '保持人物身份并换上指定服装', ratio: '3:4', resolution: '4K',
   };
   const createdResponse = await fetch(web + 'jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(job) });
@@ -177,7 +179,7 @@ test('web and MCP share one photo task, and chat/project/skill all use the confi
   assert.equal(projectResult.files[0].file, 'project-file-1');
 
   const photoParams = {
-    task: 'task-1', files: ['project-persona', 'project-reference'], count: 1,
+    task: 'task-1', files: ['project-reference'], count: 1,
     prompt: '用同一套服装生成仿拍', ratio: '3:4', resolution: '4K', quality: 'medium',
     outfit_group: 'MCP 同组白裙', outfit_evidence: '项目图片属于同一套服装',
   };
@@ -197,6 +199,10 @@ test('web and MCP share one photo task, and chat/project/skill all use the confi
   assert.equal(mcpCreated.source, 'photo_job');
   assert.equal(mcpCreated.approvalId, 'photo-approval-1');
   assert.equal(mcpCreated.quality, 'medium');
+  assert.equal(mcpCreated.outfit.personaHash, ready.outfit.personaHash);
+  assert.equal(mcpCreated.outfit.layout, 'flat-lay');
+  assert.equal((await (await fetch(web + 'jobs/' + photoResult.job)).json()).finalRunId, mcpCreated.finalRunId);
+  await assert.rejects(lynn.tasks.defaultPersona('another-project'), { statusCode: 403 });
 
   const runs = await imageService.listRuns();
   assert.ok(runs.some(run => run.metadata.source === 'chat_image'));

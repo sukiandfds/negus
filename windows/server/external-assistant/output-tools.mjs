@@ -128,25 +128,25 @@ export function registerOutputTools({ deps, register, id, records, media, protec
     }
     if (params.aspect_source_image_index > files.length) throw workError('参考图序号超过本次附图数量');
     if (operation === 'photo_job' && params.outfit_anchor && files.length === 3)
-      throw workError('已有服装人设图和第三张项目图片只能选择一种');
+      throw workError('已有服装参考图和第三张项目图片只能选择一种');
     const { target, revision } = await prepareImages(deps, p, operation, params);
     const kind = { image_generate: '生成图片', image_edit: '编辑图片', photo_job: '照片工作台' }[operation];
-    const summary = `${kind} · 任务 ${task} · 发送 ${files.length} 张原图，输出 ${count} 张 ${params.resolution} ${params.ratio || params.size || params.target_size || ''}${params.model ? ' · 模型 ' + params.model : ''} · ${params.prompt.slice(0, 500)}`;
+    const summary = `${kind} · 任务 ${task} · ${operation === 'photo_job' && files.length === 1 ? '发送默认白衣模卡、脸部特写和原片' : `发送 ${files.length} 张原图`}，输出 ${count} 张 ${params.resolution} ${params.ratio || params.size || params.target_size || ''}${params.model ? ' · 模型 ' + params.model : ''} · ${params.prompt.slice(0, 500)}`;
     return deps.requestApproval(p, ctx, { operation, target, revision, summary, params });
   };
   write('image_generate', '申请向图片供应商发送提示词并生成项目成果，须本人批准。',
     { ...image, count: z.int().min(1).max(4).default(1) }, request('image_generate'));
   write('image_edit', '申请以项目图片为素材改图，须本人批准。',
     { ...image, inputs: z.array(id).min(1).max(6), aspect_source_image_index: imageReferenceIndex(6) }, request('image_edit'));
-  write('photo_job_create', '申请在 Lynn 仿拍工作台处理人设图、原片及可选已有服装人设图，须本人批准。', {
-    task: id, files: z.array(id).min(2).max(3),
+  write('photo_job_create', '申请在 Lynn 仿拍工作台处理人设图、原片及可选已有服装参考图，须本人批准。', {
+    task: id, files: z.array(id).min(1).max(3).describe('个人工作台仅传一张原片即使用默认白衣模卡。自选时依次传人设图、原片、可选纯服装图。'),
     options: z.strictObject({
       prompt, ratio: z.enum(['1:1','3:4','4:3','9:16','16:9','2.35:1']), resolution,
       quality: z.enum(['auto','low','medium','high','xhigh','max']).optional(),
-      outfit_anchor: z.string().trim().min(1).max(240).optional().describe('已有服装人设图编号，可取自 photo_outfit_list；指定后直接复用来生成成片。'),
-      outfit_group: z.string().trim().min(1).max(120).optional().describe('同一项目、同一人物、同一套服装使用相同分组名；组内首次生成服装人设图，后续复用。'),
+      outfit_anchor: z.string().trim().min(1).max(240).optional().describe('已有服装参考图编号，可取自 photo_outfit_list；指定后直接复用来生成成片。'),
+      outfit_group: z.string().trim().min(1).max(120).optional().describe('同一项目、同一人物、同一套服装使用相同分组名；组内首次生成无人服装平铺图，后续复用。'),
       outfit_evidence: z.string().trim().min(1).max(2000).optional().describe('说明哪些照片属于同一套服装，记录在任务中供复核。'),
-      outfit_prompt: z.string().trim().min(1).max(12000).optional().describe('需要新建服装人设图时使用的补充要求。'),
+      outfit_prompt: z.string().trim().min(1).max(12000).optional().describe('需要新建服装参考图时使用的补充要求。'),
     }),
   }, request('photo_job'));
   register('photo_job_list','按当前项目列出网页和 MCP 创建的仿拍任务及实际状态',{
@@ -188,7 +188,7 @@ export function registerOutputTools({ deps, register, id, records, media, protec
       error: taskJob.errorDetail || null,
     };
   });
-  register('photo_outfit_list', '列出当前项目可复用的服装人设图分组、来源和 runId；编号可传给 photo_job_create.outfit_anchor。', {
+  register('photo_outfit_list', '列出当前项目可复用的服装参考图分组、来源和 runId；编号可传给 photo_job_create.outfit_anchor。', {
     offset:z.int().nonnegative().default(0),limit:z.int().min(1).max(30).default(10),
   }, async ({offset,limit},p)=>{
     if (!deps.lynnTasks) throw workError('共享仿拍任务服务尚未接入');
@@ -221,6 +221,11 @@ export async function prepareImages(deps, p, operation, params) {
   if (!entry) throw Object.assign(Error('请先选择默认图片供应商'), { publicWorkError: true });
   const { baseUrl } = requireImageConnection(entry);
   const inputs = [];
+  if (operation === 'photo_job' && params.files.length === 1) {
+    if (!deps.lynnTasks?.defaultPersona) throw workError('当前工作台需要提供人设图');
+    const bytes = await deps.lynnTasks.defaultPersona(p.projectId);
+    inputs.push({ bytes, type: imageType(bytes), hash: digest(bytes) });
+  }
   for (const id of params.files) {
     const bytes = await deps.readFile(p, id);
     if (bytes.length > maxUploadBytes) throw denied();
@@ -252,7 +257,7 @@ export async function executeOutput(deps, { projectId, actor, params, operation,
     for (const input of inputs) {
       uploads.push(await deps.lynnTasks.upload(input.bytes, { projectId, source: 'photo_job', kind: 'upload' }));
     }
-    if (params.outfit_anchor && uploads[2]) throw workError('已有服装人设图和第三张项目图片只能选择一种');
+    if (params.outfit_anchor && uploads[2]) throw workError('已有服装参考图和第三张项目图片只能选择一种');
     const accepted = await deps.lynnTasks.create({
       id: randomUUID(),
       persona: uploads[0].id,
