@@ -1,23 +1,13 @@
 # 工具链与测试领域
 
-## 目录职责
+业务功能按[通用 MCP 与功能测试方法](../../operations/MCP功能测试方法.md)实测。助手使用实际身份在真实服务完成操作，读回结果，核对网页入口。旧断言不定义交互或产品设计。
 
-| 路径 | 主职责 |
+| 路径 | 职责 |
 | --- | --- |
-| `windows/tests/` | 服务端单元测试、路由测试和回归测试 |
-| `web-ui/package.json`、`vite.config.ts` | 前端构建和开发工具配置 |
-| 根目录 `package.json`、`pnpm-lock.yaml` | 工作区脚本和依赖锁定（最新产品分支） |
-| `web-ui/pnpm-lock.yaml` | 前端依赖锁定 |
-| `.github/workflows/` | CI、回归检查和提交门禁 |
-| `windows/scripts/check-dev-environment.ps1` | 开发环境检查 |
-| `windows/scripts/readiness/` | 运行前就绪检查，不等同于业务测试 |
+| `windows/tests/` | 权限与授权、数据完整性、付费防重、维护互斥和服务回退 |
+| `macos/tests/` | 安装与运行安全检查 |
+| `ui-feishu/package.json`、`ui-feishu/vite.config.ts` | 前端构建与类型检查 |
+| `.github/workflows/ci.yml` | 安装锁定依赖、语法、编码、运行安全、版本和基础检查 |
+| `scripts/negus-releases.mjs`、`scripts/negus-supervisor.mjs` | 发布前启动检查、健康检查和回退 |
 
-## 边界
-
-- 测试验证行为，不拥有业务实现。
-- 环境检查回答“能否启动/构建”，不替代真实用户验收。
-- 锁文件和构建配置属于工具链，不放入前端 feature 或后端业务目录。
-
-## 当前整理判断
-
-测试和运行时检查目前分布在 `windows/tests/` 与 `windows/scripts/`。后续需要在文档上明确“检查、构建、回归、实机验收”四种结果，避免把通过环境检查误认为功能已验收。
+CI 结果与真实业务验收分开记录。开发环境检查、历史截图和模拟数据均不作为用户可见结果的验收依据。

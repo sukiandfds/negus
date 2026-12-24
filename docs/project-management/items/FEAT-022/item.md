@@ -179,9 +179,9 @@ related: [FEAT-001, FEAT-002, PM-004]
 
 **2026-12-12 技术研发 · 隔离验收通过，未发布。** [编辑配置](#edit-active-model)保存时由 cc-switch-config-service.mjs 返回变更模型，system-routes.mjs 复用 model-defaults-store.mjs 写队列，仅同步匹配的全局默认渠道，保留强度和隐藏项。ChannelManager.tsx 与 modelDefaults.ts 用保存回执更新缓存，丢弃保存前的旧读取。区分配置写入失败、全局同步失败和目录刷新失败。
 
-[首页浏览器实测](../../../../ui-feishu/validation/home-default-browser.test.mjs)从 A 编辑保存 B，首页“添加 → 新建对话”首发执行端收到 B，刷新后可见夹具回复；无指定 developer 的 routeForTask 同渠道选 B，未派真实任务。[原流程回归](../../../../windows/tests/active-model-workflow.test.mjs)纠正全局 C 和派工 C 旧断言，核对历史、在途及显式选择；[保存测试](../../../../windows/tests/model-defaults-store.test.mjs)覆盖非默认、并发和部分失败。合计 6/6，另通过 active-model-browser 两种场景。未改线上配置。
+[首页浏览器实测](https://github.com/sukiandfds/negus/blob/9c9c361df566deb7b8ede2b1287821fd4728c5e5/ui-feishu/validation/home-default-browser.test.mjs)从 A 编辑保存 B，首页“添加 → 新建对话”首发执行端收到 B，刷新后可见夹具回复；无指定 developer 的 routeForTask 同渠道选 B，未派真实任务。[原流程回归](https://github.com/sukiandfds/negus/blob/9c9c361df566deb7b8ede2b1287821fd4728c5e5/windows/tests/active-model-workflow.test.mjs)纠正全局 C 和派工 C 旧断言，核对历史、在途及显式选择；[保存测试](https://github.com/sukiandfds/negus/blob/9c9c361df566deb7b8ede2b1287821fd4728c5e5/windows/tests/model-defaults-store.test.mjs)覆盖非默认、并发和部分失败。合计 6/6，另通过 active-model-browser 两种场景。未改线上配置。
 
-**2026-12-12 技术研发 · 独审 6a4f0ffb 补修。** 全局写入失败后，渠道为 B、全局为 A。ChannelManager 的“设为默认”按渠道和模型判断变化，重试提交渠道已保存的 B，沿用全局强度及原隐藏项。[隔离 Chrome 重试用例](../../../../ui-feishu/validation/home-default-browser.test.mjs)注入一次全局文件写入失败，修前复现保存灰色，修后原菜单重选、保存、刷新重开为 B，无指定研发路由为 B，强度 medium、隐藏项不变。未发布。
+**2026-12-12 技术研发 · 独审 6a4f0ffb 补修。** 全局写入失败后，渠道为 B、全局为 A。ChannelManager 的“设为默认”按渠道和模型判断变化，重试提交渠道已保存的 B，沿用全局强度及原隐藏项。[隔离 Chrome 重试用例](https://github.com/sukiandfds/negus/blob/9c9c361df566deb7b8ede2b1287821fd4728c5e5/ui-feishu/validation/home-default-browser.test.mjs)注入一次全局文件写入失败，修前复现保存灰色，修后原菜单重选、保存、刷新重开为 B，无指定研发路由为 B，强度 medium、隐藏项不变。未发布。
 
 <a id="qa-1214"></a>
 

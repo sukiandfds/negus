@@ -151,7 +151,7 @@ Mac 独立检查退出并恢复；前端只发布页面，后端等当前任务�
 - 有效范围沿用上述决定和 [HANDOFF-06](../FEAT-002/员工派工与回传.md#handoff-06)。保留发起单完成、整包审核、源码复核、发布锁及前台保护。纯前端不暂停任务。后端候选就绪后，暂停员工派发，按实际线程和轮次区分后台执行与其他活动。没有安全暂停入口的执行仍阻挡重启。
 - 发布入口为 `scripts/negus-release-request.mjs`、`negus-backend.mjs`、`negus-supervisor.mjs`。门禁在 `windows/server/request-handler.mjs`、`http/maintenance-gate.mjs`、`execution-tracker.mjs`。保留任务列表和原会话停止入口 `ui-feishu/server/task-routes.mjs`、`windows/server/routes/conversation-message-routes.mjs`。
 - `ui-feishu/kernel/task-kernel.mjs`、`native-task-runtime.mjs`、`ui-feishu/server/employee-task-extension.mjs` 在原账本记录作业、线程、轮次、进度位置与工具回执编号及状态。原线程保留正文和操作详情。工具结果待核实时延后暂停。收到暂停终态后才放行，暂停不发结果。准备失败解锁，候选或回退版通过健康检查后按作业解锁。在原线程用原模型、推理档位开续办轮次，重新核对历史和回执。用户停止或原执行已完成时不续办。
-- 技术验收（2026-12-12）见 [release-pause.test.mjs](../../../../windows/tests/release-pause.test.mjs)。执行 `node --test windows/tests/release-pause.test.mjs`，6 个子场景全部通过。两份同版申请合并一次，持续运行的第三单未完成时 HTTP 已读到 new，候选连续失败三次后回退场景读到 old。两条路径均沿用同一任务、一个线程、两个轮次。重复解锁、重开账本后原处仍仅一条结果。另验任务列表竞争停止、任务对话暂停后停止、停服前复核失败解锁和暂停时自然完成。各场景先验前台拦截、外部操作未结束拦截、纯前端切换不打断。原维护门禁、活动目标及 supervisor 定向回归 5 项通过。
+- 技术验收（2026-12-12）见 [release-pause.test.mjs](https://github.com/sukiandfds/negus/blob/9c9c361df566deb7b8ede2b1287821fd4728c5e5/windows/tests/release-pause.test.mjs)。执行 `node --test windows/tests/release-pause.test.mjs`，6 个子场景全部通过。两份同版申请合并一次，持续运行的第三单未完成时 HTTP 已读到 new，候选连续失败三次后回退场景读到 old。两条路径均沿用同一任务、一个线程、两个轮次。重复解锁、重开账本后原处仍仅一条结果。另验任务列表竞争停止、任务对话暂停后停止、停服前复核失败解锁和暂停时自然完成。各场景先验前台拦截、外部操作未结束拦截、纯前端切换不打断。原维护门禁、活动目标及 supervisor 定向回归 5 项通过。
 - 体验评价（2026-12-12）仅隔离验收。实际走本地员工派工 HTTP、协调器、门禁、临时目录发布、HTTP 版本读取、账本重开和回传队列。已审核申请为夹具，原生模型与对话历史由测试端模拟，进程切换以关闭和重开任务服务代替。外部操作核对依赖原生历史，未向外部服务发送请求。待独立审核，未上线。
 
 **2026-12-12 · 技术研发 · 独审 3af73802 对 f2c16a3e 的三项补修 · RESTART-20261212-01**

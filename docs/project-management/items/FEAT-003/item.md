@@ -238,7 +238,7 @@ related: [FEAT-001, FEAT-002]
 
 **2026-12-12 · 编辑等候消息后混选图片（原质审 2905c1a9-4957-4d17-9fb1-b8c93d8bb86c 补修）。** 用户原话：“计数含所有可见图片，原图勾选只作用于本批新选可上传原件的本地图，已上传图按原方式交付”。这条澄清整批选择在恢复草稿中的适用范围，其他收发规则不变。仅恢复图时保留计数、隐藏勾选；恢复替换草稿或移除最后一张本地图时清除旧勾选，仍有本地图则保留选择。
 
-研发复验（2026-12-12）：从隔离的真实等候气泡点“重新编辑”，修前混选断言失败；修后仅恢复图计 1，新增图计 2，逐次移除本地图验证保留及清除勾选，再选新图未勾选。实际点击发送后，隔离上传接口仅收到一次 WebP，返回的附件保留旧图编号和 URL。[定向回归](../../../../ui-feishu/validation/queued-image-browser.test.mjs) · [请求和交付附件凭据](../../../../output/image-controls-20261212/acceptance/queued-image.json)。待原质审复核；未发布。
+研发复验（2026-12-12）：从隔离的真实等候气泡点“重新编辑”，修前混选断言失败；修后仅恢复图计 1，新增图计 2，逐次移除本地图验证保留及清除勾选，再选新图未勾选。实际点击发送后，隔离上传接口仅收到一次 WebP，返回的附件保留旧图编号和 URL。[定向回归](https://github.com/sukiandfds/negus/blob/9c9c361df566deb7b8ede2b1287821fd4728c5e5/ui-feishu/validation/queued-image-browser.test.mjs) · [请求和交付附件凭据](../../../../output/image-controls-20261212/acceptance/queued-image.json)。待原质审复核；未发布。
 
 <a id="pdf-compression"></a>
 ## 对话附件 → PDF 压缩（后续开发）

@@ -63,9 +63,9 @@
 - 改前须复制；改后在原编辑表单选模型并保存，其他字段仍受保护。专用保存请求只接受 ID、模型和打开表单时的版本；复用原 SQLite 事务、备份和行版本比较，更新原行配置中的模型。保留活动客户端；后续新会话按配置默认值发起。查询、测试和取消不写库。
 - 实测：隔离 Chrome 真实控件 + 临时 SQLite；查询、选 B、上游模拟 503、取消后仍为 A；旧窗口遇 CC Switch 同期改动返回冲突；注入 SQLite UPDATE 失败后草稿 B 和库内 A 保留；写入后同步失败显示已保存，重开 B/high。接口拒绝夹带名称、倍率、凭据操作、思考等级。
 - 实测：隔离普通和员工私聊从发送到读取回复；旧轮次跨保存继续用 A，新会话仅指定渠道发 B，显式 C 发 C；群内甲按 A 跨保存回传、乙按自己显式的 C 回传。全局默认及后台缺省仍选 C，模拟首选渠道 503 后沿原策略改用备用渠道的同一模型。未读取供应商目录的活动客户端保留旧模型；若已有权威目录不含默认模型，新建时报错，不悄悄用目录首项。
-- [本单差异（已反向校验）](../../../../work/active-model-20261212/changes.patch)；[Chrome 用例](../../../../ui-feishu/validation/active-model-browser.test.mjs)（另以 CASE=write-error 注入数据库写失败）；[跨保存收发与路由用例](../../../../windows/tests/active-model-workflow.test.mjs)。前端类型检查通过。原生模型端、供应商响应和故障均为夹具；未调用付费模型。未改样式、实际配置，未提交、发布或重启；不含目录刷新及单账号调研。
+- [本单差异（已反向校验）](../../../../work/active-model-20261212/changes.patch)；[Chrome 用例](https://github.com/sukiandfds/negus/blob/9c9c361df566deb7b8ede2b1287821fd4728c5e5/ui-feishu/validation/active-model-browser.test.mjs)（另以 CASE=write-error 注入数据库写失败）；[跨保存收发与路由用例](https://github.com/sukiandfds/negus/blob/9c9c361df566deb7b8ede2b1287821fd4728c5e5/windows/tests/active-model-workflow.test.mjs)。前端类型检查通过。原生模型端、供应商响应和故障均为夹具；未调用付费模型。未改样式、实际配置，未提交、发布或重启；不含目录刷新及单账号调研。
 
-**2026-12-12 · 风控补验员工单聊首发（MODEL-20261126-01）**：上次员工用例已有成功历史和显式设置，未覆盖空历史首发。生产 /api/models 现按各共享配置自身已保存的默认模型生成 isDefault；不改历史与显式选择优先级。隔离浏览器查看模型列表后不选模型，在员工输入框回车；模型原序 A(false)、B(true)，原生 turn/start 使用同一配置 / B，原会话读到回复。仅复验此项。[用例](../../../../ui-feishu/validation/employee-first-default-browser.test.mjs) · [运行输出](../../../../work/active-model-20261212/employee-first-result.txt)。供应商端为夹具，真实配置未动，未发布。
+**2026-12-12 · 风控补验员工单聊首发（MODEL-20261126-01）**：上次员工用例已有成功历史和显式设置，未覆盖空历史首发。生产 /api/models 现按各共享配置自身已保存的默认模型生成 isDefault；不改历史与显式选择优先级。隔离浏览器查看模型列表后不选模型，在员工输入框回车；模型原序 A(false)、B(true)，原生 turn/start 使用同一配置 / B，原会话读到回复。仅复验此项。[用例](https://github.com/sukiandfds/negus/blob/9c9c361df566deb7b8ede2b1287821fd4728c5e5/ui-feishu/validation/employee-first-default-browser.test.mjs) · [运行输出](../../../../work/active-model-20261212/employee-first-result.txt)。供应商端为夹具，真实配置未动，未发布。
 
 - 2026-12-13 菜单读取本地配置。两版隔离 Chrome 展开并切换配置，供应商倍率查询 0 次，进入编辑配置后公开价格与渠道倍率各读取 1 次。两版类型检查通过，源码已修改，待发布。
 
