@@ -32,8 +32,14 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
       sendJson(response, { error: "该互动请求已结束或不存在" }, 409);
       return true;
     }
-    if (request.externalActor && (body.turnId !== publicRequest.turnId || publicRequest.questions.some(q=>q.isSecret))) {
+    if ((body.turnId != null && body.turnId !== publicRequest.turnId)
+        || (request.externalActor && (!body.turnId || publicRequest.required))) {
       sendJson(response, { error: "当前问题需要本人回答或轮次已更新" }, 403);
+      return true;
+    }
+    if (body.editing === true) {
+      const updated = execution.questions?.touch(publicRequest);
+      sendJson(response, updated ? {expiresAt:publicRequest.expiresAt} : {error:"问题已结束或正在提交"}, updated ? 200 : 409);
       return true;
     }
     const rawAnswers = body.answers && typeof body.answers === "object" && !Array.isArray(body.answers)
@@ -59,33 +65,30 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
         return true;
       }
     }
-    if (execution.getAsyncQuestion?.(threadId) === publicRequest) {
-      if (request.externalActor && !request.submitAnswer) {
-        sendJson(response, { error: '请从原对话或提问卡入口回答' }, 403);
-        return true;
+    const submit = async (sync, native) => {
+      if (!sync) {
+        if (request.externalActor && !request.submitAnswer)
+          throw Object.assign(new Error("请从原对话或提问卡入口回答"), {statusCode:403});
+        const text = publicRequest.questions.map(q => `${q.question}\n${answers[q.id].answers.join("、")}`).join("\n");
+        const submissionId = `answer-${publicRequest.requestId}`;
+        return request.externalActor
+          ? request.submitAnswer(text, submissionId)
+          : invoke(messageRoute, "/api/session/message", { externalActor:false,
+              body:{threadId, conversationId, text, submissionId} });
       }
-      const text = publicRequest.questions.map(q => `${q.question}\n${answers[q.id].answers.join("、")}`).join("\n");
-      const submissionId = `answer-${publicRequest.requestId}`;
-      const receipt = request.externalActor
-        ? await request.submitAnswer(text, submissionId)
-        : await invoke(messageRoute, "/api/session/message", { externalActor: false,
-            body: { threadId, conversationId, text, submissionId } });
-      execution.resolveQuestion(threadId, publicRequest.requestId);
-      latency?.turn(threadId,publicRequest.turnId,"question_resolved",{id:String(requestId)});
-      sendJson(response, { ...receipt, threadId, requestId });
-      return true;
-    }
-    await source.respondToUserInput(threadId, requestId, answers);
-    execution.publishStatus?.(threadId, {
-      phase: "working",
-      label: "Codex 正在继续处理",
-      detail: "",
-      active: true,
-      turnId: publicRequest.turnId,
-    });
+      if (native) native.answer(answers);
+      else await source.respondToUserInput(threadId, requestId, answers);
+      execution.publishStatus?.(threadId, {
+        phase:"working", label:"Codex 正在继续处理", detail:"", active:true, turnId:publicRequest.turnId,
+      });
+      if (!execution.questions) publishThreadEvent(threadId, {type:"user_input_resolved", threadId, requestId});
+      return {status:"submitted"};
+    };
+    const receipt = execution.questions
+      ? await execution.questions.answer(publicRequest, submit)
+      : await submit(true);
     latency?.turn(threadId,publicRequest.turnId,"question_resolved",{id:String(requestId)});
-    publishThreadEvent(threadId, { type: "user_input_resolved", threadId, requestId });
-    sendJson(response, { threadId, requestId, status: "submitted" });
+    sendJson(response, {...receipt, threadId, requestId});
     return true;
   }
   if (url.pathname === "/api/session/goal" && request.method === "GET") {

@@ -112,3 +112,41 @@
 @media (max-width: 600px) {
   .credential { margin: auto 0 0; max-width: 100%; padding-bottom: env(safe-area-inset-bottom); }
 }
+
+/* Keep the message viewport and composer dimensions unchanged. */
+.dock { position: relative; z-index: 4; height: 0; }
+.card {
+  position: absolute;
+  bottom: 6px;
+  inset-inline: 10px;
+  margin: auto;
+  max-width: 660px;
+  max-height: min(42dvh, 360px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 14px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  box-shadow: 0 4px 18px rgb(0 0 0 / 9%);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.card .header { padding: 8px 12px; display: flex; gap: 8px; }
+.card h2 { margin: 0; font-size: 14px; }
+.card .header p { font-size: 12px; color: var(--color-text-muted); margin: 2px 0 0; }
+.card .toggle { margin-left: auto; flex: none; color: inherit; padding: 8px; }
+.card .form[hidden] { display: none; }
+.card .questions { padding: 4px 12px; overscroll-behavior: contain; }
+.card .question { padding: 4px 0; }
+.card legend[hidden] { display: none; }
+.card .options { grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr)); gap: 6px; }
+.card .other { grid-column: 1 / -1; align-items: center; }
+.card .other > span { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.card .other strong { flex: none; }
+.card .otherInput { margin: 0; height: 34px; }
+.card .question > p { margin: 2px 0 6px; }
+.card .option { padding: 7px 10px; min-height: 36px; }
+.card .footer { padding: 6px 12px; }
+.card .footer button { min-width: 88px; height: 34px; }
+.card .textInput { width: 100%; min-width: 0; font-size: 16px; }

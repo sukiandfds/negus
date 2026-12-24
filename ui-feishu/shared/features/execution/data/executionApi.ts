@@ -1,3 +1,4 @@
+import type { UserInputRequest } from "../model/types";
 import type { SubmissionModelSettings } from "../../conversations/model/types";
 import { latencySendMetadata } from "../../conversations/realtime/latencyReceipts";
 import { fetchJson, postJson } from "../../../shared/api/http";
@@ -55,14 +56,20 @@ export const executionApi = {
     withConversation({ threadId }),
     signal,
   ),
+  readQuestion: (threadId: string) => fetchJson<{request: UserInputRequest | null}>(
+    `/api/session/user-input?threadId=${encodeURIComponent(threadId)}${conversationQuery(currentConversationId(threadId))}`
+  ),
+  editingQuestion: ({threadId, requestId, turnId}: UserInputRequest) =>
+    postJson<{expiresAt:number}>("/api/session/user-input", withConversation({threadId, requestId, turnId, editing:true})),
   answerUserInput: (
     threadId: string,
     requestId: string | number,
+    turnId: string,
     answers: Record<string, { answers: string[] }>,
     signal?: AbortSignal,
   ) => postJson<{ threadId: string; requestId: string | number; status: string }>(
     "/api/session/user-input",
-    withConversation({ threadId, requestId, answers }),
+    withConversation({ threadId, requestId, turnId, answers }),
     signal,
   ),
 };

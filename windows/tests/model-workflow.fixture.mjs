@@ -32,7 +32,7 @@ export const migrationTargets = [
   { id:'negus-assistant', name:'negus助手', model:'gpt-6.1-terra', effort:'medium' },
 ];
 
-export async function modelWorkflow(t, serve = () => false, configureProviders, { firstEmployeeSend = false } = {}) {
+export async function modelWorkflow(t, serve = () => false, configureProviders, { firstEmployeeSend = false, ordinaryTitle = '普通对话' } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'negus-model-workflow-'));
   let cleanup;
   t.after(async()=>{try {await cleanup?.();} finally {await rm(root,{recursive:true,force:true,maxRetries:3});}});
@@ -46,7 +46,7 @@ export async function modelWorkflow(t, serve = () => false, configureProviders, 
     models:['fixture-a','fixture-b'].map(model=>({id:model,model}))}));
   shared.push({id:vip,displayName:'VIP',baseUrl:'https://vip.invalid/v1',key:'fake-vip',defaultModel:'gpt-6.1-terra',
     models:migrationTargets.slice(0,2).map(({model})=>({id:model,model}))});
-  const controls = { failStart:null, failCompact:null, failThreadStart:null, dropStartResponse:false, earlyError:null, starts:[], created:[], compacts:[], turnsByThread:new Map(), active:new Map(), turns:0 };
+  const controls = { failStart:null, failCompact:null, failThreadStart:null, dropStartResponse:false, earlyError:null, starts:[], steers:[], created:[], compacts:[], turnsByThread:new Map(), active:new Map(), turns:0 };
   const home = id=>id==='current'?currentHome:path.join(runtimeRoot,id,'codex-home');
   const files = new Map();
   const encode = rows => rows.map(r=>JSON.stringify(r)).join('\n')+'\n';
@@ -73,6 +73,7 @@ export async function modelWorkflow(t, serve = () => false, configureProviders, 
         const turn={id:randomUUID(),status:controls.failCompact===id?'failed':'completed',...(controls.failCompact===id?{error:{message:'fixture timeout'}}:{})};
         queueMicrotask(()=>emit('turn/completed',p.threadId,turn)); return {};
       }
+      if(method==='turn/steer') controls.steers.push(p);
       if(method==='turn/start') {
         controls.starts.push({provider:id,...p});
         if(controls.failStart)throw controls.failStart;
@@ -165,7 +166,7 @@ export async function modelWorkflow(t, serve = () => false, configureProviders, 
   files.set(ordinaryId,ordinaryFile);
   const projects = () => [...workers.map(employee=>({name:employee.name,projectId:employee.projectKey,kind:'employee',employeeId:employee.id,
     mainThreadId:ids[employee.id],mainConversationId:registry.require(employee.id).conversationId,conversations:[{role:'main',title:employee.name+'主对话',threadId:ids[employee.id]}]})),
-    {name:'普通项目',projectId:'ordinary',kind:'personal',root,conversations:[{threadId:ordinaryId,role:'standard',title:'普通对话'}]},
+    {name:'普通项目',projectId:'ordinary',kind:'personal',root,conversations:[{threadId:ordinaryId,role:'standard',title:ordinaryTitle}]},
     {name:'范围外',projectId:'outside',conversations:[{threadId:'outside-thread'}]}];
   const museMessages=externalMessages(root,{directory:()=>({list:async()=>({projects:projects()})}),
     get submissions(){return submissions;},get modelProviders(){return providers;}});

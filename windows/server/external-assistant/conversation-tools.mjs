@@ -161,7 +161,7 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   register('context_get','查看对话上下文和压缩策略',{thread:id},(a,p)=>query(p,a.thread,'context'));
   const question = async (p,t) => {
     const {request} = await query(p,t,'user-input');
-    return request?.questions.some(q=>q.isSecret) ? null : request;
+    return request?.required ? null : request;
   };
   register('question_get','查看普通业务选择',{thread:id},async(a,p)=>{
     const current = await question(p,a.thread);
@@ -169,6 +169,9 @@ export function registerConversationTools({ deps, register, thread, select, id, 
     const active = execution.getStatus(a.thread)?.active;
     return {question:null,active:!!active,hint:active?'助手仍在处理，等本轮回复后核对一次。':'没有待答卡片，停止轮询。'};
   });
+  register('question_editing','正在填写普通问题，延长当前等待时间',{thread:id,question:z.union([id,z.int()]),turn:id},
+    async(a,p)=>invoke(conversationRoutes,'/api/session/user-input',{
+      body:{...binding(p,thread(p,a.thread)),requestId:a.question,turnId:a.turn,editing:true}}),false,true);
   register('question_answer','回答指定对话中的业务选项或自填问题',{thread:id,question:z.union([id,z.int()]),choices:z.record(id,z.string().trim().min(1).max(32000))},
     async(a,p,_,ctx)=>{
       const current = await question(p,a.thread);

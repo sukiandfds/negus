@@ -37,8 +37,6 @@ export function useProjectConversations(shared?: SharedCatalog & { store: Conver
   const editingMessageRef = useRef<SessionMessage | null>(null);
   const [historyEdit, setHistoryEdit] = useState<{ threadId: string; revision: number } | null>(null);
   const userInputRequest = selection.store.get(serverThreadId).userInputRequest;
-  const [userInputBusy, setUserInputBusy] = useState(false);
-  const [userInputError, setUserInputError] = useState("");
   const realtimeRecoveryRef = useRef<{ threadId: string; task: Promise<boolean> } | null>(null);
   const contextManagement = useContextManagement(serverThreadId, selection.store);
   const catalog = useConversationCatalog(initial, selection, contextManagement.status.model, shared);
@@ -61,11 +59,11 @@ export function useProjectConversations(shared?: SharedCatalog & { store: Conver
     useConversationDelivery(selection, catalog, execution, model, waitForThread, conversationScope);
 
   const resolveUserInput = useCallback(
-    (threadId: string, requestId: string | number, remote = false) => {
+    (threadId: string, requestId: string | number, remote = false, turnId?: string) => {
       selection.store.update(
         threadId,
         current => ({
-          userInputRequest: String(current.userInputRequest?.requestId) === String(requestId) ? null : current.userInputRequest,
+          userInputRequest: String(current.userInputRequest?.requestId) === String(requestId) && (!turnId || current.userInputRequest?.turnId === turnId) ? null : current.userInputRequest,
         }),
         remote
       );
@@ -73,26 +71,33 @@ export function useProjectConversations(shared?: SharedCatalog & { store: Conver
     [selection.store]
   );
 
+  useEffect(() => {
+    if (!userInputRequest?.expiresAt) return;
+    const {threadId, expiresAt} = userInputRequest;
+    // Recover a missed resolution or a deadline extended on another device.
+    const timer = window.setTimeout(() => {
+      void executionApi.readQuestion(threadId).then(({request}) => {
+        if (selection.store.get(threadId).userInputRequest === userInputRequest)
+          selection.store.update(threadId, {userInputRequest:request}, true);
+      }).catch(() => { /* Reconnect reloads the session. */ });
+    }, Math.max(500, expiresAt - Date.now() + 100));
+    return () => window.clearTimeout(timer);
+  }, [selection.store, userInputRequest]);
+
   const answerUserInput = useCallback(
     async (answers: Record<string, { answers: string[] }>) => {
       const request = userInputRequest;
-      if (!request || userInputBusy) return false;
-      setUserInputBusy(true);
-      setUserInputError("");
+      if (!request) return false;
       try {
-        await executionApi.answerUserInput(request.threadId, request.requestId, answers);
-        resolveUserInput(request.threadId, request.requestId);
+        await executionApi.answerUserInput(request.threadId, request.requestId, request.turnId, answers);
+        resolveUserInput(request.threadId, request.requestId, false, request.turnId);
         return true;
       } catch (error) {
-        setUserInputError(error instanceof Error ? error.message : "提交失败，请重试");
-        const id = selection.selectedIdRef.current;
-        if (id && !isPendingThread(id)) await selection.loadSession(id);
-        return false;
-      } finally {
-        setUserInputBusy(false);
+        if (selection.selectedIdRef.current === request.threadId) await selection.loadSession(request.threadId);
+        throw error;
       }
     },
-    [selection.loadSession, selection.selectedIdRef, resolveUserInput, userInputBusy, userInputRequest]
+    [selection.loadSession, selection.selectedIdRef, resolveUserInput, userInputRequest]
   );
 
   useConversationLocationSync(selection, catalog, !shared);
@@ -257,11 +262,10 @@ export function useProjectConversations(shared?: SharedCatalog & { store: Conver
       handleDeliveryEvent(event, acceptedQueueItem);
       if (statusChanged && terminalPhases.has(event.phase)) contextManagement.completeSettings(event.threadId);
       if (event.type === "user_input_requested") {
-        if (event.threadId === selection.selectedIdRef.current) setUserInputError("");
         selection.store.invalidate(event.threadId, false);
         selection.store.update(event.threadId, { userInputRequest: event.request }, true);
       }
-      if (event.type === "user_input_resolved") resolveUserInput(event.threadId, event.requestId, true);
+      if (event.type === "user_input_resolved") resolveUserInput(event.threadId, event.requestId, true, event.turnId);
     },
     [
       contextManagement.handleEvent,
@@ -372,8 +376,6 @@ export function useProjectConversations(shared?: SharedCatalog & { store: Conver
         ? goal.update({ status: "paused" }).then(Boolean)
         : execution.interrupt(goal.reportPauseWarning),
     userInputRequest,
-    userInputBusy,
-    userInputError,
     answerUserInput,
     review,
     compactContext: contextManagement.compact,

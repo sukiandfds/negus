@@ -85,6 +85,7 @@
       "web": "消息→提问卡片",
       "description": "查询和回答普通业务问题。",
       "actions": [
+        { "name": "question_editing", "tool": "question_editing" },
         { "name": "question_answer", "tool": "question_answer" },
         { "name": "question_get", "tool": "question_get" }
       ]

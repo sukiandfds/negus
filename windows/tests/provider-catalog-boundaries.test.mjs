@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import test from "node:test";
+import tls from "node:tls";
+import { fetchProviderModels } from "../server/models/provider-model-catalog.mjs";
 import { createCcSwitchConfigService } from "../server/models/cc-switch-config-service.mjs";
 import { createModelProviderService } from "../server/models/model-provider-service.mjs";
 import { createProviderProbe } from "../server/models/provider-probe.mjs";
@@ -42,6 +44,46 @@ const fixture = async (t, options = {}) => {
   const has = async name => (await shared.list(undefined, { force: true })).some(row => row.id === rows[name]);
   return { providers, id, rows, catalog, remove, has, root };
 };
+
+test("浮生目录直连给每个地址留足握手时间，连接超时保留上次可切换的模型", async t => {
+  const url = "https://fushengyunsuan.cn/v1";
+  let offline = false;
+  const f = await fixture(t, { providers: { fetchModels: (...args) => offline
+    ? fetch(...args) : Response.json({ data: [{ id: "alpha" }, { id: "beta" }] }) } });
+  const { id } = await f.providers.sharedConfig.save({ name: "直连", baseUrl: url, model: "alpha", apiKey: "fixture" });
+  const providerId = "ccswitch_" + id;
+  assert.equal((await f.catalog("refresh", { providerId })).count, 2);
+  offline = true;
+  const attempts = [];
+  t.mock.method(tls, "connect", options => {
+    attempts.push(options);
+    throw Object.assign(new Error("timeout"), { code: "ETIMEDOUT" });
+  });
+  const result = await f.catalog("refresh", { providerId });
+  assert.match(result.error, /目录连接超时/);
+  assert.equal(attempts.length, 1);
+  assert.equal(attempts[0].host, "fushengyunsuan.cn");
+  assert.equal(attempts[0].autoSelectFamily, true);
+  assert.equal(attempts[0].autoSelectFamilyAttemptTimeout, 2500);
+  assert.equal(f.providers.resolveRoute({ modelProviderId: providerId, model: "beta" }).model, "beta");
+});
+
+test("直连只用于浮生目录，分组各用自己的 Key，拒绝访问时不重试", async () => {
+  const calls = [];
+  const request = async (url, options) => {
+    calls.push(options);
+    return new Response(null, { status: 403 });
+  };
+  for (const host of ["fushengyunsuan.cn", "fushengyunsuan.cn", "fushengyunsuan.cn.example"]) {
+    const key = "fixture-" + calls.length;
+    await assert.rejects(fetchProviderModels(request, "https://" + host + "/v1/models", key), /HTTP 403/);
+    assert.equal(calls.at(-1).headers.Authorization, "Bearer " + key);
+  }
+  assert.equal(calls.length, 3);
+  assert.ok(calls[0].dispatcher);
+  assert.equal(calls[0].dispatcher, calls[1].dispatcher);
+  assert.equal(calls[2].dispatcher, undefined);
+});
 
 test("目录和探测拒绝 200 业务失败，刷新与删除确认均保留隔离库", async t => {
   let payload = { data: [{ id: "fixture-model" }] };

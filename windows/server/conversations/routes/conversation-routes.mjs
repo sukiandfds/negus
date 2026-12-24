@@ -73,8 +73,9 @@ export const createConversationRoutes = ({
 
   const context = { projectRoot, latency, museMessages, conversations, execution, followUpQueue, contextManagement, media, submissionStore, publishThreadEvent, agentConversationStore, employeeRuntime, roomDirectory, modelProviders, agentTasks, authorizeAgentThread, isEmployeeDirectBinding, sessionSource, readAgentSession, readOrdinarySession, publicUserInputRequest, publicAttachment };
   context.messageRoute = createConversationMessageRoutes(context);
-  context.pendingQuestion = async (source, id) => publicUserInputRequest(await source.getPendingUserInput(id))
-    || execution.getAsyncQuestion?.(id) || null;
+  context.pendingQuestion = async (source, id) => execution.questions
+    ? execution.questions.get(id) || null
+    : publicUserInputRequest(await source.getPendingUserInput(id));
   const routes = [
     statusPanelRoute({ projectRoot, conversations, employeeRuntime, agentTasks, readAutomations, authorizeAgentThread }),
     context.messageRoute,

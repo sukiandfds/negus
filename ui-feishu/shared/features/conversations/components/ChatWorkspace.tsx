@@ -1,3 +1,4 @@
+import { UserInputDialog } from './UserInputDialog';
 import { UsageSummaryControl } from '../../usage-monitor/components/UsageSummaryControl';
 import { isOptimisticId } from '../../../../../windows/server/conversations/message-identity.mjs';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -333,6 +334,11 @@ export function ChatWorkspace({
             </div>
           )}
           <div className="chat-composer" style={{ display: tab === 'messages' ? undefined : 'none' }}>
+            {visible && !c.session?.readOnly && c.userInputRequest && !c.userInputRequest.required
+              && c.userInputRequest.threadId === c.selectedId && (
+              <UserInputDialog key={JSON.stringify([c.selectedId,c.userInputRequest.turnId,c.userInputRequest.requestId])}
+                request={c.userInputRequest} onSubmit={c.answerUserInput} />
+            )}
             {selectionBar}
             {forwardError && !forwardDialog ? <p role="alert">{forwardError}</p> : null}
             {[...composers.current.entries()].map(([key, { state }]) => (

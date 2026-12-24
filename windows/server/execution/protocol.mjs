@@ -61,7 +61,10 @@ export const publicUserInputRequest = (message) => {
     })).filter(option => option.label) : null,
   })).filter(q => q.id && q.question);
   if (!questions.length) return null;
+  const required = [params, item, ...source.slice(0,3)].some(q =>
+    q?.isSecret || q?.isRequired || q?.required || q?.requiresAuthorization || q?.requiresApproval);
   return {
+    ...(required ? {required:true} : {}),
     requestId: asyncCard ? item.id : message.id,
     threadId: String(params.threadId || ""), turnId: String(params.turnId || ""),
     itemId: String((asyncCard ? item.id : params.itemId) || ""),

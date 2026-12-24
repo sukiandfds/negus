@@ -1,6 +1,6 @@
 import { readProviderReply, responseText } from "./provider-probe.mjs";
 import { nativePages } from '../execution/native-pages.mjs';
-import { readProviderModels } from "./provider-model-catalog.mjs";
+import { fetchProviderModels } from "./provider-model-catalog.mjs";
 import { withVerifiedReasoning } from './model-capabilities.mjs';
 import { readCurrentApiConfiguration } from "./current-api-configuration.mjs";
 import fs from "node:fs/promises";
@@ -190,8 +190,7 @@ export const createModelProviderService = ({
       try {
         const url = new URL(`${baseUrl.replace(/\/$/, "")}/models`);
         if (url.protocol !== "https:" || url.username || url.password) throw new Error("地址必须使用 HTTPS");
-        const response = await fetchModels(url, { headers: { Authorization: `Bearer ${credential}` }, redirect: "error", signal: AbortSignal.timeout(10000) });
-        modelIds = await readProviderModels(response);
+        modelIds = await fetchProviderModels(fetchModels, url, credential);
       } catch (error) {
         throw error.statusCode ? error : statusError(error.name === "TimeoutError"
           ? "配置模型目录读取超时，请重试" : "配置模型目录读取失败，请检查地址和网络", 502);

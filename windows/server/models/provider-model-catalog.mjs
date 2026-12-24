@@ -1,4 +1,25 @@
+import { Agent } from "undici";
+
 const failure = message => Object.assign(new Error(message), { statusCode: 502 });
+
+// Node's 250 ms address rotation can discard both IPv4 connections before
+// either completes when the IPv6 routes are unreachable. Keep the total deadline.
+const fushengCatalog = new Agent({ autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 2500 });
+
+export async function fetchProviderModels(fetchImpl, url, key, timeout = 10000) {
+  const direct = new URL(url).origin === "https://fushengyunsuan.cn";
+  try {
+    const response = await fetchImpl(url, {
+      method: "GET", headers: { Authorization: `Bearer ${key}` }, redirect: "error",
+      signal: AbortSignal.timeout(timeout), ...(direct && { dispatcher: fushengCatalog }),
+    });
+    return await readProviderModels(response);
+  } catch (error) {
+    if (["ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT"].includes(error.cause?.code))
+      throw failure("配置模型目录连接超时，请重试");
+    throw error;
+  }
+}
 
 export const readProviderModels = async response => {
   if (!response.ok) {

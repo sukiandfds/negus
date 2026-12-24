@@ -381,7 +381,11 @@ export function FeishuApp() {
         onClose={closeSharing}
       />
       {section === 'messages' && !roomId && viewC.selectedId && <SecretInputDialog key={viewC.selectedId} thread={viewC.selectedId} />}
-      <UserInputDialog request={viewC.userInputRequest} busy={c.userInputBusy} error={c.userInputError} onSubmit={c.answerUserInput} />
+      {section === 'messages' && !roomId && viewC.userInputRequest?.required &&
+        viewC.userInputRequest.threadId === viewC.selectedId && (
+          <UserInputDialog key={JSON.stringify([viewC.selectedId,viewC.userInputRequest.turnId,viewC.userInputRequest.requestId])}
+            request={viewC.userInputRequest} onSubmit={c.answerUserInput} />
+        )}
       {settings && (
         <div className="settings-overlay">
           <LazyPage name="设置" onBack={closeSettings}>

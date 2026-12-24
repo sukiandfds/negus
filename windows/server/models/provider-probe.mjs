@@ -1,4 +1,4 @@
-import { readProviderModels } from "./provider-model-catalog.mjs";
+import { fetchProviderModels } from "./provider-model-catalog.mjs";
 import { withVerifiedReasoning } from './model-capabilities.mjs';
 
 export const responseText = (payload) => (payload?.output || [])
@@ -31,17 +31,17 @@ export const createProviderProbe = ({ resolveDraft, fetchImpl = globalThis.fetch
   if (testing && (!model || model.length > 120 || model.includes("::"))) throw failure("请选择有效模型");
   let response, payload;
   try {
-    response = await fetchImpl(baseUrl + (testing ? "/responses" : "/models"), {
-      method: testing ? "POST" : "GET", redirect: "error",
-      headers: { Authorization: "Bearer " + key, ...(testing ? { "Content-Type": "application/json" } : {}) },
-      signal: AbortSignal.timeout(testing ? 45000 : 10000),
-      ...(testing ? { body: JSON.stringify({ model, input: "Reply only OK.", max_output_tokens: 128, store: false, stream: true }) } : {}),
-    });
     if (!testing) {
-      const models = (await readProviderModels(response)).sort();
+      const models = (await fetchProviderModels(fetchImpl, baseUrl + "/models", key)).sort();
       if (!models.length) throw failure("这个 Key 未查询到模型", 502);
       return { models, capabilities: models.map(model => withVerifiedReasoning({ model })) };
     }
+    response = await fetchImpl(baseUrl + "/responses", {
+      method: "POST", redirect: "error",
+      headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(45000),
+      body: JSON.stringify({ model, input: "Reply only OK.", max_output_tokens: 128, store: false, stream: true }),
+    });
     if (response.status === 503) throw failure(`供应商返回 HTTP 503，${model} 当前服务不可用，请稍后重试或换模型测试`, 502);
     if (!response.ok) throw failure("供应商返回 HTTP " + response.status + (response.status === 403 ? "，当前 Key 无权访问此分组" : response.status === 401 ? "，请检查 API Key" : "，请检查地址、模型权限及接口支持"), 502);
     payload = await readProviderReply(response);

@@ -23,6 +23,7 @@ last_updated: "2026-12-14"
 | 消息 → 员工与后台任务头像、摘要署名 | [FEAT-027 · 员工识别](items/FEAT-027/item.md#employee-identity) |
 | 手机消息列表、头像侧栏、对话页 → 对标飞书统一视觉样式 | [FEAT-027 · 列表与详情配色已本地实施，其余设计待调整](items/FEAT-027/item.md) |
 | 消息列表 → 员工日期、排序、摘要与跨端刷新 | [FEAT-001 · 列表同步](items/FEAT-001/从链接进入到最新内容.md#list-sync) |
+| 对话输入框 → 补充回答、超时续办与开页跳位排查 | [ASK-20261224-01](items/FEAT-001/对话内补充回答.md) |
 | 对话 → 向上翻历史、断页、顺序与去重 | [FEAT-001 · 历史合并](items/FEAT-001/从链接进入到最新内容.md#history-merge) |
 | 消息列表 → 正在运行的线程头像绿点 | [CHAT-LIST-RUNNING-01](items/FEAT-001/消息列表运行绿点.md) |
 | 普通对话 → 空闲后自动释放线程（暂缓：涉及线程唤醒） | [CHAT-IDLE-RELEASE-01](items/FEAT-001/空闲线程自动释放.md) |

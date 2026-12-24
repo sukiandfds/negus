@@ -25,6 +25,11 @@ export function latencyRuntimeEvents(ledger, identity = () => ({})) {
       const id = safe(String(params.latencyRequestId ?? ''));
       if (id) mark(thread,turn,'automatic_input_response',{id,at});
     }
+    if (method === 'question/expired') {
+      const id = safe(String(params.requestId ?? ''));
+      if (id) mark(thread,turn,'question_resolved',{id,at});
+      return;
+    }
     if (waitingPhaseFor(method) === 'waitingOnUserInput' && params.isBlocking !== false
       && Array.isArray(params.questions) && params.questions.some(q => q?.id && q.question)) {
       const id = safe(String(params.latencyRequestId ?? params.requestId ?? params.itemId ?? ''));

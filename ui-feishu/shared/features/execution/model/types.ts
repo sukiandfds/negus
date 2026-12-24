@@ -137,6 +137,8 @@ export interface UserInputRequest {
   turnId: string;
   itemId: string;
   isBlocking: boolean;
+  required?: boolean;
+  expiresAt?: number;
   questions: UserInputQuestion[];
 }
 
@@ -148,6 +150,7 @@ export interface UserInputRequestedEvent {
 
 export interface UserInputResolvedEvent {
   type: "user_input_resolved";
+  turnId?: string;
   threadId: string;
   requestId: string | number;
 }

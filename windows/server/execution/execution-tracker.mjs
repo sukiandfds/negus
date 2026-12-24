@@ -1,7 +1,8 @@
+import { inputQuestions } from './input-questions.mjs';
 import { createExecutionState, completedNotices, itemKey } from "./state.mjs";
 import { codexMessageId, isRestartContinuation, protocolUserSubmission } from "../conversations/message-identity.mjs";
 import { acceptedInputEvent } from "../conversations/conversation-input.mjs";
-import { publicUserInputRequest, threadPhase, turnCompletion, waitingPhaseFor } from "./protocol.mjs";
+import { threadPhase, turnCompletion, waitingPhaseFor } from "./protocol.mjs";
 import { activityFromItem, detailFromItem, stateFromItem, terminalPhases } from "./activity.mjs";
 import { messageFromThreadItem } from "../conversations/content-blocks.mjs";
 import { isMediaToolCall } from "../media/content-media.mjs";
@@ -122,6 +123,7 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
       status.retryNotices = [];
     }
     statuses.set(threadId, status);
+    questions.transition(threadId, status);
     schedulePersist();
     broadcast(status);
   };
@@ -136,6 +138,7 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
     if (!turnId || current?.turnId !== turnId) return;
     statuses.delete(threadId);
     statuses.set(threadId, { ...current, interruptionReason: "userStop" });
+    questions.transition(threadId, statuses.get(threadId));
     if (stateFile) await persistNow();
   };
 
@@ -207,13 +210,7 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
   const knownFinishedTurn = (threadId, turnId) =>
     retiredTurns.get(threadId)?.has(turnId) || completedTurns.get(threadId)?.has(turnId);
 
-  // Async questions arrive as completed assistant messages. They survive turn completion.
-  const asyncQuestions = new Map();
-  const resolveQuestion = (threadId, requestId) => {
-    if (!requestId || asyncQuestions.get(threadId)?.requestId !== requestId) return;
-    asyncQuestions.delete(threadId);
-    broadcastThreadEvent(threadId, { type: "user_input_resolved", threadId, requestId });
-  };
+  const questions = inputQuestions({broadcast:broadcastThreadEvent, status:id=>statuses.get(id), publish, observeLatency});
   const handleProtocolMessage = (message) => {
     const { method, params = {} } = message || {};
     const threadId = params.threadId;
@@ -305,15 +302,11 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
       return;
     }
     if (method === "item/started" && params.item?.type === "userMessage")
-      resolveQuestion(threadId, asyncQuestions.get(threadId)?.requestId);
+      questions.dismissAsync(threadId);
     if (method === "item/started") {
       const itemId = String(params.item?.id || "");
       if (itemId) rememberItemTurn(threadId, itemId, eventTurnId);
-      const request = publicUserInputRequest(message);
-      if (request?.questions.length && !isRetiredTurn(threadId, eventTurnId)) {
-        asyncQuestions.set(threadId, request);
-        broadcastThreadEvent(threadId, { type: "user_input_requested", threadId, request });
-      }
+
       const submissionId = protocolUserSubmission(params.item);
       if (submissionId) broadcastThreadEvent(threadId, acceptedInputEvent(threadId, submissionId, eventTurnId));
       const state = stateFromItem(params.item);
@@ -327,11 +320,9 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
     if (method === "item/completed") {
       const itemId = String(params.item?.id || "");
       if (itemId) rememberItemTurn(threadId, itemId, eventTurnId);
-      const request = publicUserInputRequest(message);
-      if (request?.questions.length && !isRetiredTurn(threadId, eventTurnId)) {
-        asyncQuestions.set(threadId, request);
-        broadcastThreadEvent(threadId, { type: "user_input_requested", threadId, request });
-      }
+      if (params.item?.delivery === 'async' && !isCompletedTurn && !isRetiredTurn(threadId, eventTurnId)
+          && !completedMessages.has(itemKey(threadId, itemId))) questions.open(message);
+
       if (params.item?.type === "agentMessage" && params.item.phase !== "commentary" && !isRetiredTurn(threadId, eventTurnId)) {
         const current = statuses.get(threadId);
         if (current) {
@@ -372,9 +363,12 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
     if (method === "item/agentMessage/delta") return;
     const phase = waitingPhaseFor(method);
     if (!phase) return;
-    publish(threadId, { phase, label: phaseLabels[phase] });
-    const request = publicUserInputRequest(message);
-    if (request) broadcastThreadEvent(threadId, { type: "user_input_requested", threadId, request });
+    if (phase === "waitingOnUserInput") {
+      const current = statuses.get(threadId);
+      if (current?.interruptionReason === "userStop" || (current?.turnId === eventTurnId && !current.active)) return;
+      publish(threadId, {phase, label:phaseLabels[phase], turnId:eventTurnId});
+      questions.open(params.turnId ? message : {...message, params:{...params, turnId:eventTurnId}});
+    } else publish(threadId, { phase, label: phaseLabels[phase] });
   };
 
   const getStatus = (threadId) => statuses.get(threadId) || {
@@ -493,7 +487,7 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
     markFailed,
     publishStatus: (threadId, next) => publish(threadId, next),
     handleProtocolMessage,
-    getAsyncQuestion: threadId => asyncQuestions.get(threadId), resolveQuestion,
+    questions,
     handleHealthState,
     getStatus,
     acceptedTurn: (threadId, submissionId) => itemTurns.get(itemKey(threadId, "submission:" + submissionId)),
@@ -510,6 +504,6 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
     },
     reconcile,
     publishThreadEvent: broadcastThreadEvent,
-    close,
+    close() { questions.close(); return close(); },
   };
 };

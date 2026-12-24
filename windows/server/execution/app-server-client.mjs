@@ -1,3 +1,4 @@
+import { nativeInput } from './input-questions.mjs';
 import { conversationContext } from "../conversations/conversation-context.mjs";
 import { executionParams, initializeTransport } from "./execution-policy.mjs";
 import { resolveCodexCommand, buildAppServerEnvironment, providerSettings, modelProviderNoProxyHosts, streamRetryArguments } from "./codex-launch.mjs";
@@ -57,6 +58,10 @@ export const createAppServerClient = ({
   let probeFailures = 0;
   const pending = new Map();
   const pendingUserInputs = new Map();
+  function clearInputs() {
+    for (const message of pendingUserInputs.values()) message[nativeInput]?.cancel?.();
+    pendingUserInputs.clear();
+  }
   const listeners = new Set();
   const healthListeners = new Set();
   const stderrLines = [];
@@ -138,7 +143,18 @@ export const createAppServerClient = ({
           const message = JSON.parse(line);
           if (message.method && message.id !== undefined) {
             if (message.method === "item/tool/requestUserInput") {
-              pendingUserInputs.set(String(message.id), message);
+              const key = String(message.id);
+              const discard = () => {
+                if (pendingUserInputs.get(key) === message) pendingUserInputs.delete(key);
+              };
+              message[nativeInput] = {
+                discard,
+                answer(answers) {
+                  if (pendingUserInputs.get(key) !== message) throw new Error("该提问已结束");
+                  return respondToUserInput(message.params.threadId, message.id, answers);
+                },
+              };
+              pendingUserInputs.set(key, message);
               emit(message);
               continue;
             }
@@ -149,6 +165,11 @@ export const createAppServerClient = ({
             continue;
           }
           if (message.method) {
+            if (message.method === 'serverRequest/resolved') {
+              const input = pendingUserInputs.get(String(message.params?.requestId));
+              input?.[nativeInput]?.cancel?.();
+              input?.[nativeInput]?.discard();
+            }
             emit(message);
             continue;
           }
@@ -176,7 +197,7 @@ export const createAppServerClient = ({
       const tail = stderrLines.slice(-20).join("\n");
       const error = new Error(`Codex app-server exited with code ${code ?? "unknown"}${tail ? `: ${tail}` : ""}`);
       rejectPending(error);
-      pendingUserInputs.clear();
+      if (child === spawned) clearInputs();
       // A deliberate restart or close has already replaced `child`; only an
       // exit nobody asked for is reported, because every turn it was running
       // is lost and nothing else will ever announce that.
@@ -268,7 +289,7 @@ export const createAppServerClient = ({
       initializePromise = undefined;
       neutralThreads.clear();
       rejectPending(new Error(`Codex app-server restarting: ${reason}`));
-      pendingUserInputs.clear();
+      clearInputs();
       previous?.kill();
       if (previous) {
         await Promise.race([
@@ -303,7 +324,7 @@ export const createAppServerClient = ({
   const close = () => {
     closed = true;
     rejectPending(new Error("Codex app-server client closed"));
-    pendingUserInputs.clear();
+    clearInputs();
     child?.kill();
     child = undefined;
     initializePromise = undefined;

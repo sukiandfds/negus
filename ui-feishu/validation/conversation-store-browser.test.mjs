@@ -339,8 +339,8 @@ try {
   await page.waitForTimeout(200);
   const beforeQuestionClick = calls.length;
   await open('b');
-  await page.getByRole('dialog', { name: 'Codex 需要您的选择' }).getByPlaceholder('请输入您的回答').fill('继续');
-  await page.getByRole('button', { name: '提交并继续' }).click();
+  await page.getByRole('region', { name: '补充回答' }).getByPlaceholder('请输入您的回答').fill('继续');
+  await page.getByRole('button', { name: '发送回答' }).click();
   await wait(() => calls.some(call => call.path === '/api/session/user-input' && call.method === 'POST' && call.id === 'b'));
   assert.equal(calls.slice(beforeQuestionClick).filter(call => call.method === 'GET' && call.path === '/api/session' && call.id === 'b').length, 0);
   console.log('PASS model choices survive switches; Goal controls and cached questions use the same state');

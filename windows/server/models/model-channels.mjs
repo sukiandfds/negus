@@ -1,4 +1,4 @@
-import { readProviderModels } from "./provider-model-catalog.mjs";
+import { fetchProviderModels } from "./provider-model-catalog.mjs";
 import { randomUUID } from "node:crypto";
 import { createModelDefaultsStore } from "./model-defaults-store.mjs";
 import { createProviderProbe } from "./provider-probe.mjs";
@@ -176,12 +176,8 @@ export const createModelChannelRoutes = ({ modelProviders, fushengUsage, project
         return true;
       }
       try {
-        const upstream = await fetchImpl("https://fushengyunsuan.cn/v1/models", {
-          headers: { Authorization: `Bearer ${apiKey}` },
-          redirect: "error",
-          signal: AbortSignal.timeout(15000),
-        });
-        sendJson(response, { models: (await readProviderModels(upstream)).sort() });
+        const models = await fetchProviderModels(fetchImpl, "https://fushengyunsuan.cn/v1/models", apiKey, 15000);
+        sendJson(response, { models: models.sort() });
       } catch (error) {
         sendJson(response, { error: error.statusCode ? error.message : error.name === "TimeoutError"
           ? "模型目录查询超时，请重试" : "模型目录查询失败，请检查地址和网络" }, 502);

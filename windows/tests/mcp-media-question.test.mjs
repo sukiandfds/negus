@@ -15,7 +15,7 @@ import {approvalInbox} from '../server/external-assistant/approvals.mjs';
 import {projectEvents} from '../server/external-assistant/project-events.mjs';
 
 test('异步提问在轮次结束后仍能从网页和 MCP 读取，回答只提交一次',async t=>{
-  const f=await modelWorkflow(t);
+  const f=await modelWorkflow(t,undefined,undefined,{ordinaryTitle:'【测试】提问卡验证'});
   const base={project:'ordinary',thread:f.ordinaryId};
   const submitted=await f.call('message_submit',{...base,submissionId:'ask',text:'请用提问卡问我先检查项目还是模型'});
   const run=f.controls.starts.at(-1);
