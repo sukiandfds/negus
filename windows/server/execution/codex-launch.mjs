@@ -23,8 +23,6 @@ export const modelProviderNoProxyHosts = (home, providers = providerSettings(hom
   return [...new Set(Object.values(providers).flatMap((provider) => {
     try {
       const url = new URL(provider.base_url);
-      // OpenKodo's direct route stalls during TLS and uploads. Honor the system proxy when enabled.
-      if (url.hostname === "api.openkodo.ai") return [];
       return url.protocol === "https:" ? [url.hostname] : [];
     } catch { return []; }
   }))];

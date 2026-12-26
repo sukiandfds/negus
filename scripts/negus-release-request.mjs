@@ -1,4 +1,4 @@
-import { review, requestsBlocker } from './negus-release-policy.mjs';
+import { validateManifest, requestsBlocker } from './negus-release-policy.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -27,15 +27,14 @@ export async function submit(id, manifest) {
   if (!task?.source?.threadId || !task.agentId || task.kind === 'external' || (task.kind === 'followup' && !task.assistantFollowup) ||
       task.cancelRequested || task.state !== 'running') throw Error('申请须来自正在执行且有原处回传的员工任务');
   const scope = await workspace();
-  review(manifest, task, tasks, scope);
+  validateManifest(manifest, scope);
   const previous = await readJson(batchFile(scope.version));
   if (previous && terminal.has(previous.phase)) {
     if (previous.phase !== 'verified') throw Error('同版作业已经结束：'+previous.phase+'；核对原因后再申请');
     const actual = await production.live(previous);
     if (previous.target !== manifest.target || actual.buildId !== previous.actual.buildId || actual.releaseId !== previous.actual.releaseId) throw Error('同版历史作业不对应当前运行版本，须重新核对');
   }
-  const record = {taskId:id, threadId:task.source.threadId, head:scope.head, version:scope.version, target:manifest.target, evidence:manifest.evidence, risk:manifest.risk,
-    reviewTaskId:manifest.reviewTaskId, registeredAt:new Date().toISOString()};
+  const record = {taskId:id, threadId:task.source.threadId, head:scope.head, version:scope.version, target:manifest.target, evidence:manifest.evidence, registeredAt:new Date().toISOString()};
   // Publish an entire immutable origin record in one step. Independent applicants never contend.
   const dest = requestFile(id);
   await fs.mkdir(path.dirname(dest),{recursive:true});
@@ -173,16 +172,15 @@ async function recheck(id, manifest) {
     if(prior?.started || (prior && terminal.has(prior.phase))) throw Error('已有执行或终态；先核对原作业');
     const scope=await workspace(), tasks=await ledger(), task=tasks.find(t=>t.id===id);
     if(!task || task.source?.threadId !== req.threadId || task.state !== 'completed') throw Error('须核对已结束原任务与回传地址');
-    if(req.risk === 'independent' && manifest.risk !== req.risk) throw Error('原申请要求独立审核');
-    review(manifest,task,tasks,scope);
+    validateManifest(manifest, scope);
     const target = await readJson(batchFile(scope.version));
     if(target?.started) {
       if(target.phase !== 'verified' || manifest.target !== target.target) throw Error('目标版本已有执行记录，请核对实际版本');
       const actual=await production.live(target);
       if(actual.buildId !== target.actual.buildId || actual.releaseId !== target.actual.releaseId) throw Error('目标版本的历史记录与当前运行版本不符');
     }
-    await writeJson(requestFile(id),{...req,head:scope.head,version:scope.version,target:manifest.target,evidence:manifest.evidence,
-      risk:manifest.risk,reviewTaskId:manifest.reviewTaskId,recheckedAt:new Date().toISOString(),previousVersion:req.version});
+    await writeJson(requestFile(id),{taskId:req.taskId,threadId:req.threadId,registeredAt:req.registeredAt,head:scope.head,version:scope.version,target:manifest.target,evidence:manifest.evidence,
+      recheckedAt:new Date().toISOString(),previousVersion:req.version});
     return {state:'registered',taskId:id,version:scope.version};
   });
 }

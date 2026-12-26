@@ -4,14 +4,16 @@ const failure = message => Object.assign(new Error(message), { statusCode: 502 }
 
 // Node's 250 ms address rotation can discard both IPv4 connections before
 // either completes when the IPv6 routes are unreachable. Keep the total deadline.
-const fushengCatalog = new Agent({ autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 2500 });
+const directAgent = new Agent({ autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 2500 });
+
+export const openKodoDirect = url => new URL(url).origin === "https://api.openkodo.ai" ? directAgent : undefined;
 
 export async function fetchProviderModels(fetchImpl, url, key, timeout = 10000) {
-  const direct = new URL(url).origin === "https://fushengyunsuan.cn";
+  const dispatcher = new URL(url).origin === "https://fushengyunsuan.cn" ? directAgent : openKodoDirect(url);
   try {
     const response = await fetchImpl(url, {
       method: "GET", headers: { Authorization: `Bearer ${key}` }, redirect: "error",
-      signal: AbortSignal.timeout(timeout), ...(direct && { dispatcher: fushengCatalog }),
+      signal: AbortSignal.timeout(timeout), ...(dispatcher && { dispatcher }),
     });
     return await readProviderModels(response);
   } catch (error) {

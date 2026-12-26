@@ -1,6 +1,6 @@
 import { readProviderReply, responseText } from "./provider-probe.mjs";
 import { nativePages } from '../execution/native-pages.mjs';
-import { fetchProviderModels } from "./provider-model-catalog.mjs";
+import { fetchProviderModels, openKodoDirect } from "./provider-model-catalog.mjs";
 import { withVerifiedReasoning } from './model-capabilities.mjs';
 import { readCurrentApiConfiguration } from "./current-api-configuration.mjs";
 import fs from "node:fs/promises";
@@ -346,8 +346,10 @@ export const createModelProviderService = ({
       if (!baseUrl || !credential) throw Object.assign(statusError('选定渠道缺少可用的 Responses API 配置', 503), { safeModelError: true });
       const account = billingAccountId(baseUrl, credential);
       channel = { ...assertChannelAvailable(route.modelProviderId), billingAccountId: account };
+      const dispatcher = openKodoDirect(baseUrl);
       const response = await fetchResponse(`${baseUrl}/responses`, {
         method: 'POST',
+        ...(dispatcher && { dispatcher }),
         redirect: 'error',
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
         headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' },
@@ -363,7 +365,10 @@ export const createModelProviderService = ({
         }),
       });
       if (response.ok) await onAccepted?.();
-      const payload = await readProviderReply(response).catch(() => ({}));
+      const payload = await readProviderReply(response).catch(error => {
+        if (dispatcher && response.ok && error.name === 'TimeoutError') throw error;
+        return {};
+      });
       signal?.throwIfAborted();
       if (!response.ok || payload.error || (payload.status && payload.status !== "completed")) throw Object.assign(statusError(payload?.error?.message || `选定渠道返回 HTTP ${response.status}`, 502),
         { httpStatus: response.status });

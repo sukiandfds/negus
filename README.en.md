@@ -16,7 +16,7 @@ The single React/TypeScript frontend lives in `ui-feishu/`; Node.js services liv
 
 Real Codex conversations, group collaboration, desktop components, provider configuration, attachments and deliverables have implementation foundations. Arbitrary business-component generation and publishing, the complete assistant organization, and seamless Desktop/Web continuity remain subject to design and acceptance.
 
-On macOS, normal deployment with `pnpm negus:build` and `pnpm negus:start` automatically installs service recovery checks every three hours. See the [deployment and maintenance guide](docs/operations/NEGUS_SERVICE_CONTROL.md) for prerequisites and platform limits.
+On macOS, normal deployment with `pnpm negus:build` and `pnpm negus:start` automatically installs service recovery checks every three hours.
 
 ## Legacy theme tool
 

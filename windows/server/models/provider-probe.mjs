@@ -1,4 +1,4 @@
-import { fetchProviderModels } from "./provider-model-catalog.mjs";
+import { fetchProviderModels, openKodoDirect } from "./provider-model-catalog.mjs";
 import { withVerifiedReasoning } from './model-capabilities.mjs';
 
 export const responseText = (payload) => (payload?.output || [])
@@ -36,8 +36,9 @@ export const createProviderProbe = ({ resolveDraft, fetchImpl = globalThis.fetch
       if (!models.length) throw failure("这个 Key 未查询到模型", 502);
       return { models, capabilities: models.map(model => withVerifiedReasoning({ model })) };
     }
+    const dispatcher = openKodoDirect(baseUrl);
     response = await fetchImpl(baseUrl + "/responses", {
-      method: "POST", redirect: "error",
+      method: "POST", ...(dispatcher && { dispatcher }), redirect: "error",
       headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
       signal: AbortSignal.timeout(45000),
       body: JSON.stringify({ model, input: "Reply only OK.", max_output_tokens: 128, store: false, stream: true }),

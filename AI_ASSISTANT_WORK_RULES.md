@@ -43,7 +43,7 @@
 - 2026-11-08 的敏捷开发授权只覆盖当时明确提出的开发工作，不覆盖新的派工、撤回、发布或重启动作。每一项有副作用的行动仍须本轮明确要求或已确认方案；执行时使用下述受控发布流程，仅前端改动不重启后端，纯文档改动不重启。对话滚动等专门保护范围仍须取得对应明确授权。
 - 未经明确要求，不增加弹窗、入口、设置项、确认步骤或复杂交互，不改变基础 UI 样式。
 - 查询“是否调用、生效、完成、最新”等状态，先查对应对象的权威来源；足够回答就停止，不扩展成全链路研究。
-- 不擅自启动、重启服务或切换网络。Mac 后端更新使用 `node scripts/negus-supervisor.mjs restart`，收到 scheduled 后完成当前回复；常规模式等待任务收口，用户明确接受短暂断开时用 `restart --handoff`。首次旧部署先准备并隔离验证基线回退快照；独立 Worker 最多尝试新版本3次后回退，不在当前 Turn 等待自身重启。前端使用 `node scripts/negus-frontend.mjs restart`，不停止后端。结果与首次加载限制见 `docs/operations/NEGUS_SERVICE_CONTROL.md`。Windows 原有 `restart-web-demo.ps1` 保留。禁止当前助手自杀式重启、直接杀端口或串联 Stop/Start。
+- 不擅自启动、重启服务或切换网络。Mac 后端更新使用 `node scripts/negus-supervisor.mjs restart`，收到 scheduled 后完成当前回复；常规模式等待任务收口，用户明确接受短暂断开时用 `restart --handoff`。首次旧部署先准备并隔离验证基线回退快照；独立 Worker 最多尝试新版本3次后回退，不在当前 Turn 等待自身重启。前端使用 `node scripts/negus-frontend.mjs restart`，不停止后端。Windows 原有 `restart-web-demo.ps1` 保留。禁止当前助手自杀式重启、直接杀端口或串联 Stop/Start。
 - 运行入口以 PROJECT.md 为准。远程检查默认只读；可能触发桌面交互、Firewall/UAC 或危险操作时先核对影响。
 - 不输出密钥、Token 或敏感配置。删除重要文件、分支、worktree 前确认已保存且可恢复；不能整删含正式后端的 windows 目录。
 - 出现第二种独立根因、第二次提权或重装、第三轮验证、用户要求停止，或无法证明操作安全时，停止扩大操作并报告。

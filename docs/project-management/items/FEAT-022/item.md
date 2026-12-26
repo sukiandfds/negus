@@ -217,3 +217,9 @@ related: [FEAT-001, FEAT-002, PM-004]
 ## 2026-12-17 OpenKodo Lite 对话首字延迟
 用户反馈「我开了 OpenKodo Lite 但是首字超慢」。对话运行进程原先将全部供应商强制直连，OpenKodo 直连 4 次中有 1 次在 45 秒超时。现由 windows/server/execution/codex-launch.mjs 对 api.openkodo.ai 沿用系统网络设置，fushengyunsuan.cn 等其他供应商继续直连。
 助手验收：网页普通对话与 MCP 使用同一运行进程。新版本通过 conversation_create、message_submit、message_list 和 assistant_latency_list 复测 1214，三次从接收到正文推送分别为 3153、3430、3969 毫秒，均回复 OK。原长对话重启续办后首次正文推送为 9991 毫秒。
+
+## 2026-12-26 OpenKodo 全分组恢复直连
+
+用户原话「openkodo 的分组好像走代理用不了了，你先恢复成不走代理可以吗」。替代 2026-12-17 对话跟随系统代理的处理。所有 OpenKodo 分组复用 HTTPS 供应商的 NO_PROXY 和 no_proxy，目标归纳及共用 Responses 调用移除代理优先和连接失败后的代理回退，保留响应超时反馈。设置中的渠道检测、目录查询和目标归纳复用现有直连 Agent，每个地址尝试 2500ms，总超时不变。飞鸟、系统代理、其他渠道、模型与凭据保持原样。
+
+涉及 windows/server/execution/codex-launch.mjs、windows/server/models/model-provider-service.mjs、windows/server/status-panel/focus-model.mjs、windows/server/models/provider-model-catalog.mjs、windows/server/models/provider-probe.mjs。验收按对话实际路由、首字、完整回复及网页记录分别核对，HTTP 200 单独记录。

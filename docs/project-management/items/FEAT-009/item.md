@@ -54,7 +54,6 @@ Mac 独立检查退出并恢复；前端只发布页面，后端等当前任务�
 
 - `docs/negus-knowledge/features/feature-records/FEAT-009-remote-development-host.md`
 
-- `docs/operations/NEGUS_SERVICE_CONTROL.md`
 
 ## 2026-11-11 待确认：模型配置缺失时的启动行为
 
@@ -107,16 +106,19 @@ Mac 独立检查退出并恢复；前端只发布页面，后端等当前任务�
 - 中断原因与任务续办：[execution-tracker.mjs](../../../../windows/server/execution-tracker.mjs)、[service.mjs](../../../../windows/server/background-tasks/service.mjs)、[task-kernel.mjs](../../../../ui-feishu/kernel/task-kernel.mjs)、[native-task-runtime.mjs](../../../../ui-feishu/kernel/native-task-runtime.mjs)。与[前台沟通、后台开发](../FEAT-002/员工派工与回传.md#handoff-06)共用任务记录和原处回传验收。逐项核对用户停止、排队、运行和已完成任务，重复恢复时核对结果条数。
 
 <a id="auto-release-coordination"></a>
+
+**2026-12-26 现行规则**　用户原话“什么年代的维护手册了？删掉”“要求独审的都有哪些部分？哪里来的？从源头都删掉”。替代下方历次强制独审要求。发布登记和重新核对均只校验原任务、授权范围、版本、文件、验收证据和待决事项。仅用户明确要求时另行派审。
+
 ### 2026-12-12 · 低风险小改自动发布与并发互等
 
 - 更新人：产品分析。用户原话：“我赞成的，但是现在我们的问题就是自动化发布经常被各种任务卡住，希望你能记得我们这个问题，你只要看一下要怎么优化好。”
-- 已确认快速流程：定义明确、低风险、无待选样式的小改，定向验证通过后按已有授权自动发布，运营监督异常。核心、共用逻辑和反复出现的问题走独立质审。沿用完整 develop 发布、自动重启等空闲、明确重启另行处理的决定。
+- 已确认快速流程：定义明确、低风险、无待选样式的小改，定向验证通过后按已有授权自动发布，运营监督异常。沿用完整 develop 发布、自动重启等空闲、明确重启另行处理的决定。
 - 待优化：发布请求与发起任务互等。建议提交后释放执行，合并同版请求，记录阻塞原因、实际版本及原处通知；整包存在未审改动时的处理待讨论。复盘 RESTART-20261212-01。涉及 scripts/negus-supervisor.mjs、negus-backend.mjs、negus-frontend.mjs、windows/server/request-handler.mjs、http/maintenance-gate.mjs。
 - 验收建议：两单同时待发布，真实执行结束后只发一次，两原对话各收到结果；等待期间版本变化重新核对；草稿保留；真实运行中任务不因自动发布被中断。
 
 **2026-12-12 · 确认与开发记录。** 更新人：技术研发，来源：后台任务 `7f19b272-d96b-40cb-a5cf-3c404b867caf`。用户确认：“可以，那你安排开发和审核吧”。原单补充：“持久登记成功才结束发起任务，登记失败明确返回。”“即使 HEAD 相同也要识别未提交文件变化；未审改动按既有完整发布规则阻挡，不将抢发处置记为用户已决定。”沿用完整 develop、自动重启等空闲、明确重启记录状态后直接接管的有效决定。上方“整包存在未审改动时的处理待讨论”由本次澄清补全：未审或待确认仍阻挡完整发布。没有新增抢发授权。
 
-- 操作：员工任务核对整包和验收证据，低风险沿用授权，核心／共用／反复问题附独立审核记录。持久登记获回执后原任务结束；运营从 `node scripts/negus-release-request.mjs status` 查原任务、版本、作业阶段和阻塞原因。工作区变化重新核对；已开始且效果不明的作业先读实际版本，不自动重发。网页已有草稿和刷新规则不变。
+- 操作：员工任务核对整包和验收证据，核对发布授权。持久登记获回执后原任务结束；运营从 `node scripts/negus-release-request.mjs status` 查原任务、版本、作业阶段和阻塞原因。工作区变化重新核对；已开始且效果不明的作业先读实际版本，不自动重发。网页已有草稿和刷新规则不变。
 - 涉及文件：申请、整包指纹与作业在 `scripts/negus-release-request.mjs`；`scripts/negus-watchdog.mjs` 承接，复用 `negus-supervisor.mjs`、`negus-backend.mjs`、`negus-frontend.mjs` 和原维护锁。忙闲原因来自 `windows/server/request-handler.mjs`、`http/maintenance-gate.mjs`；`windows/scripts/remote-room-demo.mjs` 将运行目录接入员工任务，`ui-feishu/server/{task-release-result,employee-task-extension}.mjs` 复用原账本通知与原生历史去重。操作说明见 `windows/server/tool-guides/maintenance/SKILL.md`。
 - 助手代码评价／隔离证据（技术研发，2026-12-12）：修前两个任务各自申请维护许可均得到 409 busy。定向测试 `windows/tests/release-coordination.test.mjs`：两单同版、真实账本第三项忙、已有作业、同 HEAD 内容改变、核对新版、失败重试、核对实际版本、通知失败重发和重新加载均已覆盖。隔离作业 `67d51da7-3def-4de9-a555-ab41d36abc9f` 准备 2 次（第一次构建失败），实际前端发布 1 次，本机隔离 HTTP 读到 `fixture-42`。最后分别读取隔离供应商的 original-a、original-b 原线程，各含 1 条对应任务、同一作业号和版本。后端回退分支注入结果为 rolled-back，重复恢复未再发布；另用既有 supervisor 测试验证三次失败后启动回退子进程。
 - 用户体验评价：本次为隔离开发验收；独立代码审核、线上体验及正式发布不在本单执行范围。
@@ -140,15 +142,15 @@ Mac 独立检查退出并恢复；前端只发布页面，后端等当前任务�
 | 长任务进行中发布新版 | 完成升级后自动在原线程续办，无需再发“继续”，原处仅收到一次结果 | 下方发布与回退隔离记录 |
 | 等回执时在原会话停止 | 用户取消落盘，迟到回执不触发续办 | receipt-stop |
 | 回退清锁后、续办启动前再次退出 | 重新启动后自动续办一次，已完成操作不重复 | 下方旧版独立进程验收 |
-| 确认上线 | 运营核对实际作业与运行版本，产品从原入口验证 | 独审、运行结果分别记录 |
+| 确认上线 | 运营核对实际作业与运行版本，产品从原入口验证 | 记录实际运行结果 |
 
 ### 2026-12-12 · 产品分析 · 自动发布遇到后台长任务
 用户原话：“所以要建立一个我们重启之后恢复之前后台任务的机制。”“就是我们重启之前可以让任务暂停，然后接着重启完之后再让它们恢复。”
-替代此前自动更新必须等待所有后台任务自然结束的条件。沿用 restart-resume。整包审核通过、准备就绪后，暂停派发新工作，持久记录原任务进度和已产生的操作，确认安全暂停后重启。新版或回退版健康后只续办本次暂停且仍未完成的原任务，用户停止优先。外部操作结果不明时先核实，避免重复执行。验收用持续运行的第三项任务，验证发布先于长任务完成，恢复后原对话收到一次结果。上轮仅验等待空闲。实施和验收记录见下。
+替代此前自动更新必须等待所有后台任务自然结束的条件。沿用 restart-resume。整包核对完成、准备就绪后，暂停派发新工作，持久记录原任务进度和已产生的操作，确认安全暂停后重启。新版或回退版健康后只续办本次暂停且仍未完成的原任务，用户停止优先。外部操作结果不明时先核实，避免重复执行。验收用持续运行的第三项任务，验证发布先于长任务完成，恢复后原对话收到一次结果。上轮仅验等待空闲。实施和验收记录见下。
 
 **2026-12-12 · 技术研发 · RESTART-20261212-01 · 原单 c7863ae4-1888-4e44-8cf8-a4ad218db6af**
 
-- 有效范围沿用上述决定和 [HANDOFF-06](../FEAT-002/员工派工与回传.md#handoff-06)。保留发起单完成、整包审核、源码复核、发布锁及前台保护。纯前端不暂停任务。后端候选就绪后，暂停员工派发，按实际线程和轮次区分后台执行与其他活动。没有安全暂停入口的执行仍阻挡重启。
+- 有效范围沿用上述决定和 [HANDOFF-06](../FEAT-002/员工派工与回传.md#handoff-06)。保留发起单完成、源码复核、发布锁及前台保护。纯前端不暂停任务。后端候选就绪后，暂停员工派发，按实际线程和轮次区分后台执行与其他活动。没有安全暂停入口的执行仍阻挡重启。
 - 发布入口为 `scripts/negus-release-request.mjs`、`negus-backend.mjs`、`negus-supervisor.mjs`。门禁在 `windows/server/request-handler.mjs`、`http/maintenance-gate.mjs`、`execution-tracker.mjs`。保留任务列表和原会话停止入口 `ui-feishu/server/task-routes.mjs`、`windows/server/routes/conversation-message-routes.mjs`。
 - `ui-feishu/kernel/task-kernel.mjs`、`native-task-runtime.mjs`、`ui-feishu/server/employee-task-extension.mjs` 在原账本记录作业、线程、轮次、进度位置与工具回执编号及状态。原线程保留正文和操作详情。工具结果待核实时延后暂停。收到暂停终态后才放行，暂停不发结果。准备失败解锁，候选或回退版通过健康检查后按作业解锁。在原线程用原模型、推理档位开续办轮次，重新核对历史和回执。用户停止或原执行已完成时不续办。
 - 技术验收（2026-12-12）见 [release-pause.test.mjs](https://github.com/sukiandfds/negus/blob/9c9c361df566deb7b8ede2b1287821fd4728c5e5/windows/tests/release-pause.test.mjs)。执行 `node --test windows/tests/release-pause.test.mjs`，6 个子场景全部通过。两份同版申请合并一次，持续运行的第三单未完成时 HTTP 已读到 new，候选连续失败三次后回退场景读到 old。两条路径均沿用同一任务、一个线程、两个轮次。重复解锁、重开账本后原处仍仅一条结果。另验任务列表竞争停止、任务对话暂停后停止、停服前复核失败解锁和暂停时自然完成。各场景先验前台拦截、外部操作未结束拦截、纯前端切换不打断。原维护门禁、活动目标及 supervisor 定向回归 5 项通过。
@@ -158,7 +160,7 @@ Mac 独立检查退出并恢复；前端只发布页面，后端等当前任务�
 
 本记录修正上轮隔离验收范围。上轮回退只切换了网页版本，重开的仍是新版任务服务。指定旧快照 `1797070241695-e21b1bb0` 的门禁没有 `taskPause`，旧内核启动时会将暂停单重新核对为中断，旧门禁 DELETE 也没有作业回执。旧快照保持只读。
 
-1. 首次受控切换须在另行授权后执行。安装目录运行 `node scripts/negus-release-request.mjs scope`，按实时基线完整复核 develop，独审结果须匹配完整 version。由有回传的在办员工任务将 scope 的 head、version、files 连同 target=backend、risk=independent、reviewTaskId、evidence、pending=false 放到工作区外的核对文件。运行 `node scripts/negus-release-request.mjs request <在办任务编号> <核对文件路径>`，收到 registered 后发起单结束。安排一次停止新增工作的空闲窗口，旧门禁忙时保留执行，由 watchdog 下一周期重查。旧单自然完成并回传、前台空闲后才取得普通维护许可。若持续忙碌，首次升级保持等待，禁止用 interrupt 或默认强制交接代替。版本变化先重审并 recheck。用 `node scripts/negus-release-request.mjs status` 和 `node scripts/negus-supervisor.mjs status` 对照作业、活动快照与网页版本，核对新门禁 taskPause=true 后才具备后续自动暂停能力。此后沿用完整审核及发布锁，长任务在安全点暂停，健康后原单续办。
+1. 首次受控切换须在另行授权后执行。安装目录运行 `node scripts/negus-release-request.mjs scope`，按实时基线完整复核 develop，验收清单须匹配完整 version。由有回传的在办员工任务将 scope 的 head、version、files 连同 target=backend、evidence、pending=false 放到工作区外的核对文件。运行 `node scripts/negus-release-request.mjs request <在办任务编号> <核对文件路径>`，收到 registered 后发起单结束。安排一次停止新增工作的空闲窗口，旧门禁忙时保留执行，由 watchdog 下一周期重查。旧单自然完成并回传、前台空闲后才取得普通维护许可。若持续忙碌，首次升级保持等待，禁止用 interrupt 或默认强制交接代替。版本变化先重审并 recheck。用 `node scripts/negus-release-request.mjs status` 和 `node scripts/negus-supervisor.mjs status` 对照作业、活动快照与网页版本，核对新门禁 taskPause=true 后才具备后续自动暂停能力。此后沿用完整审核及发布锁，长任务在安全点暂停，健康后原单续办。
 2. `scripts/negus-backend.mjs` 仅对旧版门禁和员工模块匹配、有本作业暂停账本的回退，校验候选快照后预载其中的 `scripts/negus-legacy-task-bridge.mjs`。通过 Node registerHooks 为旧员工服务接入支持暂停的任务内核和执行适配器，旧路由、原门禁鉴权及原处投递继续使用。回退版健康后凭相同作业解除暂停，停止优先。普通首次升级回退没有暂停单，直接使用原版。兼容回退依赖已校验候选中的恢复模块，保留该快照至原任务恢复，模块校验失败时拒绝用旧内核打开暂停账本。
 3. `ui-feishu/kernel/native-task-runtime.mjs` 在暂停终态与中断回执后复读原轮次，对照事件中出现的操作编号。`task-kernel.mjs` 在同一次账本提交中写入最终进度位置、操作状态及缺失回执。结果不明时作业退回 waiting，原单保留暂停，其余工作解除限制。定期复核或点核对后，记录补齐才允许原单续办。续办输入统一由执行适配器生成，沿用原线程历史和已完成操作，不重新发送初始要求。
 

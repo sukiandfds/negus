@@ -24,7 +24,7 @@
 | `scripts/negus.mjs` | 跨平台构建、启动和状态入口 |
 | `runtime/` | 本机运行数据，不作为可随意清理的源码残留 |
 
-Mac 部署正常执行 `pnpm negus:build`、`pnpm negus:start` 后，自带每 3 小时检查及退出恢复，无需单独安装定时任务。依赖、访问凭据和平台边界见 [部署与服务维护](docs/operations/NEGUS_SERVICE_CONTROL.md)。
+Mac 部署正常执行 `pnpm negus:build`、`pnpm negus:start` 后，自带每 3 小时检查及退出恢复，无需单独安装定时任务。
 
 运行前查看 [项目说明](PROJECT.md)。真实 Codex 执行、群聊、桌面、配置、附件及成果能力已有代码基础；任意业务组件自动生成发布、完整助理组织和双端无缝同步尚不能视为已交付。
 

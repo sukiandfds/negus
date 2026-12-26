@@ -10,7 +10,7 @@
 | 恢复已退出服务 | `node scripts/negus-watchdog.mjs recover` |
 | 只发布前端 | `node scripts/negus.mjs rebuild` 加 `--follow`，一次取得安排和最终结果 |
 | 明确重启，或手动发布含后端的新版 | `node scripts/negus-supervisor.mjs restart` |
-| 后台自动发布 | 按安装目录维护手册的「后台自动发布」核对整包并登记原任务。忙碌时结束本次尝试，由维护程序重试。 |
+| 后台自动发布 | 运行 `node scripts/negus-release-request.mjs scope` 核对整包，用同一命令的 `request <原任务编号> <清单路径>` 登记。清单沿用 head、version、files，补充 target、evidence，确认无待决项后填 pending=false。忙碌时结束本次尝试，由维护程序重试。 |
 | 查看重启结果 | `node scripts/negus-supervisor.mjs status` |
 | 前端回退 | `node scripts/negus-frontend.mjs rollback` |
 
@@ -20,4 +20,4 @@
 
 明确重启时立即交接。收到 `scheduled` 报已安排并结束本轮。恢复后用 `status` 核对同一作业的结果和运行版本。失败或回退照实报告。
 
-Windows 先读 `windows/scripts/restart-web-demo.ps1` 和 PROJECT.md；其他平台先核对维护说明。首次升级、回退及审核细节见安装目录 `docs/operations/NEGUS_SERVICE_CONTROL.md`。
+Windows 先读 `windows/scripts/restart-web-demo.ps1` 和 PROJECT.md。

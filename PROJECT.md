@@ -139,7 +139,7 @@ app-server 是主要数据源。本地 Codex JSONL 是降级数据源。
 - Windows 原有入口：`pnpm build:ui`、`pnpm start:demo`。
 - Mac 检查/恢复：`pnpm negus:health` / `pnpm negus:recover`；后端独立重启：`pnpm negus:backend:restart`（`negus:restart` 同入口）；前端构建发布：`pnpm negus:frontend:restart`，不重启后端。
 - Mac 正常启动 `pnpm negus:start` 自动初始化访问凭据，并在服务就绪后安装每 3 小时检查；重复启动复用或更新定时配置，无需独立安装。
-- 定时检查、结果查询、首次加载与限制见 [服务维护说明](docs/operations/NEGUS_SERVICE_CONTROL.md)。Mac 进程身份检查尚未适配 Windows，Windows 原有封装保留。
+- Mac 进程身份检查尚未适配 Windows，Windows 原有封装保留。
 - canonical 服务端口：9360
 - 4173 是旧的 Vite Preview 入口，不作为交付地址
 
