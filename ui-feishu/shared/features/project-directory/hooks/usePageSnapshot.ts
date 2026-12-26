@@ -85,7 +85,7 @@ export function usePageSnapshot(c: ConversationState, directory: DirectoryState,
       const bodyRevision = store.bodyRevisions.get(id) || 0;
       const signatureFor = (version?: string) => JSON.stringify([bodyRevision,
         version || [row.session?.messageCount, row.time, row.preview]]);
-      const signature = signatureFor(row.session?.sourceRevision);
+      const signature = signatureFor(row.session?.sourceRevision || row.sourceRevision);
       if (observed.current.get(id)?.includes(signature)) return [];
       return [{ id, selected, signature, signatureFor, conversationId: row.conversationId || undefined }];
     });
@@ -115,7 +115,10 @@ export function usePageSnapshot(c: ConversationState, directory: DirectoryState,
             if (signal.aborted) return;
             // The directory may catch up after this request has already read the new version.
             const received = result.session?.sourceRevision;
-            observed.current.set(id, received ? [signature, signatureFor(received)] : [signature]);
+            // Directory rows carry the history revision without the snapshot's
+            // external/actor/live/failure suffixes. Keep the full revision for HTTP reads.
+            const history = received?.split(/\|(?:external|actor|live|failure):/u, 1)[0];
+            observed.current.set(id, received ? [signature, signatureFor(received), signatureFor(history)] : [signature]);
             const changed = store.commit(id, result, revision, PREVIEW_SIZE);
             if (changed) store.notify();
             return;

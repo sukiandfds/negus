@@ -25,10 +25,12 @@ export const createRealtimeHub = ({ latency } = {}) => {
     }
   };
 
-  const writeEvent = (client, value, id) => {
+  const frame = (value, id) => {
     const eventId = id ? `id: ${id}\n` : "";
-    write(client, `${eventId}data: ${JSON.stringify(value)}\n\n`);
+    return `${eventId}data: ${JSON.stringify(value)}\n\n`;
   };
+
+  const writeEvent = (client, value) => write(client, frame(value));
 
   const keepAliveTimer = setInterval(() => {
     const now = Date.now();
@@ -64,22 +66,22 @@ export const createRealtimeHub = ({ latency } = {}) => {
     const lastEventId = Number.isSafeInteger(parsedEventId) && parsedEventId > 0 ? parsedEventId : 0;
     const latestEventId = nextEventId - 1;
     const oldestEventId = history[0]?.id ?? nextEventId;
-    const gap = lastEventId > 0
+    let gap = lastEventId > 0
       && (lastEventId > latestEventId || lastEventId < oldestEventId - 1);
-    let replayed = 0;
-    if (lastEventId > 0 && lastEventId <= latestEventId) {
-      for (const event of history) {
-        if (event.id <= lastEventId) continue;
-        writeEvent(response, event.value, event.id);
-        replayed += 1;
-      }
+    // Reserve room for the handshake before writing any replay bytes.
+    const replay = lastEventId && !gap ? history.filter(event => event.id > lastEventId) : [];
+    let remaining = maxBufferedBytes - (response.writableLength || 0) - 4096;
+    for (const event of replay) {
+      remaining -= event.bytes;
+      if (remaining < 0) { gap = true; break; }
     }
+    if (!gap) for (const event of replay) write(response, event.chunk);
     writeEvent(response, {
       type: "connected",
       eventId: latestEventId,
       requestedEventId: lastEventId,
       oldestEventId,
-      replayed,
+      replayed: gap ? 0 : replay.length,
       gap,
     });
     request.on("close", () => clients.delete(response));
@@ -96,9 +98,10 @@ export const createRealtimeHub = ({ latency } = {}) => {
       const stamp = latency.body?.(value.threadId,value.message.turnId,value.message.itemId,event.id,latency.now());
       if (stamp) event.value = { ...value, latency:stamp };
     }
-    history.push(event);
+    const chunk = frame(event.value, event.id);
+    history.push({ id: event.id, chunk, bytes: Buffer.byteLength(chunk) });
     if (history.length > historyLimit) history.shift();
-    for (const client of clients) writeEvent(client, event.value, event.id);
+    for (const client of clients) write(client, chunk);
   };
 
   const close = () => {

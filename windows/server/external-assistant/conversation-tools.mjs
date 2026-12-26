@@ -118,7 +118,7 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   command('context_policy_set','设置自动压缩阈值，null 恢复默认',{threshold:z.int().positive().nullable()},
     'context/settings',a=>({autoCompactThreshold:a.threshold}));
   command('context_compact','请求立即压缩上下文',{},'context/compact');
-  const submissionModels = z.strictObject({model:id,reasoningEffort:z.string().refine(isReasoningEffort),continueCurrent:z.boolean().optional(),initialOnly:z.boolean().optional()}).optional();
+  const submissionModels = z.strictObject({model:id,reasoningEffort:z.string().refine(isReasoningEffort),continueCurrent:z.boolean().optional(),initialOnly:z.boolean().optional(),whenIdle:z.boolean().optional()}).optional();
   command('goal_set','设置原生目标、预算或状态，提供新目标会替换原目标',{objective:z.string().trim().min(1).max(1000000).optional(),files:z.array(id).max(maxFiles).optional(),budget:z.int().positive().optional(),
     queue:z.boolean().optional(),modelSettings:submissionModels,state:z.enum(['active','paused','complete']).optional()},'goal',(a,ctx)=>{
     if (!a.objective && !a.budget && !a.state) throw workError('请指定目标、预算或状态');

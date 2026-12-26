@@ -77,7 +77,7 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
     return {
       id: entry.id, name: entry.main && project.employeeId ? project.name : entry.title || session?.title || entry.id,
       subtitle: project.name, agentId: entry.role === 'standard' && !entry.main ? undefined : project.employeeId, threadId: entry.threadId,
-      conversationId: entry.conversationId, main: entry.main, pending: entry.pendingOpen,
+      conversationId: entry.conversationId, sourceRevision: entry.sourceRevision, main: entry.main, pending: entry.pendingOpen,
       origin: isTask || entry.nativeSubagent ? 'assistant' : entry.createdBy || session?.createdBy || (session && !project.employeeId ? 'codex' : undefined),
       creatorName: entry.creatorName || session?.creatorName,
       nativeSubagent: entry.nativeSubagent || session?.nativeSubagent,

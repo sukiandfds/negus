@@ -87,7 +87,7 @@ export function useConversationModel(
     continueChoice.current = "";
     setSendPreparationError(null);
     const fail = (message: string) => { setSendPreparationError({ threadId, message }); return false as const; };
-    if (activeGoal && status.active && !queue && !retrySettings) return threadId;
+    if (status.active && !queue && !retrySettings) return threadId;
     const model = retrySettings?.model || visibleModel;
     if (!model && !pending && !task) return fail("正在读取上次使用的模型，请稍后发送或先选择模型");
     if (employeeDirect || !switchesProvider(model)) return threadId;
@@ -156,7 +156,7 @@ export function useConversationModel(
   };
 
   const openedSettings: SubmissionModelSettings | undefined = initial && !task && !pending
-    ? { model: initial.model, reasoningEffort: initial.reasoningEffort,
+    ? { model: initial.model, reasoningEffort: initial.reasoningEffort, whenIdle: true,
         ...(employeeDirect && !recordedModel && successfulSettings === null && { initialOnly: true }) }
     : undefined;
 

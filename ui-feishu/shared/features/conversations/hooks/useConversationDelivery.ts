@@ -49,6 +49,7 @@ export function useConversationDelivery(
   const [retryingMessageId, setRetryingMessageId] = useState("");
   const [localSendVersion, setLocalSendVersion] = useState(0);
   const reconcilingSubmissionsRef = useRef(new Set<string>());
+  const checkedSubmissionsRef = useRef(new Set<string>());
   const reconciledSubmissionsRef = useRef(new Set<string>());
   const submittingThreads = useRef(new Set<string>());
   const markLocalSend = useCallback(() => setLocalSendVersion(value => value + 1), []);
@@ -100,13 +101,15 @@ export function useConversationDelivery(
 
   const reconcileMessage = useCallback(
     async (threadId: string, messageId: string, submissionId: string, scope: string, known?: Awaited<ReturnType<typeof executionApi.submissionStatus>>) => {
-      if (reconcilingSubmissionsRef.current.has(submissionId) || (reconciledSubmissionsRef.current.has(submissionId) && !known)) return;
+      if (reconcilingSubmissionsRef.current.has(submissionId) || reconciledSubmissionsRef.current.has(submissionId)) return;
+      checkedSubmissionsRef.current.add(submissionId);
       reconcilingSubmissionsRef.current.add(submissionId);
       try {
         for (let attempt = 0; attempt < 30; attempt += 1) {
           const result = (attempt === 0 && known) || await executionApi.submissionStatus(threadId, submissionId, undefined, scope).catch(() => null);
-          if (!known && reconciledSubmissionsRef.current.has(submissionId)) return;
+          if (reconciledSubmissionsRef.current.has(submissionId)) return;
           if (result?.status === "accepted" || result?.status === "failed") {
+            if (result.status === "accepted") reconciledSubmissionsRef.current.add(submissionId);
             selection.store.changeMessages(threadId, messages =>
               messages.map(message =>
                 message.id === messageId
@@ -127,13 +130,7 @@ export function useConversationDelivery(
           }
           await new Promise(resolve => window.setTimeout(resolve, 2000));
         }
-        if (reconciledSubmissionsRef.current.has(submissionId)) return;
-        selection.updateCurrentSession(threadId, current => ({
-          ...current,
-          messages: current.messages.map(message => (message.id === messageId ? { ...message, deliveryState: "pending" } : message)),
-        }));
       } finally {
-        reconciledSubmissionsRef.current.add(submissionId);
         reconcilingSubmissionsRef.current.delete(submissionId);
       }
     },
@@ -160,7 +157,7 @@ export function useConversationDelivery(
     continueChoice.current = "";
     const choice = draft || (requestedThreadId === selection.selectedId ? openedSettings : undefined);
     let modelSettings: SubmissionModelSettings | undefined = retry ? retry.sendModelSettings : current.executionStatus.active ? undefined : choice;
-    if (continued && modelSettings) modelSettings = { ...modelSettings, continueCurrent: true };
+    if (continued && modelSettings) modelSettings = { ...modelSettings, whenIdle: undefined, continueCurrent: true };
     const retryModel = retry?.modelSwitch || "";
     const provider = (modelSettings?.continueCurrent || current.session?.conversationKind === "direct")
       && (current.session?.modelProviderId || currentProvider());
@@ -228,7 +225,14 @@ export function useConversationDelivery(
         selection.updateOptimisticMessage(threadId, optimisticMessage.id, { blocks: optimisticMessage.blocks });
         finishUpload = undefined;
       }
-      if (modelSettings) markSubmitted(threadId, modelSettings);
+      // Upload or thread creation can outlast the idle state seen on click.
+      if (!retry && selection.store.get(threadId).executionStatus.active && !modelSettings?.continueCurrent) {
+        modelSettings = undefined;
+        selection.updateOptimisticMessage(threadId, optimisticMessage.id, {
+          sendModelSettings: undefined, modelSwitch: undefined, modelSwitchState: undefined,
+        });
+      }
+      if (modelSettings && !modelSettings.whenIdle) markSubmitted(threadId, modelSettings);
       selection.updateOptimisticMessage(threadId, optimisticMessage.id, { deliveryState: "sending" });
       const attempt = await execution.sendMessage(
         messageText,
@@ -239,6 +243,7 @@ export function useConversationDelivery(
         retryUnaccepted,
         modelSettings
       );
+      if (reconciledSubmissionsRef.current.has(submissionId) && attempt?.outcome !== "accepted") return true;
       if (!attempt || attempt.outcome === "failed") {
         const reason = attempt?.error || "发送失败";
         updateDelivery("failed", undefined, reason);
@@ -279,7 +284,7 @@ export function useConversationDelivery(
     const threadId = selection.selectedId;
     if (!threadId || isPendingThread(threadId)) return;
     for (const message of selection.session?.messages || []) {
-      if (message.source !== "native-goal" && isOptimisticId(message.id) && message.submissionId && message.deliveryState === "pending") {
+      if (message.source !== "native-goal" && isOptimisticId(message.id) && message.submissionId && !checkedSubmissionsRef.current.has(message.submissionId) && message.deliveryState === "pending") {
         void reconcileMessage(threadId, message.id, message.submissionId, conversationScope);
       }
     }
@@ -293,7 +298,9 @@ export function useConversationDelivery(
         const threadId = selection.selectedIdRef.current;
         const result = await executionApi.submissionStatus(threadId, message.submissionId, undefined, conversationScope).catch(() => null);
         if (!result || selection.selectedIdRef.current !== threadId) return false;
-        if (result.status === "accepted" || result.status === "pending" || (result.turnId && result.status === "unknown")) {
+        if (reconciledSubmissionsRef.current.has(message.submissionId)) return true;
+        if (result.status === "unknown" && result.turnId) return false;
+        if (result.status === "accepted" || result.status === "pending") {
           void reconcileMessage(threadId, message.id, message.submissionId, conversationScope, result);
           return result.status === "accepted";
         }

@@ -31,10 +31,12 @@ export function readSubmissionModelSettings(value) {
   if (!value || typeof value.model !== "string" || !value.model.trim() || value.model.length > 240
     || !isReasoningEffort(value.reasoningEffort)
     || (value.continueCurrent !== undefined && typeof value.continueCurrent !== "boolean")
+    || (value.whenIdle !== undefined && typeof value.whenIdle !== "boolean")
     || (value.initialOnly !== undefined && typeof value.initialOnly !== "boolean")) {
     throw Object.assign(Error("模型或思考等级无效"), { statusCode: 400 });
   }
   return { model: value.model.trim(), reasoningEffort: value.reasoningEffort,
+    ...(value.whenIdle === true && !value.continueCurrent && { whenIdle: true }),
     ...(value.continueCurrent === true && { continueCurrent: true }), ...(value.initialOnly === true && { initialOnly: true }) };
 }
 

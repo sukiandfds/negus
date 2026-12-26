@@ -44,7 +44,7 @@ export const executionApi = {
   ),
   submissionStatus: (threadId: string, submissionId: string, signal?: AbortSignal, conversationId = currentConversationId()) => fetchJson<SubmissionStatusResult>(
     `/api/session/submission?threadId=${encodeURIComponent(threadId)}&submissionId=${encodeURIComponent(submissionId)}${conversationQuery(conversationId)}`,
-    signal,
+    signal ?? AbortSignal.timeout(8000),
   ),
   interrupt: (threadId: string, signal?: AbortSignal) => postJson<InterruptResult>(
     "/api/session/interrupt",

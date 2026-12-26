@@ -51,7 +51,7 @@ export async function deliverInput(context, status, input) {
   }
   let appliedSettings;
   if (modelSettings) {
-    if (status.active && !modelPolicy?.queueSteer) {
+    if (status.active && !modelSettings.whenIdle && !modelPolicy?.queueSteer) {
       throw Object.assign(Error("当前任务运行中，请在完成后切换模型"), { statusCode: 409 });
     }
     if (!status.active) {

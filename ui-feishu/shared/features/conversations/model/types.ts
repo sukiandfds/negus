@@ -1,6 +1,6 @@
 import type { MediaFile } from "../../../shared/model/media";
 
-export type SubmissionModelSettings = { model: string; reasoningEffort: string; continueCurrent?: boolean; initialOnly?: boolean };
+export type SubmissionModelSettings = { model: string; reasoningEffort: string; continueCurrent?: boolean; initialOnly?: boolean; whenIdle?: boolean };
 
 export type MessageRole = "user" | "assistant";
 export type SessionSource = "codex" | "happy";

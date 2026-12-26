@@ -38,7 +38,20 @@ async function encode(file: File, signal: AbortSignal) {
 
 let pending = Promise.resolve();
 export function prepareImage(file: File, signal: AbortSignal) {
-  const result = pending.then(() => encode(file, signal));
+  // A browser decoder may never settle. Release the serial queue on cancellation.
+  const result = pending.then(async () => {
+    signal.throwIfAborted();
+    let cancel!: () => void;
+    const stopped = new Promise<never>((_, reject) => {
+      cancel = () => reject(signal.reason);
+      signal.addEventListener("abort", cancel, { once: true });
+    });
+    try {
+      return await Promise.race([encode(file, signal), stopped]);
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
+  });
   pending = result.then(() => {}, () => {});
   return result;
 }

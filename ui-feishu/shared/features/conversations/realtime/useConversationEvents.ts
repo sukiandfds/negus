@@ -70,6 +70,10 @@ export function useConversationEvents(
     let recoveryTimer = 0;
     let events: EventSource | null = null;
     let openedOnce = false;
+    let resumePending = false;
+    let suspended = document.visibilityState === "hidden";
+    let connecting = false;
+    let handshakeTimer = 0;
     let reconnectAttempt = 0;
     let lastEventId = 0;
     let lastTransportAt = Date.now();
@@ -78,10 +82,14 @@ export function useConversationEvents(
     let pendingRecovery: RealtimeRecoveryReason | null = null;
 
     const clearReconnectTimers = () => {
+      window.clearTimeout(handshakeTimer);
       window.clearTimeout(reconnectTimer);
       window.clearTimeout(disconnectedTimer);
     };
     const requestRecovery = (reason: RealtimeRecoveryReason) => {
+      window.clearTimeout(eventTimer);
+      pendingSessionIds.clear();
+      pendingAllSessions = false;
       lastRecoveryAt = Date.now();
       if (!pendingRecovery || recoveryPriority[reason] > recoveryPriority[pendingRecovery]) {
         pendingRecovery = reason;
@@ -95,6 +103,8 @@ export function useConversationEvents(
     };
     const connect = () => {
       clearReconnectTimers();
+      connecting = true;
+      lastTransportAt = Date.now();
       events?.close();
       const reconnecting = openedOnce;
       let replayGap = false;
@@ -102,6 +112,7 @@ export function useConversationEvents(
       const eventsPath = lastEventId > 0 ? `/events?lastEventId=${lastEventId}` : "/events";
       const source = new EventSource(withAccessToken(eventsPath));
       events = source;
+      handshakeTimer = window.setTimeout(() => source.onerror?.(new Event("error")), 15000);
       if (activeRef.current) {
         disconnectedTimer = window.setTimeout(() => setConnected(false), 5000);
       }
@@ -119,7 +130,13 @@ export function useConversationEvents(
         if (events !== source) return;
         latencyConnection(false);
         publishProjectStream("error", new Event("error"));
+        window.clearTimeout(handshakeTimer);
+        connecting = false;
         source.close();
+        if (resumePending) {
+          resumePending = false;
+          requestRecovery("resumed");
+        }
         events = null;
         if (activeRef.current) {
           disconnectedTimer = window.setTimeout(() => setConnected(false), 5000);
@@ -138,6 +155,8 @@ export function useConversationEvents(
           const payload = JSON.parse(event.data) as ProjectEvent | { type: "feature_changed"; feature: string };
           if (payload.type === "heartbeat") return;
           if (payload.type === "connected") {
+            window.clearTimeout(handshakeTimer);
+            connecting = false;
             reconnectAttempt = 0;
             const serverEventId = eventIdFrom(payload.eventId);
             const serverGap = payload.gap === true;
@@ -152,7 +171,8 @@ export function useConversationEvents(
               requestRecovery("event-gap");
             } else if (reconnecting) {
               requestRecovery("reconnected");
-            }
+            } else if (resumePending) requestRecovery("resumed");
+            resumePending = false;
             handshakeComplete = true;
             return;
           }
@@ -188,17 +208,23 @@ export function useConversationEvents(
       };
     };
 
-    const ensureCurrent = () => {
+    const ensureCurrent = (event?: Event) => {
       if (document.visibilityState === "hidden") return;
-      requestRecovery("resumed");
-      if (!events || events.readyState === EventSource.CLOSED) connect();
+      const renew = suspended || event?.type === "online" || !events || events.readyState === EventSource.CLOSED;
+      suspended = false;
+      if (renew || connecting) {
+        resumePending = true;
+        if (!connecting || Date.now() - lastTransportAt >= 15000) connect();
+      } else if (Date.now() - lastRecoveryAt > 500) requestRecovery("resumed");
     };
+    const onPageHide = () => { suspended = true; latencyPageLeft(); };
     const onVisibilityChange = () => {
       latencyVisibility();
       if (document.visibilityState === "visible") ensureCurrent();
+      else suspended = true;
     };
     const healthTimer = window.setInterval(() => {
-      if (!activeRef.current || document.visibilityState === "hidden") return;
+      if (!activeRef.current || !events || connecting || document.visibilityState === "hidden") return;
       const transportTimeout = awaitingFirstEventRef.current ? 8000 : 25000;
       const activeSince = activeSinceRef.current;
       if (Date.now() - Math.max(lastTransportAt, activeSince) > transportTimeout) {
@@ -215,7 +241,7 @@ export function useConversationEvents(
     connect();
     window.addEventListener("online", ensureCurrent);
     window.addEventListener("pageshow", onVisibilityChange);
-    window.addEventListener("pagehide", latencyPageLeft);
+    window.addEventListener("pagehide", onPageHide);
     window.addEventListener("focus", ensureCurrent);
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
@@ -227,7 +253,7 @@ export function useConversationEvents(
       clearReconnectTimers();
       window.removeEventListener("online", ensureCurrent);
       window.removeEventListener("pageshow", onVisibilityChange);
-      window.removeEventListener("pagehide", latencyPageLeft);
+      window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("focus", ensureCurrent);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       events?.close();

@@ -69,7 +69,20 @@ export function useAttachmentDraft() {
       if (file !== original && media.id.startsWith("cos.")) return { ...media, url: media.url + "?webpOnly=1" };
       return media;
     }) : upload(original);
-    const result = transfer.then(file => {
+    let settled = false;
+    let timeout = 0;
+    let cancel!: () => void;
+    const stopped = new Promise<never>((_, reject) => {
+      cancel = () => reject(controller.signal.reason);
+      controller.signal.addEventListener("abort", cancel, { once: true });
+    });
+    void submitted.then(() => {
+      if (settled || controller.signal.aborted) return;
+      timeout = window.setTimeout(() => {
+        controller.abort(new Error("附件准备或上传超时，请检查网络后再次发送"));
+      }, 60000);
+    });
+    const result = Promise.race([transfer, stopped]).then(file => {
       if (!controller.signal.aborted) phase("已上传");
       return file;
     }).catch(reason => {
@@ -78,6 +91,10 @@ export function useAttachmentDraft() {
         phase("上传失败");
       }
       throw reason;
+    }).finally(() => {
+      settled = true;
+      window.clearTimeout(timeout);
+      controller.signal.removeEventListener("abort", cancel);
     });
     transfers.current.set(attachment.id, { result, controller, submit });
     return result;
