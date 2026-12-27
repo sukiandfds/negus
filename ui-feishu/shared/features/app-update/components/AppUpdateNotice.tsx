@@ -1,11 +1,7 @@
 import { useAppUpdate } from "../hooks/useAppUpdate";
 import styles from "./AppUpdateNotice.module.css";
 
-interface AppUpdateNoticeProps {
-  surface: "conversation" | "group";
-}
-
-interface RefreshNoticeProps extends AppUpdateNoticeProps {
+interface RefreshNoticeProps {
   title: string;
   detail: string;
   actionLabel: string;
@@ -14,7 +10,6 @@ interface RefreshNoticeProps extends AppUpdateNoticeProps {
 }
 
 export function RefreshNotice({
-  surface,
   title,
   detail,
   actionLabel,
@@ -22,7 +17,7 @@ export function RefreshNotice({
   onAction,
 }: RefreshNoticeProps) {
   return (
-    <aside data-presence="" className={`${styles.notice} ${styles[surface]}`} role="alert" aria-live="polite">
+    <aside data-presence="" className={styles.notice} role="alert" aria-live="polite">
       <div className={styles.copy}>
         <strong>{title}</strong>
         <span>{detail}</span>
@@ -34,13 +29,12 @@ export function RefreshNotice({
   );
 }
 
-export function AppUpdateNotice({ surface }: AppUpdateNoticeProps) {
+export function AppUpdateNotice() {
   const update = useAppUpdate();
   if (!update.updateAvailable) return null;
 
   return (
     <RefreshNotice
-      surface={surface}
       title="网页已更新"
       detail="空闲时自动刷新，您也可以现在刷新。"
       actionLabel={update.applying ? "正在刷新…" : "刷新网页"}

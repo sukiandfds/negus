@@ -65,6 +65,36 @@ updated_by_id: 技术研发
 - **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
 - **底稿：** [employee-browser-resumed/result.json](../../../../work/quality-audit-20261214/employee-browser-resumed/result.json) · [隔离-列表员工身份-末步.log](../../../../work/quality-audit-20261214/隔离-列表员工身份-末步.log)
 
+### 2026-12-25 · 消息主页和对话页预览范围
+用户体验评价：“我建议是这些页你先别动，看好我们消息列表为主的主页和对话页先”。本轮只预览两页。设置等页面保留入口位置，不输出替代设计。
+研发核验：output/theme-preview-1225/Negus-Messages.html 已移除额外页面的简化面板。手机宽度点击范围外入口仍在原页，消息列表可进入示例对话，目标预览由样稿工具栏切换。未修改正式业务页面。
+
+### 2026-12-25 · 消息列表及对话页正式实施
+- 用户原话“你直接做一版然后上线给我看吧。”替代同日仅预览的限制，范围仍为消息列表和对话页。按 output/negus-polish/Negus.html 微调。首页、对话、列表标题分别 18、16、15px，摘要与分类 13px，正文 15px、行高 1.6。自然字距、统一导航高度。
+- 点击或横滑全部、员工、项目、后台时，列表和分类背景同方向跟手切换，纵滚、撤回、菜单和归档保持。进退方向相反，发送图文平滑衔接，按住回底按钮横坐标不变，遵循减少动态效果。
+- 沿用 FeishuApp、ConversationList、useConversationRoster、ConversationView、ContentRenderer 和原会话查询、消息发送 MCP。切换分类只改变本地视图。目标见 FOCUS-20261225-01。
+- 2026-12-25 前台复验。320、390 宽同一长标题从列表进入对话，顶部 140/138px，展开目标正文保持 138px。回底按钮按住中心 160/195，桌面 888，松开回底。实测触摸分类切换、纵向不切换及图文历史回复。证据 /tmp/negus-refine.6If5Ox/。
+
+### 2026-12-25 · 消息列表 → 功能菜单与全站圆角
+
+- **序号：** RAIL-20261225-01
+- **功能入口：** 手机消息列表左上菜单、桌面左栏，设置上方主题选择。全站圆角随主题加载，属于显示样式。主题使用 workspace_personal 的 workspace_preference_get / set（theme）。
+- **前端文件：** ui-feishu/src/AppRail.tsx、rail.css、FeishuApp.tsx、style.css，shared/styles/tokens.css、controls.css、global.css，shared/features/settings/ThemeChoices.tsx。
+- **用户原话：** “重新设计好吧。还有现在各个页面，每个部分的圆角都不一样，按钮，头像，对话框，气泡，等等等等，是专门设计不一样的圆角弧度吗？”后续“那你统一好圆角规范吧。头像不要圆形。”
+- **原话日期：** 2026-12-25。后一句替代同日只核查全站和头像正圆的方案，覆盖 12 月 12 日“保留圆头像”。在线状态仍沿用 CHAT-LIST-RUNNING-01。
+- **产品预期体验：** 菜单与头像、名称同排，无工作空间箭头。头像右下角显示连接状态。可用入口保留，自制插件为标题，直接显示插件。“更多功能”展开八个未接入项。中段滚动，设置和三档主题固定，手机保留底栏。只在进入功能或设置时关闭抽屉，切换桌面布局时收起。沿用主题非线性动效与减少动态效果。
+- **产品逻辑流程：** 标签 6px、按钮和菜单项 10px、卡片 14px、气泡 16px、输入框和弹窗 20px。气泡靠发言人一角 6px，贴底弹窗底边保持直角。头像 25%，图片沿用头像圆角，默认头像和图标同规。状态点正圆、允许越出头像。保留工作台自选圆形区域、进度线等特殊图形。两个主题入口共用 ThemeChoices 和原偏好，服务端按版本保存和广播。
+- **涉及文件：** shared/components、shared/features 下相关 CSS、negus-plugins/image-border/frontend/BorderToolPage.module.css。业务沿用 useWorkspacePreference.ts、windows/server/external-assistant/desktop-tools.mjs、desktop/workspace.mjs。实际清单见本次前端发布 changes。
+- **最后代码更新日期：** 2026-12-25。
+- **助手检查代码评价：** 2026-12-25，Chrome 320×480、390×568、960×540、1280×720，真实服务。浅深模式实点普通、员工和群聊及详情、分享、插件和设置。列表标签 6、按钮 10、主题卡 14、气泡主体 16、输入及弹窗上角 20，头像 25%、点 50%。部分 /api/session 请求返回 403“无权读取该项目的对话”，只记录可见内容。设置页无单独的头像控件，未遇到真实图片头像。证据 work/rail-1eae/。
+- **用户体验评价：** 2026-12-25，以上为实施前反馈与最新决定，改后待用户体验。
+
+#### 2026-12-25 · RAIL-20261225-01 正式版复验
+
+从 feishu-my2y8b9i 受控重建至 feishu-my2yul39，作业 8f49da5e-3843-4221-827e-7f82c0413685，published，服务 ready，后端启动时间保持 2026-12-25T11:34:28.547Z。未重启后端、未强制刷新浏览器。维护清单 changes 记录 ui-feishu 新增 2、修改 37、删除 0。前端重建的源码清单只替换 ui-feishu，另有 negus-plugins/image-border/frontend/BorderToolPage.module.css 未列入变化，四档正式页面“增加边框”实测卡片 14px、上传按钮 10px、标签 6px、选择框 20px。
+
+证据 work/rail-1eae/ 下 release-evidence.json、publish.log、production-pages.log、production-rail.log、plugin-live.log、resize-live.log、tap.log、read.log。实点“更多功能”滚至末项，设置位置不变，320 / 390 / 1280 / 960 宽滚动距离分别 363 / 275 / 97 / 300px。960 宽减少动态效果时实测 0.001ms。打开手机抽屉拉宽到 960 / 1280 再回 390，每步仅一个导航且可用。正式版 320 宽触摸深色、保持打开、刷新、MCP 读回 revision 6，恢复原偏好跟随系统后 MCP 读回 revision 7，网页侧栏和设置一致。
+
 <a id="chat-header-1225"></a>
 ### 2026-12-25 · 手机消息列表行距及普通、员工对话顶部
 - **序号：** CHAT-HEADER-20261225-01
@@ -96,3 +126,18 @@ updated_by_id: 技术研发
 - 只替代 2026-12-25 第二版的页签位置。普通、员工和后台对话标题下独立一行，右侧栏入口保留，活动 → 当前对话 → 目标显隐不变。群聊沿用独立入口。
 - 代码及助手核验（2026-12-27）ChatHeader、ChatWorkspace、ConversationOrigin、morandi.css 和 src/style.css。前端作业 55d13c76-6b33-49c9-8b0b-48300f41bb65，feishu-my5elnra → feishu-my5exzp6。320、390、1280 深浅主题实点页签、文件 1、右栏、目标显隐及恢复、群聊分享关闭、重命名取消、详情开关。标题和页签总高 80–81px。旧普通派工来源修正另见 FEAT-002 ORIGIN-20261227-01，尚待后端切换。证据 work/motion27/liveheader.log。
 - 用户体验评价（2026-12-27）明确要求独立一行，待上线体验反馈。
+
+### 2026-12-27 · UI-SHARED-20261227-01 普通、员工和群聊共用页面
+
+- 用户原话 “一套代码方案共用，方案升级处处升级！”“有条件分支是可以的，毕竟每个页面都可能有一些特定功能，但是最基础的，除了特定功能以外的基础页面不应该有任何不同你知道吗？就像买房子，一个户型可以装修不同，但是户型都是同一个户型，最基本的承重墙哪些结构都要一模一样！然后才是每个房子自己来选择隐藏或者增加新内容！”“多余的布局代码直接删掉”。
+- 同日追加原话 “你现在的消息和文件，也不是我们最开始的样子啊，你再调整一下”。本条替代第三版的纯文字紧邻展示。沿用标题下独立一行、轻内凹选中、无下划线、右侧详情及目标显隐。按 b6d3a86 恢复消息与文件的 14px 线性图标、独立计数角标、左侧缩进和间距，保留 12px 小字。手机左距 56px、间隔 20px，桌面左距 66px、间隔 16px。无文件不显示角标。群聊原有文件页签保持禁用，附件仍在消息内。
+- 用户体验评价（2026-12-27）原实现的群聊仍是另一套页面，普通对话的纯文字页签也偏离原版。此次仅要求重构与验收，不发布。
+- 实现（ui-feishu）src/FeishuApp.tsx 和 style.css、shared/features 下 conversations/components 的 ChatWorkspace 与 group-chat/components 的 GroupWorkspace 提供数据和特有功能。ChatFrame 持有工作区、标题、重命名、正文、输入、侧栏和转发位置。ChatHeader 只渲染一套返回、标题、状态、详情和页签。ConversationView 与 MessageTimeline 共享 MessageViewport、MessageRow、Message。ConversationComposer 与 GroupComposer 使用 ComposerFrame。ConversationDetails、StatusPanel 和群资料复用 DetailsDrawer、ProfileCard、DetailStats、WorkspaceActions。删除旧页签、独立群框架、MessageTimeline.module.css、重复详情结构和闲置更新提示定位。共用组件统一处理布局，保留各自回调、历史定位和协议。
+- 助手检查评价（2026-12-27）开发前发布范围与 feishu-my5f6995 无前端差异。备份 work/shared27/base.tar。TypeScript 和 Vite 构建通过，候选 feishu-my5fx6bf。Chromium 仅替换本地候选静态资源与版本清单，连接真实服务，浏览器内分别指定深浅主题。320、390、1280 各两种主题下普通、员工入口、群聊和长标题共 24 组通过。三类同宽标题栏高度分别 81、81、80px，正文左边距 12、12、24px，输入宽 298、368、730px，侧栏宽 290、354、354px。目标和模型工具占用的空间随功能变化。实点页签、计数 0/1/2、长标题全文、附件选择取消、引用、多选、详情、目标显隐、队列、群分享关闭、改名取消、编辑回填取消、@ 草稿和技能菜单。测试群无员工，未发消息或触发唤醒。
+- 真实 MCP message_list 读普通 01a2b5ea-39a0-7942-948d-b54647306dbd、员工项目 01a2b5ea-3b20-7ee0-95ad-a358100d8d9a（standard 测试线程，网页带 agent=negus-assistant 验员工控件，不操作员工主会话），room_messages 读 chat-963bb802-e9bb-4117-b940-ad620a9cb4df。三条最新消息编号和正文与网页一致，验收后复读无变化。长标题 01a2ac9b-db85-71b2-8670-cec0f09bf3d8。实测记录 work/shared27/checked.log，截图 work/shared27/shots/{320,390,1280}-{light,dark}-{compare,tabs,details}.png。对照顺序为普通、员工、群聊，页签图为原页、展开、文件。线上仍为 feishu-my5f6995。
+
+### 2026-12-27 · 现有主题可读性和对话卡片
+
+- 用户反馈、替代关系、涉及文件和本地验收见[深浅主题](深浅主题.md)。保留三类对话共用布局，列表每条独立成卡，原行距不变。未发布。
+
+- 2026-12-27 feishu-my5jd2vk 公网复验普通、员工测试入口及群聊均显示消息和文件两个图标，普通对话实点切换文件再返回。

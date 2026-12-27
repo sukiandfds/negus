@@ -1,9 +1,12 @@
 import { usePageMotion, usePresence } from '../../../shared/hooks/useMotion';
+import { CreateFocus, FocusControl } from '../../status-panel/focus/FocusControl';
+import { isPendingThread } from '../model/pendingThread';
 import { UserInputDialog } from './UserInputDialog';
 import { UsageSummaryControl } from '../../usage-monitor/components/UsageSummaryControl';
 import { isOptimisticId } from '../../../../../windows/server/conversations/message-identity.mjs';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ProviderSwitchDialog } from './ProviderSwitchDialog';
+import { readStorage, writeStorage } from '../../../shared/state/storage';
 import { Files } from 'lucide-react';
 import { FollowUpQueue } from './FollowUpQueue';
 import { ConversationView, type ConversationViewHandle } from './ConversationView';
@@ -11,10 +14,9 @@ import {
   ConversationComposer,
   type ConversationComposerHandle,
 } from './ConversationComposer';
-import { ForwardMessageDialog } from './ForwardMessageDialog';
-import { WorkspaceActions, RenameBar, useMessageSelection } from './WorkspaceActions';
+import { WorkspaceActions, useMessageSelection } from './WorkspaceActions';
 import { ContentRenderer } from '../rendering/ContentRenderer';
-import { ChatHeader } from './ChatHeader';
+import { ChatFrame } from './ChatFrame';
 import { ConversationOrigin } from '../../project-directory/components/ConversationOrigin';
 import { Avatar } from '../../../components/Avatar';
 import { useWarmPanelCache } from '../../status-panel/panelCache';
@@ -27,6 +29,7 @@ import { mergeMessageList } from '../state/conversationMerge';
 import { deliveryPatch, queuedTranscriptMessage } from '../state/optimisticMessage';
 
 type Props = {
+  inactive: boolean;
   visible: boolean;
   c: ConversationState;
   usage: UsageState;
@@ -46,6 +49,7 @@ type Props = {
 };
 
 export function ChatWorkspace({
+  inactive,
   visible,
   c,
   usage,
@@ -66,10 +70,22 @@ export function ChatWorkspace({
   useWarmPanelCache(c.selectedId, agentId ? conversationId : undefined);
   const composers = useRef(new Map<string, { threadId: string; state: ConversationState }>());
   const composerRefs = useRef(new Map<string, ConversationComposerHandle>());
+  const viewRef = useRef<ConversationViewHandle>(null);
   const drawer = usePresence(details);
   const chatMotion = usePageMotion<HTMLDivElement>(tab + ':' + c.selectedId, true);
+  const visibilityKey = 'negus.focus.visible:' + c.selectedId + ':' + (conversationId || '');
+  const [preference, setPreference] = useState<{ key: string; visible: boolean }>();
+  const focusVisible = useMemo(() => preference?.key === visibilityKey
+    ? preference.visible : readStorage<boolean>(visibilityKey) !== false, [visibilityKey, preference]);
+  const showFocus = (visible: boolean) => {
+    setPreference({ key: visibilityKey, visible });
+    writeStorage(visibilityKey, visible);
+  };
   const toggleDetails = () => setDetails(!details);
-  const viewRef = useRef<ConversationViewHandle>(null);
+  const newFocus = useRef<() => void>(null);
+  const canFocus = visible && c.selectedId && !isPendingThread(c.selectedId) && c.session?.threadId === c.selectedId
+    && !c.session.readOnly && !c.session.archived && !selected?.nativeSubagent && c.session.conversationKind !== 'task'
+    && (!agentId || conversationId) && !/^(task|handoff)-/.test(conversationId || '');
   const {
     selectedIds,
     toggleSelection,
@@ -146,7 +162,7 @@ export function ChatWorkspace({
       }));
     return { waitingItems, queueRowIds, displaySession: {
       ...c.session,
-      messages: mergeMessageList(dispatching, messages).map(message => withMessageAuthor(message, selectedName, agentId)),
+      messages: (dispatching.length ? mergeMessageList(dispatching, messages) : messages).map(message => withMessageAuthor(message, selectedName, agentId)),
     } };
   }, [c.session, c.queueItems, selectedName, agentId, c.store, c.selectedId]);
   const files = useMemo(
@@ -202,13 +218,10 @@ export function ChatWorkspace({
     />
   );
   return (
-    <section className="chat-workspace" aria-label="聊天工作区">
-      <ChatHeader
-        avatar={
-          <button type="button" className="sp-avatar-button" aria-label="查看助手状态"
-            aria-expanded={details} onClick={toggleDetails}>{chatAvatar}</button>
-        }
-        controls={{
+    <ChatFrame inactive={inactive} headerKey={visibilityKey}
+      header={{
+        label: '对话', avatar: chatAvatar, onBack, tab, onTabChange: setTab, fileCount: files.length,
+        controls: {
           name: agentId ? selectedName : selected?.name || c.session?.title || selectedName,
           origin: <ConversationOrigin origin={selected?.origin || c.session?.createdBy}
             creatorName={selected?.creatorName || c.session?.creatorName}
@@ -216,192 +229,180 @@ export function ChatWorkspace({
           status: conversationStatus(c.executionStatus, c.contextStatus.phase) || selected?.label,
           details, toggleDetails,
           running: c.executionStatus.active && c.executionStatus.threadId === c.selectedId,
-        }}
-        subtitle={
-          projectRoot?.split(/[\\/]/).filter(Boolean).at(-1) ||
-          (!initialReady && c.selectedId ? '正在恢复对话…' : '未关联')
-        }
-        onBack={onBack}
-        tab={tab}
-        onTabChange={setTab}
-        fileCount={files.length}
-      />
-      {renameDraft !== null && (
-        <RenameBar
-          label="对话"
-          draft={renameDraft}
-          setDraft={setRenameDraft}
-          busy={c.renaming}
-          onSave={async name => {
-            if (await c.renameSession(name)) setRenameDraft(null);
-          }}
-        />
-      )}
-      <div className="chat-content-row">
-        <div className="chat-primary">
-          <div ref={chatMotion} className="chat-messages" style={{ display: tab === 'messages' ? undefined : 'none' }}>
-            <ConversationView
-              ref={viewRef}
-              selectedMessages={selectedIds}
-              onSelectMessage={toggleSelection}
-              queue={
-                c.queueError ? <FollowUpQueue items={[]} {...queueActions} error={c.queueError} onEdit={async () => false} /> : null
-              }
-              queueRowIds={queueRowIds}
-              queuedMessages={waitingItems
-                .map(item => ({
-                  message: { ...queuedTranscriptMessage(item), authorName: item.authorName || "我",
-                    ...deliveryPatch(item.state === "failed" ? "failed" : undefined, item.error) },
-                  waiting: item.state === 'pending',
-                  content: (
-                    <FollowUpQueue
-                      compacting={c.contextStatus.threadId === item.threadId && c.contextStatus.phase === 'compacting'}
-                      items={c.queueItems}
-                      onlyId={item.id}
-                      {...queueActions}
-                      error=""
-                      onEdit={queued => activeComposer()?.editQueuedMessage(queued, c.removeQueueItem) ?? Promise.resolve(false)}
-                    />
-                  ),
-                }))}
-              session={displaySession}
-              key={c.composerKey || 'conversation'}
-              active={visible && tab === 'messages'}
-              assistantName={selectedName}
-              assistantId={agentId}
-              completedGoal={c.goal?.status === 'complete' ? c.goal : null}
-              loading={c.loadingSession || Boolean(c.selectedId && !displaySession && !initialReady)}
-              contentSyncState={c.contentSyncState}
-              loadingOlder={c.loadingOlder}
-              error={c.sessionError}
-              preparationError={c.sendPreparationError}
-              listAvailable={initialReady && !c.listError}
-              executionStatus={c.executionStatus}
-              contextStatus={c.contextStatus}
-              onLoadOlder={c.loadOlder}
-              onForkMessage={c.forkFromMessage}
-              forkingMessageId={c.forkingMessageId}
-              onEditMessage={c.beginEditMessage}
-              onQuoteMessage={c.session?.readOnly ? undefined : message => activeComposer()?.quoteMessage(message)}
-              editingMessageId={c.editingMessageId}
-              onRetryMessage={c.retryPendingMessage}
-              retryingMessageId={c.retryingMessageId}
-            />
+        },
+        subtitle: projectRoot?.split(/[\\/]/).filter(Boolean).at(-1) ||
+          (!initialReady && c.selectedId ? '正在恢复对话…' : '未关联'),
+      }}
+      rename={renameDraft === null ? undefined : {
+        draft: renameDraft, setDraft: setRenameDraft, busy: c.renaming,
+        onSave: async name => { if (await c.renameSession(name)) setRenameDraft(null); },
+      }}
+      focus={
+        <div hidden={tab !== 'messages' || !focusVisible} className="focus-slot">
+          {canFocus && <FocusControl store={c.store} ref={newFocus} key={c.selectedId + ':' + conversationId}
+            thread={c.selectedId} conversationId={conversationId}/>}
+        </div>
+      }
+      messageRef={chatMotion}
+      files={tab === 'files' && (
+        <div className="content-panel">
+          <div className="panel-title">
+            <Files size={22} />
+            <h2>对话文件</h2>
           </div>
-          {tab === 'files' && (
-            <div className="content-panel">
-              <div className="panel-title">
-                <Files size={22} />
-                <h2>对话文件</h2>
+          {files.length ? (
+            files.map(m => (
+              <div className="file-row" key={m.id}>
+                <small>{compactTime(m.createdAt)}</small>
+                <ContentRenderer threadId={c.selectedId} message={m} />
               </div>
-              {files.length ? (
-                files.map(m => (
-                  <div className="file-row" key={m.id}>
-                    <small>{compactTime(m.createdAt)}</small>
-                    <ContentRenderer threadId={c.selectedId} message={m} />
-                  </div>
-                ))
-              ) : (
-                <div className="files-empty">
-                  <Files size={40} />
-                  <strong>此对话暂无附件</strong>
-                  <span>聊天中发送或生成的文件会显示在这里</span>
-                </div>
-              )}
+            ))
+          ) : (
+            <div className="files-empty">
+              <Files size={40} />
+              <strong>此对话暂无附件</strong>
+              <span>聊天中发送或生成的文件会显示在这里</span>
             </div>
           )}
-          <div className="chat-composer" style={{ display: tab === 'messages' ? undefined : 'none' }}>
-            {visible && !c.session?.readOnly && c.userInputRequest && !c.userInputRequest.required
-              && c.userInputRequest.threadId === c.selectedId && (
-              <UserInputDialog key={JSON.stringify([c.selectedId,c.userInputRequest.turnId,c.userInputRequest.requestId])}
-                request={c.userInputRequest} onSubmit={c.answerUserInput} />
-            )}
-            {selectionBar}
-            {forwardError && !forwardDialog ? <p role="alert">{forwardError}</p> : null}
-            {[...composers.current.entries()].map(([key, { state }]) => (
-              <div key={key} style={{ display: key === composerKey && !c.session?.readOnly ? undefined : 'none' }}>
-                <ConversationComposer
-                  usageControl={
-                    <UsageSummaryControl
-                      currentModel={state.visibleModel}
-                      snapshot={usage.snapshot}
-                      loading={usage.loading}
-                      error={usage.error}
-                      onRefresh={() => void usage.refresh(true)}
-                    />
-                  }
-                  ref={instance => {
-                    if (instance) composerRefs.current.set(key, instance);
-                    else composerRefs.current.delete(key);
-                  }}
-                  connected={state.connected}
-                  selected={Boolean(state.selectedId)}
-                  archived={Boolean(state.session?.archived)}
-                  status={state.executionStatus}
-                  inserting={state.executionStatus.active && state.sending && state.session?.conversationKind === 'direct'}
-                  contextStatus={state.contextStatus}
-                  shownModel={state.visibleModel}
-                  shownEffort={state.visibleEffort}
-                  models={state.models}
-                  modelsLoading={state.modelsLoading}
-                  modelChanging={state.modelChanging}
-                  modelError={state.modelError}
-                  onPrepareSend={state.prepareSend}
-                  onSend={state.sendMessage}
-                  onQueue={state.queueMessage}
-                  queueProviderSwitch={state.queueProviderSwitch}
-                  queueing={state.queueBusy}
-                  editingMessage={state.editingMessage}
-                  onCancelEdit={state.cancelEditMessage}
-                  onInterrupt={state.interrupt}
-                  onReview={state.review}
-                  goal={state.goal}
-                  goalBusy={state.goalBusy}
-                  goalError={state.goalError}
-                  onChangeGoalStatus={state.changeGoalStatus}
-                  onClearGoal={state.clearGoal}
-                  onSetGoal={state.setGoal}
-                  onEditGoal={state.editGoal}
-                  onCompactContext={state.compactContext}
-                  onAutoCompactThresholdChange={state.setAutoCompactThreshold}
-                  onModelChange={state.changeModel}
-                  onReasoningEffortChange={state.changeReasoningEffort}
-                />
-              </div>
-            ))}
-          </div>
         </div>
-        {drawer.shown && (
-          <ConversationDetails exitProps={drawer.exitProps}
-            actions={
-              <WorkspaceActions
-                label="对话"
-                details={details}
-                onShare={() => { setDetails(false); onShare(); }}
-                shareDisabled={!c.session}
-                renameDisabled={!c.session}
-                onRename={() => { setDetails(false); setRenameDraft(c.session?.title || ''); }}
-                onToggleDetails={toggleDetails}
-              />
-            }
-            c={c}
-            agentId={agentId}
-            conversationId={conversationId}
-            selectedName={selectedName}
-            onClose={() => setDetails(false)}
-          />
+      )}
+      selection={selectionBar}
+      composer={<>
+        {visible && !c.session?.readOnly && c.userInputRequest && !c.userInputRequest.required
+          && c.userInputRequest.threadId === c.selectedId && (
+          <UserInputDialog key={JSON.stringify([c.selectedId,c.userInputRequest.turnId,c.userInputRequest.requestId])}
+            request={c.userInputRequest} onSubmit={c.answerUserInput} />
         )}
-      </div>
-      <ForwardMessageDialog
-        open={forwardDialog}
-        targets={targets}
-        sourceId={c.selectedId}
-        busy={forwardBusy}
-        error={forwardError}
-        onClose={() => setForwardDialog(false)}
-        onForward={target => void forward(target)}
+        {forwardError && !forwardDialog ? <p role="alert">{forwardError}</p> : null}
+        {[...composers.current.entries()].map(([key, { state }]) => (
+          <div key={key} style={{ display: key === composerKey && !c.session?.readOnly ? undefined : 'none' }}>
+            <ConversationComposer
+              usageControl={
+                <UsageSummaryControl
+                  currentModel={state.visibleModel}
+                  snapshot={usage.snapshot}
+                  loading={usage.loading}
+                  error={usage.error}
+                  onRefresh={() => void usage.refresh(true)}
+                />
+              }
+              ref={instance => {
+                if (instance) composerRefs.current.set(key, instance);
+                else composerRefs.current.delete(key);
+              }}
+              connected={state.connected}
+              selected={Boolean(state.selectedId)}
+              archived={Boolean(state.session?.archived)}
+              status={state.executionStatus}
+              inserting={state.executionStatus.active && state.sending}
+              contextStatus={state.contextStatus}
+              shownModel={state.visibleModel}
+              shownEffort={state.visibleEffort}
+              models={state.models}
+              modelsLoading={state.modelsLoading}
+              modelChanging={state.modelChanging}
+              modelError={state.modelError}
+              onPrepareSend={state.prepareSend}
+              onSend={state.sendMessage}
+              onQueue={state.queueMessage}
+              queueProviderSwitch={state.queueProviderSwitch}
+              queueing={state.queueBusy}
+              editingMessage={state.editingMessage}
+              onCancelEdit={state.cancelEditMessage}
+              onInterrupt={state.interrupt}
+              onReview={state.review}
+              goal={state.goal}
+              goalBusy={state.goalBusy}
+              goalError={state.goalError}
+              onChangeGoalStatus={state.changeGoalStatus}
+              onClearGoal={state.clearGoal}
+              onSetGoal={state.setGoal}
+              onEditGoal={state.editGoal}
+              onCompactContext={state.compactContext}
+              onAutoCompactThresholdChange={state.setAutoCompactThreshold}
+              onModelChange={state.changeModel}
+              onReasoningEffortChange={state.changeReasoningEffort}
+            />
+          </div>
+        ))}
+      </>}
+      details={drawer.shown && (
+        <CreateFocus.Provider value={canFocus ? {
+          visible: focusVisible, toggle: () => showFocus(!focusVisible),
+          create: () => { showFocus(true); setTab('messages'); setDetails(false); newFocus.current?.(); },
+        } : null}>
+        <ConversationDetails exitProps={drawer.exitProps}
+          actions={
+            <WorkspaceActions
+              label="对话"
+              onShare={() => { setDetails(false); onShare(); }}
+              shareDisabled={!c.session}
+              renameDisabled={!c.session}
+              onRename={() => { setDetails(false); setRenameDraft(c.session?.title || ''); }}
+            />
+          }
+          c={c}
+          agentId={agentId}
+          conversationId={conversationId}
+          selectedName={selectedName}
+          onClose={() => setDetails(false)}
+        />
+        </CreateFocus.Provider>
+      )}
+      forward={{
+        open: forwardDialog, targets, sourceId: c.selectedId, busy: forwardBusy, error: forwardError,
+        onClose: () => setForwardDialog(false), onForward: target => void forward(target),
+      }}
+      dialogs={<ProviderSwitchDialog c={c} />}
+    >
+      <ConversationView
+        ref={viewRef}
+        selectedMessages={selectedIds}
+        onSelectMessage={toggleSelection}
+        queue={
+          c.queueError ? <FollowUpQueue items={[]} {...queueActions} error={c.queueError} onEdit={async () => false} /> : null
+        }
+        queueRowIds={queueRowIds}
+        queuedMessages={waitingItems
+          .map(item => ({
+            message: { ...queuedTranscriptMessage(item), authorName: item.authorName || "我",
+              ...deliveryPatch(item.state === "failed" ? "failed" : undefined, item.error) },
+            waiting: item.state === 'pending',
+            content: (
+              <FollowUpQueue
+                compacting={c.contextStatus.threadId === item.threadId && c.contextStatus.phase === 'compacting'}
+                items={c.queueItems}
+                onlyId={item.id}
+                {...queueActions}
+                error=""
+                onEdit={queued => activeComposer()?.editQueuedMessage(queued, c.removeQueueItem) ?? Promise.resolve(false)}
+              />
+            ),
+          }))}
+        session={displaySession}
+        key={c.composerKey || 'conversation'}
+        active={visible && tab === 'messages'}
+        viewingFiles={visible && tab === 'files'}
+        assistantName={selectedName}
+        assistantId={agentId}
+        completedGoal={c.goal?.status === 'complete' ? c.goal : null}
+        loading={c.loadingSession || Boolean(c.selectedId && !displaySession && !initialReady)}
+        contentSyncState={c.contentSyncState}
+        loadingOlder={c.loadingOlder}
+        error={c.sessionError}
+        preparationError={c.sendPreparationError}
+        listAvailable={initialReady && !c.listError}
+        executionStatus={c.executionStatus}
+        contextStatus={c.contextStatus}
+        onLoadOlder={c.loadOlder}
+        onForkMessage={c.forkFromMessage}
+        forkingMessageId={c.forkingMessageId}
+        onEditMessage={c.beginEditMessage}
+        onQuoteMessage={c.session?.readOnly ? undefined : message => activeComposer()?.quoteMessage(message)}
+        editingMessageId={c.editingMessageId}
+        onRetryMessage={c.retryPendingMessage}
+        retryingMessageId={c.retryingMessageId}
       />
-      <ProviderSwitchDialog c={c} />
-    </section>
+    </ChatFrame>
   );
 }

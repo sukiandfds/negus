@@ -1,6 +1,7 @@
 import { serviceEndpoint } from "../../scripts/negus-service-common.mjs";
 import { createEmployeeWorkspace } from "./employees/workspace.mjs";
 import { executionPolicy, turnExecutionPolicy } from "./execution/execution-policy.mjs";
+import { inferFocus } from './status-panel/focus-model.mjs';
 import { topicWriter } from './status-panel/topics.mjs';
 import { queueConversations } from './follow-up-queue/queue-conversations.mjs';
 import {externalMessages} from './external-assistant/messages.mjs';
@@ -94,6 +95,7 @@ const latency = correlateLatency(createLatencyService({ root:projectRoot,
 }));
 const realtime = createRealtimeHub({ latency });
 const submissions = createSubmissionStore({
+  onInterruptedSteer: (entry, turnId) => execution.rememberInterruptedInput(entry, turnId),
   stateFile: path.join(projectRoot, "runtime", "session-submissions.json"),
 });
 let followUpQueue;
@@ -150,7 +152,10 @@ const {
   project, projectRoot, employeeDefinitions, refreshBusinessProjects, broadcast: realtime.broadcast,
 });
 const onTopicChanged = (threadId, version) => realtime.broadcast({ type: 'topic_updated', threadId, version });
-const topicRecords = topicWriter(projectRoot, onTopicChanged);
+const topicRecords = topicWriter(projectRoot, onTopicChanged, {
+  usage, infer: input => inferFocus(modelProviders, input),
+  eligible: id => !agentTasks?.ownsThread?.(id) && !groupRoomDirectory.threadIds().includes(id),
+});
 const conversationStoreOptions = {
   topicRecords, latency,
   onTopicChanged,
@@ -168,10 +173,7 @@ const conversationStoreOptions = {
       const original = message;
       message = employeeRuntime.publicProtocolMessage(message);
       if (!message) return;
-      if (message !== original) {
-        contextManagement?.handleProtocolMessage(message);
-        return;
-      }
+      if (message !== original) return;
     }
     message = appServerConversations.publicProtocolMessage(message);
     if (!message) return;
@@ -179,13 +181,14 @@ const conversationStoreOptions = {
       console.error("[model-settings] Could not save successful selection:", error.message);
     });
     const turn = message?.method === 'turn/completed' && message.params?.turn;
-    if (!employeeRuntime?.ownsThread(message?.params?.threadId)) execution.handleProtocolMessage(turn?.status === 'failed'
+    const employeeThread = employeeRuntime?.ownsThread(message?.params?.threadId);
+    if (!employeeThread) execution.handleProtocolMessage(turn?.status === 'failed'
       ? { ...message, params: { ...message.params, turn: { ...turn, error: { message: modelFailure(turn.error).reason } } } }
       : finalModelError(message?.method, message?.params)
         ? { ...message, params: { ...message.params, error: { message: modelFailure(message.params.error).reason } } }
         : message);
     void agentTasks?.onProtocolMessage(message).catch(error => console.error("[agent-tasks]", error.message));
-    contextManagement?.handleProtocolMessage(message);
+    if (!employeeThread) contextManagement?.handleProtocolMessage(message);
     void employeeConversationStore.recordRuntimeEvent(message);
     if (message?.method === "thread/name/updated" && message.params?.threadId) {
       realtime.broadcast({ type: "sessions_changed", threadId: message.params.threadId });
@@ -264,7 +267,7 @@ const museMessages = externalMessages(projectRoot, {
   usage, submissions, modelProviders, directory: () => employeeProjectDirectory,
 });
 followUpQueue = createFollowUpQueueService({
-  museMessages, latency, identifyLatencyThread,
+  museMessages, latency, identifyLatencyThread, topicRecords,
   submissionStore: submissions, modelProviders,
   stateFile: path.join(projectRoot, "runtime", "follow-up-queues.json"),
   isCompacting: threadId => contextManagement?.getStatus(threadId).phase === "compacting",
@@ -286,6 +289,7 @@ contextManagement = await createContextManagementService({
   },
   broadcast: realtime.broadcast,
   getExecutionStatus: execution.getStatus,
+  knownFinishedTurn: execution.knownFinishedTurn,
   getRuntimeContext: (threadId) => employeeRuntime?.ownsThread?.(threadId)
     ? employeeRuntime.getRuntimeContext(threadId)
     : conversations.getRuntimeContext(threadId),
@@ -427,7 +431,7 @@ await registerGroupRooms({ stateRoot: path.resolve(process.env.NEGUS_UI_STATE_RO
     // cwd for a project group.
     employeeWorkRoots: Object.fromEntries(employeeRegistry.list().map(employee => [employee.id, identity.root || projectRoot])),
     broadcast: event => realtime.broadcast({ ...event, roomId: room.info().id }),
-    resolveAttachments: media.resolveMany, resolveArtifacts: resolveArtifactInputs,
+    media, resolveAttachments: media.resolveMany, resolveArtifacts: resolveArtifactInputs,
     onContextDelivered: ({ agentId, threadId, messages }) => groupHistory.record({ identity, room, agentId, threadId, messages }),
     appServerClient, modelProviders, bindings: employeeConversationStore, agentTasks, queue: followUpQueue, execution,
     registerSession: appServerConversations.registerSession, providerForThread: threadId => appServerConversations.getRecordedProviderForThread(threadId),
@@ -439,6 +443,7 @@ const requestHandler = createRequestHandler({webPort:port, usage, latency, laten
   followUpQueue, contextManagement, groupRoom, roomDirectory: groupRoomDirectory, multiAgentDirectory, artifacts, webOutputs, fushengUsage, readWebVersion, serveStatic,
   agentConversationStore: employeeConversationStore, agentPublicationService, employeeRuntime, employeeRegistry,
   employeeProjectDirectory, employeeGrowth,
+  publicThreadIdForNative: appServerConversations.publicThreadIdForNative,
   modelProviders, projectActivityIndex, projectStatus, lynnProjectId,
 });
 runtimeMcpReady.resolve(requestHandler.runtimeMcp);

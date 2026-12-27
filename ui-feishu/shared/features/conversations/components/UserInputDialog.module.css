@@ -23,7 +23,7 @@
   height: 34px;
   place-items: center;
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-medium);
+  border-radius: var(--radius-tag);
   background: var(--color-surface);
 }
 
@@ -52,7 +52,7 @@
   align-items: start;
   min-height: 46px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-medium);
+  border-radius: var(--radius-button);
   padding: 10px 12px;
   background: var(--color-surface);
   cursor: pointer;
@@ -92,7 +92,7 @@
 
 @media (max-width: 600px) {
   .backdrop { align-items: end; padding: 0; }
-  .dialog { width: 100%; max-height: min(84dvh, 720px); border-width: 1px 0 0; border-radius: 8px 8px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  .dialog { width: 100%; max-height: min(84dvh, 720px); border-width: 1px 0 0; border-radius: var(--radius-dialog) var(--radius-dialog) 0 0; padding-bottom: env(safe-area-inset-bottom); }
   .header { padding: 16px; }
   .questions { padding-right: 16px; padding-left: 16px; }
   .footer { padding: 12px 16px 14px; }
@@ -123,10 +123,10 @@
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   border: 1px solid var(--color-border-strong);
-  border-radius: 14px;
+  border-radius: var(--radius-card);
   background: var(--color-bg);
   color: var(--color-text);
-  box-shadow: 0 4px 18px rgb(0 0 0 / 9%);
+  box-shadow: var(--shadow-menu);
   overflow: auto;
   overscroll-behavior: contain;
 }

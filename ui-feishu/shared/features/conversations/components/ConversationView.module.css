@@ -13,7 +13,6 @@
 .liveSending { animation: var(--spin-animation) .8s linear infinite; }
 .sending { opacity: 0; animation: var(--spin-animation) .8s linear infinite, sending-reveal 0s 10s forwards; }
 @keyframes sending-reveal { to { opacity: 1; } }
-.userBubble, .assistantBody { box-shadow: inset 0 0 0 1px var(--color-surface-hover); }
 .userBubble { width: fit-content; max-width: min(800px, 88%); margin-left: auto; padding: 9px 13px; text-align: left; border-radius: var(--radius-bubble) var(--radius-tag) var(--radius-bubble) var(--radius-bubble); background: var(--color-user-message); }
 .heartbeatLabel { display: flex; align-items: center; justify-content: flex-end; gap: 4px; width: fit-content; max-width: min(620px, 82%); margin: 0 0 4px auto; color: var(--color-text-muted); font-size: var(--text-label); line-height: 1.3; }
 .heartbeatLabel svg { width: 14px; height: 14px; flex: none; }
@@ -33,8 +32,6 @@
 .timestamp, .authorName { display: inline-block; text-align: left; margin: 0 0 7px; line-height: 1.3; }
 .timestamp { font-size: var(--text-caption); color: var(--color-text-muted); }
 .authorName { font-size: var(--text-label); margin-right: 9px; color: var(--color-text-secondary); }
-.cursor { display: inline-block; width: 2px; height: 1em; margin-left: 3px; vertical-align: -2px; background: var(--color-text); animation: cursor-blink 1s steps(2) infinite; }
-@keyframes cursor-blink { 50% { opacity: .2; } }
 .state { display: grid; min-height: 50vh; place-items: center; color: var(--color-text-muted); text-align: center; }
 .older { position: absolute; z-index: 5; top: 8px; left: 50%; display: grid; width: 24px; height: 24px; place-items: center; transform: translateX(-50%); color: var(--color-text-muted); pointer-events: none; }
 .older svg { width: 16px; height: 16px; animation: var(--spin-animation) .8s linear infinite; }
@@ -57,3 +54,10 @@
 .modelSwitch svg { width: 14px; height: 14px; animation: var(--spin-animation) .8s linear infinite; }
 
 .linkError { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); background: var(--color-surface); padding: 8px; z-index: 2; }
+
+:global(.chat-surface) .jumpToLatest { background:var(--color-surface-raised); color:var(--color-accent); font-size:13px; }
+:global(.chat-surface) .jumpToLatest:active { background:var(--color-surface-active); }
+
+
+.conversation { max-width:var(--reading-width,100%); }
+.userBubble, .assistantBody { background-image:var(--gloss); box-shadow:var(--soft-shadow); overflow-wrap:anywhere; }

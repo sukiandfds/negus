@@ -32,7 +32,7 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/") || url.pathname === "/events") return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/html-view/") || url.pathname === "/events") return;
 
   if (request.mode === "navigate") {
     // Only application pages may fall back to the cached application shell.

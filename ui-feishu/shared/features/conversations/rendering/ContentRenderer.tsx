@@ -98,7 +98,7 @@ function ImageGallery({ blocks, submissionId, offset }: { blocks: ImageBlock[]; 
     <div className={styles.imageGallery}>
       {blocks.map((block, index) => (
         <RenderedImage
-          key={block.id}
+          key={submissionId ? offset + index : block.id}
           submissionId={submissionId}
           imageIndex={offset + index}
           source={block.source}
@@ -144,6 +144,7 @@ function Block({ block }: { block: Exclude<ContentBlock, ImageBlock> }) {
   if (block.type === "video") return <Video key={block.source} source={block.source} />;
 
   const name = fileLabel(block) || "附件";
+  const preview = block.file?.htmlPreview;
   const readStatus = block.file?.readStatus === "ready"
     ? "已读取"
     : block.file?.readStatus === "native"
@@ -154,7 +155,13 @@ function Block({ block }: { block: Exclude<ContentBlock, ImageBlock> }) {
   return (
     <div className={styles.file}>
       <FileText aria-hidden="true" />
-      <span>{name}</span>
+      <span>{name}
+        {preview && ("error" in preview ? <small className={styles.previewError}>{preview.error}</small>
+          : Date.parse(preview.expiresAt) <= Date.now() ? <small> · 公网预览已过期</small>
+          : preview.url.startsWith("https://") && <a className={styles.htmlPreview} href={preview.url} target="_blank" rel="noopener noreferrer">
+            公网查看 · {new Date(preview.expiresAt).toLocaleString("zh-CN", { month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hour12:false })} 到期
+          </a>)}
+      </span>
       {readStatus ? <small className={styles.fileStatus} title={block.file?.readError || readStatus}>{readStatus}</small> : null}
       <a href={withAccessToken(block.source, { download: "1" })} aria-label={`下载 ${name}`} title={`下载 ${name}`}>
         <Download aria-hidden="true" />
@@ -166,7 +173,7 @@ function Block({ block }: { block: Exclude<ContentBlock, ImageBlock> }) {
 export function ContentRenderer({ message, threadId = "" }: { message: SessionMessage; threadId?: string }) {
   // Status and attribution updates must not re-render unchanged message bodies.
   return <MessageBody threadId={threadId} conversation={conversationQuery(currentConversationId(threadId))}
-    id={message.id} role={message.role} blocks={message.blocks} text={message.text} submissionId={message.submissionId} />;
+    id={message.id} role={message.role} blocks={message.blocks} text={message.text} submissionId={message.queueSubmissionId || message.submissionId} />;
 }
 
 const MessageBody = memo(function MessageBody({ threadId, conversation, id, role, blocks: originalBlocks, text, submissionId }:
@@ -189,8 +196,8 @@ const MessageBody = memo(function MessageBody({ threadId, conversation, id, role
     const block = blocks[index];
     if (role === "user" && block.type === "markdown") {
       if (!renderedUserText) {
-        if (quotedReply) content.push(<CollapsedMarkdown key={`${id}-quote`} text={quotedReply[1]} characterLimit={300} />);
-        content.push(<CollapsedMarkdown key={`${id}-text`} text={quotedReply?.[2] ?? userText} characterLimit={500} />);
+        if (quotedReply) content.push(<CollapsedMarkdown key="quote" text={quotedReply[1]} characterLimit={300} />);
+        content.push(<CollapsedMarkdown key="text" text={quotedReply?.[2] ?? userText} characterLimit={500} />);
       }
       renderedUserText = true;
       index += 1;
@@ -207,7 +214,7 @@ const MessageBody = memo(function MessageBody({ threadId, conversation, id, role
       images.push(blocks[index] as ImageBlock);
       index += 1;
     }
-    content.push(<ImageGallery key={`gallery-${images[0].id}`} blocks={images} submissionId={role === "user" ? submissionId : undefined} offset={imageOffset} />);
+    content.push(<ImageGallery key={`gallery-${role === 'user' && submissionId ? imageOffset : images[0].id}`} blocks={images} submissionId={role === "user" ? submissionId : undefined} offset={imageOffset} />);
     imageOffset += images.length;
   }
   return <FileLinkContext.Provider value={linkContext}><div className={styles.content}>{content}</div></FileLinkContext.Provider>;

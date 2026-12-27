@@ -3,7 +3,7 @@ import { recordUse } from '../shared/shared/api/recordUse';
 import { onFeatureChange } from '../shared/shared/api/projectEvents';
 import { refreshModelDefaults } from '../shared/features/models/model/modelDefaults';
 import { navigateChat, readRoute } from '../shared/features/conversations/model/chatRoute';
-import { lazy, useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useThreadResidency } from '../shared/features/conversations/hooks/useThreadResidency';
 import { useProjectConversations } from '../shared/features/conversations/hooks/useProjectConversations';
 import { useProjectDirectory } from '../shared/features/project-directory/hooks/useProjectDirectory';
@@ -29,6 +29,7 @@ import { readValidStorage } from '../shared/shared/state/storage';
 import { useWorkspacePreference } from '../shared/features/desktop/useWorkspacePreference';
 import { AppUpdateNotice } from '../shared/features/app-update/components/AppUpdateNotice';
 import { latencyChatActive } from '../shared/features/conversations/realtime/latencyReceipts';
+
 
 const SettingsPage = lazy(async () => ({ default: (await import('../shared/features/settings/SettingsPage')).SettingsPage }));
 
@@ -80,6 +81,11 @@ export function FeishuApp() {
   if (!roomId) singleChat.current = viewC;
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<ConversationFilter>('all');
+  const [theme, saveTheme, themeError] = useWorkspacePreference(
+    'theme', () => [document.documentElement.dataset.theme || 'system'], 'negus.theme');
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme[0];
+  }, [theme]);
   const [origins, updateOrigins] = useWorkspacePreference(
     'origins',
     () =>
@@ -105,12 +111,20 @@ export function FeishuApp() {
     lastChat.current = mobileChat;
     if (!changed || section.startsWith('plugin:') || reduced() ||
         !mobileLayout.matches) return;
-    const page = surface.current?.querySelector(mobileChat ? (roomId ? '.group-workspace' : '.chat-surface') : '.message-list');
+    const page = surface.current?.querySelector(mobileChat ? '.chat-surface:not([hidden])' : '.message-list');
     const animation = page?.animate([{translate:mobileChat ? '100% 0' : '-24% 0'}, {translate:'0 0'}],
       {duration:motionDuration(page, '--duration-page'), easing:getComputedStyle(document.documentElement).getPropertyValue('--ease-spring').trim()});
     return () => animation?.cancel();
   }, [mobileChat, roomId, section]);
+  const appearance = { mode: theme[0], save: saveTheme, error: themeError };
   const [railOpen, setRailOpen] = useState(false);
+  useEffect(() => {
+    if (!railOpen) return;
+    const closeOnDesktop = () => { if (!mobileLayout.matches) setRailOpen(false); };
+    mobileLayout.addEventListener('change', closeOnDesktop);
+    closeOnDesktop();
+    return () => mobileLayout.removeEventListener('change', closeOnDesktop);
+  }, [railOpen]);
   const groupRoom = roomId ? groups.rooms.find(room => room.id === roomId) : undefined;
   const employee = viewDirectory.projects.find(
     p =>
@@ -264,9 +278,9 @@ export function FeishuApp() {
     setSection('messages');
     setTab('messages');
   };
+  const back = () => history.state?.mobileChat ? history.back() : setMobileChat(false);
   const createGroupPage = usePresence(creatingGroup);
   const settingsPage = usePresence(settings);
-  const back = () => history.state?.mobileChat ? history.back() : setMobileChat(false);
   const share = () => setSharing(true);
   return (
     <div
@@ -287,16 +301,13 @@ export function FeishuApp() {
       ref={surface}
       className={`feishu-app ${mobileChat ? 'show-chat' : ''} ${railOpen ? 'rail-open' : ''} ${section.startsWith('plugin:') ? 'plugin-open' : ''}`}
     >
-      <AppUpdateNotice surface="conversation" />
+      <AppUpdateNotice />
       <AppRail
         section={section}
         connected={c.connected}
         open={railOpen && !mobileChat}
         onClose={() => setRailOpen(false)}
-        onSearch={() => {
-          changeSection('messages');
-          document.getElementById('conversation-search')?.focus();
-        }}
+        appearance={appearance}
         onSectionChange={next => {
           changeSection(next);
           setFilter(next === 'employees' ? 'employees' : 'all');
@@ -340,26 +351,25 @@ export function FeishuApp() {
         selectedRoomId={roomId}
         onOpen={item => void open(item)}
       />
-      <div className="chat-surface" style={{ display: roomId ? 'none' : undefined }}>
-        <ChatWorkspace
-          visible={mobileChat || window.innerWidth > 760}
-          c={singleChat.current}
-          usage={usage}
-          initialReady={page.committed}
-          tab={tab}
-          setTab={setTab}
-          details={details}
-          setDetails={setDetails}
-          agentId={employee?.employeeId || agentId}
-          conversationId={selected?.conversationId || employee?.mainConversationId || ''}
-          selectedName={selectedName}
-          selected={selected}
-          targets={forwardTargets}
-          onOpenTarget={open}
-          onBack={back}
-          onShare={share}
-        />
-      </div>
+      <ChatWorkspace
+        inactive={Boolean(roomId)}
+        visible={mobileChat || window.innerWidth > 760}
+        c={singleChat.current}
+        usage={usage}
+        initialReady={page.committed}
+        tab={tab}
+        setTab={setTab}
+        details={details}
+        setDetails={setDetails}
+        agentId={employee?.employeeId || agentId}
+        conversationId={selected?.conversationId || employee?.mainConversationId || ''}
+        selectedName={selectedName}
+        selected={selected}
+        targets={forwardTargets}
+        onOpenTarget={open}
+        onBack={back}
+        onShare={share}
+      />
       {roomId && (
         <GroupWorkspace
           key={roomId}
@@ -408,6 +418,7 @@ export function FeishuApp() {
         <div {...settingsPage.exitProps} className="settings-overlay">
           <LazyPage name="设置" onBack={closeSettings}>
             <SettingsPage
+              appearance={appearance}
               rooms={groups.rooms}
               workspace={{ source: c, directory: viewDirectory, onThread: setDesktopId }}
               projects={directory.projects}

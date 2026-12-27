@@ -9,10 +9,10 @@
   pointer-events: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-medium);
+  border-radius: var(--radius-card);
   padding: 5px;
   background: var(--color-surface);
-  box-shadow: var(--material-highlight), 0 16px 42px rgb(0 0 0 / 48%);
+  box-shadow: var(--shadow-menu);
   transform-origin: bottom center;
   animation: var(--fade-animation) var(--duration-overlay) var(--ease-spring);
 }
@@ -30,7 +30,7 @@
   width: 100%;
   align-items: center;
   border: 0;
-  border-radius: var(--radius-small);
+  border-radius: var(--radius-button);
   background: transparent;
   text-align: left;
 }
@@ -66,7 +66,7 @@
   height: 30px;
   place-items: center;
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-small);
+  border-radius: var(--radius-tag);
   background: var(--color-surface-raised);
   color: var(--color-text-secondary);
 }

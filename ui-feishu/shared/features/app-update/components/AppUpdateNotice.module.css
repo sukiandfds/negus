@@ -3,18 +3,16 @@
   position: fixed;
   z-index: 18;
   right: 14px;
+  top: calc(78px + env(safe-area-inset-top) + 12px);
   --surface-y: -8px;
   display: flex;
   width: min(390px, calc(100vw - 28px));
   align-items: center;
   gap: 12px;
   padding: 10px 10px 10px 13px;
-  box-shadow: var(--material-highlight), 0 14px 36px rgb(0 0 0 / 32%);
+  box-shadow: var(--shadow-menu);
   color: var(--color-text);
 }
-
-.conversation { top: calc(78px + env(safe-area-inset-top) + 12px); }
-.group { top: calc(66px + env(safe-area-inset-top)); }
 
 .copy {
   display: grid;
@@ -30,7 +28,7 @@
 .notice button:disabled { cursor: default; opacity: .62; }
 
 @media (max-width: 760px) {
-  .conversation { top: calc(78px + env(safe-area-inset-top) + 10px); }
+  .notice { top: calc(78px + env(safe-area-inset-top) + 10px); }
 }
 
 @media (max-width: 520px) {

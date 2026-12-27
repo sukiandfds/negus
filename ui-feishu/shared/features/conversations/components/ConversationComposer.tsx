@@ -1,9 +1,8 @@
+import { ComposerFrame } from './ComposerFrame';
 import { useCommandMenu } from "./useCommandMenu";
-import { contentPreview } from "../../../../../windows/server/conversations/content-preview.mjs";
-import { MessageAction, MessageInput } from "./MessageInput";
-import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
+import { contentPreview, quotedReply } from "../../../../../windows/server/conversations/content-preview.mjs";
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { ListEnd } from "lucide-react";
-import { AttachmentButton, AttachmentPreviews } from "../../attachments/components/AttachmentDraft";
 import { useAttachmentDraft } from "../../attachments/hooks/useAttachmentDraft";
 import { ContextControl } from "../../context-management/components/ContextControl";
 import type { ContextStatus } from "../../context-management/model/types";
@@ -17,8 +16,7 @@ import { heartbeatAssistantText, parseHeartbeatUser } from "../rendering/heartbe
 import { GoalConfirmation } from "../../goals/components/GoalConfirmation";
 import { GoalControl } from "../../goals/components/GoalControl";
 import { goalElapsedSeconds, type EditableGoalStatus, type ThreadGoal } from "../../goals/model/types";
-import { QuoteDraft, type MessageQuote } from "./QuoteDraft";
-import { MessageEditingBar } from "./MessageEditingBar";
+import { type MessageQuote } from "./QuoteDraft";
 import styles from "./ConversationComposer.module.css";
 
 const visibleMessageText = (message: SessionMessage) => parseHeartbeatUser(message.text)?.instructions ?? heartbeatAssistantText(message.text) ?? message.text;
@@ -92,14 +90,14 @@ export function ConversationComposer({
   const [quote, setQuote] = useState<MessageQuote | null>(null);
   const [goalConfirmation, setGoalConfirmation] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const promptId = useId();
   const submittingRef = useRef(false);
   const draft = useAttachmentDraft();
   const [sendingDraft, setSendingDraft] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const inputDisabled = sendingDraft || withdrawing || !selected || archived || queueing || draft.uploading || goalBusy;
   const editing = Boolean(editingMessage);
-  const sendToQueue = (queueNext || queueProviderSwitch || contextStatus.phase === "compacting") && !editing;
+  const automaticQueue = queueProviderSwitch || contextStatus.phase === "compacting";
+  const sendToQueue = (queueNext || automaticQueue) && !editing;
   const sendLabel = editing ? "重新发送" : sendToQueue ? "加入等候队列" : status.active ? "插入发送" : "发送";
   const inheritedAttachments = editingMessage?.blocks?.flatMap((block) => (
     "file" in block && block.file ? [block.file] : []
@@ -128,7 +126,7 @@ export function ConversationComposer({
     },
     editQueuedMessage: async (item, remove) => {
       if (inputDisabled || submittingRef.current) return false;
-      if (editing || hasContent) {
+      if (editing || hasContent || quote) {
         draft.setError("请先处理输入框中的草稿，再编辑等待消息");
         textareaRef.current?.focus();
         return false;
@@ -164,7 +162,7 @@ export function ConversationComposer({
   }, [draft.clear, editingMessage?.id]);
 
   const submit = async (confirmedGoal = false) => {
-    const disabled = inputDisabled || inserting || !hasContent;
+    const disabled = inputDisabled || (inserting && !sendToQueue) || !hasContent;
     if (disabled || submittingRef.current) return;
     const goalMatch = !editing && !quote ? text.trim().match(/^\/goal(?:\s+([\s\S]*))?$/iu) : null;
     if (goalMatch && (goalMatch[1]?.trim() || draft.attachments.length) && !confirmedGoal && goal && goal.status !== "complete") {
@@ -181,7 +179,7 @@ export function ConversationComposer({
       setText(current => current || submittedText);
       setQuote(current => current || submittedQuote);
     };
-    const messageText = quote ? `${[`引用 ${quote.authorName}：`, quote.text].join("\n").split(/\r?\n/u).map(line => `> ${line}`).join("\n")}\n\n${submittedText}` : submittedText;
+    const messageText = quote ? quotedReply(quote, submittedText) : submittedText;
     if (!editing && !quote && !draft.attachments.length && !inheritedAttachments.length) {
       const command = submittedText.trim().toLocaleLowerCase();
       if (command === "/compact" || command === "/stop" || command === "/review") {
@@ -206,7 +204,7 @@ export function ConversationComposer({
       const send = async (files: MediaFile[], finish?: (id: string) => Promise<MediaFile[]>) => {
         const accepted = sendToQueue ? await onQueue(messageText, files, finish, preparedThread || undefined)
           : await onSend(messageText, files, preparedThread || undefined, finish);
-        if (accepted && sendToQueue) setQueueNext(false);
+        if (accepted && queueNext) setQueueNext(false);
         return accepted;
       };
       setText("");
@@ -254,7 +252,9 @@ export function ConversationComposer({
   const action = draft.uploading ? draft.cancelUpload : stopping ? onInterrupt : submit;
 
   return (
-      <div className={styles.positioner} data-update-blocked={Boolean(text || draft.attachments.length || quote || editing || sendingDraft || draft.uploading || queueing || goalConfirmation) || undefined}>
+    <ComposerFrame label="Codex 对话输入" prompt="给 Codex 发送指令" draft={draft} commands={commands}
+      blocked={Boolean(text || draft.attachments.length || quote || editing || sendingDraft || draft.uploading || queueing || goalConfirmation)}
+      notices={<>
         {desktopContext}
         <GoalControl goal={goal} busy={goalBusy} error={goalError}
           disabled={!connected || !selected || archived}
@@ -264,89 +264,68 @@ export function ConversationComposer({
           objective={text.replace(/^\s*\/goal\s*/iu, "")}
           onCancel={() => setGoalConfirmation(false)}
           onConfirm={() => { setGoalConfirmation(false); void submit(true); }} /> : null}
-      <div
-        className={styles.composer}
-        aria-label="Codex 对话输入"
-        onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
-        onDrop={(event) => {
-          if (inputDisabled || !event.dataTransfer.files.length) return;
-          event.preventDefault();
-          draft.addFiles(event.dataTransfer.files);
-        }}
-      >
-        {commands.menu}
-        {editingMessage ? <MessageEditingBar preview={visibleMessageText(editingMessage) || "附件指令"} onCancel={() => {
-          setText("");
-          draft.clear();
-          onCancelEdit();
-        }} /> : null}
-        <AttachmentPreviews
-          includeOriginal={draft.includeOriginal}
-          attachments={sendingDraft ? [] : draft.attachments}
-          error={draft.error}
-          uploading={draft.uploading}
-          uploadSlow={draft.uploadSlow}
-          onRemove={draft.removeFile}
-        />
-        <label className={styles.srOnly} htmlFor={promptId}>给 Codex 发送指令</label>
-        <QuoteDraft quote={quote} onClear={() => setQuote(null)} />
-        {contextStatus.phase === "completed" && contextStatus.message
+      </>}
+      edit={editingMessage && {
+        preview: visibleMessageText(editingMessage) || "附件指令",
+        onCancel: () => { setText(""); draft.clear(); onCancelEdit(); },
+      }}
+      disableDrop={inputDisabled} disableAttachments={inputDisabled} hidePreviews={Boolean(sendingDraft)}
+      reply={{ quote, onClear: () => setQuote(null) }}
+      hints={<>
+        {(contextStatus.phase === "queued" || contextStatus.phase === "completed") && contextStatus.message
           ? <div className={styles.editingBar} role="status">{contextStatus.message}</div> : null}
-        {sendToQueue ? <div className={styles.editingBar} role="status">消息将进入等候队列</div> : null}
-        <MessageInput
-          id={promptId}
-          ref={textareaRef}
-          value={text}
-          placeholder={!selected ? "请选择一个对话" : archived ? "已归档，请先恢复对话" : !sendToQueue && status.active && status.phase !== "submitted" ? "追加指令，引导当前任务" : "给 Codex 发送指令"}
-          disabled={inputDisabled}
-          onChange={(event) => {
-            setText(event.target.value);
-            commands.update(event.target.value, event.target.selectionStart);
+        {sendToQueue ? <div className={styles.editingBar} role="status">{contextStatus.phase === "compacting" ? "发送后将进入等候队列" : "消息将进入等候队列"}</div> : null}
+      </>}
+      input={{
+        ref: textareaRef, value: text, disabled: inputDisabled, submit, onFiles: draft.addFiles,
+        placeholder: !selected ? "请选择一个对话" : archived ? "已归档，请先恢复对话" : !sendToQueue && status.active && status.phase !== "submitted" ? "追加指令，引导当前任务" : "给 Codex 发送指令",
+        onChange: event => {
+          setText(event.target.value);
+          commands.update(event.target.value, event.target.selectionStart);
+        },
+        onClick: event => commands.update(event.currentTarget.value, event.currentTarget.selectionStart),
+        onKeyDown: commands.onKeyDown,
+      }}
+      tools={
+        <button
+          className={styles.commandButton}
+          type="button"
+          aria-label="等候队列"
+          title="等候队列"
+          aria-pressed={sendToQueue}
+          disabled={inputDisabled || editing || automaticQueue}
+          onPointerDown={event => {
+            event.stopPropagation();
+            event.preventDefault();
           }}
-          submit={submit} onFiles={draft.addFiles}
-          onClick={(event) => commands.update(event.currentTarget.value, event.currentTarget.selectionStart)}
-          onKeyDown={commands.onKeyDown}
+          onClick={() => setQueueNext(current => !current)}
+        >
+          <ListEnd aria-hidden="true" />
+        </button>
+      }
+      settings={<>
+        <ModelSettingsControl usageControl={usageControl}
+          currentModel={shownModel}
+          currentEffort={shownEffort}
+          models={models}
+          loading={modelsLoading}
+          changing={modelChanging}
+          error={modelError}
+          disabled={!selected || archived}
+          onModelChange={onModelChange}
+          onReasoningEffortChange={onReasoningEffortChange}
         />
-        <div className={styles.footer}>
-          <div className={styles.leadingControls} onPointerDown={() => textareaRef.current?.blur()}>
-            <AttachmentButton disabled={inputDisabled} onFiles={draft.addFiles} />
-            {commands.button}
-            <button
-              className={styles.commandButton}
-              type="button"
-              aria-label="等候队列"
-              title="等候队列"
-              aria-pressed={sendToQueue}
-              disabled={inputDisabled || editing}
-              onClick={() => setQueueNext(current => !current)}
-            >
-              <ListEnd aria-hidden="true" />
-            </button>
-          </div>
-          <span className={styles.spacer} />
-          <div className={styles.settingsControls}>
-            <ModelSettingsControl usageControl={usageControl}
-              currentModel={shownModel}
-              currentEffort={shownEffort}
-              models={models}
-              loading={modelsLoading}
-              changing={modelChanging}
-              error={modelError}
-              disabled={!selected || archived}
-              onModelChange={onModelChange}
-              onReasoningEffortChange={onReasoningEffortChange}
-            />
-            <ContextControl
-              status={contextStatus}
-              disabled={!connected || !selected || archived}
-              onCompact={onCompactContext}
-              onThresholdChange={onAutoCompactThresholdChange}
-            />
-          </div>
-          <MessageAction label={actionLabel} action={action} stop={draft.uploading || stopping}
-            disabled={!draft.uploading && (inserting || inputDisabled || (!stopping && !hasContent))} />
-        </div>
-      </div>
-    </div>
+        <ContextControl key={contextStatus.threadId}
+          status={contextStatus}
+          disabled={!connected || !selected || archived}
+          onCompact={onCompactContext}
+          onThresholdChange={onAutoCompactThresholdChange}
+        />
+      </>}
+      action={{
+        label: actionLabel, action, stop: draft.uploading || stopping,
+        disabled: !draft.uploading && ((inserting && (!sendToQueue || stopping)) || inputDisabled || (!stopping && !hasContent)),
+      }}
+    />
   );
 }

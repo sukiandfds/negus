@@ -1,6 +1,7 @@
 import { contentPreview } from "./content-preview.mjs";
 import { cleanUserAttachmentEnvelope, cleanStoredUserAttachments } from "./user-attachment-envelope.mjs";
 import { submissionIdOf } from "./message-identity.mjs";
+import { fileURLToPath } from "node:url";
 import path from "node:path";
 import {
   markdownImagePattern, mediaBlock, blockId, registerMarkdownMedia, mediaTypes, valueFrom,
@@ -48,7 +49,7 @@ function filterDirectives(value, keep) {
 const stripCodexDirectives = value => filterDirectives(value,
   line => generatedFileDirective.test(line) || !/^\s*::[a-z][a-z0-9-]*\{.*\}\s*$/iu.test(line));
 
-export const generatedFilesFromText = (value, registerMedia) => {
+export const generatedFilesFromText = (value, registerMedia, delivery) => {
   const files = new Map();
   const text = filterDirectives(value, line => {
     const match = generatedFileDirective.exec(line);
@@ -58,7 +59,10 @@ export const generatedFilesFromText = (value, registerMedia) => {
       try { source = JSON.parse(`"${match[1]}"`); } catch {}
     }
     if (!/^(?:\/|[A-Za-z]:[\\/]|file:)/u.test(source)) return true;
-    const media = registerMedia(source);
+    if (source.startsWith("file:")) {
+      try { source = fileURLToPath(source); } catch { return true; }
+    }
+    const media = registerMedia(source, { delivery });
     if (media?.url && !files.has(media.url)) files.set(media.url, media);
     return false;
   }).replace(/\n{3,}/gu, "\n\n").trim();
@@ -66,11 +70,11 @@ export const generatedFilesFromText = (value, registerMedia) => {
 };
 
 const contentKeys = ["content", "message", "text", "input_text", "output_text"];
-const assistantBlocksFromContent = (value, registerMedia) => {
+const assistantBlocksFromContent = (value, registerMedia, delivery) => {
   const files = new Map();
   const clean = (item) => {
     if (typeof item === "string") {
-      const parsed = generatedFilesFromText(item, registerMedia);
+      const parsed = generatedFilesFromText(item, registerMedia, delivery);
       for (const file of parsed.files) if (!files.has(file.url)) files.set(file.url, file);
       return parsed.text;
     }
@@ -212,7 +216,7 @@ const typedInputs = (value, type) => {
   return items.map((item) => typeof item === "string" ? { type, path: item } : item);
 };
 
-export const messageFromItem = (item, registerMedia) => {
+export const messageFromItem = (item, registerMedia, turnId) => {
   const payload = item?.payload;
   let role = "";
   let content;
@@ -227,7 +231,7 @@ export const messageFromItem = (item, registerMedia) => {
     const native = payload.item;
     if (!native?.type) return null;
     const message = messageFromThreadItem({ ...native, type: native.type[0].toLowerCase() + native.type.slice(1),
-      text: native.text ?? native.content }, registerMedia);
+      text: native.text ?? native.content }, registerMedia, payload.turn_id || turnId);
     return message && { ...message, itemId: native.id, turnId: payload.turn_id };
   }
   if (payload?.type === "user_message") {
@@ -238,7 +242,7 @@ export const messageFromItem = (item, registerMedia) => {
     role = "assistant";
     content = payload.message ?? payload.content;
   } else return null;
-  const blocks = role === "user" ? userBlocksFromContent(content, registerMedia) : assistantBlocksFromContent(content, registerMedia);
+  const blocks = role === "user" ? userBlocksFromContent(content, registerMedia) : assistantBlocksFromContent(content, registerMedia, payload.turn_id || item.turnId || turnId || payload.id || item.id);
   const text = visibleText(blocks);
   if (!blocks.length) return null;
   const itemId = item.id || payload?.id || payload?.client_id || "";
@@ -286,7 +290,7 @@ export const dedupeAssistantMediaMessages = (messages, seen = new Set()) => (Arr
   })
   .filter(Boolean);
 
-export const messageFromThreadItem = (item, registerMedia) => {
+export const messageFromThreadItem = (item, registerMedia, turnId) => {
   if (item?.type === "userMessage") {
     const blocks = userBlocksFromContent(item.content, registerMedia);
     const text = visibleText(blocks);
@@ -302,7 +306,7 @@ export const messageFromThreadItem = (item, registerMedia) => {
   }
   if (item?.type === "agentMessage") {
     if (item.phase && !["final_answer", "commentary"].includes(item.phase)) return null;
-    const blocks = assistantBlocksFromContent(item.text, registerMedia);
+    const blocks = assistantBlocksFromContent(item.text, registerMedia, turnId || item.turnId || item.id);
     const text = visibleText(blocks);
     return blocks.length ? { id: item.id || blockId("message", item.text), role: "assistant", text, blocks, phase: item.phase } : null;
   }

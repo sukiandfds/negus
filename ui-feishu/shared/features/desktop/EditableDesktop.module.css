@@ -1,7 +1,7 @@
 .viewport { height: 100%; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 8px 8px 24px; }
-.photoShortcut { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; margin: 0 0 12px; padding: 0 16px; border: 1px solid var(--color-border); border-radius: var(--radius-large); color: var(--color-text); background: var(--color-surface); text-decoration: none; font-size: var(--text-body); }
-.moreButton { position: absolute; right: 4px; bottom: 8px; z-index: 4; display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--color-border); border-radius: 12px 0 12px 0; background: var(--color-surface); color: var(--color-text-secondary); cursor: pointer; }
-.moreButton { bottom: auto; top: 0; border-radius: 0 12px 0 8px; }
+.photoShortcut { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; margin: 0 0 12px; padding: 0 16px; border: 1px solid var(--color-border); border-radius: var(--radius-button); color: var(--color-text); background: var(--color-surface); text-decoration: none; font-size: var(--text-body); }
+.moreButton { position: absolute; right: 4px; bottom: 8px; z-index: 4; display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--color-border); border-radius: var(--radius-button) 0 var(--radius-button) 0; background: var(--color-surface); color: var(--color-text-secondary); cursor: pointer; }
+.moreButton { bottom: auto; top: 0; border-radius: 0 var(--radius-button) 0 var(--radius-button); }
 .hint { font-size: var(--text-label); color: var(--color-text-secondary); line-height: 1.6; margin: 4px 4px 10px; }
 .canvas { position: relative; min-height: 100%; touch-action: pan-y; }
 .editing { background-image: radial-gradient(var(--color-border-strong) 1px, transparent 1px); background-size: calc(100% / 12) 32px; }
@@ -12,33 +12,33 @@
 .scrollSafeRight { right: 0; }
 .customizing { overflow-y: scroll; scrollbar-gutter: stable; }
 .customizing::-webkit-scrollbar { width: 8px; }
-.customizing::-webkit-scrollbar-thumb { background: var(--color-scrollbar); border: 2px solid var(--color-bg); border-radius: var(--radius-medium); }
+.customizing::-webkit-scrollbar-thumb { background: var(--color-scrollbar); border: 2px solid var(--color-bg); border-radius: var(--radius-card); }
 .customizing::-webkit-scrollbar-track { background: transparent; }
-.feedback { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 9; max-width: 80%; padding: 8px 12px; border-radius: var(--radius-medium); background: var(--color-surface); color: var(--color-text-secondary); font-size: var(--text-label); pointer-events: none; }
+.feedback { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 9; max-width: 80%; padding: 8px 12px; border-radius: var(--radius-card); background: var(--color-surface); color: var(--color-text-secondary); font-size: var(--text-label); pointer-events: none; }
 .customizing, .customizing * { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .ink { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; color: var(--color-accent); z-index: 6; }
-.editSurface { position: absolute; inset: 0 4px 8px; z-index: 2; border: 0; background: transparent; border-radius: var(--radius-large); touch-action: none; cursor: grab; }
-.moveBadge { position: absolute; top: 5px; left: 9px; z-index: 3; pointer-events: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-medium); background: var(--color-surface); color: var(--color-text-secondary); }
+.editSurface { position: absolute; inset: 0 4px 8px; z-index: 2; border: 0; background: transparent; border-radius: var(--radius-card); touch-action: none; cursor: grab; }
+.moveBadge { position: absolute; top: 5px; left: 9px; z-index: 3; pointer-events: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--radius-tag); background: var(--color-surface); color: var(--color-text-secondary); }
 .circleTile { container-type: size; }
 .circleTile .tileContent { position: absolute; width: min(calc(100% - 8px), var(--region-height)); height: auto; aspect-ratio: 1; left: 50%; top: calc(50% - 4px); transform: translate(-50%, -50%); border-radius: 50%; }
 .circleTile .contentCard { border-radius: 50%; }
 .circleTile .editSurface { width: min(calc(100% - 8px), var(--region-height)); height: auto; aspect-ratio: 1; inset: auto; left: 50%; top: calc(50% - 4px); transform: translate(-50%, -50%); border-radius: 50%; }
 .circleTile .emptyArea { padding: 20%; font-size: var(--text-caption); }
 .tile { position: absolute; padding: 0 4px 8px; }
-.tileContent { height: 100%; min-width: 0; overflow: hidden; border-radius: var(--radius-large); }
+.tileContent { height: 100%; min-width: 0; overflow: hidden; border-radius: var(--radius-card); }
 .clockTile { container-type: inline-size; }
 .tileContent > section { height: 100%; }
 .selected .tileContent { outline: 1px solid var(--color-accent); outline-offset: 1px; }
-.resize { position: absolute; bottom: 8px; right: 4px; z-index: 4; width: 40px; height: 40px; display: grid; place-items: center; background: var(--color-surface); border: 1px solid var(--color-border-strong); border-radius: 12px 0 12px 0; color: var(--color-text); cursor: nwse-resize; touch-action: none; }
-.ghost { display: none; position: absolute; z-index: 5; pointer-events: none; border: 2px solid var(--color-accent); border-radius: var(--radius-large); background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
+.resize { position: absolute; bottom: 8px; right: 4px; z-index: 4; width: 40px; height: 40px; display: grid; place-items: center; background: var(--color-surface); border: 1px solid var(--color-border-strong); border-radius: var(--radius-button) 0 var(--radius-button) 0; color: var(--color-text); cursor: nwse-resize; touch-action: none; }
+.ghost { display: none; position: absolute; z-index: 5; pointer-events: none; border: 2px solid var(--color-accent); border-radius: var(--radius-card); background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
 .dragging { user-select: none; }
-.contentCard { display: flex; flex-direction: column; height: 100%; border: 1px solid var(--color-border-strong); border-radius: var(--radius-large); background: var(--color-surface-soft); overflow: hidden; }
+.contentCard { display: flex; flex-direction: column; height: 100%; border: 1px solid var(--color-border-strong); border-radius: var(--radius-card); background: var(--color-surface-soft); overflow: hidden; }
 .contentTitle { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 40px; padding: 8px 12px; border: 0; color: var(--color-text); background: transparent; font: inherit; font-size: var(--text-small); text-align: left; cursor: pointer; }
 .scrollContent { padding: 4px 12px 12px; flex: 1; min-height: 0; overflow: auto; font-size: var(--text-label); overflow-wrap: anywhere; }
 .scrollContent img { max-width: 100%; }
 .emptyArea { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 0; overflow: auto; padding: 8px 12px; color: var(--color-text-secondary); background: transparent; border: 0; font: inherit; font-size: var(--text-label); line-height: 1.7; cursor: pointer; overflow-wrap: anywhere; }
-.emptyArea button { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 40px; margin-top: 6px; border: 1px solid var(--color-border); border-radius: var(--radius-medium); background: transparent; color: var(--color-text); font: inherit; cursor: pointer; }
-.contextMenu { width: min(280px, calc(100vw - 40px)); padding: 8px; border: 1px solid var(--color-border-strong); border-radius: 16px; background: var(--color-surface); color: var(--color-text); box-shadow: 0 12px 40px #0004; }
+.emptyArea button { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 40px; margin-top: 6px; border: 1px solid var(--color-border); border-radius: var(--radius-button); background: transparent; color: var(--color-text); font: inherit; cursor: pointer; }
+.contextMenu { width: min(280px, calc(100vw - 40px)); padding: 8px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-card); background: var(--color-surface); color: var(--color-text); box-shadow: var(--shadow-menu); }
 .contextMenu::backdrop { background: #0005; }
 .contextMenu header { display: flex; align-items: center; padding: 2px 4px 6px 10px; gap: 8px; }
 .contextMenu header strong { flex: 1; font-size: var(--text-small); font-weight: var(--weight-medium); }

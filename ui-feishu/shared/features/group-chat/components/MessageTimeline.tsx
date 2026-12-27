@@ -1,16 +1,15 @@
 import { useMessageMotion } from "../../../shared/hooks/useMessageMotion";
-import { useEdgeBounce } from '../../../shared/hooks/useEdgeBounce';
+import { MessageRow, MessageViewport } from '../../conversations/components/MessageViewport';
 import { ExecutionNotice } from "../../execution/components/ExecutionTimeline";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { JumpToLatest } from "../../../components/JumpToLatest/JumpToLatest";
 import { useReturnToBottom } from "../../../components/JumpToLatest/useReturnToBottom";
-import { emptyStatus } from "../../context-management/hooks/useContextManagement";
 import { Message } from "../../conversations/components/ConversationView";
 import { deliveryPatch, messageContentBlocks } from "../../conversations/state/optimisticMessage";
 import type { SessionMessage } from "../../conversations/model/types";
 import type { ExecutionStatus } from "../../execution/model/types";
 import type { GroupMessage, GroupMessageHistory, GroupStreamingMessage } from "../model/types";
-import styles from "./MessageTimeline.module.css";
+import styles from "../../conversations/components/ConversationView.module.css";
+import { OccupationNotice } from "../../conversations/components/OccupationNotice";
 
 
 const groupExecution = (id: string, label: string, text: string, startedAt: string | null): ExecutionStatus => ({
@@ -88,7 +87,6 @@ const TimelineMessage = memo(function TimelineMessage({
     message={groupSessionMessage(groupMessage, currentMemberId)}
     executionPlaceholder={Boolean(pendingAgent)}
     executionStatus={pendingAgent ? groupExecution(executionId, "正在回复", liveText, groupMessage.createdAt) : undefined}
-    contextStatus={pendingAgent ? emptyStatus(executionId) : undefined}
     onQuote={onQuote}
     onSelect={onSelect}
     selectDisabled={selectDisabled}
@@ -165,7 +163,6 @@ export function MessageTimeline({
   const scrollRef = useRef<HTMLDivElement>(null);
   useMessageMotion(scrollRef, active && !history?.date && !history?.hasNewer ? roomId : "",
     messages.map(message => ({ id: message.id, key: timelineMessageKey(message), createdAt: message.createdAt })));
-  const edgeBounce = useEdgeBounce({ hasOlder: historyLoading || history?.hasOlder, hasNewer: historyLoading || history?.hasNewer });
   const streams = Object.entries(streaming).filter(([, value]) => value.text);
   const reportedFailures = new Set(messages.filter(row => row.type === "system" && row.failure).map(row => row.replyTo?.id));
   const messageWorkIds = new Set(messages.map((message) => message.workId).filter(Boolean));
@@ -268,10 +265,20 @@ export function MessageTimeline({
   };
 
   return (
-    <div className={styles.timelineShell}>
-      <div className={styles.timeline} {...edgeBounce} ref={scrollRef} onScroll={(event) => onTimelineScroll(event.currentTarget)}>
+    <MessageViewport label="群聊消息" scrollRef={scrollRef} onScroll={onTimelineScroll}
+      edges={{ hasOlder: historyLoading || history?.hasOlder, hasNewer: historyLoading || history?.hasNewer }}
+      jump={{
+        visible: showReturnToBottom || Boolean(history?.date || history?.hasNewer) || unseenLiveCount > 0 || arrivedWhileReading > 0,
+        label: (history?.date || history?.hasNewer ? unseenLiveCount : arrivedWhileReading) > 0
+          ? `${history?.date || history?.hasNewer ? unseenLiveCount : arrivedWhileReading} 条新消息`
+          : history?.date || history?.hasNewer ? "回到最新" : "回到底部",
+        onClick: () => {
+          setArrivedWhileReading(0);
+          void onReturnToLatest().then((moved) => { if (!moved) returnToBottom(); });
+        },
+      }}>
         {!messages.length && !streams.length ? (
-          <div className={styles.emptyState}>这个群还没有消息</div>
+          <div className={styles.state}>这个群还没有消息</div>
         ) : null}
         {messages.map((message) => {
           const liveStream = message.workId ? streaming[message.workId] : undefined;
@@ -281,12 +288,8 @@ export function MessageTimeline({
           const selectable = contentAvailable && message.type !== "system";
           const editableMessage = message.type === "human" && !message.pending && !message.failure;
           return (
-            <div
-              key={timelineMessageKey(message)}
-              data-message-id={message.id}
-              data-focused={highlightedId === message.id ? "" : undefined}
-            >
-              {selectedMessages && selectable ? <label className={styles.selectMessage}><input type="checkbox" aria-label={`选择消息 ${message.id}`} checked={selectedMessages.has(message.id)} onChange={() => onSelectMessage?.(message.id)} />选择</label> : null}
+            <MessageRow key={timelineMessageKey(message)} id={message.id} focused={highlightedId === message.id}
+              selected={selectable ? selectedMessages : null} onSelect={onSelectMessage}>
               {message.type === "system" && message.failure ? <ExecutionNotice text={message.text} /> : <TimelineMessage
                 groupMessage={message}
                 failureReported={reportedFailures.has(message.id)}
@@ -303,7 +306,7 @@ export function MessageTimeline({
                 retrying={retryingMessageId === message.id}
                 shareableRoomId={roomId}
               />}
-            </div>
+            </MessageRow>
           );
         })}
         {(history?.date || history?.hasNewer) ? null : orphanStreams.map(([workId, value]) => {
@@ -313,23 +316,11 @@ export function MessageTimeline({
                 message={{ id: workId, role: "assistant", authorId: value.agentId, authorName: value.agentName || value.agentId, text: "", createdAt: value.startedAt }}
                 executionPlaceholder
                 executionStatus={groupExecution(workId, "正在回复", value.text, null)}
-                contextStatus={emptyStatus(workId)}
               />
             </div>
           );
         })}
-      </div>
-      <JumpToLatest
-        visible={showReturnToBottom || Boolean(history?.date || history?.hasNewer) || unseenLiveCount > 0 || arrivedWhileReading > 0}
-        className={styles.jumpToLatest}
-        label={(history?.date || history?.hasNewer ? unseenLiveCount : arrivedWhileReading) > 0
-          ? `${history?.date || history?.hasNewer ? unseenLiveCount : arrivedWhileReading} 条新消息`
-          : history?.date || history?.hasNewer ? "回到最新" : "回到底部"}
-        onClick={() => {
-          setArrivedWhileReading(0);
-          void onReturnToLatest().then((moved) => { if (!moved) returnToBottom(); });
-        }}
-      />
-    </div>
+        <OccupationNotice scope={roomId} />
+    </MessageViewport>
   );
 }

@@ -183,7 +183,7 @@ export function externalTools(deps) {
           if (current.revision !== original.revision) throw denied();
         };
         const ctx = { outputKey, taskImages, checkIdentity, callId, actor:original.actor, credentialId:original.id, signal:signals.length ? AbortSignal.any(signals) : undefined,
-          taskId: original.taskId, nativeTools: original.nativeTools === true, threadIds: original.threadIds || [], dotOrigin: original.dotOrigin, dotAgent: original.dotAgent, pluginActor: nativeAttachment ? original.pluginActor : undefined, requestId:args.requestId };
+          runtime: original.runtime === true, taskId: original.taskId, nativeTools: original.nativeTools === true, threadIds: original.threadIds || [], dotOrigin: original.dotOrigin, dotAgent: original.dotAgent, pluginActor: nativeAttachment ? original.pluginActor : undefined, requestId:args.requestId };
         stage = 'business_action';
         mcpStage('mcp_action_start');
         const invoke = async () => {
@@ -324,7 +324,7 @@ export function externalTools(deps) {
     return {...result,pins:[...ids].filter(id=>id && pins.times[id]).sort((a,b)=>pins.times[b]-pins.times[a])};
   });
   const readMessage = registerHistoryTools(tools);
-  register('artifact_list','列出项目成果及版本',{},async(a,p)=>({artifacts:records(p).map(v=>({...select(v,['id','taskId','messageId','currentVersion']),versions:v.versions.map(x=>select(x,['version','name','mimeType','size','status','reviewDecision','sourceMediaId']))}))}));
+  register('artifact_list','列出项目成果及版本',{},async(a,p)=>({artifacts:records(p).map(v=>({...select(v,['id','taskId','messageId','currentVersion']),versions:v.versions.map(x=>select(x,['version','name','mimeType','size','status','reviewDecision','sourceMediaId','htmlPreview']))}))}));
   register('approval_list','查询审批、本人操作和执行结果。指定 id 可查询已结束的请求。',
     {id:id.optional(),pendingOnly:z.boolean().default(true)},async(a,p)=>({
       items:[...reviews(p),...await deps.approvals.list(p.projectId)].filter(x=>a.id ? x.id===a.id : !a.pendingOnly || x.state==='pending'),

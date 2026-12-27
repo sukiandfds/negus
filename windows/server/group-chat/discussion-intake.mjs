@@ -10,7 +10,7 @@ import { mentionedAgentIds } from './mentions.mjs';
 
 // Persist the message and selection before dispatch. Only steer turns within the same task.
 export function createDiscussionIntake({ stateRoot, room, kernel, modelProviders, selectGroupAgent, clientFor, log,
-  installationRoot, resolveAttachments }) {
+  installationRoot, resolveAttachments, htmlDelivery }) {
   const roomId = room.info().id;
   const selector = selectGroupAgent === false ? null : selectGroupAgent ||
     (modelProviders && createGroupMessageSelector({ modelProviders, tasks: kernel.summaries }).select);
@@ -76,7 +76,16 @@ export function createDiscussionIntake({ stateRoot, room, kernel, modelProviders
     return { jobId: tasks[0]?.id, taskIds: tasks.map(task => task.id), agentIds, agentNames: agentIds.map(id => room.getAgent(id)?.name), status: 'queued' };
   };
   return createMessageInbox({ stateFile: path.join(stateRoot, 'inbox.json'),
-    publish: async entry => (await room.addMessageWithStatus({ ...entry.input.message, clientMessageId: entry.input.requestId })).message,
+    publish: async ({ input, id }) => {
+      const { message, requestId, assistant } = input;
+      const attachments = message.attachments?.map(file => {
+        if (!assistant || !htmlDelivery || !/\.html?$/i.test(file.name)) return file;
+        const [entry] = resolveAttachments([file.id]);
+        const htmlPreview = entry && htmlDelivery.preview(entry, 'room:' + roomId + ':' + id, true);
+        return htmlPreview ? { ...file, htmlPreview } : file;
+      });
+      return (await room.addMessageWithStatus({ ...message, attachments, clientMessageId: requestId })).message;
+    },
     dispatch: async (input, message, intake) => {
       const { agents: members, messages } = room.snapshot();
       // FEAT-002 2026-11-07: employees are optional, so a group may have nobody to wake.

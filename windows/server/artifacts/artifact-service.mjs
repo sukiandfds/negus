@@ -39,6 +39,7 @@ const publicVersion = (version) => ({
   sha256: version.sha256,
   status: version.status,
   sourceMediaId: version.sourceMediaId,
+  ...(version.htmlPreview && { htmlPreview: version.htmlPreview }),
   sourceUrl: `/api/media/${version.sourceMediaId}`,
   previewType: version.previewType,
   previewMediaId: version.previewMediaId || null,
@@ -155,7 +156,10 @@ export const createArtifactService = async ({ stateFile, allowedRoot, projectId,
     const versionNumber = existing ? existing.currentVersion + 1 : 1;
     const displayName = entry.name;
     const displayType = entry.mimeType;
+    // Generated reports use relativePath and keep their existing PDF/preview pipeline.
+    const htmlPreview = mediaId && media.htmlDelivery?.preview(entry, "artifact:" + id + ":" + versionNumber, true, sha256);
     const version = {
+      ...(htmlPreview && { htmlPreview }),
       version: versionNumber,
       name: displayName,
       mimeType: displayType,

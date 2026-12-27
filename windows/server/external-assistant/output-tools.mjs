@@ -17,8 +17,8 @@ const author = (project, taskId, actor) => {
   const source = assistantSource(project, { actor });
   return { taskId, workProjectId: project.projectId, createdByAgent: source.actor.id, createdByName: source.actor.name };
 };
-const resource = ({ id, version, sourceMediaId, name, mimeType, size }) =>
-  ({ artifact: id, version, file: sourceMediaId, name, mimeType, size });
+const resource = ({ id, version, sourceMediaId, name, mimeType, size, htmlPreview }) =>
+  ({ artifact: id, version, file: sourceMediaId, name, mimeType, size, ...(htmlPreview && { htmlPreview, downloadUrl: "/api/media/" + sourceMediaId + "?download=1" }) });
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const escapeText = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 

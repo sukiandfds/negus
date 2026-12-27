@@ -36,19 +36,19 @@ export function createGroupCoordination({ room, modelProviders, getKernel, closi
     && task.publication?.role !== 'owner-final'
     && (task.source?.coordination?.assignments?.length || getKernel().hasChildren(task.id)));
   const statusTextFor = (task, text) => String(text || `${room.getAgent(task.agentId)?.name || task.agentId}正在执行任务。`).trim();
-  const writeOwnerStatus = async (task, text, { failure = false } = {}) => {
+  const writeOwnerStatus = async (task, text, { failure = false, attachments } = {}) => {
     const root = rootTaskOf(task);
     if (!root) return null;
     const owner = getKernel().get(root.id) || root;
     const notice = owner.progress?.findLast(item => item.phase === 'group-notice');
-    const status = statusTextFor(owner, text);
+    const status = attachments?.length && !text ? '' : statusTextFor(owner, text);
     const publicText = notice && !status.includes(notice.text) ? `${notice.text}\n\n${status}` : status;
     const sourceMessage = owner.source?.messageId ? room.getMessage(owner.source.messageId) : null;
     return (await room.addMessageWithStatus({
       type: 'agent', authorId: owner.agentId, authorName: room.getAgent(owner.agentId)?.name,
       agentId: owner.agentId, workId: owner.id, itemId: 'public-status', phase: 'commentary',
       replyTo: sourceMessage ? { id: sourceMessage.id } : null, preserveText: true,
-      text: publicText, failure, replaceExisting: true,
+      text: publicText, attachments, failure, replaceExisting: true,
     })).message;
   };
   const delegationSource = source => {

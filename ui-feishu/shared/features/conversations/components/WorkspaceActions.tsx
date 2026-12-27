@@ -1,51 +1,29 @@
 import { useState } from 'react';
-import { Check, PanelRight, Pencil, Share2, X } from 'lucide-react';
+import { Check, Ellipsis, Pencil, Share2, X } from 'lucide-react';
+import { DropdownMenu } from '../../../components/DropdownMenu';
 import { MessageSelectionBar } from './MessageSelectionBar';
 
 type Workspace = '对话' | '群聊';
 
 export function WorkspaceActions({
   label,
-  details,
   onShare,
   onRename,
-  onToggleDetails,
   shareDisabled,
   renameDisabled,
-  detailsDisabled,
 }: {
   label: Workspace;
-  details: boolean;
   onShare: () => void;
   onRename: () => void;
-  onToggleDetails: () => void;
   shareDisabled?: boolean;
   renameDisabled?: boolean;
-  detailsDisabled?: boolean;
 }) {
   const shareLabel = '分享当前' + label;
   const renameLabel = '重命名' + label;
-  const detailsLabel = label + '详情';
-  return (
-    <>
-      <button className="icon-button" title={shareLabel} aria-label={shareLabel} disabled={shareDisabled} onClick={onShare}>
-        <Share2 size={17} />
-      </button>
-      <button className="icon-button" title={renameLabel} aria-label={renameLabel} disabled={renameDisabled} onClick={onRename}>
-        <Pencil size={16} />
-      </button>
-      <button
-        className={'icon-button ' + (details ? 'pressed' : '')}
-        title={detailsLabel}
-        aria-label={detailsLabel}
-        aria-expanded={details}
-        disabled={detailsDisabled}
-        onClick={onToggleDetails}
-      >
-        <PanelRight size={17} />
-      </button>
-    </>
-  );
+  return <DropdownMenu label={'更多' + label + '操作'} icon={<Ellipsis size={20}/>} items={[
+    { label: shareLabel, icon: <Share2 size={16}/>, disabled: shareDisabled, onClick: onShare },
+    { label: renameLabel, icon: <Pencil size={16}/>, disabled: renameDisabled, onClick: onRename },
+  ]}/>;
 }
 
 export function RenameBar({

@@ -90,7 +90,7 @@ export const processLine = (state, line, registerMedia, observe) => {
       return;
     }
 
-    const message = messageFromItem(item, registerMedia);
+    const message = messageFromItem(item, registerMedia, state.currentTurnId);
     if (!message) return;
     if (isRestartContinuationMessage(message)) return;
     const timestamp = Date.parse(item.timestamp || "");

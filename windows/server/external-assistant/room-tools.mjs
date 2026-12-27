@@ -18,7 +18,7 @@ export function registerRoomTools({ deps, register, select, id, rooms, workError
   const publicMessage = message => ({
     ...select(message, ['id','type','sequence','text','createdAt','editedAt','editedBy','sharedBy','agentId','targetAgentIds','authorId',
       'authorName','failure','phase','replyTo','artifactIds','workId','sourceTaskId']),
-    attachments: (message.attachments || []).map(file => select(file, ['id','name','mimeType'])),
+    attachments: (message.attachments || []).map(file => select(file, ['id','name','mimeType','htmlPreview'])),
   });
   const members = z.array(id).max(100);
   const name = z.string().trim().min(1).max(120);

@@ -1,6 +1,7 @@
 import { readJson, sendJson } from "../http/request-utils.mjs";
 
 export const createMediaRoutes = (media) => async (request, response, url) => {
+  if (media.htmlDelivery?.serve(request, response, url)) return true;
   if (url.pathname === "/api/uploads/plan" && request.method === "POST") {
     const enabled = media.cos && request.headers.origin === media.cos.origin;
     sendJson(response, enabled ? media.cos.plan(await readJson(request, 4096)) : { direct: true });

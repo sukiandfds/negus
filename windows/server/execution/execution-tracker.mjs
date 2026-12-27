@@ -333,7 +333,7 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
         }
       }
       if (params.item?.type === "agentMessage") {
-        const parsed = messageFromThreadItem({ ...params.item, type: "agentMessage" }, registerMedia);
+        const parsed = messageFromThreadItem({ ...params.item, type: "agentMessage" }, registerMedia, eventTurnId || statuses.get(threadId)?.turnId);
         const text = String(parsed?.text || "").trim();
         if ((text || parsed?.blocks?.length) && itemId) {
           const key = itemKey(threadId, itemId);
@@ -478,6 +478,7 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
 
   return {
     hasActiveGoal: threadId => activeGoals.has(threadId),
+    knownFinishedTurn,
     canStartGoalTurn: (threadId, turnId) => activeGoals.has(threadId) && !knownFinishedTurn(threadId, turnId),
     hasPendingWork: (background = []) => activeGoals.size > 0 || [...statuses.values()].some(status => status.active
       && !background.some(run => run.threadId === status.threadId && run.turnId === status.turnId)),
@@ -500,7 +501,7 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
       const restored = { ...previous, ...nextEventMetadata(threadId), updatedAt: new Date().toISOString() };
       statuses.set(threadId, restored);
       schedulePersist();
-      broadcast(restored);
+      broadcast({ ...restored, restoredFromCompaction: operation.turnId });
     },
     reconcile,
     publishThreadEvent: broadcastThreadEvent,

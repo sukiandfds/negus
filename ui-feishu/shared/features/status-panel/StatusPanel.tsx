@@ -1,10 +1,11 @@
+import { readStorage, writeStorage } from '../../shared/state/storage';
+import { FocusActivity } from './focus/FocusActivity';
 import { localDay } from '../../shared/format/dateTime';
-import { useDismissibleLayer } from '../../shared/hooks/useDismissibleLayer';
 import { ExpandableMatter, PeriodTopics, Requirement, TopicActions, TopicText, topicGroup, type MatterRow, type Topic } from './TopicDetails';
 import { SmallTag } from '../../components/SmallTag';
 import {usePanelRows,usePanelSignal} from './panelCache';
-import { useMemo, useState, useRef, type ReactNode } from 'react';
-import { Bolt, CalendarClock, ChevronDown, ChevronRight, X } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Bolt, CalendarClock, ChevronDown, ChevronRight } from 'lucide-react';
 import { recordUse } from '../../shared/api/recordUse';
 import { postJson } from '../../shared/api/http';
 import { ExecutionTimeline } from '../execution/components/ExecutionTimeline';
@@ -15,7 +16,7 @@ import type { ContextStatus } from '../context-management/model/types';
 import type { ThreadGoal } from '../goals/model/types';
 import { Avatar } from '../../components/Avatar';
 import { WorkOutputs } from './WorkOutputs';
-import './panel.css';
+import { DetailsDrawer, ProfileCard } from './DetailsDrawer';
 
 import { timeOfDay } from '../../shared/format/dateTime';
 import { ActivitySteps, Badge, type Step } from './ActivitySteps';
@@ -23,19 +24,18 @@ type Work = {id:string;steps:Step[]};
 type Schedule = {id:string;name:string;schedule:string;status:string;nextRunAt:number|null;runs:{createdAt:number;status:string}[]};
 type Task = {id:string;title:string;state:string;result:string;at:string;check?:{next:number;last?:number;text?:string;error?:string}};
 type PanelProps = {
-  actions?: ReactNode; exitProps?: React.HTMLAttributes<HTMLElement>;
+  agentId: string; subtitle?: string;
+  actions: ReactNode;
+  exitProps?: React.HTMLAttributes<HTMLElement>;
   thread: string; conversationId?: string; revision: string; name: string; connected: boolean; status: ExecutionStatus; context: ContextStatus;
   goal: ThreadGoal | null; onStop: () => Promise<boolean>; onClose: () => void; controls: ReactNode;
 };
-export function StatusPanel({actions,exitProps,thread,conversationId='',revision,name,connected,status,context,goal,onStop,onClose,controls}:PanelProps){
+export function StatusPanel({agentId,subtitle,actions,exitProps,thread,conversationId='',revision,name,connected,status,context,goal,onStop,onClose,controls}:PanelProps){
   const [tab,select]=useState('activity'),[limit,more]=useState(30);
-  const [opened,setOpened]=useState<Set<string>>(()=>new Set());
-  const panel=useRef<HTMLElement>(null);
-  useDismissibleLayer({
-    active: !exitProps?.inert, onDismiss: onClose,
-    allowEscape: () => !document.querySelector('dialog[open]'),
-    isInside: target => !(target instanceof Element) || Boolean(panel.current?.contains(target)
-      || target.closest('[aria-label="对话详情"],[aria-label="查看助手状态"],.list-filters,dialog')),
+  const disclosureKey=JSON.stringify(['panel-open',thread,conversationId]);
+  const [opened,setOpened]=useState<Set<string>>(()=>{
+    const saved=readStorage<string[]>(disclosureKey,'session');
+    return new Set(Array.isArray(saved)?saved:[]);
   });
   const current=!!thread && status.threadId===thread, compact=context.threadId===thread && context.phase==='compacting';
   const topicSignal=usePanelSignal(thread,'topics');
@@ -72,6 +72,7 @@ export function StatusPanel({actions,exitProps,thread,conversationId='',revision
     const next=new Set(opened);
     if(next.has(id))next.delete(id);
     else { next.add(id); recordUse('topic_get'); }
+    writeStorage(disclosureKey,[...next].slice(-256),'session');
     setOpened(next);
   }});
   function matter(row:MatterRow,key:string,turns:string[]){
@@ -83,20 +84,19 @@ export function StatusPanel({actions,exitProps,thread,conversationId='',revision
       {!!steps.length&&<section><SmallTag>执行步骤</SmallTag><ActivitySteps steps={steps}/></section>}
     </ExpandableMatter>;
   }
-  return <aside {...exitProps} ref={panel} className="detail-panel status-panel" data-tab={tab} aria-label="对话详情">
-    <nav aria-label="助手状态">
-      {Object.entries({activity:'活动',schedule:'日程',info:'会话信息'}).map(([key,label])=>
-        <button key={key} aria-pressed={tab===key} onClick={()=>select(key)}>{label}</button>)}
-      {actions}
-      <button className="icon-button" aria-label="关闭对话详情" onClick={onClose}><X size={18}/></button>
-    </nav>
-    <div className="sp-body" key={tab}>
-    <div className="profile-card"><Avatar name={name} size="large"/><h3>{name}</h3><span className="sp-connection"><Bolt size={15} color={connected?'#55b947':undefined}/>{connected?'已连接':'正在连接'}</span></div>
-
-    {tab==='activity'?<>
+  const profile = <ProfileCard name={name} avatar={<Avatar name={name} agentId={agentId} size="large"/>}>
+    {tab === 'info' && subtitle}
+    <span className="sp-connection"><Bolt size={15} color={connected ? '#55b947' : undefined}/>{connected ? '已连接' : '正在连接'}</span>
+  </ProfileCard>;
+  return <DetailsDrawer label="对话详情" exitProps={exitProps} tab={tab} actions={actions} onClose={onClose}
+    navigation={Object.entries({activity:'活动',schedule:'日程',info:'会话信息'}).map(([key,label])=>
+        <button key={key} aria-pressed={tab===key} onClick={()=>select(key)}>{label}</button>)}>
+    {tab!=='activity' && profile}
+    {tab==='activity'?<FocusActivity thread={thread} conversationId={conversationId}>
+      {profile}
       {topics.error && <p role="alert">{topics.error}</p>}
-      {current && status.active && <section className="sp-running"><h3>正在运行</h3><ExecutionTimeline status={status} contextStatus={context} compactSummary/><div className="sp-steps"><ActivitySteps steps={[...liveSteps.values()]}/></div><button onClick={()=>void onStop()}>停止本轮</button></section>}
-      {compact && <Badge kind="compact" label="正在压缩上下文"/>}
+      {current && status.active && <section className="sp-running"><h3>正在运行</h3>{!compact && <ExecutionTimeline status={status} summary/>}<div className="sp-steps"><ActivitySteps steps={[...liveSteps.values()]}/></div><button onClick={()=>void onStop()}>停止本轮</button></section>}
+      {compact && <Badge kind="compact" label={context.compactionUpdatedAt ? "正在压缩上下文" : "正在准备压缩上下文"}/>}
       {goal?.threadId===thread && <p><Badge kind="goal" label={goalStatusLabels[goal.status]}/> {goal.displayObjective||goal.objective}</p>}
       {schedules.data && <details className="sp-section sp-schedules" data-empty={!schedules.data.length} open><summary>{schedules.data.length} 项日程<ChevronDown size={16}/></summary>{schedules.data.map(s=><div className="sp-entry" key={s.id}><i><CalendarClock size={17}/></i><div>{s.name}<small>{scheduleLabel(s.schedule)}</small></div></div>)}<button className="sp-all" onClick={()=>select('schedule')}>查看全部日程</button></details>}
       {(tasks.error||stopError) && <p role="alert">{tasks.error||stopError}</p>}
@@ -118,11 +118,10 @@ export function StatusPanel({actions,exitProps,thread,conversationId='',revision
           </>}
         </ExpandableMatter>;})}</details>)}
       {hasMore&&<button onClick={()=>more(limit+30)}>查看更多活动 <ChevronRight size={14}/></button>}
-    </>:tab==='schedule'?<section><h3>当前对话的日程</h3>{schedules.error&&<p role="alert">{schedules.error}</p>}{schedules.warnings.map(w=><p key={w}>{w}</p>)}
+    </FocusActivity>:tab==='schedule'?<section><h3>当前对话的日程</h3>{schedules.error&&<p role="alert">{schedules.error}</p>}{schedules.warnings.map(w=><p key={w}>{w}</p>)}
       {!schedules.error&&!schedules.data?<p>正在读取日程…</p>:null}
       {schedules.data&&!schedules.data.length&&!schedules.warnings.length&&<p>暂无日程</p>}
       {schedules.data?.map(s=><details key={s.id}><summary>{s.name}</summary><p>{scheduleLabel(s.schedule)} · {s.status==='ACTIVE'?'已启用':s.status==='PAUSED'?'已暂停':s.status}</p>
         <p>下次运行：{s.nextRunAt&&s.status==='ACTIVE'?new Date(s.nextRunAt).toLocaleString():'未安排'}</p><h4>运行历史</h4>{s.runs.length?s.runs.map((r,i)=><p key={i}>{new Date(r.createdAt).toLocaleString()} · {r.status}</p>):<p>暂无运行记录</p>}</details>)}</section>:<section aria-label="会话信息">{controls}</section>}
-    </div>
-  </aside>;
+  </DetailsDrawer>;
 }

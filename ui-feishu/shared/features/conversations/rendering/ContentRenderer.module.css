@@ -45,7 +45,7 @@
   margin: 16px 0;
   overflow-x: auto;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-medium);
+  border-radius: var(--radius-card);
   background: var(--color-code);
   padding: 14px 16px;
   scrollbar-width: thin;
@@ -78,7 +78,7 @@
 .expand:hover { color: var(--color-text); }
 
 .options { display: grid; gap: 7px; margin: 14px 0; }
-.options div { padding: 9px 11px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-small); color: var(--color-text-secondary); }
+.options div { padding: 9px 11px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-button); color: var(--color-text-secondary); }
 
 .imageThumbnail {
   display: inline-flex;
@@ -89,7 +89,7 @@
   margin: 6px 6px 6px 0;
   overflow: hidden;
   border: 0;
-  border-radius: var(--radius-medium);
+  border-radius: var(--radius-card);
   background: var(--color-sidebar);
   padding: 0;
   vertical-align: top;
@@ -186,21 +186,24 @@
   height: 36px;
   place-items: center;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-button);
   background: var(--color-surface);
-  color: #fff;
+  color: var(--color-text);
   cursor: pointer;
 }
-.imageViewerClose:hover { background: var(--color-border); }
+.imageViewerClose:hover { background: var(--color-surface-active); }
 .imageViewerClose:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .imageViewerClose svg { width: 20px; height: 20px; }
 
 .audio { width: min(100%, 520px); margin: 12px 0; }
-.video { display: block; width: min(100%, 760px); max-height: 560px; margin: 14px 0; border-radius: var(--radius-medium); background: #000; }
-.file { display: flex; width: min(100%, 520px); align-items: center; gap: 10px; margin: 12px 0; padding: 10px 12px; border: 1px solid var(--color-surface-raised); border-radius: var(--radius-button); background: var(--color-surface); }
-.file > svg { width: 32px; height: 32px; padding: 6px; flex: none; border-radius: var(--radius-medium); background: var(--color-danger-soft); color: var(--color-danger-text); }
+.video { display: block; width: min(100%, 760px); max-height: 560px; margin: 14px 0; border-radius: var(--radius-card); background: #000; }
+.file { display: flex; width: min(100%, 520px); align-items: center; gap: 10px; margin: 12px 0; padding: 10px 12px; border: 1px solid var(--color-surface-raised); border-radius: var(--radius-card); background: var(--color-surface); }
+.file > svg { width: 32px; height: 32px; padding: 6px; flex: none; border-radius: var(--radius-tag); background: var(--color-danger-soft); color: var(--color-danger-text); }
 .file span { font-size: var(--text-body); font-weight: var(--weight-medium); min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fileStatus { flex: 0 0 auto; color: var(--color-text-secondary); font-size: var(--text-label); white-space: nowrap; }
-.file a { display: grid; flex: none; width: 34px; height: 34px; place-items: center; border-radius: 50%; background: var(--color-surface-active); color: var(--color-accent); }
+.file a { display: grid; flex: none; width: 34px; height: 34px; place-items: center; border-radius: var(--radius-button); background: var(--color-surface-active); color: var(--color-accent); }
+.file .previewError, .file a.htmlPreview { display: block; width: auto; height: auto; white-space: normal; background: none; font-size: var(--text-caption, 13px); }
 .file a:hover { background: var(--color-border); text-decoration: none; }
 .file a svg { width: 18px; height: 18px; }
+
+:global(.chat-surface .chat-messages) .content { font-size:15px; line-height:1.6; letter-spacing:normal; }

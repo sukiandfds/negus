@@ -115,7 +115,7 @@ export function registerHistoryTools({ deps, register, select, id, thread, prote
     {...target,targetThread:id},run,false,true);
   const detail = m => {
     const file = item => item?.id
-      ? select(item,['id','name','mimeType','size','width','height']) : null;
+      ? select(item,['id','name','mimeType','size','width','height','htmlPreview']) : null;
     const blocks = (m.blocks || []).flatMap(block => {
       if (block.type === 'markdown') return [select(block,['id','type','text'])];
       const media = file(block.file);

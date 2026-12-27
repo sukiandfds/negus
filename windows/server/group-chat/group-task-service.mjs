@@ -1,3 +1,4 @@
+import { generatedFilesFromText } from '../conversations/content-blocks.mjs';
 import { listSourceTasks } from '../tasks/task-routes.mjs';
 import { createGroupCoordination, publicTaskFailure } from './coordination.mjs';
 import { startFollowupRecovery } from './group-followup-recovery.mjs';
@@ -21,7 +22,7 @@ import { migrateGroupAgentThread } from './model-handoff.mjs';
 const clip = (value, length) => String(value || '').trim().slice(0, length);
 
 export async function createGroupTaskService({ stateRoot, room, projectRoot, installationRoot = projectRoot, projectFor, employeeWorkRoots = {}, modelProviders,
-  changingMembers = () => false, runtimeMcp, latency,
+  changingMembers = () => false, runtimeMcp, latency, media,
   appServerClient, broadcast = () => {}, resolveAttachments = () => [], resolveArtifacts = () => [], onContextDelivered = async () => {}, bindings, agentTasks, queue, execution, registerSession, providerForThread = async () => null, transferThread, selectGroupAgent = null, employeeProfiles = () => room.listAgents() }) {
   const roomId = room.info().id;
   const employeeFor = id => room.getAgent(id) || employeeProfiles().find(row => row.id === id);
@@ -120,11 +121,11 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
       source: sourceForHandoff(source) });
     return taskStartupReceipt(kernel, delegated);
   }
+  const acceptedGroupInputs = task => (task.inputs || []).filter(input =>
+    input.accepted && !input.cancelled && input.messageId && input.turnId === task.runtime.turnId);
   const replyToFor = task => {
     const current = kernel.get(task.id) || task;
-    const latest = current.inputs?.findLast(input => input.accepted && !input.cancelled && input.messageId
-      && input.turnId === current.runtime.turnId);
-    const id = latest?.messageId || current.source?.messageId;
+    const id = acceptedGroupInputs(current).at(-1)?.messageId || current.source?.messageId;
     return id ? { id } : null;
   };
   const publishCommentary = async (task, items) => {
@@ -228,11 +229,11 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
       await controls.checkpoint({ threadId, modelProviderId, model: agent.model, reasoningEffort: agent.reasoningEffort || '' });
       const turns = snapshot.thread?.turns || [];
       if (turns.some(turn => !terminalStates.has(turn.status))) throw Object.assign(Error('员工会话仍有其他执行，等待核对状态'), { ambiguous: true });
-      const context = room.getAgentContext(agent.id, { assignmentId: task.source?.messageId || '' });
-      const discussion = buildDiscussionPrompt({ agent, agents: room.listAgents(), ...context, assignment: context.assignment,
-        targetProjectRoot: projectRoot, mentionHandoff: false }).split('\n').filter(line => !line.startsWith('这条消息已经点了')).join('\n');
+      const context = independent ? { messages: [] } : room.getAgentContext(agent.id, { assignmentId: task.source?.messageId || '' });
+      const discussion = buildDiscussionPrompt({ agent, agents: room.listAgents(), ...context, roomInfo: room.info(),
+        targetProjectRoot: projectRoot, mentionHandoff: false });
       const prompt = task.background ? task.instructions : task.kind === 'delegation' || task.kind === 'continuation' ? `${discussion}\n\n当前交接要求：\n${task.instructions}` : discussion;
-      const sources = [...context.messages, context.quotedMessage].filter(Boolean);
+      const sources = [...context.messages, context.quotedMessage].filter(message => message && !message.contextExcerpt);
       const attachments = [...new Map([
         ...resolveAttachments([...new Set([...(task.attachmentIds || []), ...sources.flatMap(message => message.attachments?.map(file => file.id) || [])])]),
         ...resolveArtifacts([...new Set(sources.flatMap(message => message.artifactIds || []))]),
@@ -246,7 +247,9 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
         onStarted: async () => {
           if (!independent) {
             await onContextDelivered({ agentId: agent.id, threadId, messages: context.messages, quotedMessage: context.quotedMessage });
-            await room.advanceAgentContext(agent.id, context.throughSequence);
+            // A native start may still end in a failed turn. Keep the proposed
+            // boundary with this task until its result reaches the room.
+            await controls.checkpoint({ groupContextThrough: context.throughSequence });
           }
         },
         turnOptions: { cwd: projectRoot, ...turnExecutionPolicy, developerInstructions: taskInstructions, additionalContext: employeeContext(coordinationInstructions(task)), ...(task.background ? { clientUserMessageId: task.id } : {}), ...(agent.reasoningEffort ? { effort: agent.reasoningEffort } : {}) } };
@@ -292,6 +295,12 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
       const succeeded = task.state === 'completed' && task.result;
       const failureText = (agent?.name || '员工') + publicTaskFailure(task);
       const root = rootTaskOf(task);
+      const delivery = () => {
+        if (!succeeded) return { text: failureText };
+        if (!media || !/::file\{path=.*\.html?["']\}/i.test(task.result)) return { text: task.result };
+        const { text, files } = generatedFilesFromText(task.result, media.register, task.runtime?.turnId || task.id);
+        return files.length ? { text, attachments: files } : { text: task.result };
+      };
       const finalDelivery = task.publication?.role === 'owner-final';
       const delegatedOwner = isDelegatedOwner(task);
       const internal = task.background || task.parentTaskId || task.resultOf
@@ -300,15 +309,20 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
       if (finalDelivery && kernel.hasChildren(task.id)) {
         await writeOwnerStatus(root, '负责人发现仍需继续核验，正在完成后续检查。');
       } else if (finalDelivery) {
-        message = await writeOwnerStatus(root, succeeded ? task.result : failureText,
-          { failure: task.state !== 'completed' });
+        const { text, attachments } = delivery();
+        message = await writeOwnerStatus(root, text, { attachments, failure: task.state !== 'completed' });
       } else if (delegatedOwner && task.state !== 'completed') {
         await writeOwnerStatus(task, failureText, { failure: true });
       } else if (!delegatedOwner && !internal) {
         message = await room.addMessage({ type: succeeded ? 'agent' : 'system',
           authorId: succeeded ? task.agentId : 'system', authorName: succeeded ? agent?.name : '系统',
           agentId: task.agentId, workId: task.id, replyTo: replyToFor(task),
-          text: succeeded ? task.result : failureText, failure: task.state === 'failed' });
+          ...delivery(), failure: task.state === 'failed' });
+      }
+      if (task.state === 'completed' && task.conversationId === roomId && Number.isSafeInteger(task.runtime.groupContextThrough)
+        && agent?.threadId === task.runtime.threadId) {
+        const ids = acceptedGroupInputs(kernel.get(task.id) || task).map(input => input.messageId);
+        await room.advanceAgentContext(task.agentId, task.runtime.groupContextThrough, ids);
       }
       room.finishAgentWork(task.id);
       await projectStates();
@@ -320,7 +334,7 @@ export async function createGroupTaskService({ stateRoot, room, projectRoot, ins
   await projectStates();
   const inbox = await createDiscussionIntake({
     stateRoot, room, kernel, modelProviders, selectGroupAgent, clientFor, log, installationRoot,
-    resolveAttachments,
+    resolveAttachments, htmlDelivery: media?.htmlDelivery,
   });
   const service = {
     receive: async input => {

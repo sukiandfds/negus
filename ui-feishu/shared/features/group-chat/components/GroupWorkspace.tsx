@@ -1,21 +1,20 @@
 import { usePresence } from '../../../shared/hooks/useMotion';
 import { contentPreview } from '../../../../../windows/server/conversations/content-preview.mjs';
 import { useEffect, useRef, useState } from 'react';
-import { FolderKanban, MessageCircle, UserRound, Users, X } from 'lucide-react';
+import { FolderKanban, MessageCircle, UserRound, Users } from 'lucide-react';
 import { useGroupRoom } from '../hooks/useGroupRoom';
 import { MessageTimeline } from './MessageTimeline';
 import { GroupComposer, type GroupComposerCopy } from './GroupComposer';
 import type { GroupAgent, GroupMember, GroupMessage } from '../model/types';
-import { ForwardMessageDialog } from '../../conversations/components/ForwardMessageDialog';
-import { WorkspaceActions, RenameBar, useMessageSelection } from '../../conversations/components/WorkspaceActions';
+import { WorkspaceActions, useMessageSelection } from '../../conversations/components/WorkspaceActions';
 import { groupForwardText } from '../../../../../windows/server/conversation-forward/selection.mjs';
 import { postJson } from '../../../shared/api/http';
 import { createClientId } from '../../../shared/id/clientId';
 import { conversationKey } from '../../project-directory/model/conversationDirectory';
 import type { ChatRoom } from '../hooks/useGroupChats';
 import type { Conversation } from '../../project-directory/model/workspaceTypes';
-import { OccupationNotice } from '../../conversations/components/OccupationNotice';
-import { ChatHeader } from '../../conversations/components/ChatHeader';
+import { DetailsDrawer, DetailStats, ProfileCard } from '../../status-panel/DetailsDrawer';
+import { ChatFrame } from '../../conversations/components/ChatFrame';
 
 const feishuGroupComposerCopy: Partial<GroupComposerCopy> = {
   placeholder: '发送群消息，也可以 @ 指定员工',
@@ -23,7 +22,14 @@ const feishuGroupComposerCopy: Partial<GroupComposerCopy> = {
   stopDetail: '终止群内正在运行和排队的任务',
 };
 
+function GroupAvatar({ large = false }: { large?: boolean }) {
+  return <span className={large ? 'avatar large' : 'avatar small'} style={{ background: '#7465a6' }}>
+    <Users size={large ? 28 : 22} />
+  </span>;
+}
+
 function GroupDetails({
+  actions,
   exitProps,
   roomName,
   projectName,
@@ -33,6 +39,7 @@ function GroupDetails({
   messageCount,
   onClose,
 }: {
+  actions: React.ReactNode;
   exitProps: React.HTMLAttributes<HTMLElement>;
   roomName: string;
   projectName: string;
@@ -43,45 +50,17 @@ function GroupDetails({
   onClose: () => void;
 }) {
   return (
-    <aside {...exitProps} className="detail-panel" aria-label="群聊详情">
-      <header>
-        <h2>群聊详情</h2>
-        <button className="icon-button" aria-label="关闭群聊详情" onClick={onClose}>
-          <X size={18} />
-        </button>
-      </header>
-      <div className="profile-card">
-        <span className="avatar large" style={{ background: '#7465a6' }}>
-          <Users size={28} />
-        </span>
-        <h3>{roomName}</h3>
-        <span>群聊</span>
-      </div>
-      <div className="detail-stats">
-        <span>
-          <FolderKanban size={15} />
-          所属项目<strong>{projectName || '未关联项目'}</strong>
-        </span>
-        {creator && (
-          <span>
-            <UserRound size={15} />
-            创建者<strong>{creator}</strong>
-          </span>
-        )}
-        <span>
-          <Users size={15} />
-          Agent<strong>{agents.length}</strong>
-        </span>
-        <span>
-          <UserRound size={15} />
-          成员<strong>{members.length}</strong>
-        </span>
-        <span>
-          <MessageCircle size={15} />
-          消息<strong>{messageCount}</strong>
-        </span>
-      </div>
-    </aside>
+    <DetailsDrawer label="群聊详情" exitProps={exitProps} onClose={onClose} actions={actions}
+      navigation={<strong>群聊详情</strong>}>
+      <ProfileCard name={roomName} avatar={<GroupAvatar large />}>群聊</ProfileCard>
+      <DetailStats rows={[
+        { icon: <FolderKanban size={15} />, label: '所属项目', value: projectName || '未关联项目' },
+        ...(creator ? [{ icon: <UserRound size={15} />, label: '创建者', value: creator }] : []),
+        { icon: <Users size={15} />, label: 'Agent', value: agents.length },
+        { icon: <UserRound size={15} />, label: '成员', value: members.length },
+        { icon: <MessageCircle size={15} />, label: '消息', value: messageCount },
+      ]} />
+    </DetailsDrawer>
   );
 }
 
@@ -190,141 +169,114 @@ export function GroupWorkspace({
     }
   };
   return (
-    <section className="chat-workspace group-workspace" aria-label="群聊工作区">
-      <ChatHeader
-        avatar={
-          <span className="avatar small" style={{ background: '#7465a6' }}>
-            <Users size={22} />
-          </span>
-        }
-        title={roomName}
-        subtitle={[projectName, `${snapshot?.agents.length || 0} 位员工`].filter(Boolean).join(' · ')}
-        onBack={onBack}
-        actions={
-          <WorkspaceActions
-            label="群聊"
-            details={detailsOpen}
-            onShare={onShare}
-            renameDisabled={renameBusy}
-            detailsDisabled={!snapshot}
+    <ChatFrame
+      header={{
+        label: '群聊', avatar: <GroupAvatar />, onBack,
+        subtitle: [projectName, `${snapshot?.agents.length || 0} 位员工`].filter(Boolean).join(' · '),
+        controls: {
+          name: roomName, details: detailsOpen, disabled: !snapshot,
+          running: Boolean(snapshot?.agents.some(agent => agent.active)),
+          toggleDetails: () => setDetailsOpen(open => !open),
+        },
+      }}
+      rename={renameDraft === null ? undefined : {
+        lockCancel: true, draft: renameDraft, setDraft: setRenameDraft, busy: renameBusy, onSave: saveName,
+      }}
+      renameError={renameError}
+      loading={snapshot ? undefined : group.error || '正在读取群聊…'}
+      selection={selectionBar}
+      composer={snapshot && (
+        <GroupComposer
+          copy={feishuGroupComposerCopy}
+          disabled={group.sending}
+          busy={snapshot.agents.some(agent => agent.active)}
+          error={group.error}
+          notice={group.notice}
+          quote={quote}
+          editingMessage={editingMessage}
+          onClearQuote={() => setQuote(null)}
+          onCancelEdit={() => {
+            setEditingMessage(null);
+            setQuote(null);
+          }}
+          onSend={async (text, attachments, replyTo, finishUpload) => {
+            const accepted = await group.send(text, attachments, replyTo, finishUpload);
+            if (accepted) {
+              setSent(version => version + 1);
+              setQuote(null);
+            }
+            return accepted;
+          }}
+          onEdit={async (messageId, text) => {
+            const target = editingMessage?.id === messageId ? editingMessage : null;
+            if (!target) return false;
+            const accepted = await group.edit(target, text);
+            if (accepted) setEditingMessage(null);
+            return accepted;
+          }}
+          onInterrupt={group.interrupt}
+        />
+      )}
+      details={drawer.shown && snapshot && (
+        <GroupDetails exitProps={drawer.exitProps}
+          actions={<WorkspaceActions label="群聊" renameDisabled={renameBusy}
+            onShare={() => { setDetailsOpen(false); onShare(); }}
             onRename={() => {
+              setDetailsOpen(false);
               setRenameDraft(roomName === '未命名群聊' ? '' : roomName);
               setRenameError('');
             }}
-            onToggleDetails={() => setDetailsOpen(open => !open)}
-          />
-        }
-      />
-      {renameDraft !== null && (
-        <RenameBar label="群聊" lockCancel draft={renameDraft} setDraft={setRenameDraft} busy={renameBusy} onSave={saveName} />
+          />}
+          roomName={roomName}
+          projectName={projectName}
+          creator={snapshot.room.creatorName}
+          agents={snapshot.agents}
+          members={snapshot.members}
+          messageCount={snapshot.room.messageCount ?? snapshot.messages.length}
+          onClose={() => setDetailsOpen(false)}
+        />
       )}
-      {renameError ? (
-        <p className="list-error" role="alert">
-          {renameError}
-        </p>
-      ) : null}
-      <div className="chat-content-row">
-        <div className="chat-primary">
-          {snapshot ? (
-            <>
-              <div className="chat-messages">
-                <MessageTimeline
-                  active={true}
-                  roomId={room.id}
-                  messages={snapshot.messages}
-                  currentMemberId={group.member?.id || ''}
-                  streaming={group.streaming}
-                  localSendVersion={sent}
-                  history={snapshot.history}
-                  historyLoading={group.historyLoading}
-                  historyNavigation={group.historyNavigation}
-                  focusRequest={group.focusRequest}
-                  onLoadOlder={group.loadOlder}
-                  onLoadNewer={group.loadNewer}
-                  onReturnToLatest={group.returnToLatest}
-                  onQuote={message =>
-                    setQuote({
-                      id: message.id,
-                      authorName: message.authorName,
-                      text: message.text.slice(0, 160),
-                      preview: contentPreview(message).slice(0, 160),
-                      sequence: message.sequence,
-                    })
-                  }
-                  onEdit={message => {
-                    setEditingMessage(message);
-                    setQuote(null);
-                  }}
-                  editingMessageId={editingMessage?.id || ''}
-                  selectedMessages={selectedIds}
-                  onSelectMessage={toggleSelection}
-                  onRetry={group.retry}
-                  retryingMessageId={group.retryingMessageId}
-                  unseenLiveCount={group.unseenLiveCount}
-                />
-                <OccupationNotice scope={room.id} />
-              </div>
-              <div className="chat-composer">
-                {selectionBar}
-                <GroupComposer
-                  copy={feishuGroupComposerCopy}
-                  disabled={group.sending}
-                  busy={snapshot.agents.some(agent => agent.active)}
-                  error={group.error}
-                  notice={group.notice}
-                  quote={quote}
-                  editingMessage={editingMessage}
-                  onClearQuote={() => setQuote(null)}
-                  onCancelEdit={() => {
-                    setEditingMessage(null);
-                    setQuote(null);
-                  }}
-                  onSend={async (text, attachments, replyTo, finishUpload) => {
-                    const accepted = await group.send(text, attachments, replyTo, finishUpload);
-                    if (accepted) {
-                      setSent(version => version + 1);
-                      setQuote(null);
-                    }
-                    return accepted;
-                  }}
-                  onEdit={async (messageId, text) => {
-                    const target = editingMessage?.id === messageId ? editingMessage : null;
-                    if (!target) return false;
-                    const accepted = await group.edit(target, text);
-                    if (accepted) setEditingMessage(null);
-                    return accepted;
-                  }}
-                  onInterrupt={group.interrupt}
-                />
-              </div>
-            </>
-          ) : (
-            <div className="list-empty">{group.error || '正在读取群聊…'}</div>
-          )}
-        </div>
-        {drawer.shown && snapshot ? (
-          <GroupDetails exitProps={drawer.exitProps}
-            roomName={roomName}
-            projectName={projectName}
-            creator={snapshot.room.creatorName}
-            agents={snapshot.agents}
-            members={snapshot.members}
-            messageCount={snapshot.room.messageCount ?? snapshot.messages.length}
-            onClose={() => setDetailsOpen(false)}
-          />
-        ) : null}
-      </div>
-      <ForwardMessageDialog
-        open={forwardDialog}
-        targets={forwardTargets}
-        sourceId={room.id}
-        busy={forwardBusy}
-        error={forwardError}
-        onClose={() => {
-          if (!forwardBusy) setForwardDialog(false);
-        }}
-        onForward={target => void forward(target)}
-      />
-    </section>
+      forward={{
+        open: forwardDialog, targets: forwardTargets, sourceId: room.id, busy: forwardBusy, error: forwardError,
+        onClose: () => { if (!forwardBusy) setForwardDialog(false); }, onForward: target => void forward(target),
+      }}
+    >
+      {snapshot && (
+        <MessageTimeline
+          active={true}
+          roomId={room.id}
+          messages={snapshot.messages}
+          currentMemberId={group.member?.id || ''}
+          streaming={group.streaming}
+          localSendVersion={sent}
+          history={snapshot.history}
+          historyLoading={group.historyLoading}
+          historyNavigation={group.historyNavigation}
+          focusRequest={group.focusRequest}
+          onLoadOlder={group.loadOlder}
+          onLoadNewer={group.loadNewer}
+          onReturnToLatest={group.returnToLatest}
+          onQuote={message =>
+            setQuote({
+              id: message.id,
+              authorName: message.authorName,
+              text: message.text.slice(0, 160),
+              preview: contentPreview(message).slice(0, 160),
+              sequence: message.sequence,
+            })
+          }
+          onEdit={message => {
+            setEditingMessage(message);
+            setQuote(null);
+          }}
+          editingMessageId={editingMessage?.id || ''}
+          selectedMessages={selectedIds}
+          onSelectMessage={toggleSelection}
+          onRetry={group.retry}
+          retryingMessageId={group.retryingMessageId}
+          unseenLiveCount={group.unseenLiveCount}
+        />
+      )}
+    </ChatFrame>
   );
 }

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { createMessageHistory, safeSequence } from "./message-history.mjs";
 import { randomUUID } from "node:crypto";
 import { loadEmployeeDefinitions } from "../employees/employee-definitions.mjs";
@@ -5,7 +6,7 @@ import { createAgentContext } from "./agent-context.mjs";
 import { actorName } from "../external-assistant/access.mjs";
 import { maxFiles } from "../media/attachment-limits.mjs";
 import { CURRENT_MODEL_PROVIDER_ID } from "../models/model-provider-service.mjs";
-import { readJsonFile, createJsonWriter } from "../persistence/json-file.mjs";
+import { readJsonFile, writeJsonFileAtomic } from "../persistence/json-file.mjs";
 
 const cleanText = (value, maxLength) => String(value || "").trim().slice(0, maxLength);
 const replyExcerpt = (message) => {
@@ -49,7 +50,8 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
   const linkedRoomId = cleanText(roomId, 120) || cleanText(stored.roomId, 120) || "current-project";
 
   const savedAgents = new Map((Array.isArray(stored.agents) ? stored.agents : []).map((agent) => [agent.id, agent]));
-  const storedContextSequences = stored.agentContextSequences && typeof stored.agentContextSequences === "object"
+  // Older cursors skipped unrepresented rows. Replay public history once on demand.
+  const storedContextSequences = stored.version >= 5 && stored.agentContextSequences && typeof stored.agentContextSequences === "object"
     && !Array.isArray(stored.agentContextSequences) ? stored.agentContextSequences : {};
   const agents = new Map(definitions.map((definition) => [
     definition.id, initialAgent(definition, savedAgents.get(definition.id), defaultModelSettings),
@@ -76,6 +78,14 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
         .slice(-20),
     }));
   const history = createMessageHistory(messages);
+  // Successful same-turn inputs beyond an unread gap are sparse receipts.
+  // Keep only their room-local IDs until the contiguous cursor catches up.
+  const acceptedByAgent = new Map();
+  for (const [id, ids] of Object.entries(stored.acceptedGroupInputs || {})) {
+    if (!Array.isArray(ids) || !agentContextSequences.has(id)) continue;
+    const accepted = new Set(ids.filter(key => history.get(key)?.sequence > agentContextSequences.get(id)));
+    if (accepted.size) acceptedByAgent.set(id, accepted);
+  }
   const members = new Map();
   const activeWorks = new Map();
   let nextMessageSequence = messages.reduce((latest, message) => Math.max(latest, message.sequence), 0);
@@ -90,15 +100,47 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
       if (!agentContextSequences.has(profile.id)) agentContextSequences.set(profile.id, 0);
     }
   };
-  const writer = createJsonWriter(stateFile);
-  const persist = () => writer.persist({
-    version: 4,
-    projectId: linkedProjectId,
-    roomId: linkedRoomId,
-    messages,
-    agents: [...savedAgents.values()].filter(agent => !agents.has(agent.id)).map(publicAgent).concat(listAgents()),
-    agentContextSequences: Object.fromEntries(agentContextSequences),
-  });
+  // Serialize cursor commits with message writes. A concurrent snapshot must
+  // never publish a failed cursor or overwrite a successful one with stale data.
+  let pending = Promise.resolve();
+  const persist = (advance) => {
+    pending = pending.catch(() => {}).then(async () => {
+      const sequences = new Map(agentContextSequences);
+      const receipts = new Map(acceptedByAgent);
+      if (advance) {
+        const { id, reset, messageIds = [] } = advance;
+        let through = reset ? 0 : Math.max(sequences.get(id) || 0, advance.sequence);
+        const accepted = new Set(reset ? [] : [...(receipts.get(id) || []), ...messageIds]);
+        for (const key of accepted) {
+          if (!(history.get(key)?.sequence > through)) accepted.delete(key);
+        }
+        if (accepted.size) {
+          for (const message of history.after(through).sort((a, b) => a.sequence - b.sequence)) {
+            if (!accepted.delete(message.id)) break;
+            through = message.sequence;
+          }
+        }
+        sequences.set(id, through);
+        if (accepted.size) receipts.set(id, accepted);
+        else receipts.delete(id);
+      }
+      await writeJsonFileAtomic(stateFile, {
+        version: 5,
+        projectId: linkedProjectId,
+        roomId: linkedRoomId,
+        messages,
+        agents: [...savedAgents.values()].filter(agent => !agents.has(agent.id)).map(publicAgent).concat(listAgents()),
+        agentContextSequences: Object.fromEntries(sequences),
+        acceptedGroupInputs: Object.fromEntries([...receipts].map(([id, ids]) => [id, [...ids]])),
+      });
+      if (advance) {
+        agentContextSequences.set(advance.id, sequences.get(advance.id));
+        if (receipts.has(advance.id)) acceptedByAgent.set(advance.id, receipts.get(advance.id));
+        else acceptedByAgent.delete(advance.id);
+      }
+    });
+    return pending;
+  };
   const emit = (value) => broadcast({ ...value, roomId: linkedRoomId });
   const activeMembers = () => {
     const cutoff = Date.now() - 60000;
@@ -188,11 +230,16 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
       name: cleanText(file.name, 160),
       mimeType: cleanText(file.mimeType, 120),
       url: cleanText(file.url, 240),
+      ...(file.htmlPreview && { htmlPreview: file.htmlPreview }),
     })).filter((file) => file.id && file.name && file.url);
     if (!content.trim() && !files.length) throw Object.assign(new Error("消息不能为空"), { statusCode: 400 });
     if (existing) {
-      if (existing.text === content && existing.failure === (failure === true)) return { message: existing, created: false, updated: false };
+      const sameFiles = !files.length || isDeepStrictEqual(existing.attachments, files);
+      if (sameFiles && existing.text === content && existing.failure === (failure === true)) {
+        return { message: existing, created: false, updated: false };
+      }
       existing.text = content;
+      if (files.length) existing.attachments = files;
       existing.failure = failure === true;
       await persist();
       emit({ type: "group_message_updated", message: existing });
@@ -252,16 +299,15 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
 
   const getAgent = (agentId) => agents.get(agentId) || null;
   const getMessage = history.get;
-  const getAgentContext = createAgentContext({ history, agents, agentContextSequences });
+  const getAgentContext = createAgentContext({ history, agents, agentContextSequences, acceptedByAgent });
 
-  const advanceAgentContext = async (agentId, sequence) => {
+  const advanceAgentContext = async (agentId, sequence, messageIds = []) => {
     if (!agents.has(agentId)) throw Object.assign(new Error("Agent does not exist"), { statusCode: 404 });
     const current = agentContextSequences.get(agentId) || 0;
     const next = Math.max(current, safeSequence(sequence));
-    if (next === current) return current;
-    agentContextSequences.set(agentId, next);
-    await persist();
-    return next;
+    if (next === current && !messageIds.length) return current;
+    await persist({ id: agentId, sequence: next, messageIds });
+    return agentContextSequences.get(agentId);
   };
 
   const attachArtifact = async (messageId, artifactId) => {
@@ -303,7 +349,7 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
     if (!current) throw Object.assign(new Error("Agent 不存在"), { statusCode: 404 });
     const next = { ...current, ...patch, updatedAt: new Date().toISOString() };
     agents.set(agentId, next);
-    await persist();
+    await persist(next.threadId !== current.threadId ? { id: agentId, reset: true } : undefined);
     const agent = publicAgent(next);
     emit({ type: "group_agent_updated", agent });
     return agent;
@@ -334,6 +380,6 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
     attachArtifact,
     editMessage,
     updateAgent,
-    close: writer.close,
+    close: () => pending,
   };
 };

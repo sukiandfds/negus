@@ -41,7 +41,7 @@ const turnPageLimit = (messageLimit) => {
 
 const messagesFromTurn = (turn, registerMedia) => dedupeAssistantMediaMessages((Array.isArray(turn?.items) ? turn.items : [])
   .map((item, index) => {
-    const message = messageFromThreadItem(item, registerMedia);
+    const message = messageFromThreadItem(item, registerMedia, turn.id);
     if (!message) return null;
     const timestamp = message.role === "user"
       ? userMessageTimestamp(item, index === turn.items.findIndex((entry) => entry.type === "userMessage") ? turn.startedAt : null)
@@ -73,9 +73,9 @@ const messagesFromItems = (entries, registerMedia) => {
   const messages = (Array.isArray(entries) ? entries : [])
   .map((entry, index) => {
     const item = entry?.item || entry?.threadItem || entry;
-    const message = messageFromThreadItem(item, registerMedia);
-    if (!message) return null;
     const turnId = item?.turnId || entry?.turnId || entry?.turn?.id || "";
+    const message = messageFromThreadItem(item, registerMedia, turnId);
+    if (!message) return null;
     const itemId = item?.id || message.itemId || "";
     const timestamp = message.role === "user"
       ? userMessageTimestamp(item, entry?.createdAt || entry?.timestamp)

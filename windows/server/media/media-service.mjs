@@ -6,6 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { imageSize } from "image-size";
 import { imageSizeFromFile } from "image-size/fromFile";
 import { createPreviewMirror } from "./preview-mirror.mjs";
+import { createHtmlDelivery } from "./html-delivery.mjs";
 import sharp from "sharp";
 
 const mimeTypes = new Map([
@@ -94,6 +95,15 @@ const readUpload = async (request) => {
 };
 
 export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) => {
+  const htmlDelivery = createHtmlDelivery(uploadRoot && path.dirname(uploadRoot));
+  const delivered = (entry, delivery, publish) => {
+    const file = publicMedia(entry);
+    if (delivery) {
+      const htmlPreview = htmlDelivery.preview(entry, delivery, publish);
+      if (htmlPreview) file.htmlPreview = htmlPreview;
+    }
+    return file;
+  };
   const entries = new Map();
   const previewJobs = new Map();
   const previewRoot = uploadRoot ? path.join(path.dirname(uploadRoot), "media-previews") : "";
@@ -174,7 +184,7 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
   const reference = (file, overrides = {}) => {
     const value = identity(file, overrides);
     sources.set(value.id, value.path);
-    return publicMedia(value);
+    return delivered(value, overrides.delivery, false);
   };
   const resolveEntry = id => {
     const source = sources.get(id);
@@ -191,7 +201,7 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
     }
     const signature = stat?.isFile() ? `${stat.size}:${stat.mtimeMs}` : "";
     const existing = entries.get(id);
-    if (existing && existing.signature === signature && existing.mimeType === mimeType) return publicMedia(existing);
+    if (existing && existing.signature === signature && existing.mimeType === mimeType) return delivered(existing, overrides.delivery, true);
 
     let dimensions = overrides.dimensions || {};
     if (!(validDimension(dimensions.width) && validDimension(dimensions.height)) && mimeType.startsWith("image/") && (!stat || stat.size <= maxImageProbeBytes)) {
@@ -206,7 +216,7 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
     }
     const value = { ...identity(resolved, { ...overrides, dimensions }), signature };
     entries.set(id, value);
-    return publicMedia(value);
+    return delivered(value, overrides.delivery, true);
   };
 
   const restoreUploads = async () => {
@@ -342,5 +352,5 @@ export const createMediaService = ({ uploadRoot, attachmentContent, cos } = {}) 
   const displayImage = async entry => ({
     bytes: await fsp.readFile(await createPreview(entry, true)), name: webpName(entry), mimeType: "image/webp",
   });
-  return { register, reference, restoreUploads, upload, store, resolveMany, findUpload, serve, displayImage, previewLinks, cos };
+  return { htmlDelivery, register, reference, restoreUploads, upload, store, resolveMany, findUpload, serve, displayImage, previewLinks, cos };
 };

@@ -1,12 +1,8 @@
+import { ComposerFrame } from '../../conversations/components/ComposerFrame';
 import { useCommandMenu } from "../../conversations/components/useCommandMenu";
-import { MessageAction, MessageInput } from "../../conversations/components/MessageInput";
-import { useEffect, useId, useRef, useState } from "react";
-import { AttachmentButton, AttachmentPreviews } from "../../attachments/components/AttachmentDraft";
+import { useEffect, useRef, useState } from "react";
 import { useAttachmentDraft } from "../../attachments/hooks/useAttachmentDraft";
-import { QuoteDraft } from "../../conversations/components/QuoteDraft";
-import { MessageEditingBar } from "../../conversations/components/MessageEditingBar";
 import type { MediaFile } from "../../../shared/model/media";
-import composerStyles from "../../conversations/components/ConversationComposer.module.css";
 import styles from "./GroupComposer.module.css";
 
 export interface GroupComposerCopy {
@@ -40,7 +36,6 @@ export function GroupComposer({ disabled, busy = false, error, notice = "", quot
   const draft = useAttachmentDraft();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const submittingRef = useRef(false);
-  const inputId = useId();
   const commands = useCommandMenu({ text, setText, textareaRef, onInterrupt, disabled, group: copy });
 
   const submit = async () => {
@@ -73,56 +68,26 @@ export function GroupComposer({ disabled, busy = false, error, notice = "", quot
   const sendLabel = editingMessage ? "重新发送" : busy ? "加入等候" : "发送";
   const sendDisabled = disabled || (!text.trim() && (Boolean(editingMessage) || !draft.attachments.length));
   return (
-    <div className={composerStyles.positioner} data-update-blocked={Boolean(text || draft.attachments.length || quote || editingMessage || disabled || busy || draft.uploading) || undefined}>
-      {error ? <div className={styles.errorText} role="alert">{error}</div> : notice ? <div className={styles.noticeText} role="status">{notice}</div> : null}
-      <div
-        className={composerStyles.composer}
-        aria-label="群聊输入"
-        onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
-        onDrop={(event) => {
-          if (editingMessage) return;
-          if (!event.dataTransfer.files.length) return;
-          event.preventDefault();
-          draft.addFiles(event.dataTransfer.files);
-        }}
-      >
-        {commands.menu}
-        {editingMessage ? <MessageEditingBar preview={editingMessage.text || "附件指令"} onCancel={() => {
-          setText("");
-          draft.clear();
-          onCancelEdit?.();
-        }} /> : null}
-        <AttachmentPreviews
-          includeOriginal={draft.includeOriginal}
-          attachments={draft.attachments}
-          error={draft.error}
-          uploading={draft.uploading}
-          uploadSlow={draft.uploadSlow}
-          onRemove={draft.removeFile}
-          onCancelUpload={draft.cancelUpload}
-        />
-        <label className={composerStyles.srOnly} htmlFor={inputId}>发送群聊消息</label>
-        <QuoteDraft quote={editingMessage ? null : quote} onClear={onClearQuote} />
-        <MessageInput
-          id={inputId}
-          ref={textareaRef}
-          value={text}
-          placeholder={editingMessage ? "修改群消息" : copy.placeholder}
-          onChange={(event) => setText(event.target.value)}
-          submit={submit} onFiles={editingMessage ? undefined : draft.addFiles}
-          disabled={disabled}
-        />
-        <div className={composerStyles.footer}>
-          <div className={composerStyles.leadingControls} onPointerDown={() => textareaRef.current?.blur()}>
-            <AttachmentButton disabled={disabled || draft.uploading || Boolean(editingMessage)} onFiles={draft.addFiles} />
-            {commands.button}
-          </div>
-          <span className={composerStyles.spacer} />
-          <MessageAction label={draft.uploading ? "取消上传" : stopping ? copy.stopLabel : sendLabel}
-            stop={draft.uploading || stopping} disabled={!draft.uploading && !stopping && sendDisabled}
-            action={draft.uploading ? draft.cancelUpload : stopping ? onInterrupt : submit} />
-        </div>
-      </div>
-    </div>
+    <ComposerFrame label="群聊输入" prompt="发送群聊消息" draft={draft} commands={commands}
+      blocked={Boolean(text || draft.attachments.length || quote || editingMessage || disabled || busy || draft.uploading)}
+      notices={error ? <div className={styles.errorText} role="alert">{error}</div>
+        : notice ? <div className={styles.noticeText} role="status">{notice}</div> : null}
+      edit={editingMessage && {
+        preview: editingMessage.text || "附件指令",
+        onCancel: () => { setText(""); draft.clear(); onCancelEdit?.(); },
+      }}
+      disableDrop={Boolean(editingMessage)} disableAttachments={disabled || draft.uploading || Boolean(editingMessage)}
+      cancelUpload={draft.cancelUpload}
+      reply={{ quote: editingMessage ? null : quote, onClear: onClearQuote }}
+      input={{
+        ref: textareaRef, value: text, disabled, submit, placeholder: editingMessage ? "修改群消息" : copy.placeholder,
+        onChange: event => setText(event.target.value), onFiles: editingMessage ? undefined : draft.addFiles,
+      }}
+      action={{
+        label: draft.uploading ? "取消上传" : stopping ? copy.stopLabel : sendLabel,
+        stop: draft.uploading || stopping, disabled: !draft.uploading && !stopping && sendDisabled,
+        action: draft.uploading ? draft.cancelUpload : stopping ? onInterrupt : submit,
+      }}
+    />
   );
 }
