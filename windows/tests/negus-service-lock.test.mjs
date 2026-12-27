@@ -10,8 +10,9 @@ const moduleUrl = new URL("../../scripts/negus-service-common.mjs", import.meta.
 const exec = promisify(execFile);
 const workerSource = `
 import fs from "node:fs/promises";
+import path from "node:path";
 const { withLock, runtime } = await import(process.env.LOCK_MODULE);
-const file = runtime + "/operation.lock";
+const file = path.join(runtime, "operation.lock");
 const commands = new Set(), waiters = new Map();
 process.on("message", command => {
   if (waiters.has(command)) { waiters.get(command)(); waiters.delete(command); }

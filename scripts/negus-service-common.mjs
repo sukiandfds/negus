@@ -33,7 +33,9 @@ export const writeJson = async (file, data) => {
 export const serviceStateFile = path.join(runtime, "negus-web-demo.json");
 export async function serviceEndpoint() {
   const state = await readJson(serviceStateFile);
-  const port = Number(process.env.NEGUS_PORT || state?.port || 9360);
+  const ingress = process.platform === "win32" && !state?.port
+    ? await readJson(path.join(runtime, "negus-tunnel.json")) : null;
+  const port = Number(process.env.NEGUS_PORT || state?.port || ingress?.port || 9360);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("Invalid service port.");
   return { state, port };
 }

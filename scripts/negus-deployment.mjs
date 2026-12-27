@@ -22,7 +22,8 @@ export const startManaged = async ({
   initialize,
   start = async () => {
     const { config, withLock } = await import("./negus-service-common.mjs");
-    const { checkBackend, startBackend } = await import("./negus-backend.mjs");
+    const { checkBackend, startBackend, backendAction } = await import("./negus-backend.mjs");
+    if (platform === "win32") return backendAction("start");
     return withLock("negus-service-operation", async () => {
       const cfg = await config(), health = await checkBackend(cfg);
       if (health.state !== "absent") return health;
@@ -32,12 +33,13 @@ export const startManaged = async ({
   },
   install = async () => (await import("./negus-watchdog-macos.mjs")).ensureWatchdog(),
 } = {}) => {
-  if (platform !== "darwin") throw new Error("Managed deployment currently supports macOS only. Windows: use start:demo; automatic recovery is not yet supported there.");
+  if (!["darwin", "win32"].includes(platform)) throw new Error("Use macOS or Windows for managed deployment.");
   await initialize();
   const backend = await start();
   if (!["healthy", "started"].includes(backend.state) || backend.frontend === "unavailable") {
-    throw new Error("Deployment not ready: " + backend.state + "; watchdog was not installed.");
+    throw new Error("Deployment not ready: " + backend.state + ", frontend: " + (backend.frontend || "unknown"));
   }
+  if (platform === "win32") return { state: "ready", backend };
   try {
     const watchdog = await install();
     return { state: "ready", backend, watchdog };

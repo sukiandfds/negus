@@ -136,7 +136,9 @@ app-server 是主要数据源。本地 Codex JSONL 是降级数据源。
 构建和运行：
 
 - 跨平台构建：`pnpm negus:build`；启动：`pnpm negus:start`；只读状态：`pnpm negus:status`。
-- Windows 原有入口：`pnpm build:ui`、`pnpm start:demo`。
+- Windows 使用 Node 24 LTS。首次安装可运行 `scripts\devices\install-windows.cmd`，配置登录后自动启动。已有隧道的手动部署使用 `pnpm install --frozen-lockfile` 和 `pnpm --dir ui-feishu install --ignore-workspace --frozen-lockfile`，再执行 `pnpm negus:build`。
+- Windows 手动启动前首次执行 `node scripts/devices/configure.mjs windows` 绑定设备。已有公网路由时执行 `pnpm negus:start --public`，复用已运行的本机服务，核对公网设备、实例启动时间和首页在线状态。仅本地启动用 `pnpm negus:start`。更新后端代码后需重新启动对应进程。
+- 当前兼容路由使用 `scripts/devices/windows-router.js`（Cloudflare Worker `negus-windows-router`）。仅绑定 `codex.negus.us.ci/windows*` 与 `codex.negus.us.ci/.negus/devices`。同区域代理记录 `negus-win-origin.negus.us.ci` 指向 Windows 隧道，隧道按原始 Host `codex.negus.us.ci` 转发到本机配置端口。其余请求仍由原站处理。切换至统一 VPC Worker 时需移除这两条更具体的路由。
 - Mac 检查/恢复：`pnpm negus:health` / `pnpm negus:recover`；后端独立重启：`pnpm negus:backend:restart`（`negus:restart` 同入口）；前端构建发布：`pnpm negus:frontend:restart`，不重启后端。
 - Mac 正常启动 `pnpm negus:start` 自动初始化访问凭据，并在服务就绪后安装每 3 小时检查；重复启动复用或更新定时配置，无需独立安装。
 - Mac 进程身份检查尚未适配 Windows，Windows 原有封装保留。

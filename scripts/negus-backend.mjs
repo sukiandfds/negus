@@ -23,6 +23,13 @@ export const startBackend = async (cfg, entryScript, loaderScript) => {
   if (health.state === "healthy") return health;
   if (health.state !== "absent") throw new Error("Refusing start: " + health.state);
   await fs.access(path.join(cfg.webRoot, "index.html"));
+  if (process.platform === "win32") {
+    // main.mjs writes its own service state in managed-device mode.
+    const pid = await detached(script, ["--managed-device", "--port", String(cfg.port),
+      "--observer-port", String(cfg.observerPort), "--project", cfg.project, "--web-root", cfg.webRoot],
+      "negus-web-demo.log", { NEGUS_BIND_HOST: process.env.NEGUS_BIND_HOST || "127.0.0.1" });
+    return waitForBackend(cfg, pid);
+  }
   const active = await readJson(path.join(runtime, "negus-release-state.json"));
   const entry = entryScript || active?.active?.entryScript || script;
   const loader = entryScript ? loaderScript : active?.active?.loaderScript;
@@ -43,9 +50,13 @@ export const startBackend = async (cfg, entryScript, loaderScript) => {
     observerPort: cfg.observerPort, project: cfg.project, webRoot: cfg.webRoot, deviceName: cfg.deviceName };
   await writeJson(stateFile, state);
   cfg.state = state;
+  return waitForBackend(cfg, pid);
+};
+const waitForBackend = async (cfg, pid) => {
   for (let i = 0; i < 30; i++) {
-    if ((await checkBackend(cfg)).state === "healthy") return { state: "started", pid };
+    const health = await checkBackend(cfg);
     if (!alive(pid)) throw new Error("New backend exited; inspect negus-web-demo.log locally.");
+    if (health.state === "healthy") return { state: "started", pid, frontend: health.frontend };
     await delay(1000);
   }
   throw new Error("Backend did not become ready; not killing or spawning another process.");

@@ -67,7 +67,7 @@ function Find-Tool($override, $name, $package) {
 
 $node = Find-Tool $NodePath node.exe OpenJS.NodeJS.LTS
 $env:Path = (Split-Path $node) + ';' + $env:Path
-Invoke-Step 'Node runtime' $node '-e "require(''node:sqlite'');Promise.withResolvers()"'
+Invoke-Step 'Node runtime (use Node 24 LTS or specify -NodePath)' $node '-e "require(''node:sqlite'');Promise.withResolvers();if(!require(''node:zlib'').zstdDecompressSync)process.exit(1)"'
 if ($Port) { $env:NEGUS_PORT = [string]$Port }
 Invoke-Step 'Device and port' $node "scripts/devices/configure.mjs $Device --prepare"
 $plan = Get-Content "$runtime\device-plan.json" -Raw -Encoding UTF8 | ConvertFrom-Json
