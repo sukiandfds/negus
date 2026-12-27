@@ -1,0 +1,8 @@
+{
+  "hostname": "codex.negus.us.ci",
+  "legacy": "macmini",
+  "devices": [
+    { "id": "macmini", "name": "Mac mini" },
+    { "id": "windows", "name": "Windows" }
+  ]
+}

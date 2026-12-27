@@ -1,3 +1,4 @@
+import { deviceKey } from '../../../shared/device';
 import { useMemo, useRef, useState } from "react";
 import { MessageCircleQuestion } from "lucide-react";
 import type { UserInputRequest } from "../../execution/model/types";
@@ -11,7 +12,7 @@ export function UserInputDialog({ request, onSubmit }: {
   onSubmit: (answers: Record<string, { answers: string[] }>) => Promise<boolean>;
 }) {
   const modal = Boolean(request.required || request.questions.some(q => q.isSecret));
-  const key = "negus-question:" + JSON.stringify([request.threadId, request.turnId, request.requestId]);
+  const key = deviceKey("negus-question:") + JSON.stringify([request.threadId, request.turnId, request.requestId]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [collapsed, setCollapsed] = useState(false);

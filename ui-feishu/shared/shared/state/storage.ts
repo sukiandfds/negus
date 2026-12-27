@@ -1,3 +1,4 @@
+import { deviceKey } from '../device';
 export type StorageArea = "local" | "session";
 
 const getStorage = (area: StorageArea): Storage | null => {
@@ -14,7 +15,7 @@ export const readStorage = <T>(key: string, area: StorageArea = "local"): T | nu
   const storage = getStorage(area);
   if (!storage) return null;
   try {
-    const raw = storage.getItem(key);
+    const raw = storage.getItem(deviceKey(key));
     return raw === null ? null : JSON.parse(raw) as T;
   } catch {
     return null;
@@ -35,7 +36,7 @@ export const writeStorage = <T>(key: string, value: T, area: StorageArea = "loca
   const storage = getStorage(area);
   if (!storage) return false;
   try {
-    storage.setItem(key, JSON.stringify(value));
+    storage.setItem(deviceKey(key), JSON.stringify(value));
     return true;
   } catch {
     return false;

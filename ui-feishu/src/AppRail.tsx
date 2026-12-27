@@ -1,3 +1,4 @@
+import { deviceBase } from '../shared/shared/device';
 import { ThemeChoices, type Appearance } from '../shared/features/settings/ThemeChoices';
 import { usePresence } from '../shared/shared/hooks/useMotion';
 import { Bot, CalendarDays, CheckSquare, ChevronDown, ContactRound, FileText, Files, Grid2X2, Hash, MessageCircle, MoreHorizontal, Settings, Star, Video, type LucideIcon } from 'lucide-react';
@@ -41,13 +42,13 @@ export function AppRail({ section, connected, open, appearance, onClose, onSecti
     onClose();
   };
   const navigation = <>
-    <div className="rail-profile">
+    <a className="rail-profile" href={deviceBase ? "/" : undefined} title={deviceBase ? "返回设备列表" : undefined}>
       <div className="rail-avatar">
         <Avatar name="N" size="small" />
         <span className={connected ? 'online' : ''} role="status" title={status} aria-label={status} />
       </div>
-      <strong>Negus<small>我的工作空间</small></strong>
-    </div>
+      <strong>Negus<small>{deviceBase.slice(1) || "我的工作空间"}</small></strong>
+    </a>
     <nav>
       {nav.map(({ label, icon: Icon, id, secondary }) => {
         const current = id === section && !secondary;

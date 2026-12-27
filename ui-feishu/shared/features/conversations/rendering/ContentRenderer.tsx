@@ -38,7 +38,7 @@ export const MarkdownContent = forwardRef<HTMLDivElement, { text: string; classN
   const conversation = scope?.conversation || "";
   const content = useMemo(() => {
     const urlTransform = (url: string, key: string) => {
-      if (url.startsWith("/?thread=")) return defaultUrlTransform(url);
+      if (/^\/(?:\?|api\/|html-view\/)/.test(url)) return withAccessToken(defaultUrlTransform(url));
       if (key !== "href" || !threadId || /^(?:https?:|mailto:|tel:|#|\/\/|\/api\/)/i.test(url)) return defaultUrlTransform(url);
       if (/^(?!file:|[a-z]:[\\/])[a-z][a-z0-9+.-]*:/i.test(url)) return defaultUrlTransform(url);
       const query = new URLSearchParams({ threadId, messageId, href: url });

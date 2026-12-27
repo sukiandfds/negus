@@ -1,4 +1,6 @@
-import { serviceEndpoint } from "../../scripts/negus-service-common.mjs";
+import { devices, hostname, legacy } from "../../scripts/devices/directory.mjs";
+import { configureDeviceLinks } from "./conversations/links.mjs";
+import { readJson, serviceEndpoint, serviceStateFile, writeJson, config } from "../../scripts/negus-service-common.mjs";
 import { createEmployeeWorkspace } from "./employees/workspace.mjs";
 import { executionPolicy, turnExecutionPolicy } from "./execution/execution-policy.mjs";
 import { inferFocus } from './status-panel/focus-model.mjs';
@@ -68,11 +70,15 @@ const port = Number(getArg("--port") ?? (await serviceEndpoint()).port);
 const observerPort = Number(getArg("--observer-port", "9350"));
 const project = getArg("--project", "negus");
 const projectRoot = path.resolve(getArg("--project-root", process.cwd()));
+const ingress = await readJson(path.join(projectRoot, 'runtime/negus-tunnel.json'));
+const deviceId = ingress?.deviceId || (ingress?.hostname === hostname ? legacy.id : undefined);
+if (deviceId) configureDeviceLinks(deviceId, deviceId === legacy.id);
 const employeesRoot = path.join(projectRoot, "employees");
 const webRoot = path.resolve(getArg("--web-root", path.join(process.cwd(), "ui-feishu", "dist")));
-const token = getArg("--token", randomBytes(12).toString("hex"));
-const deviceName = String(getArg("--device-name", os.hostname())).trim() || os.hostname();
-const device = { name: deviceName, startedAt: new Date().toISOString() };
+const managedDevice = args.includes('--managed-device');
+const token = managedDevice ? (await config()).token : getArg("--token", randomBytes(12).toString("hex"));
+const deviceName = String(getArg("--device-name", devices.get(deviceId)?.name || os.hostname())).trim() || os.hostname();
+const device = { id: deviceId, hostname: ingress?.hostname, name: deviceName, startedAt: new Date().toISOString() };
 const sessionRoot = process.env.CODEX_SESSION_DIR || path.join(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "sessions");
 const loadBusinessProjectConfig = createBusinessProjectLoader(path.join(projectRoot, "runtime", "business-projects.json"));
 const businessProjects = [...await loadBusinessProjectConfig(), ...await existingProjects(projectRoot)];
@@ -486,5 +492,11 @@ process.once("SIGTERM", close);
 server.listen(port, process.env.NEGUS_BIND_HOST || "0.0.0.0", () => {
   console.log(`[negus] ${projectRoot}`);
   console.log(`[negus] device: ${deviceName}`);
+  if (managedDevice) {
+    void writeJson(serviceStateFile, {
+      pid: process.pid, entryScript: process.argv[1], startedAt: device.startedAt,
+      port, observerPort, webRoot, deviceName, project,
+    }).catch(error => console.error('[negus] service state', error.message));
+  }
   console.log(`[negus] http://127.0.0.1:${port}/`);
 });

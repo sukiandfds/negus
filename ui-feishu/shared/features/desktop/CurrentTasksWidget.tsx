@@ -47,7 +47,7 @@ export function CurrentTasksWidget({ directory, active, connected, onSelect, cac
     const params = new URLSearchParams({ view: "conversation", thread: task.id });
     if (task.project.employeeId) params.set("agent", task.project.employeeId);
     if (task.conversation.conversationId) params.set("conversation", task.conversation.conversationId);
-    return `/?${params}`;
+    return `./?${params}`;
   };
   const rows = (entries: CurrentTask[], detailed = false) => <ul className={styles.rows}>{entries.map((task) => {
     const detail = cachedSessions?.get(task.id);

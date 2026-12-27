@@ -88,8 +88,8 @@ export function ExternalAssistant(){
    </div>;
  })}
  <h3>活动时间线</h3>{rows.length===0?<p>这个范围暂无活动。</p>:<ol>{rows.slice().reverse().map(r=><li key={r.id}><time>{new Date(r.at).toLocaleString()}</time> · {r.actor==='owner'?'本人':r.actor} · {r.modelChange?'切换对话模型':r.tool} · {labels[r.state]||r.state}<br/><small>调用编号 {r.callId}{r.modelChange
-  ? <> · <a href={'/?thread='+encodeURIComponent(r.modelChange.threadId)}>{r.modelChange.title || '打开原对话'}</a> · 对话编号 {r.modelChange.threadId}</>
-  : r.objectId && <> · 对象 {['message_list','topic_list'].includes(r.tool)?<a href={'/?thread='+encodeURIComponent(r.objectId)}>打开原对话</a>:r.objectId}</>}</small>
+  ? <> · <a href={'./?thread='+encodeURIComponent(r.modelChange.threadId)}>{r.modelChange.title || '打开原对话'}</a> · 对话编号 {r.modelChange.threadId}</>
+  : r.objectId && <> · 对象 {['message_list','topic_list'].includes(r.tool)?<a href={'./?thread='+encodeURIComponent(r.objectId)}>打开原对话</a>:r.objectId}</>}</small>
  {r.modelChange && <p>原配置：{modelLabel(r.modelChange.previous)} → 所选配置：{modelLabel(r.modelChange.next)}</p>}
  {r.work && r.state!=='started' && <details><summary>查看派活结果</summary><ExternalWorkResult work={r.work}/></details>}</li>)}</ol>}
  </section></>}</>;

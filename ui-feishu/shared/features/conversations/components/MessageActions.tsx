@@ -1,3 +1,4 @@
+import { devicePath } from '../../../shared/device';
 import { chatUrl } from "../../../../../windows/server/conversations/links.mjs";
 import { copyWithFallback } from "../../../shared/api/clipboard";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -35,7 +36,7 @@ export function MessageActions({ children, onSelect, selectDisabled = false, onQ
   const site = window.location.origin;
   const showLink = copyLink !== undefined && !groupShare && /^https?:\/\//.test(site);
   const path = showLink && copyLink ? chatUrl({ threadId, messageId }) : undefined;
-  const target = path ? new URL(path, site) : undefined;
+  const target = path ? new URL(devicePath(path), site) : undefined;
   if (target) {
     const params = new URLSearchParams(window.location.search);
     if (params.get('thread') === threadId) {

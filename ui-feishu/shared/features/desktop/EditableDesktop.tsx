@@ -1,3 +1,4 @@
+import { devicePath } from '../../shared/device';
 import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { Grip, Plus, Scan, Trash2, X, ArrowDownRight, Pin, PinOff, MessageSquare, MoreHorizontal } from "lucide-react";
 import { ContentRenderer } from "../conversations/rendering/ContentRenderer";
@@ -122,7 +123,7 @@ export function EditableDesktop({ workspace, onDiscuss, editing, onEditingChange
   return <div ref={scroll} className={`${styles.viewport} ${editing ? styles.customizing : ""}`} onPointerDownCapture={(event) => { suppressClick.current = false; if (event.isPrimary === false) cancelGesture(); }} onPointerMove={move} onPointerUp={finish} onPointerCancel={cancelGesture}
     onClickCapture={(event) => { if (suppressClick.current) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false; } }}
     onContextMenu={(event) => { if (editing) event.preventDefault(); }}>
-    {!editing && <a className={styles.photoShortcut} href="/api/apps/lynn/">仿拍生图 <ArrowDownRight size={16} /></a>}
+    {!editing && <a className={styles.photoShortcut} href="./api/apps/lynn/">仿拍生图 <ArrowDownRight size={16} /></a>}
     {workspace.storageError && <p className={styles.hint} role="alert">布局同步失败，请刷新后重试。</p>}
     {hint && <div className={styles.feedback} role="status">{hint}</div>}
     <div ref={canvas} className={`${styles.canvas} ${editing ? styles.editing : ""} ${dragging ? styles.dragging : ""}`} style={{ height }} aria-label="桌面绘制区域"
@@ -132,7 +133,7 @@ export function EditableDesktop({ workspace, onDiscuss, editing, onEditingChange
         <div className={`${styles.tileContent} ${tile.clock ? styles.clockTile : ""}`} inert={editing}>
           {tile.kind === "tasks" ? <CurrentTasksWidget {...taskProps} active={taskProps.active && !dragging} /> : tile.kind === "automations" ? <AutomationsWidget active={taskProps.active} /> : tile.clock ? <LiveClock timeZone={tile.clock.timeZone} /> : <div className={styles.contentCard}>
             {!tile.image && tile.content && tile.shape !== "circle" && <button type="button" className={styles.contentTitle} onClick={() => discuss(tile)}>{tile.title}<Scan size={14} /></button>}
-            {tile.image ? <button type="button" className={styles.imageArea} aria-label={`修改 ${tile.title} 的图片`} onClick={() => discuss(tile)}><img src={tile.image.src} alt={tile.image.alt} draggable={false} style={tile.image.shape === "rectangle" ? { width: "100%", height: "100%", borderRadius: 0, objectFit: "contain" } : undefined} /></button> : tile.content ? <div className={styles.scrollContent}><ContentRenderer message={tile.content} /></div>
+            {tile.image ? <button type="button" className={styles.imageArea} aria-label={`修改 ${tile.title} 的图片`} onClick={() => discuss(tile)}><img src={devicePath(tile.image.src)} alt={tile.image.alt} draggable={false} style={tile.image.shape === "rectangle" ? { width: "100%", height: "100%", borderRadius: 0, objectFit: "contain" } : undefined} /></button> : tile.content ? <div className={styles.scrollContent}><ContentRenderer message={tile.content} /></div>
               : <button type="button" className={styles.emptyArea} onClick={() => discuss(tile)}><Plus size={22} /><span>{workspace.requestLabel(tile) || "这里想要什么？"}</span></button>}
           </div>}
         </div>

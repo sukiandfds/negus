@@ -1,3 +1,4 @@
+import { deviceBase } from '../shared/device';
 interface ServiceWorkerRegistrationOptions {
   buildId: string;
   onUpdateAvailable: () => void;
@@ -15,7 +16,7 @@ const inactiveHandle: ServiceWorkerUpdateHandle = {
   dispose: () => {},
 };
 
-const scriptUrl = (buildId: string) => `/sw.js?build=${encodeURIComponent(buildId)}`;
+const scriptUrl = (buildId: string) => `${deviceBase}/sw.js?build=${encodeURIComponent(buildId)}`;
 
 const waitForWaitingWorker = async (registration: ServiceWorkerRegistration) => {
   if (registration.waiting) return registration.waiting;
@@ -61,7 +62,7 @@ export function registerServiceWorker({ buildId, onUpdateAvailable }: ServiceWor
     if (disposed) return null;
     try {
       return observeRegistration(await navigator.serviceWorker.register(scriptUrl(nextBuildId), {
-        scope: "/",
+        scope: deviceBase + "/",
         updateViaCache: "none",
       }));
     } catch {

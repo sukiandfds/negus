@@ -1,3 +1,4 @@
+import { deviceHome } from '../conversations/links.mjs';
 import { channelProtection } from '../models/model-channels.mjs';
 import { conversationBinding, projectsFor } from './project-data.mjs';
 import { z } from 'zod';
@@ -111,7 +112,7 @@ export function registerApprovals({deps,register,thread,id,workError}) {
       if (/[:/]\/|[?&=\r\n]|\b(?:sk-|Bearer\s)/i.test(a.target)) throw workError('仅填写公开对象名称或编号');
       const result=await deps.requestApproval(p,ctx,{operation:a.action,target:a.target,revision:'manual',
         summary:ownerActions[a.action],manual:true});
-      return {...result,href:'/?'+new URLSearchParams({view:'settings',settings:'external',project:p.projectId})};
+      return {...result,href:deviceHome() + '?'+new URLSearchParams({view:'settings',settings:'external',project:p.projectId})};
     },false,true);
   const reason=z.string().trim().min(1).max(360);
   const target=id.refine(value=>!value.includes('*') && value!=='.' && value!=='..');

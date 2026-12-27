@@ -1,3 +1,4 @@
+import { devicePath } from '../../../shared/device';
 export function readRoute() {
   const params = new URLSearchParams(location.search);
   return {
@@ -18,6 +19,7 @@ function withoutChat() {
 const mobileLayout = () => matchMedia('(max-width:760px), (max-width:1100px) and (orientation:portrait)').matches;
 
 export function pushChatRoute(target: string, state: object | null) {
+  target = devicePath(target);
   if (!mobileLayout()) return history.pushState(state, '', target);
   const chat = { ...state, mobileChat: true };
   if (history.state?.mobileChat) return history.replaceState(chat, '', target);

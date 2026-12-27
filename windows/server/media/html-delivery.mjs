@@ -1,3 +1,4 @@
+import { deviceHome } from '../conversations/links.mjs';
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
@@ -24,7 +25,7 @@ function fixedOrigin(root) {
   const { hostname } = JSON.parse(fs.readFileSync(path.join(root, "negus-tunnel.json"), "utf8"));
   if (typeof hostname !== "string" || !/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/i.test(hostname)
     || /(?:^|\.)trycloudflare\.com$/i.test(hostname)) throw Error("请配置固定公网域名后重新交付");
-  return "https://" + hostname;
+  return "https://" + hostname + deviceHome().slice(0, -1);
 }
 
 function readDocument(entry, digest) {

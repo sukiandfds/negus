@@ -20,7 +20,7 @@ import path from 'node:path';
 import { missingProjectThread, projectData, projectsFor } from './project-data.mjs';
 import { McpServer } from '@modelcontextprotocol/server';
 import { assistantRequestId } from '../tasks/assistant-work.mjs';
-import { chatUrl, taskChatUrl, groupUrl, parseMessageLink } from '../conversations/links.mjs';
+import { deviceHome, chatUrl, taskChatUrl, groupUrl, parseMessageLink } from '../conversations/links.mjs';
 import { z } from 'zod';
 import { registerProjectTools } from './project-tools.mjs';
 import { readPins } from '../project-directory/routes.mjs';
@@ -334,7 +334,7 @@ export function externalTools(deps) {
       const items = a.kind === 'artifact' ? reviews(p) : await deps.approvals.list(p.projectId);
       const item = items.find(row=>row.id===a.id);
       if (!item) throw denied();
-      return {id:item.id,state:item.state,href:'/?'+new URLSearchParams({
+      return {id:item.id,state:item.state,href:deviceHome()+'?'+new URLSearchParams({
         view:'settings',settings:'external',project:p.projectId,approval:item.id,approvalKind:a.kind,
       })};
     });
@@ -362,7 +362,7 @@ export function externalTools(deps) {
       if (!href) throw workError('该任务缺少对话记录');
       return {href};
     }
-    return { href: '/' };
+    return { href: deviceHome() };
   });
 
   registerProjectTools(tools);

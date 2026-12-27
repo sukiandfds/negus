@@ -1,3 +1,14 @@
+let base = '';
+let acceptsLegacy = true;
+
+export function configureDeviceLinks(id, legacy) {
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) throw Error('设备路径格式错误');
+  base = '/' + id;
+  acceptsLegacy = Boolean(legacy);
+}
+
+export const deviceHome = () => base + '/';
+
 export function chatUrl({ threadId, agentId, conversationId, messageId }) {
   if (!threadId) return;
   const query = new URLSearchParams({ thread: threadId });
@@ -7,7 +18,7 @@ export function chatUrl({ threadId, agentId, conversationId, messageId }) {
   }
   if (agentId) query.set('agent', agentId);
   if (conversationId) query.set('conversation', conversationId);
-  return '/?' + query;
+  return deviceHome() + '?' + query;
 }
 
 export const taskChatUrl = task => chatUrl({
@@ -16,7 +27,7 @@ export const taskChatUrl = task => chatUrl({
   conversationId: task.conversationId,
 });
 
-export const groupUrl = roomId => '/?' + new URLSearchParams({ view: 'group', roomId });
+export const groupUrl = roomId => deviceHome() + '?' + new URLSearchParams({ view: 'group', roomId });
 
 const routeBase = 'https://negus.invalid';
 export const validMessageLinkId = value => typeof value === 'string' && /^[\p{L}\p{N}_.:~%-]{1,240}$/u.test(value)
@@ -31,8 +42,11 @@ export function parseMessageLink(input, origins = []) {
   let url;
   try { url = new URL(input, routeBase); } catch { fail('消息链接格式不正确'); }
   if (relative ? url.origin !== routeBase : !origins.includes(url.origin)) fail('请使用本站消息链接');
-  const file = url.pathname === '/api/session/file';
-  if (!file && url.pathname !== '/') fail('请使用本站消息链接');
+  const scoped = url.pathname.startsWith(deviceHome());
+  if (!scoped && !acceptsLegacy && !relative) fail('请使用当前设备的消息链接');
+  const pathname = scoped ? url.pathname.slice(base.length) : url.pathname;
+  const file = pathname === '/api/session/file';
+  if (!file && pathname !== '/') fail('请使用本站消息链接');
   const params = url.searchParams;
   const single = (key, alias) => {
     if (params.getAll(key).length > 1 || (alias && params.has(alias))) fail('消息链接包含冲突参数');

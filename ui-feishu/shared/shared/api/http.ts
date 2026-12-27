@@ -1,3 +1,4 @@
+import { devicePath } from '../device';
 import { isOccupied, occupationNotices } from "./occupation";
 
 export class HttpError extends Error {
@@ -11,6 +12,7 @@ export const hasAccessToken = true;
 
 export const withAccessToken = (pathname: string, params: Record<string, string> = {}) => {
   if (/^(?:https?:|data:|blob:)/iu.test(pathname)) return pathname;
+  pathname = devicePath(pathname);
   const query = new URLSearchParams(params);
   const encoded = query.toString();
   if (!encoded) return pathname;

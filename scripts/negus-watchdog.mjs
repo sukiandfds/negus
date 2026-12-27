@@ -30,7 +30,8 @@ const recoverTunnel = async (cfg, repair) => {
       });
     } catch { throw new Error("Configured tunnel start failed; inspect local tunnel logs. Credentials were not changed."); }
   } else return { state: "absent" };
-  const response = await http(cfg, "/api/project", { origin: "https://" + state.hostname, timeout: 8000 });
+  const base = state.deviceId ? "/" + state.deviceId : "";
+  const response = await http(cfg, base + "/api/project", { origin: "https://" + state.hostname, timeout: 8000 });
   return { state: response.status === 200 && response.body?.root === root ? "healthy" : "public-unavailable",
     httpStatus: response.status };
 };

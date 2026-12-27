@@ -23,7 +23,7 @@ const legacyRedirects = new Map([
   ["/project-management/", "/?view=settings&settings=management"],
 ]);
 
-export const createStaticFileServer = (webRoot) => async (url, response) => {
+export const createStaticFileServer = (webRoot) => async (url, response, base = '') => {
   const legacyTarget = legacyRedirects.get(url.pathname);
   if (legacyTarget) {
     const location = new URL(legacyTarget, url.origin);
@@ -33,7 +33,7 @@ export const createStaticFileServer = (webRoot) => async (url, response) => {
     if (url.pathname === "/employee.html" && url.searchParams.get("employeeId") && !location.searchParams.has("agent")) {
       location.searchParams.set("agent", url.searchParams.get("employeeId"));
     }
-    response.writeHead(302, { Location: `${location.pathname}${location.search}`, "Cache-Control": "no-store" });
+    response.writeHead(302, { Location: `${base}${location.pathname}${location.search}`, "Cache-Control": "no-store" });
     response.end();
     return;
   }

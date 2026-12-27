@@ -16,7 +16,7 @@ export const validateBuild = async (directory) => {
   if (!version?.buildId || !Number.isFinite(Date.parse(version.builtAt))) throw new Error("Invalid frontend version.");
   for (const name of required.filter((name) => name.endsWith(".html"))) {
     const html = await fs.readFile(path.join(directory, name), "utf8");
-    const assets = [...html.matchAll(/(?:src|href)=["'](\/assets\/[^"'?#]+)(?:[?#][^"']*)?["']/gu)];
+    const assets = [...html.matchAll(/(?:src|href)=["']\.?(\/assets\/[^"'?#]+)(?:[?#][^"']*)?["']/gu)];
     if (!assets.some((match) => match[1].endsWith(".js"))) throw new Error("Missing JavaScript entry: " + name);
     for (const [, url] of assets) {
       const asset = path.resolve(directory, "." + url);

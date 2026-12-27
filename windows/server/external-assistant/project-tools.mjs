@@ -1,3 +1,4 @@
+import { deviceHome } from '../conversations/links.mjs';
 import { z } from 'zod';
 import { actorName, denied } from './access.mjs';
 import { readProjectDay } from '../project-status/routes.mjs';
@@ -11,7 +12,7 @@ export function registerProjectTools({ deps, register, select, id, rooms }) {
   const detail = row => ({ ...entry(row), ...select(row, ['userQuote','initialAnalysis','concreteContent','expectedEffect','relatedItems','updates','evidence']) });
   const projectInfo = row => select(row, ['title','phase','goal','status','statusLabel','health','lead','updatedAt']);
   const management = p => readProjectManagement(projectFiles(p));
-  const panelHref = (p, settings, item) => '/?' + new URLSearchParams({
+  const panelHref = (p, settings, item) => deviceHome() + '?' + new URLSearchParams({
     view:'settings', settings, settingsProject:p.projectId, ...(item ? {item} : {}),
   });
   register('project_panel_open','切换项目管理或进度的读取范围，返回同一面板链接', {

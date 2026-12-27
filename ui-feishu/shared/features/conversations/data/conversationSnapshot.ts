@@ -1,3 +1,4 @@
+import { deviceKey } from '../../../shared/device';
 import { cacheContent } from '../../../shared/state/cacheContent';
 import { latestMessagePreview } from '../../../../../windows/server/conversations/content-preview.mjs';
 import { visibleTaskPreview } from '../model/taskNotice';
@@ -76,7 +77,7 @@ let writes = Promise.resolve(true);
 export const flushConversationSnapshot = () => writes;
 
 export const openConversationCache = () => database ||= new Promise<IDBDatabase>((resolve, reject) => {
-  const request = indexedDB.open('negus-conversations', 1);
+  const request = indexedDB.open(deviceKey('negus-conversations'), 1);
   request.onupgradeneeded = () => {
     request.result.createObjectStore('threads', { keyPath: 'threadId' });
     request.result.createObjectStore('metadata');

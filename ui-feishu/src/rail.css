@@ -10,6 +10,8 @@
 }
 .app-rail.expanded { position:fixed; visibility:hidden; }
 .rail-profile {
+  color:inherit;
+  text-decoration:none;
   flex:none;
   display:flex;
   align-items:center;

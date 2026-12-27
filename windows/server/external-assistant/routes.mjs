@@ -1,3 +1,4 @@
+import { deviceHome } from '../conversations/links.mjs';
 import { fileAccess } from './file-tools.mjs';
 import { writeReceipts } from './receipts.mjs';
 import path from 'node:path';
@@ -58,7 +59,7 @@ export function externalRoutes(deps) {
       if(b.action==='sendCode'){await owners.send(b.email);sendJson(res,{sent:true});return true;}
       if(b.action==='login'){
         const sid=await owners.verify(b.email,b.code);
-        res.setHeader('Set-Cookie','negus_owner='+sid+'; Path=/api/external-assistant; HttpOnly; SameSite=Strict; Max-Age=900'+(local?'':'; Secure'));
+        res.setHeader('Set-Cookie','negus_owner='+sid+'; Path='+(req.deviceBase || '')+'/api/external-assistant; HttpOnly; SameSite=Strict; Max-Age=900'+(local?'':'; Secure'));
         sendJson(res,await state());return true;
       }
       if(!owner) throw denied();
@@ -67,7 +68,7 @@ export function externalRoutes(deps) {
       }
       if(b.action==='issue'){
         const {secret,...s}=await access.issue(b.revision,b.actor);
-        sendJson(res,{...s,link:(official && /^[a-z0-9.-]+$/i.test(official)?'https://'+official:origin)+'/mcp/muse?access='+secret});
+        sendJson(res,{...s,link:(official && /^[a-z0-9.-]+$/i.test(official)?'https://'+official:origin)+deviceHome()+'mcp/muse?access='+secret});
       } else if(b.action==='revoke') sendJson(res,await access.revoke(b.revision,b.actor));
       else if(b.action==='review'){
         const p=(await directory.list()).projects.find(p=>p.projectId===b.project);

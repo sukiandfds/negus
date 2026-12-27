@@ -102,7 +102,7 @@ export function ProjectMemoryPanel({ document, onOpenEntry, historyRoom }: Proje
                 <button className={styles.memoryPrimary} type="button" onClick={() => void openHistory()} disabled={historyLoading}>
                   {historyLoading ? "读取中" : "读取完整历史"}
                 </button>
-                <a className={styles.memoryLink} href={"/?view=group&roomId=" + encodeURIComponent(historyRoom.id)}>打开群聊界面<ExternalLink aria-hidden="true" /></a>
+                <a className={styles.memoryLink} href={"./?view=group&roomId=" + encodeURIComponent(historyRoom.id)}>打开群聊界面<ExternalLink aria-hidden="true" /></a>
               </> : <span className={styles.memoryEmpty}>当前项目暂无群聊</span>}
             </div>
           </div>

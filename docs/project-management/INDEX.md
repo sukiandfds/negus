@@ -81,6 +81,7 @@ last_updated: "2026-12-14"
 | 用户要求重启 → 记录任务状态、重启后继续 | [FEAT-009 · 明确重启与任务恢复](items/FEAT-009/item.md#restart-resume) |
 | 网页更新、重连检查、空闲自动刷新 | [WEB-UPDATE-01](items/FEAT-009/item.md#web-update-01) |
 | 桌面工作空间 | [FEAT-023](items/FEAT-023/item.md) |
+| 设备选择、直达、切换与旧链接 | [DEVICE-20261227-01](items/FEAT-006/item.md#device-entry) |
 | 固定公网入口、分享链接与访问控制 | [FEAT-006](items/FEAT-006/item.md)、[FEAT-020](items/FEAT-020/item.md) |
 | 操作记录、运营排障、功能使用分析、个人习惯与助手推荐 | [FEAT-026](items/FEAT-026/item.md) |
 | 员工回复慢、工具间隔、页面回执和运营提醒 | [OPS-LATENCY-01](items/RESEARCH-005/item.md#ops-latency-01) |

@@ -1,3 +1,4 @@
+import { readDirectory } from '../../../scripts/devices/directory.mjs';
 import { providerModel } from './model-tools.mjs';
 import { publicSource } from './public-source.mjs';
 import { z } from 'zod';
@@ -184,6 +185,14 @@ export function registerSystemTools({ deps, register, id, select, workError }) {
   admin('computer_capabilities','检查本机自动化组件与权限，按需读取',{},async()=>{
     if (!existsSync(helperPath)) return {installed:false};
     return {installed:true, permissions:await (deps.computerCommand ?? nativeCommand)(['permissions'])};
+  });
+  register('device_list','查看设备、在线状态和入口，可按设备标识打开对应链接', {
+    device: z.string().optional(),
+  }, async ({device}) => {
+    const state = await readJsonFile(path.join(projectRoot, 'runtime/negus-tunnel.json'), {});
+    const origin = process.env.NEGUS_DEVICE_ORIGIN || (state.hostname && 'https://' + state.hostname);
+    if (!origin) throw workError('请先配置设备公网入口');
+    return readDirectory(origin, device);
   });
   admin('ingress_status','读取本实例公网入口和连接进程状态',{},async()=>{
     const state=await readJsonFile(path.join(projectRoot,'runtime/negus-tunnel.json'),{});

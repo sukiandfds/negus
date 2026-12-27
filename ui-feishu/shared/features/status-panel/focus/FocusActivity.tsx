@@ -1,3 +1,4 @@
+import { devicePath } from '../../../shared/device';
 import { ArrowUpRight, ChevronDown, Eye, EyeOff } from 'lucide-react';
 import { useContext, useState, type ReactNode } from 'react';
 import { chatUrl } from '../../../../../windows/server/conversations/links.mjs';
@@ -13,7 +14,8 @@ function Entry({ row, title, at, summary, source, goal, scope, id }: {
   row: DayRow; title: string; at: string; summary?: string; source?: string; goal?: Goal;
 }) {
   const [open, toggle] = usePanelExpansion(scope, row.id + ":" + id);
-  const href = chatUrl(row);
+  const path = chatUrl(row);
+  const href = path && devicePath(path);
   return <ExpandableMatter row={{ id: row.threadId, title, at, summary: [row.title,goal ? undefined : summary].filter(Boolean).join(' · '), stage: goal?.ended ? '已结束' : '' }}
     expanded={open} toggle={() => toggle(!open)}>
     <div className="focus-body">

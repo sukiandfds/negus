@@ -72,3 +72,28 @@ related: [FEAT-004, FEAT-009]
 用户原话：“吃屎吧这个傻逼逻辑赶紧删掉”。
 
 本条替代 2026-11-12 的网页访问规则：删除网页与 `/api/`、`/events` 的 query token/Cookie 校验、Cookie 下发及“访问令牌无效，请使用启动命令输出的完整链接”提示。普通链接、书签和 PWA 直接进入，分享链接不再附带 token。外部助手 `/mcp/muse` 的 Bearer 接入凭证保留。
+
+<a id="device-entry"></a>
+
+## 2026-12-27 · 多设备入口
+
+- **序号** DEVICE-20261227-01，开发基线 2910a6a。
+- **功能入口** 公网首页选设备，或直接打开设备路径。左上角 Negus 返回选择页。
+- **前端文件** `scripts/devices/selector.mjs`、`ui-feishu/src/AppRail.tsx`、`ui-feishu/shared/shared/device.ts`。
+- **用户原话** “两边所有内容都先分开”“少用硬编码！！！”“以后也可能是多个mac设备”。
+- **原话日期** 2026-12-27。
+- **产品预期体验** 设备可同时打开，各自拥有独立对话、项目、任务、附件及缓存。旧链接默认进入 Mac mini。网页沿用直接访问，文件互传留待后续。
+- **产品逻辑流程** 入口按设备标识选独立的隧道，离线时只提示该设备。网页和通用 MCP 的 system_view → device_list 共用同一在线状态和直达链接。
+- **涉及文件** `scripts/devices/` 管理清单、Worker 和启动配置，`windows/server/external-assistant/system-tools.mjs` 提供 MCP，`windows/server/conversations/links.mjs` 生成链接。
+- **最后代码更新日期** 2026-12-27。
+- **助手检查代码评价** 2026-12-27，按用户安排由 Negus 后台 DeepSeek 官方渠道 Flash low 优先执行 Mac 验收。Windows 真机反馈后再处理。
+- **用户体验评价** 2026-12-27，用户确认旧链接默认 Mac mini。
+
+### 部署与本地开发
+
+设备的唯一标识和显示名在 `scripts/devices/registry.json`。同一系统的多台电脑各有独立标识。每个标识生成一个环境变量前缀，例如 `mac-mini-2` 对应 `NEGUS_MAC_MINI_2`。
+
+1. 现有 Mac 的固定域名自动对应清单内的旧链接目标，沿用原隧道及端口。Worker 接管前，Mac 也通过相同的路由直接提供公网首页和本机入口，其他设备显示离线。新增 Mac 按原有 Negus 启动方式安装，单独设置隧道后按本机标识配置。Windows 在完整代码目录双击 `scripts/devices/install-windows.cmd`，选择设备标识并在本机输入该隧道的令牌。脚本先用指定工具、安装目录或系统路径，缺少工具再用 winget。可通过 -NodePath、-TunnelPath、-Port 指定已有配置，-LocalOnly 只安装本机服务，-NoPrompt 适用于无人值守。计划任务在用户登录时启动，进程异常退出后自动恢复。
+2. Cloudflare 为每台电脑使用独立隧道，在隧道本机的回环地址创建 VPC HTTP Service。端口用配置脚本输出的实际值。命令为 `cf workers-vpc services create --name <设备名> --type http --http-port <端口> --host-ipv4 127.0.0.1 --host-network-tunnel-id <隧道ID>`。
+3. 将各服务编号分别置入对应的 `<前缀>_SERVICE_ID` 环境变量。按原受控方式发布设备端后，在 `scripts/devices` 下使用已登录的 Cloudflare CLI 执行 `cf deploy`。Worker 的站点路由覆盖原代理域名，撤销该路由即可恢复原隧道入口。
+4. 本地开发可将各 `<前缀>_ORIGIN` 指向独立 Negus HTTP 服务，运行 `node scripts/devices/local.mjs`。设置 `NEGUS_GATEWAY_PORT` 指定开发端口，设备端 `NEGUS_DEVICE_ORIGIN` 指向本地入口供 MCP 读取。同一主机开发时分别设置项目根、运行目录、会话目录、Codex 主目录和端口，使用独立数据，禁止复用生产运行目录。

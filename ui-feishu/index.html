@@ -2,21 +2,22 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8"/>
-    <script src="/api/desktop/theme.js" blocking="render"></script>
+    <script src="./api/desktop/theme.js" blocking="render"></script>
     <script>
       // Offline cached shell: only use the last local value if the live read failed.
       if (!document.documentElement.dataset.theme) {
         try {
-          const mode = JSON.parse(localStorage.getItem('negus.theme'))?.[0];
+          const base = location.pathname.replace(/\/(index\.html)?$/, '');
+          const mode = JSON.parse(localStorage.getItem(base ? base + ':negus.theme' : 'negus.theme'))?.[0];
           if (['system', 'light', 'dark'].includes(mode)) document.documentElement.dataset.theme = mode;
         } catch {}
       }
     </script>
     <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover,interactive-widget=resizes-content"/>
     <meta name="referrer" content="no-referrer"/>
-    <link rel="icon" href="/icons/negus-icon-v2.svg" type="image/svg+xml"/>
-    <link rel="apple-touch-icon" href="/icons/negus-apple-touch-icon-v2.png"/>
-    <link rel="manifest" href="/manifest.webmanifest?v=negus-4"/>
+    <link rel="icon" href="./icons/negus-icon-v2.svg" type="image/svg+xml"/>
+    <link rel="apple-touch-icon" href="./icons/negus-apple-touch-icon-v2.png"/>
+    <link rel="manifest" href="./manifest.webmanifest?v=negus-4"/>
     <title>Negus · 工作伙伴</title>
   </head>
   <body>

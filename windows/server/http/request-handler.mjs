@@ -1,3 +1,4 @@
+import { route as deviceRoute } from '../../../scripts/devices/worker.mjs';
 import { projectEvents } from '../external-assistant/project-events.mjs';
 import { openLegacyTaskLedger } from '../external-assistant/legacy-task-ledger.mjs';
 import { externalRoutes } from '../external-assistant/routes.mjs';
@@ -148,6 +149,30 @@ export const createRequestHandler = ({
 
   const handle = async (request, response) => {
     const url = new URL(request.url || "/", `http://${request.headers.host || "127.0.0.1"}`);
+    const routed = request.headers['x-negus-device'];
+    if (routed && routed !== device?.id) {
+      sendJson(response, {error:'设备与隧道配置不符'}, 503);
+      return;
+    }
+    // Before the edge route is enabled the existing tunnel reaches this server directly.
+    const localPortal = url.origin === process.env.NEGUS_DEVICE_ORIGIN;
+    if (!routed && device?.id && (localPortal || url.hostname === device.hostname)) {
+      if (!localPortal) url.protocol = 'https:';
+      const target = await deviceRoute(url, {}, device.id);
+      if (target instanceof Response) {
+        response.writeHead(target.status, Object.fromEntries(target.headers));
+        response.end(await target.text());
+        return;
+      }
+      if (target.device.id !== device.id) {
+        response.writeHead(503, {'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
+        response.end('<meta charset="utf-8"><p>设备离线</p><a href="/">返回设备列表</a>');
+        return;
+      }
+      url.pathname = target.path;
+      request.url = url.pathname + url.search;
+      if (target.scoped) request.deviceBase = '/' + device.id;
+    }
     if(url.pathname === '/mcp/muse') {
       if (maintenance(request,response,url)) return;
       try { await external.mcp(request,response,url); }
@@ -158,7 +183,7 @@ export const createRequestHandler = ({
     if (url.pathname === '/' && url.searchParams.get('view') === 'tasks' && url.searchParams.has('task')) {
       const task = agentTasks?.taskById(url.searchParams.get('task'));
       if (task?.kind === 'assistant' && task.runtime.threadId) {
-        response.writeHead(302, {Location: taskChatUrl(task), 'Cache-Control':'no-store'});
+        response.writeHead(302, {Location: (request.deviceBase || '') + taskChatUrl(task).replace(/^\/[^/]+\//, '/'), 'Cache-Control':'no-store'});
         response.end();
         return;
       }
@@ -175,7 +200,7 @@ export const createRequestHandler = ({
         sendJson(response, { error: "Not found" }, 404);
         return;
       }
-      await serveStatic(url, response);
+      await serveStatic(url, response, request.deviceBase);
     } catch (error) {
       sendJson(response, { error: error instanceof Error ? error.message : String(error) }, error?.statusCode || 503);
     } finally {

@@ -77,11 +77,13 @@ const publicIpv4 = async (hostname) => {
   return addresses[0];
 };
 
-const publicResponse = async (hostname) => {
+const publicAddress = ({ hostname, deviceId }) => hostname + (deviceId ? "/" + deviceId : "") + "/";
+const publicResponse = async ({ hostname, deviceId }) => {
+  const base = deviceId ? "/" + deviceId : "";
   try {
     const address = await publicIpv4(hostname);
     return await new Promise((resolve) => {
-      const request = https.get("https://" + hostname + "/api/project?token=" + encodeURIComponent(token), {
+      const request = https.get("https://" + hostname + base + "/api/project", {
         timeout: 4_000,
        headers: { "user-agent": "negus-tunnel-health-check" },
         lookup: (_hostname, options, callback) => {
@@ -134,7 +136,7 @@ const move = async () => {
   const state = await readState();
   if (!state) throw new Error("No tunnel is configured. Run pnpm negus:tunnel:setup -- <hostname> first.");
   if (state.hostname === hostname) {
-    console.log("[OK] Tunnel already uses https://" + hostname + "/?token=" + encodeURIComponent(token));
+    console.log("[OK] Tunnel already uses https://" + hostname + "/");
     return;
   }
 
@@ -156,7 +158,7 @@ const move = async () => {
     await stop();
     await start();
   }
-  console.log("[OK] Fixed hostname moved to https://" + hostname + "/?token=" + encodeURIComponent(token));
+  console.log("[OK] Fixed hostname moved to https://" + hostname + "/");
   console.log("[INFO] The previous DNS route was left unchanged.");
 };
 
@@ -206,7 +208,7 @@ const setup = async () => {
     state = { ...state, dnsRouted: true, dnsRoutedAt: new Date().toISOString() };
     await writeState(state);
   }
-  console.log("[OK] Fixed hostname configured: https://" + state.hostname + "/?token=" + encodeURIComponent(token));
+  console.log("[OK] Fixed hostname configured: https://" + publicAddress(state));
   console.log("[NEXT] Start the local project with pnpm negus:start, then run pnpm negus:tunnel:start.");
 };
 
@@ -216,7 +218,7 @@ const start = async () => {
   if (!state) throw new Error("No tunnel is configured. Run pnpm negus:tunnel:setup -- <hostname> first.");
   if (!await localReady()) throw new Error("The local project is not ready on 127.0.0.1:" + port + ". Run pnpm negus:start first.");
   if (alive(state.pid, true)) {
-    console.log("[OK] Tunnel is already running: https://" + state.hostname + "/?token=" + encodeURIComponent(token));
+    console.log("[OK] Tunnel is already running: https://" + publicAddress(state));
     return;
   }
   if (!await isFile(configFile)) await writeTunnelConfig(configFile, port, state);
@@ -246,11 +248,11 @@ const start = async () => {
     const detail = await tailLog();
     throw new Error("Tunnel exited during startup." + (detail ? "\n" + detail : ""));
   }
-  const response = await publicResponse(state.hostname);
+  const response = await publicResponse(state);
   if (response.statusCode === 200) {
-    console.log("[OK] Fixed public URL is responding: https://" + state.hostname + "/?token=" + encodeURIComponent(token));
+    console.log("[OK] Fixed public URL is responding: https://" + publicAddress(state));
   } else {
-    console.log("[OK] Tunnel connector started: https://" + state.hostname + "/?token=" + encodeURIComponent(token));
+    console.log("[OK] Tunnel connector started: https://" + publicAddress(state));
     console.log("[WARN] Public check is not ready yet (" + publicResultDetail(response) + "). Run pnpm negus:tunnel:status shortly.");
   }
 };
@@ -277,11 +279,11 @@ const status = async () => {
   const connector = alive(state.pid, true);
   const [local, publicResult] = await Promise.all([
     localReady(),
-    connector ? publicResponse(state.hostname) : { statusCode: 0, detail: "connector is stopped" },
+    connector ? publicResponse(state) : { statusCode: 0, detail: "connector is stopped" },
   ]);
   console.log((connector ? "[OK]" : "[WARN]") + " Tunnel connector: " + (connector ? "running (PID " + state.pid + ")" : "stopped"));
   console.log((local ? "[OK]" : "[WARN]") + " Local project: " + (local ? "ready" : "not ready on 127.0.0.1:" + port));
-  console.log((publicResult.statusCode === 200 ? "[OK]" : "[WARN]") + " Public URL: https://" + state.hostname + "/?token=" + encodeURIComponent(token)
+  console.log((publicResult.statusCode === 200 ? "[OK]" : "[WARN]") + " Public URL: https://" + publicAddress(state)
     + " (" + publicResultDetail(publicResult) + ")");
 };
 

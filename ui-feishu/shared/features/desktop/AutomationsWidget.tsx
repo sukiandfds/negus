@@ -72,8 +72,8 @@ export function AutomationsWidget({ active }: { active: boolean }) {
             <dl><dt>执行周期</dt><dd>{scheduleLabel(item.schedule)}（主机本地时间）</dd><dt>下次执行</dt><dd>{item.status === "ACTIVE" ? time(item.nextRunAt) : "不安排"}</dd><dt>最近触发</dt><dd>{time(item.lastRunAt)}</dd><dt>通知方式</dt><dd>{item.notificationPolicy === "failed_runs_only" ? "仅执行失败时通知" : item.notificationPolicy || "未提供"}</dd><dt>来源</dt><dd>{item.source}</dd></dl>
             {item.warning && <p className={styles.error}>{item.warning}</p>}
             <h4>最近执行记录</h4>
-            {item.runs.length ? <ul>{item.runs.map((run) => <li key={run.threadId}><span>{time(run.createdAt)} · {statusName(run.status)}</span><a href={`/?view=conversation&thread=${encodeURIComponent(run.threadId)}`}>查看对话</a></li>)}</ul> : <p className={styles.coverage}>暂无执行明细</p>}
-            {item.threadId && <a className={styles.link} href={`/?view=conversation&thread=${encodeURIComponent(item.threadId)}`}>打开关联会话 ↗</a>}
+            {item.runs.length ? <ul>{item.runs.map((run) => <li key={run.threadId}><span>{time(run.createdAt)} · {statusName(run.status)}</span><a href={`./?view=conversation&thread=${encodeURIComponent(run.threadId)}`}>查看对话</a></li>)}</ul> : <p className={styles.coverage}>暂无执行明细</p>}
+            {item.threadId && <a className={styles.link} href={`./?view=conversation&thread=${encodeURIComponent(item.threadId)}`}>打开关联会话 ↗</a>}
           </article>)}
           {data && !detailItems.length && <p className={styles.empty}>{warning ? "任务记录将在更新后显示" : "此分类暂无任务"}</p>}
           <details className={styles.coverage}><summary>数据来源与管理</summary><p>{data?.coverage || "本机 Codex 自动化"}</p><p>暂停或修改计划：在 Codex 自动化管理中操作。移除桌面组件不会停止任务。执行时间按当前设备时区显示。</p>{data?.warnings.map((text) => <p key={text}>{text.replace(/；.*$/, "")}</p>)}</details>

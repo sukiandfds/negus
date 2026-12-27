@@ -28,6 +28,7 @@ async function developmentProxy() {
 
 export default defineConfig(async ({ command }) => ({
   root,
+  base: command === "build" ? "./" : "/",
   // Product wording is passed to the shared composer through explicit props.
   plugins: [versionPlugin],
   esbuild: { jsx: 'automatic' },
