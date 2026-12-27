@@ -315,7 +315,19 @@ export function createProviderHistory({
       && (!args[0] || args[0] === "all" || session.source === args[0]);
     for (const [id, route] of snapshot) {
       if (!inScope(route.summary) || !listedProviders.has(owner(id))) continue;
-      if (!await hasLocalHistory(route)) missing.set(id, route);
+      if (await hasLocalHistory(route)) continue;
+      // A Windows rollout may already exist while its index entry is absent.
+      if (process.platform === 'win32') {
+        try {
+          const store = await historyFor(owner(id));
+          const info = await store.getSessionResumeInfo?.(nativeId(id), { readOnly: true });
+          if (info?.path) continue;
+        } catch {
+          // A failed history read cannot establish deletion.
+          continue;
+        }
+      }
+      missing.set(id, route);
     }
     // Archiving can change a summary in place while file checks are pending.
     for (const [id, route] of missing) {

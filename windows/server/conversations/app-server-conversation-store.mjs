@@ -1,5 +1,6 @@
 import { executionPolicy, turnExecutionPolicy } from "../execution/execution-policy.mjs";
 import { startDirectTurn } from './conversation-provider-handoff.mjs';
+import { matchesProjectRoot } from './project-path.mjs';
 import { topicWriter } from "../status-panel/topics.mjs";
 import { startConversationThread, resumeConversationThread, steerTurn, interruptTurn } from "../execution/protocol.mjs";
 import { latestAssistantReplyAtFromRollout } from "./rollout-summary.mjs";
@@ -27,13 +28,7 @@ export const createAppServerConversationStore = ({
   supervision = {},
 }) => {
   const topics = topicRecords || topicWriter(projectRoot, onTopicChanged);
-  const isAllowedProjectRoot = (cwd) => {
-    if (!cwd) return false;
-    try {
-      const resolved = path.resolve(cwd).toLowerCase();
-      return projectRoots.some((root) => path.resolve(root).toLowerCase() === resolved);
-    } catch { return false; }
-  };
+  const isAllowedProjectRoot = cwd => matchesProjectRoot(projectRoots, cwd);
   const foreignThreadError = () => Object.assign(
     new Error("This conversation does not belong to the current project."),
     { statusCode: 403 },

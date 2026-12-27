@@ -1,4 +1,5 @@
 import { createRolloutListIndex } from "./rollout-list-index.mjs";
+import { matchesProjectRoot } from './project-path.mjs';
 import { contentPreview } from "./content-preview.mjs";
 import { shortConversationTitle } from './conversation-title.mjs';
 import { createSessionState, processLine } from "./rollout-messages.mjs";
@@ -81,13 +82,7 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
   let initializePromise;
   let reconcileTimer;
 
-  const sameProject = (cwd) => {
-    if (!cwd) return false;
-    try {
-      const resolved = path.resolve(cwd).toLowerCase();
-      return projectRoots.some((root) => path.resolve(root).toLowerCase() === resolved);
-    } catch { return false; }
-  };
+  const sameProject = cwd => matchesProjectRoot(projectRoots, cwd);
 
   const isArchivedFile = (file) => {
     const candidate = path.resolve(file).toLowerCase();
