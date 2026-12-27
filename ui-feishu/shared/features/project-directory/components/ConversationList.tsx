@@ -1,3 +1,5 @@
+import { usePresence } from '../../../shared/hooks/useMotion';
+import { categories, useFilterSwipe } from '../hooks/useFilterSwipe';
 import { useEdgeBounce } from '../../../shared/hooks/useEdgeBounce';
 import { useState } from 'react';
 import { ArchiveRangeDialog } from './ArchiveRangeDialog';
@@ -21,6 +23,7 @@ type Props = {
   hasRoster: boolean;
   initialReady: boolean;
   visibleRoster: Conversation[];
+  rosterFor: (filter: ConversationFilter) => Conversation[];
   onQueryChange: (query: string) => void;
   onFilterChange: (filter: ConversationFilter) => void;
   onRefresh: () => Promise<unknown>;
@@ -35,11 +38,13 @@ type Props = {
   onOpenNavigation: () => void;
 };
 
-export function ConversationList({ c, residency, section, query, filter, origins, onOriginsChange, opening, openError, hasRoster, initialReady, visibleRoster, onQueryChange, onFilterChange, onRefresh, onCreate, onCreateGroup, pinned, onTogglePin, onRenameRoom, onArchiveRoom, selectedRoomId, onOpen, onOpenNavigation }: Props) {
+export function ConversationList({ c, residency, section, query, filter, origins, onOriginsChange, opening, openError, hasRoster, initialReady, visibleRoster, rosterFor, onQueryChange, onFilterChange, onRefresh, onCreate, onCreateGroup, pinned, onTogglePin, onRenameRoom, onArchiveRoom, selectedRoomId, onOpen, onOpenNavigation }: Props) {
   const [refreshing, setRefreshing] = useState(false);
   const [archiveRange, setArchiveRange] = useState(false);
+  const archiveDialog = usePresence(archiveRange);
+  const swipe = useFilterSwipe(filter, onFilterChange, section !== 'tasks');
   const edgeBounce = useEdgeBounce();
-  return <aside className="message-list" aria-label="员工、项目和任务对话列表">
+  return <aside ref={swipe.root} {...swipe.events} data-settling={swipe.settling || undefined} className="message-list" aria-label="员工、项目和任务对话列表">
       <header className="list-heading"><button className="icon-button mobile-navigation" aria-label="打开功能菜单" onClick={onOpenNavigation}><Menu size={21} /></button><h2>{section === 'employees' ? '工作伙伴' : section === 'tasks' ? '任务' : '消息'}</h2><div>
         <button className="icon-button" title="刷新会话" aria-label="刷新会话" aria-busy={refreshing} disabled={refreshing}
           onClick={async () => {
@@ -53,14 +58,16 @@ export function ConversationList({ c, residency, section, query, filter, origins
         { label: '全部会话', icon: origins.length === 3 ? <CheckSquare size={15} /> : <Square size={15} />, checked: origins.length === 3, onClick: () => onOriginsChange(origins.length === 3 ? [] : ['user', 'assistant', 'employee']) },
         ...([['user', '来自用户'], ['assistant', '来自助手'], ['employee', '员工会话']] as const).map(([id, label]) => ({ label, icon: origins.includes(id) ? <CheckSquare size={15} /> : <Square size={15} />, checked: origins.includes(id), onClick: () => onOriginsChange(origins.includes(id) ? origins.filter(value => value !== id) : [...origins, id]) })),
         { label: '按时间归档', icon: <Archive size={15} />, disabled: c.archivedView, onClick: () => setArchiveRange(true) },
-      ]} />{([['all', '全部'], ['employees', '员工'], ['projects', '项目'], ['background', '后台']] as const).map(([id, label]) => <button key={id} className={filter === id ? 'active' : ''} aria-pressed={filter === id} onClick={() => onFilterChange(id)}>{label}</button>)}
+      ]} /><div className="filter-track"><span aria-hidden="true"/>{categories.map(([id, label]) => <button key={id} className={filter === id ? 'active' : ''} aria-pressed={filter === id} onClick={() => swipe.select(id)}>{label}</button>)}</div>
         <button className={`archive-filter ${c.archivedView ? 'active' : ''}`} title={c.archivedView ? '返回活动对话' : '查看已归档对话'} aria-label={c.archivedView ? '返回活动对话' : '查看已归档对话'} onClick={() => void c.setArchiveViewMode(!c.archivedView)}><Archive size={15} /></button></div>}
       {(c.archiveError || openError) && <p role="alert">{c.archiveError || openError}</p>}
-      <div className="contacts-scroll" {...edgeBounce}>
-        {(initialReady || hasRoster) ? <ConversationRows items={visibleRoster} loadedThreads={residency.loaded} c={c} opening={opening} query={query} onOpen={onOpen} pinned={filter === 'all' || filter === 'background' ? pinned : undefined} onTogglePin={filter === 'all' || filter === 'background' ? onTogglePin : undefined} onRenameRoom={onRenameRoom} onArchiveRoom={onArchiveRoom} selectedRoomId={selectedRoomId} /> : null}
-
+      <div className="roster-pages">
+        {[filter, swipe.neighbor].map(id => id && <div key={id} className="contacts-scroll"
+          inert={id !== filter} style={{left: id === filter ? 0 : swipe.direction * 100 + '%'}} {...edgeBounce}>
+          {(initialReady || hasRoster) ? <ConversationRows items={id === filter ? visibleRoster : rosterFor(id)} loadedThreads={residency.loaded} c={c} opening={opening} query={query} onOpen={onOpen} pinned={id === 'all' || id === 'background' ? pinned : undefined} onTogglePin={id === 'all' || id === 'background' ? onTogglePin : undefined} onRenameRoom={onRenameRoom} onArchiveRoom={onArchiveRoom} selectedRoomId={selectedRoomId} /> : null}
+        </div>)}
       </div>
       <footer className="list-footer"><ListFilter size={14} />{section === 'tasks' || filter === 'background' ? '任务数' : filter === 'employees' ? '员工人数' : filter === 'projects' ? '项目数' : c.archivedView ? '已归档对话' : '对话数'}<span>{initialReady ? visibleRoster.length : '同步中…'}</span></footer>
-      {archiveRange && <ArchiveRangeDialog items={visibleRoster} archive={c.archiveSession} onClose={() => setArchiveRange(false)} />}
+      {archiveDialog.shown && <ArchiveRangeDialog motion={archiveDialog.exitProps} items={visibleRoster} archive={c.archiveSession} onClose={() => setArchiveRange(false)} />}
     </aside>;
 }

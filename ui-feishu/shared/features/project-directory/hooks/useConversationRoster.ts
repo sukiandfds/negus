@@ -75,17 +75,17 @@ export function useConversationRoster(
         ? [{ ...item, children }]
         : [];
     });
-  const visibleRoster = showTasks
+  const rosterFor = (category: ConversationFilter) => category === 'background'
     ? sortPinned(
         roster.all.filter(item => item.kind !== 'group' && item.origin === 'assistant'),
         pinned
       )
-    : filter === 'employees'
+    : category === 'employees'
       ? roster.employees
-      : filter === 'projects'
+      : category === 'projects'
         ? roster.projects
         : filterOrigins(sortPinned(roster.all, pinned));
   const selected = roster.all.find(v => v.threadId === viewC.selectedId);
   const { forwardTargets } = roster;
-  return { visibleRoster, selected, forwardTargets, hasRoster: roster.all.length > 0 };
+  return { visibleRoster: rosterFor(showTasks ? 'background' : filter), rosterFor, selected, forwardTargets, hasRoster: roster.all.length > 0 };
 }

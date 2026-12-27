@@ -36,9 +36,8 @@
   text-align: left;
 }
 
-.roomButton { transition: border-color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-spring); }
+.roomButton { transition: border-color var(--duration-fast) var(--ease-out), var(--press-transition); }
 .roomButton:hover:not(:disabled) { border-color: var(--color-text-secondary); }
-.roomButton:active:not(:disabled) { transform: scale(var(--press-scale)); }
 .roomButton:disabled { cursor: default; opacity: .55; }
 .roomButton svg { width: 16px; height: 16px; color: var(--color-text-muted); }
 

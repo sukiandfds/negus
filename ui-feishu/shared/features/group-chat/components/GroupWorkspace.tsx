@@ -1,3 +1,4 @@
+import { usePresence } from '../../../shared/hooks/useMotion';
 import { contentPreview } from '../../../../../windows/server/conversations/content-preview.mjs';
 import { useEffect, useRef, useState } from 'react';
 import { FolderKanban, MessageCircle, UserRound, Users, X } from 'lucide-react';
@@ -23,6 +24,7 @@ const feishuGroupComposerCopy: Partial<GroupComposerCopy> = {
 };
 
 function GroupDetails({
+  exitProps,
   roomName,
   projectName,
   creator,
@@ -31,6 +33,7 @@ function GroupDetails({
   messageCount,
   onClose,
 }: {
+  exitProps: React.HTMLAttributes<HTMLElement>;
   roomName: string;
   projectName: string;
   creator?: string;
@@ -40,7 +43,7 @@ function GroupDetails({
   onClose: () => void;
 }) {
   return (
-    <aside className="detail-panel" aria-label="群聊详情">
+    <aside {...exitProps} className="detail-panel" aria-label="群聊详情">
       <header>
         <h2>群聊详情</h2>
         <button className="icon-button" aria-label="关闭群聊详情" onClick={onClose}>
@@ -106,6 +109,7 @@ export function GroupWorkspace({
   const [renameBusy, setRenameBusy] = useState(false);
   const [renameError, setRenameError] = useState('');
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const drawer = usePresence(detailsOpen);
   const [editingMessage, setEditingMessage] = useState<GroupMessage | null>(null);
   const {
     selectedIds,
@@ -298,8 +302,8 @@ export function GroupWorkspace({
             <div className="list-empty">{group.error || '正在读取群聊…'}</div>
           )}
         </div>
-        {detailsOpen && snapshot ? (
-          <GroupDetails
+        {drawer.shown && snapshot ? (
+          <GroupDetails exitProps={drawer.exitProps}
             roomName={roomName}
             projectName={projectName}
             creator={snapshot.room.creatorName}

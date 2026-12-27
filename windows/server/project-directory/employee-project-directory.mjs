@@ -96,7 +96,7 @@ export const createEmployeeProjectDirectory = ({
       try { sessions = await conversations?.listSessions?.("all", false) || []; } catch {}
     }
     const summarize = museMessages?.summaries?.() || (session => session);
-    sessions = sessions.map(summarize);
+    sessions = sessions.map(session => summarize(agentTasks?.taskOrigin?.(session) ?? session));
     // Reuse the same history read when a main thread is also missing its list title.
     const latest = new Map();
     const detailFor = threadId => {

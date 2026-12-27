@@ -6,7 +6,7 @@ import styles from '../../conversations/components/ConversationActions.module.cs
 import type { DirectoryState } from '../../project-directory/model/workspaceTypes';
 import type { ChatRoom } from '../hooks/useGroupChats';
 
-export function CreateGroupDialog({ directory, onClose, onCreated }: { directory: DirectoryState; onClose: () => void; onCreated: (room: ChatRoom) => void }) {
+export function CreateGroupDialog({ motion, directory, onClose, onCreated }: { motion: React.HTMLAttributes<HTMLDialogElement>; directory: DirectoryState; onClose: () => void; onCreated: (room: ChatRoom) => void }) {
   const dialog = useOpenDialog();
   const [name, setName] = useState('');
   const projects = directory.projects;
@@ -25,7 +25,7 @@ export function CreateGroupDialog({ directory, onClose, onCreated }: { directory
     catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
     finally { setBusy(false); }
   };
-  return <dialog ref={dialog} className={`${styles.dialog} create-group-dialog`} aria-label="创建群聊" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+  return <dialog {...motion} ref={dialog} className={`${styles.dialog} create-group-dialog`} aria-label="创建群聊" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <header><strong>创建群聊</strong><button aria-label="关闭创建群聊" disabled={busy} onClick={onClose}><X size={17} /></button></header>
     <form onSubmit={event => { event.preventDefault(); void create(); }}>
       <label>群聊名称<input autoFocus aria-label="群聊名称" value={name} disabled={busy} onChange={event => setName(event.target.value)} /></label>

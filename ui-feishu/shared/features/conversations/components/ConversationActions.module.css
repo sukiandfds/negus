@@ -19,9 +19,8 @@
   color: var(--color-text);
   text-align: left;
   cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-spring);
+  transition: background var(--duration-fast) var(--ease-out), var(--press-transition);
 }
-.menu button:active { transform: scale(var(--press-scale)); }
 .menu button:hover, .menu button:focus-visible { background: var(--color-surface-hover); }
 .menu svg, .dialog svg { width: 16px; height: 16px; }
 .dialog {

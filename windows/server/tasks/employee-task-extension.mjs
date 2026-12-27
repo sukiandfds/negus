@@ -99,7 +99,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       const provider = await providerForThread(threadId);
       const info = provider && await conversations?.getSessionResumeInfo?.(threadId, { readOnly: true }).catch(() => null);
       const project = projectAt(info?.cwd);
-      return { actor: sourceActor(provider, info?.model, threadId).name, ...(project && { dotOrigin: threadId }), nativeTools: true, pluginActor: 'negus-assistant', threadIds: [threadId] };
+      return { actor: sourceActor(provider, info?.model).name, ...(project && { dotOrigin: threadId }), nativeTools: true, pluginActor: 'negus-assistant', threadIds: [threadId] };
     }
     const task = kernel?.get(scope);
     const binding = scope.startsWith('conversation:') && bindings.findByRuntimeSession('codex', scope.slice('conversation:'.length));
@@ -314,7 +314,8 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
   });
   const visibleProviderTasks = threadId => providerTasks(threadId).filter(task => task.conversationId !== task.source?.roomId);
   const attribution = createTaskAttribution({
-    conversations, registry, bindings, original, backgroundForThread: id => kernel.backgroundForThread(id),
+    conversations, registry, bindings, original, creatorForThread: id => kernel.creatorForThread(id),
+    backgroundForThread: id => kernel.backgroundForThread(id),
     tasksForThread: threadId => [...kernel.tasksForThread(threadId), ...providerTasks(threadId)],
   });
   const delivery = createResultDelivery({

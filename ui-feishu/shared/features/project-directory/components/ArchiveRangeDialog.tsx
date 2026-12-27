@@ -7,7 +7,7 @@ import type { Conversation, ConversationState } from '../model/workspaceTypes';
 const dateOf = (time?: string | null) => localDay(new Date(time || ''));
 const flatten = (items: Conversation[]): Conversation[] => items.flatMap(item => [item, ...flatten(item.children || [])]);
 
-export function ArchiveRangeDialog({ items, archive, onClose }: { items: Conversation[]; archive: ConversationState['archiveSession']; onClose: () => void }) {
+export function ArchiveRangeDialog({ motion, items, archive, onClose }: { motion: React.HTMLAttributes<HTMLDialogElement>; items: Conversation[]; archive: ConversationState['archiveSession']; onClose: () => void }) {
   const dialog = useOpenDialog();
   const [start, setStart] = useState('');
   const [end, setEnd] = useState(dateOf(new Date().toISOString()));
@@ -35,7 +35,7 @@ export function ArchiveRangeDialog({ items, archive, onClose }: { items: Convers
     } catch (error) { setResult(`已归档${success}条。${error instanceof Error ? error.message : String(error)}`); }
     finally { setBusy(false); }
   };
-  return <dialog ref={dialog} className={styles.dialog} aria-label="按时间归档" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+  return <dialog {...motion} ref={dialog} className={styles.dialog} aria-label="按时间归档" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <header><strong>按时间归档</strong></header>
     <form onSubmit={event => { event.preventDefault(); void submit(); }}>
       {result ? <p role="status">{result}</p> : confirmed ? <p>确认归档{start}至{end}的共{confirmed.length}条对话吗？</p> : <>

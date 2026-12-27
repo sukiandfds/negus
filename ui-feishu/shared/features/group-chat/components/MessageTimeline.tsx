@@ -1,3 +1,4 @@
+import { useMessageMotion } from "../../../shared/hooks/useMessageMotion";
 import { useEdgeBounce } from '../../../shared/hooks/useEdgeBounce';
 import { ExecutionNotice } from "../../execution/components/ExecutionTimeline";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -162,6 +163,8 @@ export function MessageTimeline({
   unseenLiveCount?: number;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  useMessageMotion(scrollRef, active && !history?.date && !history?.hasNewer ? roomId : "",
+    messages.map(message => ({ id: message.id, key: timelineMessageKey(message), createdAt: message.createdAt })));
   const edgeBounce = useEdgeBounce({ hasOlder: historyLoading || history?.hasOlder, hasNewer: historyLoading || history?.hasNewer });
   const streams = Object.entries(streaming).filter(([, value]) => value.text);
   const reportedFailures = new Set(messages.filter(row => row.type === "system" && row.failure).map(row => row.replyTo?.id));

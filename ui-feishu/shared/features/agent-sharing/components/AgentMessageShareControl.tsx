@@ -1,3 +1,4 @@
+import { usePresence } from "../../../shared/hooks/useMotion";
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, Share2, X } from "lucide-react";
 import { currentConversationId } from "../../../shared/api/conversationScope";
@@ -16,6 +17,7 @@ export function AgentMessageShareControl({ className, threadId = "", messageId, 
   groupSource?: { roomId: string; agentId: string };
 }) {
   const [open, setOpen] = useState(false);
+  const picker = usePresence(open);
   const [targets, setTargets] = useState<AgentShareTargets | null>(null);
   const [loadingTargets, setLoadingTargets] = useState(false);
   const [publishingRoomId, setPublishingRoomId] = useState("");
@@ -71,8 +73,8 @@ export function AgentMessageShareControl({ className, threadId = "", messageId, 
         {publishingRoomId ? <LoaderCircle className={styles.spinning} aria-hidden="true" /> : <Share2 aria-hidden="true" />}
       </button>
       {status ? <span className={styles.status} data-state={status} role="status">{status === "success" ? "已发送" : "发送失败"}</span> : null}
-      {open ? (
-        <div className={styles.backdrop} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closePicker(); }}>
+      {picker.shown ? (
+        <div {...picker.exitProps} className={styles.backdrop} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closePicker(); }}>
           <section className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby="agent-share-title">
             <header className={styles.header}>
               <div><h2 id="agent-share-title">选择目标群聊</h2><p>{targets?.agent.name || "Agent"}</p></div>

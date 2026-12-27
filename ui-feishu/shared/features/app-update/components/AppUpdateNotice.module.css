@@ -3,7 +3,7 @@
   position: fixed;
   z-index: 18;
   right: 14px;
-  animation: notice-in var(--duration-overlay) var(--ease-spring);
+  --surface-y: -8px;
   display: flex;
   width: min(390px, calc(100vw - 28px));
   align-items: center;
@@ -28,11 +28,6 @@
 
 .notice button { min-height: 32px; flex: none; padding: 0 11px; }
 .notice button:disabled { cursor: default; opacity: .62; }
-
-@keyframes notice-in {
-  from { opacity: 0; transform: translateY(-8px) scale(.96); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
 
 @media (max-width: 760px) {
   .conversation { top: calc(78px + env(safe-area-inset-top) + 10px); }

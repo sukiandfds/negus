@@ -1,3 +1,4 @@
+import { usePresence } from "../../shared/hooks/useMotion";
 import { recordUse } from "../../shared/api/recordUse";
 import { Activity, ArrowLeft, ArrowUpRight, CheckCircle2, List, Maximize2, RefreshCw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -27,13 +28,14 @@ export function CurrentTasksWidget({ directory, active, connected, onSelect, cac
   const [view, setView] = useState<"expanded" | "list" | null>(null);
   const [filter, setFilter] = useState<Filter>("running");
   const [openError, setOpenError] = useState("");
+  const { shown, exitProps } = usePresence(view);
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (!active) setView(null); }, [active]);
   useEffect(() => {
-    if (view && !dialog.current?.open) dialog.current?.showModal();
-    if (!view && dialog.current?.open) { dialog.current.close(); trigger.current?.focus(); }
-  }, [view]);
+    if (shown && !dialog.current?.open) dialog.current?.showModal();
+    if (!shown && dialog.current?.open) { dialog.current.close(); trigger.current?.focus(); }
+  }, [shown]);
   const open = (task: CurrentTask) => {
     setOpenError("");
     if (task.project.employeeId) {
@@ -73,14 +75,14 @@ export function CurrentTasksWidget({ directory, active, connected, onSelect, cac
       {items.length ? rows(shownItems) : empty}
       {openError && <p className={styles.warning} role="alert">{openError}</p>}
     </section>
-    <dialog ref={dialog} className={styles.dialog} aria-labelledby="current-tasks-title" onCancel={() => setView(null)} onClick={(event) => { if (event.target === event.currentTarget) setView(null); }}>
+    <dialog {...exitProps} ref={dialog} className={styles.dialog} aria-labelledby="current-tasks-title" onCancel={event => { event.preventDefault(); setView(null); }} onClick={(event) => { if (event.target === event.currentTarget) setView(null); }}>
       <div className={styles.panel}>
-        <header className={styles.dialogHeader}>{view === "list" && <button type="button" aria-label="返回任务概览" onClick={() => setView("expanded")}><ArrowLeft size={18} /></button>}
-          <h2 id="current-tasks-title">{view === "list" ? "任务列表" : "当前任务"}</h2><button type="button" aria-label="刷新当前任务" title="刷新当前任务" disabled={directory.loading || checking} onClick={refreshTasks}><RefreshCw size={17} aria-hidden="true" /></button><button type="button" aria-label="关闭当前任务" onClick={() => setView(null)}><X size={20} /></button>
+        <header className={styles.dialogHeader}>{shown === "list" && <button type="button" aria-label="返回任务概览" onClick={() => setView("expanded")}><ArrowLeft size={18} /></button>}
+          <h2 id="current-tasks-title">{shown === "list" ? "任务列表" : "当前任务"}</h2><button type="button" aria-label="刷新当前任务" title="刷新当前任务" disabled={directory.loading || checking} onClick={refreshTasks}><RefreshCw size={17} aria-hidden="true" /></button><button type="button" aria-label="关闭当前任务" onClick={() => setView(null)}><X size={20} /></button>
         </header>
         {warning && <p className={styles.caption} role="status">正在重新连接{tasks.length ? " · 保留上次更新的任务" : ""}</p>}
         <div className={styles.body}>
-          {view === "list" ? <>
+          {shown === "list" ? <>
             <div className={styles.filters} aria-label="任务筛选">{([ ["running", "进行中", running.length], ["completed", "已完成", completed.length], ["other", "暂停与异常", tasks.filter((task) => task.category === "other").length] ] as const).map(([key, title, count]) => <button type="button" key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>{title} <span>{count}</span></button>)}</div>
             {list.length ? rows(list, true) : <p className={styles.empty}>这里暂时没有任务。</p>}
           </> : <>
@@ -89,7 +91,7 @@ export function CurrentTasksWidget({ directory, active, connected, onSelect, cac
           </>}
           {openError && <p className={styles.warning} role="alert">{openError}</p>}
         </div>
-        {view !== "list" && <button className={styles.footer} type="button" onClick={() => { setFilter(running.length ? "running" : completed.length ? "completed" : "other"); setView("list"); }}><List size={16} />查看全部任务 · {tasks.length}</button>}
+        {shown !== "list" && <button className={styles.footer} type="button" onClick={() => { setFilter(running.length ? "running" : completed.length ? "completed" : "other"); setView("list"); }}><List size={16} />查看全部任务 · {tasks.length}</button>}
       </div>
     </dialog>
   </>;

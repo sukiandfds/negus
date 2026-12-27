@@ -1,4 +1,5 @@
 import { hasRecoveryEvidence, maxReconciliationFailures, pendingDelivery, reconcileState, recoverTasks } from './task-recovery.mjs';
+import { taskSourceActor } from './employee-task-access.mjs';
 import { createTaskTree } from './task-tree.mjs';
 import { taskModelSettings } from './task-startup.mjs';
 import { turnOutcomes as terminalStates } from "../execution/protocol.mjs";
@@ -54,6 +55,10 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
     return byThread.get(threadId) || [];
   };
   const tasksForThread = threadId => copy(threadTasks(threadId));
+  const creatorForThread = threadId => {
+    const first = threadTasks(threadId).find(task => task.kind === 'delegation');
+    return taskSourceActor(first?.source)?.name;
+  };
   const backgroundForThread = threadId => {
     const task = threadTasks(threadId).findLast(task => task.background);
     return task && taskModelSettings(task);
@@ -65,7 +70,7 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
     createdAt: task.createdAt, updatedAt: task.updatedAt,
     ...taskModelSettings(task),
     runtime: { threadId: task.runtime?.threadId },
-    source: { roomId: task.source?.roomId, projectId: task.source?.projectId, actor: copy(task.source?.actor) },
+    source: { roomId: task.source?.roomId, projectId: task.source?.projectId, actor: copy(taskSourceActor(task.source)) },
   }));
   const requireTask = (data, id) => {
     const task = data.tasks.find(item => item.id === id);
@@ -514,7 +519,7 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
     releaseTurns: () => copy(state.tasks.filter(eligible).map(task => task.runtime)),
     enqueue, delegate, waitForStart, recordInput, recordProgress, acceptInput, cancelInput, linkInput, attributeFollowup, cancel,
     onTaskCommit: notify => {commitListeners.add(notify);return ()=>commitListeners.delete(notify);},
-    summaries, tasksForThread, backgroundForThread, hasFollowup,
+    summaries, tasksForThread, creatorForThread, backgroundForThread, hasFollowup,
     pendingFollowups: () => copy(state.tasks.filter(task => task.background && task.kind !== 'followup'
       && task.runtime.threadId && !task.cancelRequested && task.inputs?.some(pendingFollowup))),
     children: id => taskTree().directChildren(id),

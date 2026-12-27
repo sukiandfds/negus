@@ -1,3 +1,4 @@
+import { taskSourceActor } from './employee-task-access.mjs';
 import { groupUrl, taskChatUrl } from '../conversations/links.mjs';
 import { readJson, sendJson } from '../http/request-utils.mjs';
 
@@ -52,7 +53,9 @@ function withTaskDetails(tasks, receipts, room) {
   }
   const info = room?.info();
   return tasks.map(task => ({
-    ...task, url: room ? groupUrl(info.id) : taskChatUrl(task), delivery: deliveries.get(task.id),
+    ...task,
+    ...(task.source?.kind === 'conversation' && { source: { ...task.source, actor: taskSourceActor(task.source) } }),
+    url: room ? groupUrl(info.id) : taskChatUrl(task), delivery: deliveries.get(task.id),
     ...(room && { roomId: info.id, roomName: info.name, agentName: room.getAgent(task.agentId)?.name || task.agentId }),
   }));
 }

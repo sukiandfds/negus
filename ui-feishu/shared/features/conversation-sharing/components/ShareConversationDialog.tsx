@@ -1,3 +1,4 @@
+import { usePresence } from '../../../shared/hooks/useMotion';
 import { recordUse } from "../../../shared/api/recordUse";
 import { copyWithFallback } from "../../../shared/api/clipboard";
 import { useEffect, useRef, useState } from "react";
@@ -64,7 +65,8 @@ export function ShareConversationDialog({ open, title, heading = "分享当前�
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  const surface = usePresence(open);
+  if (!surface.shown) return null;
 
   const copyShareUrl = async () => {
     try {
@@ -79,7 +81,7 @@ export function ShareConversationDialog({ open, title, heading = "分享当前�
   };
 
   return (
-    <div className={styles.backdrop} role="presentation" onMouseDown={(event) => {
+    <div className={styles.backdrop} {...surface.exitProps} role="presentation" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}>
       <section className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby="share-dialog-title">

@@ -93,12 +93,11 @@
   background: var(--color-send);
   color: white;
   opacity: 1;
-  transition: var(--control-transition), opacity var(--duration-medium) var(--ease-out), transform var(--duration-press) var(--ease-out);
+  transition: var(--control-transition), opacity var(--duration-medium) var(--ease-out);
   cursor: pointer;
 }
 
 .sendButton:hover:not(:disabled) { background: color-mix(in srgb, var(--color-send) 88%, white); }
-.sendButton:active:not(:disabled) { transform: scale(var(--press-scale-small)); }
 .sendButton:disabled { cursor: default; opacity: .38; background: var(--color-disabled); color: var(--color-text-muted); }
 .sendButton svg { width: var(--control-icon-size); height: var(--control-icon-size); stroke-width: 1.9; }
 .sendButton svg.stopIcon { width: 10px; height: 10px; fill: currentColor; }

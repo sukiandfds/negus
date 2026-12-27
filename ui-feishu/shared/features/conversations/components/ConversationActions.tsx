@@ -1,3 +1,4 @@
+import { usePresence } from '../../../shared/hooks/useMotion';
 import { navigateChat } from "../model/chatRoute";
 import { Archive, ArchiveRestore, Copy, Forward, MoreHorizontal, Pencil, Pin, PinOff, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -23,6 +24,8 @@ export function ConversationActions({ conversationId, copyId, session, archived,
   const [error, setError] = useState("");
   const [position, setPosition] = useState({ top: 0, left: 0 });
   const button = useRef<HTMLButtonElement>(null);
+  const { shown, exitProps } = usePresence(menu);
+  const modal = usePresence(dialog);
   const menuElement = useRef<HTMLDivElement>(null);
   const dialogElement = useRef<HTMLDialogElement>(null);
   const request = useRef<{ target: string; id: string } | undefined>(undefined);
@@ -34,9 +37,9 @@ export function ConversationActions({ conversationId, copyId, session, archived,
     restoreFocus: () => button.current?.focus(),
   });
   useEffect(() => {
-    if (dialog) dialogElement.current?.showModal();
+    if (modal.shown) dialogElement.current?.showModal();
     else dialogElement.current?.close();
-  }, [dialog]);
+  }, [modal.shown]);
   const openForward = async () => {
     setMenu(false); setDialog("forward"); setBusy(true); setError(""); setTarget("");
     try { setTargets((await fetchJson<Target[]>("/api/conversation-forward/targets")).filter(t => t.threadId !== session.threadId)); }
@@ -101,7 +104,7 @@ export function ConversationActions({ conversationId, copyId, session, archived,
         setPosition({ top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 255)), left: Math.max(8, Math.min(rect.right - 150, window.innerWidth - 160)) });
         setIdCopied(false); setError(""); setMenu(!menu);
       }}><MoreHorizontal aria-hidden="true" /></button>
-    {menu && createPortal(<div ref={menuElement} role="menu" className={styles.menu} style={position}>
+    {shown && createPortal(<div {...exitProps} ref={menuElement} role="menu" className={styles.menu} style={position}>
       {onTogglePin && <button role="menuitem" onClick={() => { setMenu(false); onTogglePin(); }}>{pinned ? <PinOff /> : <Pin />}{pinned ? '取消置顶' : '置顶'}</button>}
       <button role="menuitem" disabled={!session.threadId && !conversationId && !copyId} onClick={async () => {
         try { await copyWithFallback([conversationId && `conversationId: ${conversationId}`, session.threadId && `threadId: ${session.threadId}`, copyId && `roomId: ${copyId}`].filter(Boolean).join("\n")); setIdCopied(true); setError(""); }
@@ -117,15 +120,15 @@ export function ConversationActions({ conversationId, copyId, session, archived,
       </>}
       {error && !dialog ? <p role="alert" className={styles.error}>{error}</p> : null}
     </div>, document.body)}
-    {dialog && createPortal(<dialog ref={dialogElement} className={styles.dialog} aria-label={dialog === "copy" ? "复制对话" : dialog === "rename" ? "重命名对话" : "转发对话"}
+    {modal.shown && createPortal(<dialog {...modal.exitProps} ref={dialogElement} className={styles.dialog} aria-label={modal.shown === "copy" ? "复制对话" : modal.shown === "rename" ? "重命名对话" : "转发对话"}
       onCancel={e => { e.preventDefault(); close(); }}>
-      <header><strong>{dialog === "copy" ? "复制对话" : dialog === "rename" ? "重命名对话" : "转发对话"}</strong><button aria-label="关闭" disabled={busy} onClick={close}><X /></button></header>
-      {dialog === "copy" ? <>
+      <header><strong>{modal.shown === "copy" ? "复制对话" : modal.shown === "rename" ? "重命名对话" : "转发对话"}</strong><button aria-label="关闭" disabled={busy} onClick={close}><X /></button></header>
+      {modal.shown === "copy" ? <>
         <p>将「{session.title}」复制为您创建的 Negus 对话，原对话保留。</p>
         {error && <p role="alert" className={styles.error}>{error}</p>}
         <footer><button disabled={busy} onClick={() => void copy()}>{busy ? "创建中…" : "创建"}</button>
           <button autoFocus disabled={busy} onClick={close}>取消</button></footer>
-      </> : dialog === "rename" ? <form onSubmit={e => { e.preventDefault(); void rename(); }}>
+      </> : modal.shown === "rename" ? <form onSubmit={e => { e.preventDefault(); void rename(); }}>
         <label>对话名称<input autoFocus aria-label="对话名称" value={name} maxLength={120} disabled={busy}
           onFocus={e => e.currentTarget.select()} onChange={e => { setName(e.target.value); setError(""); }} /></label>
         {error ? <p role="alert" className={styles.error}>{error}</p> : null}

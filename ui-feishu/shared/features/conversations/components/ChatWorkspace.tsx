@@ -1,3 +1,4 @@
+import { usePageMotion, usePresence } from '../../../shared/hooks/useMotion';
 import { UserInputDialog } from './UserInputDialog';
 import { UsageSummaryControl } from '../../usage-monitor/components/UsageSummaryControl';
 import { isOptimisticId } from '../../../../../windows/server/conversations/message-identity.mjs';
@@ -65,6 +66,9 @@ export function ChatWorkspace({
   useWarmPanelCache(c.selectedId, agentId ? conversationId : undefined);
   const composers = useRef(new Map<string, { threadId: string; state: ConversationState }>());
   const composerRefs = useRef(new Map<string, ConversationComposerHandle>());
+  const drawer = usePresence(details);
+  const chatMotion = usePageMotion<HTMLDivElement>(tab + ':' + c.selectedId, true);
+  const toggleDetails = () => setDetails(!details);
   const viewRef = useRef<ConversationViewHandle>(null);
   const {
     selectedIds,
@@ -201,53 +205,26 @@ export function ChatWorkspace({
     <section className="chat-workspace" aria-label="聊天工作区">
       <ChatHeader
         avatar={
-          agentId ? (
-            chatAvatar
-          ) : (
-            <button
-              type="button"
-              className="sp-avatar-button"
-              aria-label="查看助手状态"
-              aria-expanded={details}
-              onClick={() => setDetails(!details)}
-            >
-              {chatAvatar}
-            </button>
-          )
+          <button type="button" className="sp-avatar-button" aria-label="查看助手状态"
+            aria-expanded={details} onClick={toggleDetails}>{chatAvatar}</button>
         }
-        title={
-          <>
-            <ConversationOrigin
-              origin={selected?.origin || c.session?.createdBy}
-              creatorName={selected?.creatorName || c.session?.creatorName}
-              nativeSubagent={selected?.nativeSubagent}
-            />
-            <span>{agentId ? selectedName : selected?.name || c.session?.title || selectedName}</span>
-          </>
-        }
+        controls={{
+          name: agentId ? selectedName : selected?.name || c.session?.title || selectedName,
+          origin: <ConversationOrigin origin={selected?.origin || c.session?.createdBy}
+            creatorName={selected?.creatorName || c.session?.creatorName}
+            nativeSubagent={selected?.nativeSubagent || c.session?.nativeSubagent} />,
+          status: conversationStatus(c.executionStatus, c.contextStatus.phase) || selected?.label,
+          details, toggleDetails,
+          running: c.executionStatus.active && c.executionStatus.threadId === c.selectedId,
+        }}
         subtitle={
-          selected?.label ||
-          conversationStatus(
-            c.executionStatus,
-            c.contextStatus.threadId === c.selectedId ? c.contextStatus.phase : undefined,
-            projectRoot || (!initialReady && c.selectedId ? '正在恢复对话…' : '未关联')
-          )
+          projectRoot?.split(/[\\/]/).filter(Boolean).at(-1) ||
+          (!initialReady && c.selectedId ? '正在恢复对话…' : '未关联')
         }
         onBack={onBack}
         tab={tab}
         onTabChange={setTab}
         fileCount={files.length}
-        actions={
-          <WorkspaceActions
-            label="对话"
-            details={details}
-            onShare={onShare}
-            shareDisabled={!c.session}
-            renameDisabled={!c.session}
-            onRename={() => setRenameDraft(c.session?.title || '')}
-            onToggleDetails={() => setDetails(!details)}
-          />
-        }
       />
       {renameDraft !== null && (
         <RenameBar
@@ -262,7 +239,7 @@ export function ChatWorkspace({
       )}
       <div className="chat-content-row">
         <div className="chat-primary">
-          <div className="chat-messages" style={{ display: tab === 'messages' ? undefined : 'none' }}>
+          <div ref={chatMotion} className="chat-messages" style={{ display: tab === 'messages' ? undefined : 'none' }}>
             <ConversationView
               ref={viewRef}
               selectedMessages={selectedIds}
@@ -394,8 +371,19 @@ export function ChatWorkspace({
             ))}
           </div>
         </div>
-        {details && (
-          <ConversationDetails
+        {drawer.shown && (
+          <ConversationDetails exitProps={drawer.exitProps}
+            actions={
+              <WorkspaceActions
+                label="对话"
+                details={details}
+                onShare={() => { setDetails(false); onShare(); }}
+                shareDisabled={!c.session}
+                renameDisabled={!c.session}
+                onRename={() => { setDetails(false); setRenameDraft(c.session?.title || ''); }}
+                onToggleDetails={toggleDetails}
+              />
+            }
             c={c}
             agentId={agentId}
             conversationId={conversationId}

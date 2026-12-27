@@ -1,3 +1,4 @@
+import { usePresence } from '../shared/shared/hooks/useMotion';
 import { Bot, CalendarDays, CheckSquare, ChevronDown, ContactRound, FileText, Files, Grid2X2, Hash, MessageCircle, Puzzle, Settings, Star, Video, type LucideIcon } from 'lucide-react';
 import { plugins } from './plugins';
 import { Avatar } from '../shared/components/Avatar';
@@ -16,6 +17,7 @@ type Props = {
 };
 
 export function AppRail({ section, connected, open, onClose, onSectionChange, onSettings }: Props) {
+  const drawer = usePresence(open);
   const rail = useRef<HTMLElement>(null);
   useDismissibleLayer({ active: open, onDismiss: onClose, isInside: target => target instanceof Node && Boolean(rail.current?.contains(target) || target instanceof Element && target.closest(".rail-backdrop, .mobile-navigation")) });
   const nav: { label: string; icon: LucideIcon; id?: Section }[] = [
@@ -28,7 +30,7 @@ export function AppRail({ section, connected, open, onClose, onSectionChange, on
     { label: '知识库', icon: Files }, { label: '通讯录', icon: ContactRound, id: 'employees' },
     { label: '应用中心', icon: Hash },
   ];
-  return <>{open && <div className="rail-backdrop" aria-hidden="true" onClick={onClose} />}<aside ref={rail} className={`app-rail ${open ? 'expanded' : ''}`} aria-label="功能导航" onClick={event => { if (event.target instanceof Element && event.target.closest('button:not(:disabled)')) onClose(); }}>
+  const navigation = <>
       <div className="rail-profile"><Avatar name="N" /><span>Negus<small>我的工作空间</small></span><ChevronDown size={15} /></div>
       <nav>{nav.map(({ label, icon: Icon, id }) => <button key={label} className={`rail-item ${id === section ? 'selected' : ''} ${label === '通讯录' ? 'rail-secondary' : ''}`} title={id ? label : `${label} · 暂未接入`} disabled={!id}
         aria-current={id === section ? 'page' : undefined}
@@ -46,5 +48,14 @@ export function AppRail({ section, connected, open, onClose, onSectionChange, on
       </nav>
       <div className="rail-bottom"><button className="rail-item" onClick={onSettings}><Settings size={18} /><span>设置</span></button>
         <span className={`connection ${connected ? 'online' : ''}`}><i />{connected ? '已连接' : '正在连接'}</span></div>
-    </aside></>;
+  </>;
+  return <>
+    <aside className="app-rail" aria-label="功能导航" inert={!!drawer.shown}>{navigation}</aside>
+    {drawer.shown && <>
+      <div {...drawer.exitProps} className="rail-backdrop" aria-hidden="true" onClick={onClose} />
+      <aside {...drawer.exitProps} ref={rail} className="app-rail expanded" aria-label="插件导航">
+        {navigation}
+      </aside>
+    </>}
+  </>;
 }

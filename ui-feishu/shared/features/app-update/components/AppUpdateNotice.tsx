@@ -22,7 +22,7 @@ export function RefreshNotice({
   onAction,
 }: RefreshNoticeProps) {
   return (
-    <aside className={`${styles.notice} ${styles[surface]}`} role="alert" aria-live="polite">
+    <aside data-presence="" className={`${styles.notice} ${styles[surface]}`} role="alert" aria-live="polite">
       <div className={styles.copy}>
         <strong>{title}</strong>
         <span>{detail}</span>

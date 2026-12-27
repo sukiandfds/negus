@@ -1,3 +1,4 @@
+import { usePresence } from '../../../shared/hooks/useMotion';
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
@@ -41,10 +42,11 @@ export function ForwardMessageDialog<T extends ForwardMessageTarget>({
     dialogRef.current?.showModal();
   }, [open]);
 
-  if (!open) return null;
+  const surface = usePresence(open);
+  if (!surface.shown) return null;
   const selected = available.find(item => (item.roomId || item.threadId || item.id) === targetId);
   return createPortal(
-    <dialog ref={dialogRef} className={dialogStyles.dialog} aria-label="转发消息" onCancel={event => {
+    <dialog ref={dialogRef} {...surface.exitProps} className={dialogStyles.dialog} aria-label="转发消息" onCancel={event => {
       event.preventDefault();
       if (!busy) onClose();
     }}>

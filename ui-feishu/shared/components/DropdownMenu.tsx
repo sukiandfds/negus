@@ -1,3 +1,4 @@
+import { usePresence } from '../shared/hooks/useMotion';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useDismissibleLayer } from '../shared/hooks/useDismissibleLayer';
@@ -9,6 +10,7 @@ type Props = { title?: string; label: string; icon: ReactNode; align?: 'start' |
 
 export function DropdownMenu({ label, icon, items, title, align = 'end' }: Props) {
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
+  const { shown, exitProps } = usePresence(position);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -50,9 +52,9 @@ export function DropdownMenu({ label, icon, items, title, align = 'end' }: Props
       >
         {icon}
       </button>
-      {position &&
+      {shown &&
         createPortal(
-          <div ref={menu} className={styles.menu} role="menu" style={position}>
+          <div ref={menu} className={styles.menu} role="menu" style={shown} {...exitProps}>
             {title && <div style={{ padding: '6px 10px', color: 'var(--color-text-muted)', fontSize: 'var(--text-label)' }}>{title}</div>}
             {items.map(item => (
               <button

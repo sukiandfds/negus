@@ -23,15 +23,16 @@ type Work = {id:string;steps:Step[]};
 type Schedule = {id:string;name:string;schedule:string;status:string;nextRunAt:number|null;runs:{createdAt:number;status:string}[]};
 type Task = {id:string;title:string;state:string;result:string;at:string;check?:{next:number;last?:number;text?:string;error?:string}};
 type PanelProps = {
+  actions?: ReactNode; exitProps?: React.HTMLAttributes<HTMLElement>;
   thread: string; conversationId?: string; revision: string; name: string; connected: boolean; status: ExecutionStatus; context: ContextStatus;
   goal: ThreadGoal | null; onStop: () => Promise<boolean>; onClose: () => void; controls: ReactNode;
 };
-export function StatusPanel({thread,conversationId='',revision,name,connected,status,context,goal,onStop,onClose,controls}:PanelProps){
+export function StatusPanel({actions,exitProps,thread,conversationId='',revision,name,connected,status,context,goal,onStop,onClose,controls}:PanelProps){
   const [tab,select]=useState('activity'),[limit,more]=useState(30);
   const [opened,setOpened]=useState<Set<string>>(()=>new Set());
   const panel=useRef<HTMLElement>(null);
   useDismissibleLayer({
-    active: true, onDismiss: onClose,
+    active: !exitProps?.inert, onDismiss: onClose,
     allowEscape: () => !document.querySelector('dialog[open]'),
     isInside: target => !(target instanceof Element) || Boolean(panel.current?.contains(target)
       || target.closest('[aria-label="对话详情"],[aria-label="查看助手状态"],.list-filters,dialog')),
@@ -82,10 +83,11 @@ export function StatusPanel({thread,conversationId='',revision,name,connected,st
       {!!steps.length&&<section><SmallTag>执行步骤</SmallTag><ActivitySteps steps={steps}/></section>}
     </ExpandableMatter>;
   }
-  return <aside ref={panel} className="detail-panel status-panel" data-tab={tab} aria-label="对话详情">
+  return <aside {...exitProps} ref={panel} className="detail-panel status-panel" data-tab={tab} aria-label="对话详情">
     <nav aria-label="助手状态">
       {Object.entries({activity:'活动',schedule:'日程',info:'会话信息'}).map(([key,label])=>
         <button key={key} aria-pressed={tab===key} onClick={()=>select(key)}>{label}</button>)}
+      {actions}
       <button className="icon-button" aria-label="关闭对话详情" onClick={onClose}><X size={18}/></button>
     </nav>
     <div className="sp-body" key={tab}>

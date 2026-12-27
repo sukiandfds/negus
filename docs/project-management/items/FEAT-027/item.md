@@ -64,3 +64,35 @@ updated_by_id: 技术研发
 - **共用与差异：** 网页复用列表、详情、头像与标签组件，署名与 MCP 共用消息作者字段。
 - **审查记录：** [实测报告](../../../../work/quality-review-20261214/report.md) · [模块审核](../../../../work/quality-review-20261214/module-plan.md) · [独立报告](../../../../work/quality-audit-20261214/质量审查报告.md)
 - **底稿：** [employee-browser-resumed/result.json](../../../../work/quality-audit-20261214/employee-browser-resumed/result.json) · [隔离-列表员工身份-末步.log](../../../../work/quality-audit-20261214/隔离-列表员工身份-末步.log)
+
+<a id="chat-header-1225"></a>
+### 2026-12-25 · 手机消息列表行距及普通、员工对话顶部
+- **序号：** CHAT-HEADER-20261225-01
+- **功能入口：** 消息列表 → 普通或员工对话 → 标题、头像、更多、消息、文件、目标、活动。
+- **前端文件：** ui-feishu/src/style.css、shared/features/project-directory/components/ConversationRows.tsx、shared/features/conversations/components/{ChatHeader,ChatWorkspace,WorkspaceActions,ConversationView}.tsx。
+- **用户原话：** “一起改好我看看”。追加“按你说的改一下试一下一会一起上线”。
+- **原话日期：** 2026-12-25。同批替代原顶部操作布局和手机普通两行 83px 间距，保留原字号和群聊独有操作。
+- **产品预期体验：** 手机普通两行含间距 72px，头像 40px，长内容和展开子项按内容增高。首行返回、头像、可点开全名的标题、更多菜单，来源随状态显示。第二行消息和文件下划线选中，保留文件计数，右侧浅底目标和活动。移除未接入云文档和加号。当前对话运行时活动图标轻微呼吸，减少动态效果时静止。
+- **产品逻辑流程：** 显隐按浏览器内对话保存，默认显示。文件页切回消息保留阅读位置。活动复用详情。仅调整网页展示，通用 MCP 仍由 conv_context 的 focus_get、focus_update 和 conv_session 的 conversation_details 访问共用数据，显隐不提交业务变更。
+- **涉及文件：** shared/features/status-panel/{StatusPanel.tsx,focus/FocusControl.tsx}，沿用 DropdownMenu、panelCache、useFocus 和原文件数据。
+- **最后代码更新日期：** 2026-12-25。
+- **助手检查代码评价：** 2026-12-25。线上基线 feishu-my2yul39。384×789 列表 583px，普通行起点差 83→72，完整 7→8 条。320、390 同为 72px，1280 桌面仍为 74px。标题 15px，摘要 13px，更多 44×44px。项目展开 132 个子项。长标题 01a2a5bd-4b95-7d03-b09e-542de45b2f03 在 320、390、1280 下列表文字宽 107、177、147，对话文字宽 191、256、256px。文件、目标、活动切换后核对滚轮上翻位置。独立复核以任务前快照为准，检查群聊分支、目标无写入、详情外点关闭及文件返回逻辑。
+- **用户体验评价：** 2026-12-25，用户批准方案并要求一起上线查看，未收到新版使用评价。
+- 2026-12-25 上线复验。前端作业 74220694-6f76-4fd0-9fe8-75d5625b8ee6，feishu-my2yul39 → feishu-my2zc8m7，服务 ready，后端保持运行。线上 Chrome 320、384、390 宽复核 72px，384×789 起点 140、212、284、356、428、500、572、644。320、390、1280 下原测试对话 01a2ac9b-db85-71b2-8670-cec0f09bf3d8 文件均为 2 条，刷新重开保留目标显隐。员工主对话及活动深链接、运行与空闲、减少动态效果均已实测。
+
+#### 2026-12-25 · CHAT-HEADER-20261225-01 第二版
+- 用户原话“快点做一版出来看看上线吧”。以已选 35fb 顶部与 side835 全高侧栏替代首版四入口布局。唯一例外为移除独占行的显隐开关，改在活动 → 当前对话 → 新建目标同行显示小眼睛。保留手机列表 72px 和群聊独有入口。
+- 普通、员工对话共用单折角返回、36px 圆角方头像、点开完整标题、来源和同排 12px 消息及文件计数，选中浅内凹。原 PanelRight 带运行点，手机侧栏全高。更多菜单移到侧栏页签同行，分享、重命名、日程及会话信息仍走原操作。
+- 前端及涉及文件（ui-feishu）。src/style.css，shared/features 下 conversations/components/{ChatHeader,ChatWorkspace,ConversationDetails}.tsx、project-directory/components/ConversationOrigin.tsx、status-panel/{StatusPanel.tsx,panel.css,focus/FocusActivity.tsx,focus/FocusControl.tsx}。纯展示变更。MCP conversation_details、focus_get 与原会话数据共用，眼睛只写当前浏览器的对话显隐偏好。
+- 助手核验（2026-12-25）。以 feishu-my2zc8m7 清单隔离重建。普通和员工对话 320、384、390、1280 宽深浅各一次，点击全名、右栏、当前对话、眼睛、隐藏后刷新恢复、日程、会话信息、更多重命名取消、文件返回。手机高 789px，侧栏 y=0 到 789，宽 290/354/354px。320 下来源完整换行，标题区仍高 66px。用户体验评价（2026-12-25）批准试用，待看正式版。
+- 2026-12-25 正式发布。作业 aaf2611f-cce2-4d10-9bb6-8355687f6a5c，feishu-my2zc8m7 → feishu-my30zcat。本人按独立差异清单自查，另单 792f5301-b3e5-4260-9c09-84bb678bdd87 的审核不计入本单。线上清单逐文件核对只变更上述 9 项，排除 e88c5a5e-fcb1-4257-a709-a90bfd55b014 的 14 项差异，工作树两项共用文件已合并并通过类型检查。
+- 线上 Chrome 两类对话、四宽、深浅 16 组通过，手机侧栏从 0 到 789px。实点返回、分享弹窗、取消重命名，切文件后滚动位置 577/385/385/299px 不变。MCP 读回 01a2a5bd-4b95-7d03-b09e-542de45b2f03、01a15f37-594f-75b2-ab99-2bf055da5c80、01a2ac9b-db85-71b2-8670-cec0f09bf3d8 的版本 32/0/6 和目标数组均不变。截图 /tmp/negus-my30zcat-{shown,eye,eye-off,hidden}.png。
+- 2026-12-25 纠正上一条“排除 14 项差异”的结论。独审 23d766f9-5637-449f-beea-4138c8b16821 在 my30zcat 的 ChatWorkspace.tsx（df7589ca）发现状态参数与项目路径提取偏离上版。本次按用户“复用原conversationStatus传参和项目路径处理，仅移除展示前缀”恢复，保留已验 16 组和仅手机全高的范围。候选 /tmp/fix3663 对比 my30zcat 的 308 个前端文件仅 ChatWorkspace.tsx 变化，另一共用文件 StatusPanel.tsx 无状态差异。普通、员工和运行中标题实点均高 66px。
+- 群聊补验。通用 MCP room_messages 读回 chat-310f3a8b-2241-479c-8443-8a146b9ae4f6，前后名称、末条编号一致，员工 2、成员 0、消息 9。384 和 1280 原网页标题栏实点分享关闭、重命名取消、群聊详情开合，未对外发送或提交改名。
+- 2026-12-25 原独审 23d766f9-5637-449f-beea-4138c8b16821 续审通过。任务追加参数被拒，改在原风控质量线程按提交 muse-4a2dfe6d-74a7-40ce-8357-2bca89dfce3e 读回通过结论。作业 06fdc507-d3a2-4eb5-9fa7-6f2ff0fb50bb 在安装目录持服务锁调用 runFrontendRelease 受控重建独立快照，feishu-my30zcat → feishu-my32w965。唯一改动 ChatWorkspace.tsx SHA256 ad86bb9413de7395cac5c1c85cccaa00e5f1e728011c278f3dee6a18b4be7012，StatusPanel.tsx c5947500 保持不变，14 项工作树文件原位保留。MCP ready，后端未重启。线上普通、员工和运行中标题栏均 66px，群聊两宽三入口及末条消息复核通过。证据 /tmp/fix3663/{publish.log,online.log,group-readback.json}。复盘 UI-HEADER-20261225-03。
+
+### 2026-12-27 · CHAT-HEADER-20261225-01 第三版
+- 用户原话（2026-12-27）“本次明确替代此前“融入顶部栏”的位置要求。消息和文件移回标题栏下方独立紧凑一行，保留小字号、按下选中态、计数、右上侧栏图标和目标显隐，不恢复下划线。来源标签直接复用列表 ConversationOrigin/SmallTag 与同一份样式，保留项目、运行状态且不挤压。”
+- 只替代 2026-12-25 第二版的页签位置。普通、员工和后台对话标题下独立一行，右侧栏入口保留，活动 → 当前对话 → 目标显隐不变。群聊沿用独立入口。
+- 代码及助手核验（2026-12-27）ChatHeader、ChatWorkspace、ConversationOrigin、morandi.css 和 src/style.css。前端作业 55d13c76-6b33-49c9-8b0b-48300f41bb65，feishu-my5elnra → feishu-my5exzp6。320、390、1280 深浅主题实点页签、文件 1、右栏、目标显隐及恢复、群聊分享关闭、重命名取消、详情开关。标题和页签总高 80–81px。旧普通派工来源修正另见 FEAT-002 ORIGIN-20261227-01，尚待后端切换。证据 work/motion27/liveheader.log。
+- 用户体验评价（2026-12-27）明确要求独立一行，待上线体验反馈。

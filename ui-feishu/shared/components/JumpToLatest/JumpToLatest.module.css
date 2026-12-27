@@ -16,6 +16,5 @@
 }
 
 .button:hover { background: var(--color-surface-hover); }
-.button { transition: background var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-spring); }
-.button:active { transform: scale(var(--press-scale-small)); }
+.button { transition: background var(--duration-fast) var(--ease-out), var(--press-transition); }
 .button svg { width: 14px; height: 14px; }

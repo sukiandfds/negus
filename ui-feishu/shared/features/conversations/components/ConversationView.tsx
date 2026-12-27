@@ -1,3 +1,4 @@
+import { useMessageMotion } from "../../../shared/hooks/useMessageMotion";
 import { useMessageLocation } from '../hooks/useMessageLocation';
 import { isPendingThread } from '../model/pendingThread';
 import { isOptimisticId } from '../../../../../windows/server/conversations/message-identity.mjs';
@@ -333,6 +334,10 @@ export function ConversationView({
     if (liveMain && a.executionPlaceholder !== b.executionPlaceholder) return a.executionPlaceholder ? 1 : -1;
     return compareMessageTime(a.message, b.message);
   }).concat(queueRows.filter(row => row.waiting));
+  const rowKey = (item: ConversationItem) => item.message.role === "user"
+    ? `message:${messageListKey(item.message, queueRowIds)}` : item.id;
+  useMessageMotion(scrollRef, active && !loading ? session?.threadId || "" : "",
+    visibleItems.map(item => ({ id: item.message.id, key: rowKey(item), createdAt: item.message.createdAt })));
   // A failed submission can already have several assistant messages. Place its notice after the last one.
   const notices = new Map<string, string>();
   const lastByTurn = new Map<string, string>();
@@ -433,7 +438,7 @@ export function ConversationView({
         {session ? (
           <>
             {visibleItems.map((item) => (
-              <Fragment key={item.message.role === "user" ? `message:${messageListKey(item.message, queueRowIds)}` : item.id}>
+              <Fragment key={rowKey(item)}>
                 <div data-message-id={item.message.id}>
                   {selectedMessages && !item.executionPlaceholder && forwardableMessage(item.message).text.trim() ? <label className={styles.selectMessage}><input type="checkbox" aria-label={`选择消息 ${item.message.id}`} checked={selectedMessages.has(item.id)} onChange={() => onSelectMessage?.(item.id)} />选择</label> : null}
                   <Message saved={!item.local} queued={item.waiting} actions={item.content} failureReported

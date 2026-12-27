@@ -36,6 +36,7 @@ export interface DirectoryConversation {
   role?: string;
   createdBy?: 'user' | 'assistant';
   creatorName?: string;
+  sourceRevision?: string;
   cachedPreview?: BodyPreview;
   nativeSubagent?: boolean;
   parentThreadId?: string | null;

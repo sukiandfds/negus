@@ -2,8 +2,7 @@
 .trigger { composes: ui-icon from global; width: 22px; height: 22px; flex: none; }
 .closeButton { composes: ui-icon from global; }
 .actionButton { composes: ui-icon from global; }
-.filterButton, .textButton { transition: border-color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-spring); }
-.filterButton:active, .textButton:active { transform: scale(var(--press-scale)); }
+.filterButton, .textButton { transition: border-color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), var(--press-transition); }
 .trigger svg { width: 15px; height: 15px; stroke-width: 1.8; }
 .trigger[aria-expanded="true"] { background: var(--color-surface-active); color: var(--color-text); }
 .popover { --model-dialog-width: 1120px; }

@@ -1,0 +1,48 @@
+@layer motion {
+  :where(button, a, summary, [role="button"], [role="menuitem"], select) {
+    transition:var(--control-transition), border-color var(--duration-fast) var(--ease-out),
+      opacity var(--duration-fast) var(--ease-out);
+  }
+  :where(nav button, .list-filters button, .ui-tool) { background-image:var(--gloss) }
+}
+[data-exiting] { pointer-events:none }
+
+@media (prefers-reduced-motion:no-preference) {
+  :where(button, summary, [role="button"], [role="menuitem"], label:has(input[type="radio"])):active:not(:disabled,[aria-disabled="true"]) {
+    scale:var(--press-scale);
+  }
+  :where(.sp-body, .content-panel, .plugin-open > :last-child, .matter-body, .sp-expanded) {
+    animation:ui-fade var(--duration-medium) var(--ease-out);
+  }
+
+  /* CSS reverses an interrupted transition from the current computed position. */
+  :where([data-presence], dialog[open], [role="dialog"], [role="menu"], [popover]:popover-open,
+      .ui-dropdown, .ui-menu, .ui-dialog, .focus-options, .ui-backdrop) {
+    --surface-offset:0 var(--surface-y, var(--menu-offset, 4px));
+    --surface-duration:var(--duration-menu);
+    transition:opacity var(--surface-duration) var(--ease-out), translate var(--surface-duration) var(--ease-out);
+    @starting-style { opacity:0; translate:var(--surface-offset) }
+  }
+  :is(dialog[open], .ui-dialog, .detail-panel, .app-rail.expanded, .rail-backdrop, .settings-overlay, .ui-backdrop) {
+    --surface-duration:var(--duration-overlay);
+  }
+  :is(.settings-overlay, .rail-backdrop, .ui-backdrop, .conversation-children) { --surface-offset:0 0 }
+  .detail-panel, dialog[data-drawer] { --surface-offset:12px 0 }
+  .app-rail.expanded { --surface-offset:-14px 0 }
+  [data-exiting], [data-exiting] > .ui-dialog { opacity:0; translate:var(--surface-offset) }
+
+  dialog[open]::backdrop {
+    transition:opacity var(--duration-overlay) var(--ease-out);
+    @starting-style { opacity:0 }
+  }
+  dialog[data-exiting]::backdrop { opacity:0 }
+  @supports selector(details::details-content) {
+    :is(.status-panel,.focus-body,.settings-overlay) details::details-content {
+      interpolate-size:allow-keywords;
+      overflow:clip;
+      block-size:0;
+      transition:block-size var(--duration-medium) var(--ease-out), content-visibility var(--duration-medium) allow-discrete;
+    }
+    :is(.status-panel,.focus-body,.settings-overlay) details[open]::details-content { block-size:auto }
+  }
+}

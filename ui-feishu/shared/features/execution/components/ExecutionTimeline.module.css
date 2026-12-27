@@ -1,8 +1,7 @@
 .timeline { padding: 8px 0 0; color: var(--color-text-secondary); }
 .header { display: inline-flex; min-height: 30px; align-items: center; gap: 7px; border: 0; padding: 0; background: transparent; color: var(--color-text-muted); cursor: pointer; font-size: var(--text-small); }
 .header time { color: var(--color-text-muted); font-size: var(--text-caption); }
-.header { transition: transform var(--duration-fast) var(--ease-spring); }
-.header:active { transform: scale(var(--press-scale)); }
+.header { transition: var(--press-transition); }
 .header > svg:last-child { width: 14px; height: 14px; transition: transform var(--duration-medium) var(--ease-spring); }
 .header > svg.expanded { transform: rotate(90deg); }
 .spinner { width: 14px; height: 14px; animation: var(--spin-animation) 1.15s linear infinite; }
@@ -12,7 +11,7 @@
 .activitiesWrap.open { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition: grid-template-rows var(--duration-overlay) var(--ease-spring), opacity var(--duration-medium) var(--ease-out), visibility 0s; }
 .activitiesWrap > .activities { overflow: hidden; min-height: 0; }
 .activities { display: grid; gap: 9px; margin: 5px 0 0 6px; padding: 7px 0 1px 14px; border-left: 1px solid var(--color-border); }
-.activity { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: start; gap: 7px; animation: reveal 180ms var(--ease-out) both; }
+.activity { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: start; gap: 7px; }
 .activityIcon { display: grid; width: 18px; height: 18px; place-items: center; color: var(--color-text-muted); }
 .activityIcon svg { width: 13px; height: 13px; stroke-width: 1.8; }
 .activity > div { display: grid; min-width: 0; gap: 3px; padding-top: 1px; }
@@ -20,4 +19,3 @@
 .activity code { display: block; max-width: 100%; color: var(--color-text-muted); font-family: var(--font-mono); font-size: var(--text-caption); line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
 .failureDetail { display: flex; align-items: center; gap: 12px; border: 1px solid var(--color-border); border-radius: 20px; padding: 16px 20px; margin-top: 8px; color: var(--color-text-secondary); font-size: var(--text-small); line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
 .failureDetail > svg { width: 16px; height: 16px; flex-shrink: 0; }
-@keyframes reveal { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }

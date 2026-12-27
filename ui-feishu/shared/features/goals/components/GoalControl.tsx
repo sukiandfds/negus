@@ -1,3 +1,4 @@
+import { usePresence } from "../../../shared/hooks/useMotion";
 import { LoaderCircle, Pause, Pencil, Play, Target, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -25,6 +26,7 @@ export function GoalControl({ goal, busy, error, disabled, onStatusChange, onCle
 }) {
   const [now, setNow] = useState(Date.now);
   const [editing, setEditing] = useState(false);
+  const editor = usePresence(editing);
   const [draft, setDraft] = useState("");
   const [savedAt, setSavedAt] = useState(Date.now);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -81,8 +83,8 @@ export function GoalControl({ goal, busy, error, disabled, onStatusChange, onCle
         </div>
       </div>
       {error ? <p className={styles.error} role="alert">{error}</p> : null}
-      {editing ? createPortal(
-        <dialog ref={dialog} className={styles.editor} aria-label="编辑目标" onCancel={(event) => { if (busy) event.preventDefault(); else setEditing(false); }} onClose={() => setEditing(false)}>
+      {editor.shown ? createPortal(
+        <dialog {...editor.exitProps} data-drawer="" ref={dialog} className={styles.editor} aria-label="编辑目标" onCancel={(event) => { event.preventDefault(); if (!busy) setEditing(false); }} onClose={() => setEditing(false)}>
           <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
             <header><strong>编辑目标</strong><button type="button" aria-label="关闭目标编辑" disabled={busy} onClick={() => setEditing(false)}><X /></button></header>
             <Suspense fallback={<p role="status">正在加载目标编辑器…</p>}>

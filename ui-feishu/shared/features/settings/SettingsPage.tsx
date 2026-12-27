@@ -1,3 +1,4 @@
+import { usePageMotion } from '../../shared/hooks/useMotion';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Link, BarChart3, ClipboardList, Image, LayoutDashboard, RefreshCw, Search, Settings2 } from 'lucide-react';
 import { NativeCodexSettings } from '../native-codex/NativeCodexSettings';
@@ -51,6 +52,7 @@ export function SettingsPage({ models, currentModel, projects, rooms, workspace,
     { id: 'system', label: '设备与更新', icon: RefreshCw, panel: <SystemPanel {...system} /> },
   ];
   const selected = categories.find(entry => entry.id === category) ?? categories.find(entry => entry.id === 'image') ?? categories[0];
+  const motion = usePageMotion<HTMLDivElement>(selected.id + ":" + projectId);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus(); }, []);
   useEffect(() => {
@@ -71,7 +73,7 @@ export function SettingsPage({ models, currentModel, projects, rooms, workspace,
         }); }}><entry.icon size={19} />{entry.label}</button>)}</nav>
       <span className={styles.brand}>NEGUS</span>
     </aside>
-    <main className={styles.content}><div className={styles.contentInner}>
+    <main className={styles.content}><div ref={motion} className={styles.contentInner}>
       {selected.feature && projects.length > 1 && <select aria-label="选择项目" className={styles.control} value={projectId}
         onChange={event => {
           const nextProject = event.target.value;

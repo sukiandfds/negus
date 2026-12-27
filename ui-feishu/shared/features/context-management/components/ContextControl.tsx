@@ -1,3 +1,4 @@
+import { usePresence } from '../../../shared/hooks/useMotion';
 import { useDismissibleLayer } from "../../../shared/hooks/useDismissibleLayer";
 import { useRef, useState } from "react";
 import { ChevronDown, LoaderCircle } from "lucide-react";
@@ -25,6 +26,7 @@ const thresholdTokens = (contextWindow: number | null, threshold: number | null)
 
 export function ContextControl({ status, disabled, onCompact, onThresholdChange }: ContextControlProps) {
   const [open, setOpen] = useState(false);
+  const menuMotion = usePresence(open);
   const rootRef = useRef<HTMLDivElement>(null);
   const compacting = status.phase === "compacting";
   const queued = status.phase === "queued";
@@ -64,8 +66,8 @@ export function ContextControl({ status, disabled, onCompact, onThresholdChange 
         <span>{summary}</span>
         <ChevronDown aria-hidden="true" />
       </button>
-      {open ? (
-        <div className={styles.menu} role="dialog" aria-label="上下文设置">
+      {menuMotion.shown ? (
+        <div {...menuMotion.exitProps} className={styles.menu} role="dialog" aria-label="上下文设置">
           <div className={styles.usage}>
             <span>当前使用</span>
             <strong>{usedLabel} / {windowLabel}（{usageLabel}）</strong>

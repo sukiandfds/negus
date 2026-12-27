@@ -1,4 +1,4 @@
-.page { animation:var(--fade-animation) var(--duration-menu) var(--ease-out); height:100%; width:100%; display:grid; grid-template-columns:240px minmax(0,1fr); color:var(--color-text); background:var(--color-bg); }
+.page { height:100%; width:100%; display:grid; grid-template-columns:240px minmax(0,1fr); color:var(--color-text); background:var(--color-bg); }
 .page button {
   display:inline-flex;
   align-items:center;

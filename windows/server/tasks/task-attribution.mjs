@@ -1,3 +1,4 @@
+import { taskSourceActor } from './employee-task-access.mjs';
 import { createHash } from 'node:crypto';
 import { mergedHistoryPage } from '../conversations/conversation-service.mjs';
 import { submissionIdOf } from '../conversations/message-identity.mjs';
@@ -27,13 +28,15 @@ const mapMessages = (session, decorate) => ({
   ...(Array.isArray(session.upserts) ? { upserts: session.upserts.map(decorate) } : {}),
 });
 
-export function createTaskAttribution({ conversations, registry, bindings, tasksForThread, original, backgroundForThread }) {
+export function createTaskAttribution({ conversations, registry, bindings, tasksForThread, original, creatorForThread, backgroundForThread }) {
   const nativeResolver = createNativeSubagentResolver({ registry, employeeConversations: bindings });
 
   function* attributedInputs(threadId) {
     for (const task of tasksForThread(threadId)) {
+      const creator = taskSourceActor(task.source);
       for (const input of task.inputs || []) {
-        if (input.submissionId && input.actor?.id) yield input;
+        if (!input.submissionId || !input.actor?.id) continue;
+        yield creator?.id === input.actor.id ? { ...input, actor: creator } : input;
       }
     }
   }
@@ -92,7 +95,13 @@ export function createTaskAttribution({ conversations, registry, bindings, tasks
     })).digest('hex').slice(0, 16);
   };
 
-  const taskSummary = session => {
+  const taskOrigin = session => {
+    const creatorName = !session.nativeSubagent && creatorForThread?.(session.threadId);
+    return creatorName ? { ...session, createdBy: 'assistant', creatorName } : session;
+  };
+
+  const taskSummary = summary => {
+    const session = taskOrigin(summary);
     const route = backgroundForThread?.(session.threadId);
     if (!route?.model) return session;
     const settings = conversations.taskModelSettings?.(session.threadId) || route;
@@ -131,5 +140,5 @@ export function createTaskAttribution({ conversations, registry, bindings, tasks
     };
   };
 
-  return { taskSummary, decorateTaskSession, decorateConversationSession, taskReports, sourceActorFor, actorRevisionFor };
+  return { taskOrigin, taskSummary, decorateTaskSession, decorateConversationSession, taskReports, sourceActorFor, actorRevisionFor };
 }

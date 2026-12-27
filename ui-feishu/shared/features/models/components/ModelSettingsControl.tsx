@@ -1,3 +1,4 @@
+import { usePresence } from '../../../shared/hooks/useMotion';
 import { useDismissibleLayer } from "../../../shared/hooks/useDismissibleLayer";
 import {IntelligenceEfficiencyControl} from '../../intelligence-efficiency/components/IntelligenceEfficiencyControl';
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -32,6 +33,7 @@ export function ModelSettingsControl({
   onModelChange, onReasoningEffortChange,
 }: ModelSettingsControlProps) {
   const [open, setOpen] = useState(false);
+  const menuMotion = usePresence(open);
   const [channelsOpen, setChannelsOpen] = useState(false);
   const [refreshError, setRefreshError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -97,8 +99,8 @@ export function ModelSettingsControl({
         <span>{buttonLabel}</span>
         <ChevronDown aria-hidden="true" />
       </button>
-      {open ? (
-        <div className={styles.settingsMenu} role="dialog" aria-label="模型设置">
+      {menuMotion.shown ? (
+        <div {...menuMotion.exitProps} className={styles.settingsMenu} role="dialog" aria-label="模型设置">
           <div className={styles.settingRow}>
             <div className={styles.modelPicker}>模型<IntelligenceEfficiencyControl/></div>
             <div className={styles.modelPicker}>

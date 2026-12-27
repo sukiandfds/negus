@@ -1,8 +1,9 @@
+import { mobileLayout, motionDuration, reduced, usePresence } from '../shared/shared/hooks/useMotion';
 import { recordUse } from '../shared/shared/api/recordUse';
 import { onFeatureChange } from '../shared/shared/api/projectEvents';
 import { refreshModelDefaults } from '../shared/features/models/model/modelDefaults';
 import { navigateChat, readRoute } from '../shared/features/conversations/model/chatRoute';
-import { lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, useLayoutEffect, useCallback, useEffect, useRef, useState } from 'react';
 import { useThreadResidency } from '../shared/features/conversations/hooks/useThreadResidency';
 import { useProjectConversations } from '../shared/features/conversations/hooks/useProjectConversations';
 import { useProjectDirectory } from '../shared/features/project-directory/hooks/useProjectDirectory';
@@ -97,6 +98,18 @@ export function FeishuApp() {
   const closeSharing = useCallback(() => setSharing(false), []);
   const [tab, setTab] = useState<ChatTab>('messages');
   const [mobileChat, setMobileChat] = useState(initialRoute.hasChat || initialView === 'group');
+  const surface = useRef<HTMLDivElement>(null);
+  const lastChat = useRef(mobileChat);
+  useLayoutEffect(() => {
+    const changed = lastChat.current !== mobileChat;
+    lastChat.current = mobileChat;
+    if (!changed || section.startsWith('plugin:') || reduced() ||
+        !mobileLayout.matches) return;
+    const page = surface.current?.querySelector(mobileChat ? (roomId ? '.group-workspace' : '.chat-surface') : '.message-list');
+    const animation = page?.animate([{translate:mobileChat ? '100% 0' : '-24% 0'}, {translate:'0 0'}],
+      {duration:motionDuration(page, '--duration-page'), easing:getComputedStyle(document.documentElement).getPropertyValue('--ease-spring').trim()});
+    return () => animation?.cancel();
+  }, [mobileChat, roomId, section]);
   const [railOpen, setRailOpen] = useState(false);
   const groupRoom = roomId ? groups.rooms.find(room => room.id === roomId) : undefined;
   const employee = viewDirectory.projects.find(
@@ -183,7 +196,7 @@ export function FeishuApp() {
     return () => window.removeEventListener('keydown', search);
   }, [changeSection]);
   const showTasks = filter === 'background' || section === 'tasks';
-  const { visibleRoster, selected, forwardTargets, hasRoster } = useConversationRoster(
+  const { visibleRoster, rosterFor, selected, forwardTargets, hasRoster } = useConversationRoster(
     viewDirectory, page.list.conversations, page.list.rooms, pins.pinned, filter, origins, showTasks
   );
   const open = async (item: Conversation) => {
@@ -251,6 +264,8 @@ export function FeishuApp() {
     setSection('messages');
     setTab('messages');
   };
+  const createGroupPage = usePresence(creatingGroup);
+  const settingsPage = usePresence(settings);
   const back = () => history.state?.mobileChat ? history.back() : setMobileChat(false);
   const share = () => setSharing(true);
   return (
@@ -269,6 +284,7 @@ export function FeishuApp() {
           tab !== 'messages'
         ) || undefined
       }
+      ref={surface}
       className={`feishu-app ${mobileChat ? 'show-chat' : ''} ${railOpen ? 'rail-open' : ''} ${section.startsWith('plugin:') ? 'plugin-open' : ''}`}
     >
       <AppUpdateNotice surface="conversation" />
@@ -304,6 +320,7 @@ export function FeishuApp() {
           page.list.ready && viewC.initialSyncReady && !viewC.loadingList && !viewC.listError && directory.ready && !directory.error && groups.ready
         }
         visibleRoster={visibleRoster}
+        rosterFor={rosterFor}
         onQueryChange={setQuery}
         onFilterChange={next => {
           setFilter(next);
@@ -361,8 +378,9 @@ export function FeishuApp() {
         />
       )}
       {section.startsWith('plugin:') && <PluginPage key={section} section={section} onBack={() => setSection('messages')} />}
-      {creatingGroup && (
+      {createGroupPage.shown && (
         <CreateGroupDialog
+          motion={createGroupPage.exitProps}
           directory={directory}
           onClose={() => setCreatingGroup(false)}
           onCreated={room => {
@@ -386,8 +404,8 @@ export function FeishuApp() {
           <UserInputDialog key={JSON.stringify([viewC.selectedId,viewC.userInputRequest.turnId,viewC.userInputRequest.requestId])}
             request={viewC.userInputRequest} onSubmit={c.answerUserInput} />
         )}
-      {settings && (
-        <div className="settings-overlay">
+      {settingsPage.shown && (
+        <div {...settingsPage.exitProps} className="settings-overlay">
           <LazyPage name="设置" onBack={closeSettings}>
             <SettingsPage
               rooms={groups.rooms}
