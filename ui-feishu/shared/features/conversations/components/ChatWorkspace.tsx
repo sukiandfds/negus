@@ -21,7 +21,7 @@ import { ConversationOrigin } from '../../project-directory/components/Conversat
 import { Avatar } from '../../../components/Avatar';
 import { useWarmPanelCache } from '../../status-panel/panelCache';
 import { ConversationDetails } from './ConversationDetails';
-import { compactTime, conversationStatus } from '../../project-directory/model/presentation';
+import { compactTime, conversationHeaderStatus } from '../../project-directory/model/presentation';
 import { isInternalTaskResult, isVisibleTaskMessage, withMessageAuthor } from '../../../../../windows/server/conversations/content-preview.mjs';
 import type { ChatTab, Conversation, ConversationState, UsageState } from '../../project-directory/model/workspaceTypes';
 import { conversationApi } from '../data/conversationApi';
@@ -226,7 +226,7 @@ export function ChatWorkspace({
           origin: <ConversationOrigin origin={selected?.origin || c.session?.createdBy}
             creatorName={selected?.creatorName || c.session?.creatorName}
             nativeSubagent={selected?.nativeSubagent || c.session?.nativeSubagent} />,
-          status: conversationStatus(c.executionStatus, c.contextStatus.phase) || selected?.label,
+          status: conversationHeaderStatus(c.executionStatus, selected?.label),
           details, toggleDetails,
           running: c.executionStatus.active && c.executionStatus.threadId === c.selectedId,
         },

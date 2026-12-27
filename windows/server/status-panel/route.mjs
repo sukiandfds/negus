@@ -1,3 +1,4 @@
+import {projectFocusRows} from './focus.mjs';
 import {runTaskAction} from '../tasks/task-routes.mjs';
 import {readTopics} from './topics.mjs';
 import {topicCalendar} from './topic-projection.mjs';
@@ -6,7 +7,7 @@ import { readJson, sendJson } from '../http/request-utils.mjs';
 import { panelHistory } from './activity.mjs';
 import { scopeDesktopAutomations } from '../desktop/desktop-automations.mjs';
 import { approveProfileCandidate, listProfileCandidates, rejectProfileCandidate } from '../settings/profile-service.mjs';
-export function statusPanelRoute({projectRoot,conversations,employeeRuntime, agentTasks, readAutomations, authorizeAgentThread}) {
+export function statusPanelRoute({projectRoot,topicRecords,employeeProjectDirectory,conversations,employeeRuntime, agentTasks, readAutomations, authorizeAgentThread}) {
   const recent = new Map(), versions=new Map();
   return async (req,res,url)=>{
     // Profile candidates are global (not per-thread); the upstream token check
@@ -34,6 +35,43 @@ export function statusPanelRoute({projectRoot,conversations,employeeRuntime, age
     const conversationId=url.searchParams.get("conversationId") || "";
     const binding=await authorizeAgentThread({threadId, conversationId});
     const scope=url.searchParams.get('section');
+    const single=url.searchParams.get('single')==='1';
+    // Old clients keep their original response. New clients receive only changed rows.
+    const reply=(data,topics)=>{
+      if(!url.searchParams.has('delta')){sendJson(res,data);return;}
+      const field=scope==='activity'?'activities':scope==='schedules'?'items':'';
+      const rows=field?data[field]:data, meta=scope==='schedules'?{warnings:data.warnings}:topics||{};
+      const key=JSON.stringify([scope==='focusDaily'&&!single?'*':threadId,scope,url.searchParams.get('turnId')]), base=url.searchParams.get('base');
+      const hashes=new Map(rows.map(row=>[row.id,digest(row)])),order=[...hashes.keys()],version=digest([[...hashes],meta]);
+      const prior=versions.get(key), known=prior?.find(x=>x.version===base);
+      if(!prior?.some(x=>x.version===version)){
+        versions.delete(key);versions.set(key,[{version,hashes},...(prior||[]).slice(0,1)]);
+        if(versions.size>128)versions.delete(versions.keys().next().value);
+      }
+      const signal=['tasks','schedules'].includes(scope)?(rows.length?digest(rows):'-')+':'+(meta.warnings?.length?digest(meta.warnings):''):undefined;
+      sendJson(res,{version,order,meta,signal,rows:base===version?[]:known?rows.filter(row=>known.hashes.get(row.id)!==hashes.get(row.id)):rows});
+    };
+    if(scope==='focus'||scope==='focusDaily'){
+      if(binding?.conversationKind==='task'||agentTasks?.ownsThread?.(threadId))
+        throw Object.assign(Error('后台任务不参与目标整理'),{statusCode:400});
+      const {focus}=topicRecords;
+      if(req.method==='POST'||scope==='focusDaily'){
+        const {projects}=await employeeProjectDirectory.list();
+        const entries=projects.flatMap(projectFocusRows);
+        const row=entries.find(r=>r.threadId===threadId);
+        if(!row)throw Object.assign(Error('请选择可访问的前台对话'),{statusCode:404});
+        if(scope==='focusDaily'&&req.method==='GET'){
+          const daily=await focus.daily(single?[row]:entries);
+          if(url.searchParams.has('delta'))reply(daily.rows.map(day=>({...day,id:day.threadId+':'+day.day})));
+          else sendJson(res,daily);
+        }
+        else if(scope==='focus'&&req.method==='POST')
+          sendJson(res,await focus.change(threadId,await readJson(req),{id:'user',name:'我'}));
+        else return false;
+      }else if(req.method==='GET')sendJson(res,await focus.read(threadId));
+      else return false;
+      return true;
+    }
     if(scope==='tasks' && req.method==='POST'){
       const id=url.searchParams.get('stop');
       const task=taskRows(agentTasks.tasks()).find(t=>t.id===id);
@@ -42,21 +80,6 @@ export function statusPanelRoute({projectRoot,conversations,employeeRuntime, age
       sendJson(res,{accepted:true},202);return true;
     }
     if(req.method!=='GET')return false;
-    // Old clients keep their original response. New clients receive only changed rows.
-    const reply=(data,topics)=>{
-      if(!url.searchParams.has('delta')){sendJson(res,data);return;}
-      const field=scope==='activity'?'activities':scope==='schedules'?'items':'';
-      const rows=field?data[field]:data, meta=scope==='schedules'?{warnings:data.warnings}:topics||{};
-      const key=JSON.stringify([threadId,scope,url.searchParams.get('turnId')]), base=url.searchParams.get('base');
-      const hashes=new Map(rows.map(row=>[row.id,digest(row)])),order=[...hashes.keys()],version=digest([[...hashes],meta]);
-      const prior=versions.get(key), known=prior?.find(x=>x.version===base);
-      if(!prior?.some(x=>x.version===version)){
-        versions.delete(key);versions.set(key,[{version,hashes},...(prior||[]).slice(0,1)]);
-        if(versions.size>128)versions.delete(versions.keys().next().value);
-      }
-      const signal=['tasks','schedules'].includes(scope)?(rows.length?digest(rows):'-')+':'+(meta.warnings?.length?digest(meta.warnings):''):undefined;
-      sendJson(res,{version,order,meta,signal,rows:known?rows.filter(row=>known.hashes.get(row.id)!==hashes.get(row.id)):rows});
-    };
     if(scope==='topics'){const now=new Date();reply(await readTopics(projectRoot,threadId,now),topicCalendar(now));return true;}
     if(scope==='outputs'){
       const turnId=url.searchParams.get('turnId');

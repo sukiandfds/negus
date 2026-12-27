@@ -27,7 +27,7 @@ export function registerHandoffTools(register, operations) {
       kind: z.enum(['risk', 'decision', 'blocker']), text: z.string().trim().min(1).max(240) }),
   }, 'groupNotice');
   define('list_tasks', {
-    description: '只读来源派工，taskIds跨员工批查；本机无来源按project或taskIds。state/result/error报执行；有delivery直接报回传，不查来源消息；有url原样用，不重建。所问字段已返回即答，不查详情。delegatesOnly=true仅列可委派员工编号、姓名、职责。',
+    description: '只读来源派工，taskIds跨员工批查；本机无来源按project或taskIds。state/result/error报执行；按delivery.target核对送达目标，project仅项目事件，conversation按threadId核对原对话，不查来源消息；有url原样用，不重建。所问字段已返回即答，不查详情。delegatesOnly=true仅列可委派员工编号、姓名、职责。',
     fields: { project: z.string().trim().min(1).max(240).optional(), taskIds: z.array(z.string().trim().min(1).max(240)).min(1).max(100).optional(), delegatesOnly: z.boolean().optional() }, annotations: { readOnlyHint: true },
   }, 'list');
 }

@@ -16,7 +16,7 @@ import { MessageActions } from "./MessageActions";
 import { CollapsedMarkdown, ContentRenderer } from "../rendering/ContentRenderer";
 import { presentConversationMessage } from "../rendering/heartbeatMessage";
 import { executionNotices } from "../../execution/model/notices";
-import { CompactionProgress, ExecutionNotice, ExecutionTimeline } from "../../execution/components/ExecutionTimeline";
+import { ExecutionNotice, ExecutionTimeline } from "../../execution/components/ExecutionTimeline";
 import { modelSwitchNotice } from "../model/providerSwitchText";
 import type { ExecutionStatus } from "../../execution/model/types";
 import type { ContextStatus } from "../../context-management/model/types";
@@ -55,6 +55,7 @@ export function Message({
   groupShare,
   executionStatus,
   executionPlaceholder = false,
+  compaction,
   failureReported = false,
   completedGoal,
   saved,
@@ -83,6 +84,7 @@ export function Message({
   threadId?: string;
   groupShare?: { roomId: string; agentId: string };
   executionStatus?: ExecutionStatus;
+  compaction?: ContextStatus;
   executionPlaceholder?: boolean;
   failureReported?: boolean;
   completedGoal?: ThreadGoal | null;
@@ -160,7 +162,7 @@ export function Message({
       ) : null}
       {executionPlaceholder && completedGoal ? <span className={styles.goalAchieved} aria-label="目标达成结果"><Target aria-hidden="true" />已在 {Math.floor(completedGoal.timeUsedSeconds)} 秒内达成目标</span> : null}
       {executionStatus ? (
-        <ExecutionTimeline status={executionStatus} />
+        <ExecutionTimeline status={executionStatus} compaction={compaction} />
       ) : null}
     </article>
     {message.deliveryState === "failed" && !failureReported && message.modelSwitchState !== "failed"
@@ -457,7 +459,6 @@ export function ConversationView({
               <Fragment key={rowKey(item)}>
                 <MessageRow id={item.message.id} selectionId={item.id} onSelect={onSelectMessage}
                   selected={selectedMessages && !item.executionPlaceholder && forwardableMessage(item.message).text.trim() ? selectedMessages : null}>
-                  {item.executionPlaceholder && compacting ? <CompactionProgress startedAt={contextStatus.compactionUpdatedAt} /> :
                   <Message saved={!item.local} queued={item.waiting} actions={item.content} failureReported
                         message={item.message}
                         assistantId={assistantId}
@@ -481,9 +482,10 @@ export function ConversationView({
                           && item.message.role === "assistant"
                           && !session?.archived}
                         threadId={session.threadId}
-                        executionStatus={item.execution ? executionStatus : undefined}
+                        executionStatus={item.execution || (item.executionPlaceholder && compacting) ? executionStatus : undefined}
+                        compaction={item.executionPlaceholder && compacting ? contextStatus : undefined}
                         executionPlaceholder={item.executionPlaceholder}
-                      />}
+                      />
                 </MessageRow>
                 {notices.has(item.id) ? <ExecutionNotice text={notices.get(item.id)!} /> : null}
                 {item.message.modelSwitch ? <ModelSwitchNotice message={item.message} /> : null}

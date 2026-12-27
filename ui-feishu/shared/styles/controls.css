@@ -26,7 +26,7 @@
     flex: 0 0 var(--control-icon-button-size);
     padding: 0;
     border: 0;
-    border-radius: var(--radius-small);
+    border-radius: var(--radius-button);
     background: transparent;
     color: var(--color-text-secondary);
     transition: var(--control-transition);
@@ -39,7 +39,7 @@
 
   .ui-primary, .ui-submit button {
     border: 0;
-    border-radius: var(--radius-small);
+    border-radius: var(--radius-button);
     background: var(--color-text);
     color: var(--color-bg);
     font-size: var(--text-label);
@@ -53,7 +53,7 @@
     align-items: center;
     gap: 5px;
     border: 0;
-    border-radius: var(--control-radius);
+    border-radius: var(--radius-button);
     padding: 0 7px;
     background: transparent;
     color: var(--color-text-muted);
@@ -67,7 +67,7 @@
   .ui-tool svg, .ui-trigger svg { width: var(--control-icon-size); height: var(--control-icon-size); flex: none; stroke-width: 1.9; }
   .ui-glass, .ui-menu {
     border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-medium);
+    border-radius: var(--radius-card);
     background: var(--material-bg);
     -webkit-backdrop-filter: var(--material-blur);
     backdrop-filter: var(--material-blur);
@@ -84,7 +84,7 @@
   }
   .ui-menu select {
     height: 30px;
-    border-radius: var(--radius-small);
+    border-radius: var(--radius-input);
     padding: 0 6px;
     background: var(--color-surface-soft);
     color: var(--color-text);
@@ -105,7 +105,7 @@
     padding: 20px;
     background: rgb(0 0 0 / 56%);
   }
-  .ui-dialog, .ui-modal { border-radius: var(--radius-large); box-shadow: var(--shadow-dialog); }
+  .ui-dialog, .ui-modal { border-radius: var(--radius-dialog); box-shadow: var(--shadow-dialog); }
   .ui-dialog {
     border: 1px solid var(--color-border-strong);
     background: var(--color-surface-soft);
@@ -116,7 +116,7 @@
   .ui-sheet { width: min(var(--sheet-width), 100%); }
   @media (max-width: 560px) {
     .ui-backdrop { align-items: end; padding: 0; }
-    .ui-sheet { width: 100%; border-width: 1px 0 0; border-radius: var(--radius-medium) var(--radius-medium) 0 0; padding-bottom: env(safe-area-inset-bottom); }
+    .ui-sheet { width: 100%; border-width: 1px 0 0; border-radius: var(--radius-dialog) var(--radius-dialog) 0 0; padding-bottom: env(safe-area-inset-bottom); }
   }
 
   .ui-modal {
@@ -128,7 +128,7 @@
   }
   .ui-modal button {
     border: 1px solid var(--color-border);
-    border-radius: var(--radius-small);
+    border-radius: var(--radius-button);
     padding: 8px 12px;
     background: var(--color-surface-hover);
     color: var(--color-text);
@@ -138,7 +138,7 @@
   .ui-modal :is(input, select), .ui-fields :is(input, select, textarea), .ui-input {
     width: 100%;
     border: 1px solid var(--color-border);
-    border-radius: var(--radius-small);
+    border-radius: var(--radius-input);
     padding: 10px;
     background: var(--color-surface);
     color: var(--color-text);

@@ -58,6 +58,7 @@ function featureFor({ pathname, searchParams }, method, body) {
   }
   if (!['POST','PATCH','DELETE'].includes(method)) return;
   if (route === 'feature-use') return isClientFeature(body.feature) ? body.feature : undefined;
+  if (route === 'session/status-panel' && searchParams.get('section') === 'focus') return 'focus_update';
   if (route === 'session/goal') return method === 'DELETE' ? 'goal_clear' : 'goal_set';
   if (route === 'group/message') return method === 'PATCH' ? 'room_message_edit' : 'room_post';
   if (route === 'group/rooms') return method === 'PATCH' ? 'room_update' : 'room_create';

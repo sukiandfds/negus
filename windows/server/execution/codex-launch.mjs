@@ -13,8 +13,6 @@ export function providerSettings(home) {
 export const streamRetryArguments = (home, providers = providerSettings(home)) => {
   for (const provider of Object.values(providers)) {
     provider.stream_max_retries = 2;
-    // Custom providers also need this gate to expose Codex's native web tool.
-    provider.supports_standalone_web_search = true;
   }
   return Object.keys(providers).length ? ['-c', `model_providers=${TOML.stringify.value(providers)}`] : [];
 };

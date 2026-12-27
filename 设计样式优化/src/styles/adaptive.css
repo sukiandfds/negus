@@ -1,0 +1,101 @@
+@media(max-width:1240px){
+  .app {--sidebar:196px;--gutter:30px}
+  .sideContent {padding:0 12px}
+  .overviewGrid {grid-template-columns:minmax(0,1.55fr) minmax(270px,1fr)}
+  .overviewGrid>div:first-child {padding-right:24px}
+  .rightColumn {padding-left:24px}
+  .decision {padding:14px 12px;gap:10px}
+  .decide {padding:6px 9px}
+  .progress>span {width:54px}
+  .lanes {gap:10px}
+  .lane {padding:9px}
+  .ticket {padding:12px}
+  .ticket footer {flex-wrap:wrap}
+}
+@media(max-width:1100px){
+  .app {--sidebar:0px}
+  .mainSide {display:none}
+  .app.overview {grid-template-columns:1fr}
+  .app.conversation {grid-template-columns:294px minmax(0,1fr)}
+  .mobileIdentity,.conversation .mobileProfile {display:flex;flex:none}
+  .topbar,.directory header {gap:12px}
+  .sideContent {padding:0 18px}
+  .sideContent header {height:72px}
+}
+@media(max-width:880px) {
+  .app {--gutter:21px}
+  .overviewGrid {grid-template-columns:minmax(0,1.45fr) minmax(240px,1fr)}
+  .overviewGrid>div:first-child {padding-right:17px}
+  .rightColumn {padding-left:17px}
+  .decide svg,.jobRow>svg {display:none}
+  .lanes {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lane {min-height:0}
+  .statusNav {gap:18px}
+  .conversation .chatHeader nav {margin-left:7px;padding-left:10px;gap:11px}
+  .conversation .chatHeader {padding:0 9px}
+}
+@media(max-width:760px){
+  .app {--gutter:18px}
+  .studio {flex:1}
+  .topbar {height:60px;gap:8px;padding:0 15px}
+  .topbar .icon {width:29px}
+  .topbar .icon[aria-label^=切换],.add span,.progress>span {display:none}
+  .viewSwitch button {font-size:13px;padding:0 12px;gap:4px}
+  .viewSwitch button svg {display:none}
+  .add {padding:7px;margin-left:1px}
+  .studioBody {padding-bottom:26px}
+  .greeting {height:136px;overflow:hidden}
+  .greeting h1 {font-size:24px;margin:5px 0 11px}
+  .greeting small {font-size:12px}
+  .glance button {font-size:12px;padding:0 7px}
+  .localLabel {display:none}
+  .range {width:77%;height:88%;right:0;mask-image:linear-gradient(90deg,transparent 27%,black 86%),linear-gradient(0deg,black 55%,transparent 95%)}
+  .overviewGrid {display:block;padding-top:22px}
+  .overviewGrid>div:first-child,.rightColumn {padding:0;border:0}
+  .sectionTitle {margin-bottom:13px}
+  .sectionTitle h2 {font-size:17px}
+  .decision {padding:13px 11px;gap:10px}
+  .decision .avatar {width:34px!important;height:34px!important}
+  .entryText b {font-size:14px}
+  .entryText small {font-size:12px}
+  .decide {font-size:12px;padding:6px 8px}
+  .pending {margin-bottom:24px}
+  .jobRow {padding:14px 1px;gap:11px}
+  .rightColumn {margin-top:24px}
+  .statusNav {gap:20px;overflow:auto}
+  .statusNav button {font-size:13px;white-space:nowrap}
+  .allTasks .statusNav {gap:14px}
+  .allTasks h1 {display:none}
+  .allTasks,.board {padding-top:22px}
+  .board h1 {font-size:23px}
+  .board header {margin-bottom:20px}
+  .columnNav {display:flex;margin-bottom:16px;justify-content:space-between}
+  .columnNav button {font-size:13px;padding:7px 9px;border-radius:8px;color:var(--sub)}
+  .columnNav [aria-pressed=true] {background:var(--tint);color:var(--green)}
+  .lanes {display:block}
+  .lane {display:none;padding:15px}
+  .lane.visibleLane {display:block}
+  .ticket {padding:17px}
+  .ticket .progress>span {display:block}
+  .focusMode {margin-top:34px}
+  .focusMode h1 {margin:14px 0 22px}
+  .focusMode form {padding:14px}
+  .focusMode footer button {font-size:13px;padding:9px}
+  .focusMode textarea {font-size:15px}
+  .prompts {gap:8px;margin:15px 0 31px}
+  .prompts button {padding:6px 12px}
+  .conversation .chatHeader {padding:8px 10px 0}
+  .conversation .chatHeader nav {margin-left:0;gap:24px}
+  .toast {width:max-content;max-width:93vw;font-size:13px}
+  .linkedJob {flex-wrap:wrap;gap:8px}
+  .linkedJob span {width:100%}
+}
+@media(max-width:370px) {
+  .app {--gutter:12px}
+  .topbar {gap:5px;padding:0 9px}
+  .viewSwitch button {padding:0 9px}
+  .decision .avatar {display:none}
+  .allTasks .statusNav {gap:9px}
+  .columnNav button,.prompts button {padding:6px 8px}
+  .focusMode footer button svg {display:none}
+}

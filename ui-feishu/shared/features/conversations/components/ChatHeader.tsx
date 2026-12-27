@@ -23,7 +23,9 @@ export function ChatHeader({ avatar, label, subtitle, onBack, tab = 'messages', 
       <button type="button" className="sp-avatar-button" aria-label={label === '群聊' ? '查看群聊详情' : '查看助手状态'}
         disabled={controls.disabled} aria-expanded={controls.details} onClick={controls.toggleDetails}>{avatar}</button>
       <div className="chat-title">
-        <h1><button className="chat-name" popoverTarget={id}>{controls.name}</button></h1>
+        <h1 aria-busy={!controls.name}>{controls.name
+          ? <button className="chat-name" popoverTarget={id}>{controls.name}</button>
+          : <span aria-hidden="true">&nbsp;</span>}</h1>
         <div popover="auto" id={id} className="chat-full-name">{controls.name}</div>
         <div className="chat-status">
           {controls.origin}

@@ -1,5 +1,8 @@
+import { messageBlocks } from "../conversations/conversation-copy.mjs";
 import { randomUUID } from "node:crypto";
 import { createJsonWriter, readStateFileSync } from "../persistence/json-file.mjs";
+
+const supplemental = message => message.source === "native-goal" || message.source === "native-answer" || message.source === "interrupted-steer";
 
 export const itemKey = (threadId, itemId) => `${threadId}:${itemId}`;
 
@@ -90,10 +93,19 @@ export function createExecutionState(stateFile) {
   };
 
   const history = {
-    goalMessages(threadId) {
+    rememberInterruptedInput({ threadId, submissionId, result, delivery, createdAt }, turnId) {
+      const id = result.body.submissionId || submissionId;
+      if (completedMessages.has(itemKey(threadId, id))) return;
+      const { text, attachments } = delivery;
+      history.recordMessage(threadId, { id, submissionId: id, turnId, role: "user", text,
+        ...(id !== submissionId && { queueSubmissionId: submissionId }),
+        createdAt, serverTimestamp: true, source: "interrupted-steer",
+        turnStatus: "interrupted", blocks: messageBlocks({ id, text, attachments }) });
+    },
+    supplementalMessages(threadId) {
       const messages = [];
       for (const entry of completedMessages.values()) {
-        if (entry.threadId === threadId && entry.message.source === "native-goal") messages.push(entry.message);
+        if (entry.threadId === threadId && supplemental(entry.message)) messages.push(entry.message);
       }
       return messages;
     },
@@ -121,9 +133,12 @@ export function createExecutionState(stateFile) {
       completedMessages.set(itemKey(threadId, message.itemId || message.id), { threadId, message });
       schedulePersist();
     },
-    clearCompletedMessages: (threadId) => {
+    clearCompletedMessages: (threadId, removedTurns) => {
       historyChanged(threadId);
-      for (const [key, entry] of completedMessages) if (entry.threadId === threadId && entry.message.source !== "native-goal") completedMessages.delete(key);
+      for (const [key, { threadId: owner, message }] of completedMessages) {
+        if (owner === threadId && (!supplemental(message)
+          || (message.source === "interrupted-steer" && removedTurns?.has(message.turnId)))) completedMessages.delete(key);
+      }
       schedulePersist();
     },
     completeSession: (session, append = false) => {
@@ -148,8 +163,8 @@ export function createExecutionState(stateFile) {
       for (const entry of completedMessages.values()) {
         if (entry.threadId !== session.threadId || byItem.has(entry.message.itemId || entry.message.id)) continue;
         // Do not resurrect replies removed by editing/reverting an existing turn.
-        const { turnId, source } = entry.message;
-        if (source === "native-goal" || (!turns.has(turnId) && currentStatus?.turnId !== turnId)) continue;
+        const { turnId } = entry.message;
+        if (supplemental(entry.message) || (!turns.has(turnId) && currentStatus?.turnId !== turnId)) continue;
         messages.push(entry.message);
         turns.add(turnId);
       }

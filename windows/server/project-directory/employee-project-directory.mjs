@@ -1,7 +1,7 @@
 import { createNativeSubagentResolver } from "../conversations/native-subagent-source.mjs";
 
 import { clean, publicStatus, employeeWorkStatus, latestTimestamp } from "./directory-status.mjs";
-import { isVisibleTaskMessage } from "../conversations/content-preview.mjs";
+import { latestMessagePreview } from "../conversations/content-preview.mjs";
 import { mainMessageTime } from "./conversation-order.mjs";
 
 /**
@@ -22,14 +22,7 @@ export const createEmployeeProjectDirectory = ({
   personalStatus,
   agentTasks,
 }) => {
-  const readEmployeeStatus = async (employeeId) => {
-    try {
-      const value = await employeeRuntime?.getStatus?.(employeeId);
-      return publicStatus(value?.status);
-    } catch {
-      return publicStatus();
-    }
-  };
+  const threadStatus = threadId => publicStatus(threadId ? execution?.getStatus?.(threadId) : null);
 
   const groupConversationsFor = (employee, projectId, conversationStatuses, roomActivity) => {
     const rooms = roomDirectory?.listForAgent?.(employee.id) || [];
@@ -98,11 +91,16 @@ export const createEmployeeProjectDirectory = ({
     const summarize = museMessages?.summaries?.() || (session => session);
     sessions = sessions.map(session => summarize(agentTasks?.taskOrigin?.(session) ?? session));
     // Reuse the same history read when a main thread is also missing its list title.
+    const mainOwners = new Map(employees.filter(e => e.mainThreadId).map(e => [e.mainThreadId, e.id]));
     const latest = new Map();
     const detailFor = threadId => {
       if (history || !threadId) return null;
       if (!latest.has(threadId)) {
-        latest.set(threadId, Promise.resolve().then(() => conversations?.findSession?.(threadId, "all", { limit: 1 })).catch(() => null));
+        const owner = mainOwners.get(threadId);
+        // The public employee ID can span multiple model sessions. Read the same merged page as the chat.
+        latest.set(threadId, Promise.resolve().then(() => owner
+          ? employeeRuntime.readSession(owner, { readOnly: true, limit: 5 })
+          : conversations?.findSession?.(threadId, "all", { limit: 1 })).catch(() => null));
       }
       return latest.get(threadId);
     };
@@ -120,8 +118,7 @@ export const createEmployeeProjectDirectory = ({
     }));
     const sessionEntry = (session, owner) => {
       const threadId = clean(session?.threadId, 120);
-      let status = publicStatus();
-      try { status = publicStatus(execution?.getStatus?.(threadId)); } catch {}
+      const status = threadStatus(threadId);
       return {
         id: threadId,
         threadId,
@@ -165,13 +162,14 @@ export const createEmployeeProjectDirectory = ({
       const boundConversation = identity?.conversation || null;
       const mainConversationId = clean(employee.conversationId || boundConversation?.conversationId, 120) || null;
       const mainThreadId = clean(employee.mainThreadId || boundConversation?.threadId || boundConversation?.runtimeSessionId, 120) || null;
-      const [status, main] = await Promise.all([readEmployeeStatus(employee.id), detailFor(mainThreadId)]);
+      const main = await detailFor(mainThreadId);
+      const status = threadStatus(mainThreadId);
       const listed = sessionsById.get(mainThreadId);
-      const bodyTime = latestTimestamp([main?.latestMessageAt,
-        ...(main?.messages || []).filter(isVisibleTaskMessage).map(message => message.createdAt)]);
-      const summary = summarize({...main, threadId:mainThreadId, updatedAt:bodyTime, latestMessageAt:bodyTime});
+      const preview = latestMessagePreview(main?.messages);
+      const bodyTime = latestTimestamp([main?.latestMessageAt, preview?.latestMessageAt]);
+      const summary = summarize({...main, ...preview, threadId:mainThreadId, updatedAt:bodyTime, latestMessageAt:bodyTime});
       const statusKey = clean(mainThreadId || mainConversationId, 120);
-      const mainActivityAt = mainMessageTime(summary, listed);
+      const mainActivityAt = mainMessageTime(summary, main ? undefined : listed);
       const projectId = clean(identity?.projectId, 200) || clean(employee.projectKey, 120) || `employee-${employee.id}`;
       const groupConversations = groupConversationsFor(employee, projectId, conversationStatuses, roomActivity);
       const tasksByThread = new Map();
@@ -203,7 +201,8 @@ export const createEmployeeProjectDirectory = ({
           latestMessageAt: mainActivityAt,
           lastActivityAt: mainActivityAt,
           updatedAt: mainActivityAt,
-          cachedPreview: summary.cachedPreview,
+          cachedPreview: summary.cachedPreview ?? (main ? null : undefined),
+          sourceRevision: main?.sourceRevision,
           messageCount: summary.messageCount,
           archived: employee.conversationArchived === true,
           status,

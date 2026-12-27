@@ -4,13 +4,13 @@ import { fetchJson, postJson } from "../../shared/api/http";
 import { readStorage, writeStorage } from "../../shared/state/storage";
 import { writeLocalCache } from "../../shared/state/localCache";
 
-type Preference = "origins" | "hiddenModels" | "expanded" | "tiles";
+type Preference = "theme" | "origins" | "hiddenModels" | "expanded" | "tiles";
 type Saved<T> = { revision: number; value: T };
 
 function preference<T>(key: Preference, initial: T, storageKey: string, scope: string) {
   const path = "/api/desktop/workspace";
   const query = new URLSearchParams({ key, scope });
-  const migrate = initial != null && readStorage(storageKey) != null;
+  const migrate = key !== "theme" && initial != null && readStorage(storageKey) != null;
   const listeners = new Set<() => void>();
   let snapshot = { value: initial, error: false };
   let revision: number | undefined;

@@ -46,10 +46,18 @@ export function listSourceTasks(kernel, input, source, profiles, taskTarget, roo
   return result;
 }
 
+export function deliveryDetails(delivery) {
+  const receipt = delivery?.receipt;
+  if (receipt?.threadId) return { ...delivery, target: "conversation", threadId: receipt.threadId };
+  if (receipt?.eventId && receipt.projectId)
+    return { ...delivery, target: "project", projectId: receipt.projectId, eventId: receipt.eventId };
+  return delivery;
+}
+
 function withTaskDetails(tasks, receipts, room) {
   const deliveries = new Map();
   for (const delivery of receipts) {
-    if (!deliveries.has(delivery.taskId)) deliveries.set(delivery.taskId, delivery);
+    if (!deliveries.has(delivery.taskId)) deliveries.set(delivery.taskId, deliveryDetails(delivery));
   }
   const info = room?.info();
   return tasks.map(task => ({

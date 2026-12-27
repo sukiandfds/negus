@@ -26,6 +26,9 @@ const thresholdTokens = (contextWindow: number | null, threshold: number | null)
 
 export function ContextControl({ status, disabled, onCompact, onThresholdChange }: ContextControlProps) {
   const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [requesting, setRequesting] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const menuMotion = usePresence(open);
   const rootRef = useRef<HTMLDivElement>(null);
   const compacting = status.phase === "compacting";
@@ -78,8 +81,8 @@ export function ContextControl({ status, disabled, onCompact, onThresholdChange 
           <button
             className={`${styles.compactButton} ${compacting ? styles.compacting : ""}`}
             type="button"
-            disabled={disabled || compacting || queued}
-            onClick={() => void onCompact()}
+            disabled={disabled || requesting || compacting || queued}
+            onClick={() => { setRequesting(true); void onCompact().finally(() => setRequesting(false)); }}
           >
             {compacting ? <LoaderCircle aria-hidden="true" /> : null}
             <span>{compacting ? "正在压缩" : queued ? "任务完成后压缩" : "立即压缩"}</span>
@@ -91,11 +94,15 @@ export function ContextControl({ status, disabled, onCompact, onThresholdChange 
             </span>
             <select
               className={styles.threshold}
-              disabled={disabled || compacting}
+              disabled={disabled || saving || compacting}
               value={status.autoCompactThreshold === null ? "off" : status.autoCompactThreshold}
               onChange={(event) => {
                 const value = event.target.value;
-                void onThresholdChange(value === "off" ? null : Number(value));
+                setSaveError("");
+                setSaving(true);
+                void onThresholdChange(value === "off" ? null : Number(value))
+                  .catch(reason => setSaveError(reason instanceof Error ? reason.message : String(reason)))
+                  .finally(() => setSaving(false));
               }}
             >
               <option value="off">关闭</option>
@@ -106,6 +113,7 @@ export function ContextControl({ status, disabled, onCompact, onThresholdChange 
               ))}
             </select>
           </label>
+          {saveError && <p role="alert">阈值保存失败，请重试。{saveError}</p>}
         </div>
       ) : null}
     </div>

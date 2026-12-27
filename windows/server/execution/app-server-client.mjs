@@ -117,7 +117,7 @@ export const createAppServerClient = ({
       environment.NO_PROXY, environment.no_proxy, process.env.NO_PROXY, process.env.no_proxy,
       ...modelProviderNoProxyHosts(effectiveHome, providers),
     ].filter(Boolean).flatMap((value) => String(value).split(",")).map((value) => value.trim()).filter(Boolean))].join(",");
-    const spawned = spawn(selected.command, [...selected.prefixArgs, "app-server", "-c", 'web_search="live"', ...streamRetryArguments(effectiveHome, providers), ...catalogArgs], {
+    const spawned = spawn(selected.command, [...selected.prefixArgs, "app-server", ...streamRetryArguments(effectiveHome, providers), ...catalogArgs], {
       cwd: workingDirectory,
       env: buildAppServerEnvironment({
         environment: noProxy ? { ...environment, NO_PROXY: noProxy, no_proxy: noProxy } : environment,

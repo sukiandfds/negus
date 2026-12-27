@@ -66,7 +66,7 @@ function GroupDetails({
 
 export function GroupWorkspace({
   room,
-  projectName,
+  projectName: directoryName,
   forwardTargets = [],
   onOpenTarget,
   onBack,
@@ -117,7 +117,8 @@ export function GroupWorkspace({
   }, [room.id]);
   const snapshot = group.snapshot?.room.id === room.id ? group.snapshot : null;
 
-  const roomName = room.name || snapshot?.room.name || '未命名群聊';
+  const roomName = room.name || snapshot?.room.name || (snapshot || group.error ? '未命名群聊' : '');
+  const projectName = directoryName || (snapshot?.room.archived ? '' : snapshot?.project) || '';
   const forward = async (target: Conversation) => {
     if (!snapshot || (!target.roomId && !target.threadId) || !selectedIds?.size || forwardBusy) return;
     const ids = [...selectedIds];
@@ -172,7 +173,7 @@ export function GroupWorkspace({
     <ChatFrame
       header={{
         label: '群聊', avatar: <GroupAvatar />, onBack,
-        subtitle: [projectName, `${snapshot?.agents.length || 0} 位员工`].filter(Boolean).join(' · '),
+        subtitle: snapshot ? [projectName, `${snapshot.agents.length} 位员工`].filter(Boolean).join(' · ') : '',
         controls: {
           name: roomName, details: detailsOpen, disabled: !snapshot,
           running: Boolean(snapshot?.agents.some(agent => agent.active)),

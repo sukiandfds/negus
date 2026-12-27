@@ -222,7 +222,7 @@ export function externalMessages(root, services){
       )`).get(thread,turn,thread,turn);
       return !!row && JSON.parse(row.key)[0]===actor;
     },
-    async submit({project,thread,text,submissionId,held=false,modelSettings,queued=false,retryUnaccepted=false},ctx,deps,attachment){
+    async submit({project,thread,text,submissionId,answerTurnId,held=false,modelSettings,queued=false,retryUnaccepted=false},ctx,deps,attachment){
       const uploads = Array.isArray(attachment) ? attachment : attachment ? [attachment] : [];
       const key = JSON.stringify([ctx.actor,project,thread,submissionId]);
       // Keep old text and single-file fingerprints stable across upgrades.
@@ -251,7 +251,7 @@ export function externalMessages(root, services){
         const enqueue = queued || held;
         const result = await invoke(enqueue ? deps.queueRoutes : deps.conversationRoutes,
           enqueue ? '/api/session/queue' : '/api/session/message', {
-            externalActor:ctx.actor, body:{...input,held,modelSettings},
+            externalActor:ctx.actor, answerTurnId, body:{...input,held,modelSettings},
           });
         s.prepare('UPDATE messages SET state=? WHERE key=?').run('accepted',key);
         const state = result.item?.state || (result.status==='pending' ? 'pending' : 'accepted');

@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID,createHash} from 'node:crypto';
 import {readJsonFile,writeJsonFileAtomic} from '../persistence/json-file.mjs';
+import {focusStore} from './focus.mjs';
 import {addProfileCandidate} from '../settings/profile-service.mjs';
 import {localDay, projectTopics, topicHighlights} from './topic-projection.mjs';
 
@@ -21,19 +22,23 @@ const topicGuidance = [
 ].join('');
 
 // Ordinary drafts publish on success. Explicit checkpoints also survive interruption.
-export function topicWriter(root,onChange){
+export function topicWriter(root,onChange,options={}){
+  const focus=focusStore({...options,onChange,file:id=>path.join(folder(root,id),'focus.json'),topics:id=>readStoredTopics(root,id)});
   const turns=new Map(), pending=new Map();
   async function prepare(id, firstHandoff = false){
     await pending.get(id);
     const rows=firstHandoff ? await readTopics(root,id) : [], draft=path.join(folder(root,id),randomUUID()+'.json');
-    await fs.mkdir(path.dirname(draft),{recursive:true,mode:0o700});
+    const [,current]=await Promise.all([
+      fs.mkdir(path.dirname(draft),{recursive:true,mode:0o700}),
+      focus.context(id).catch(()=>{console.warn('[focus] 目标文件读取失败，跳过本轮背景');}),
+    ]);
     const handoff = firstHandoff && { kind:'application', value:JSON.stringify(rows.map(row=>{
       const {id,at,title,stage,summary,requirement,actions,kind,day,category,period,items}=row;
       return {id,at,title,stage,summary,requirement,actions,kind,day,category,period,
         items:items?.map(({sources,...item})=>({...item,sources:sources.map(({id,at,turnId})=>({id,at,turnId}))})),
       };
     })) };
-    return {draft,handoff,context:{kind:'application',value:JSON.stringify({本轮话题草稿路径:draft,记录要求:topicGuidance})},
+    return {draft,handoff,current,context:{kind:'application',value:JSON.stringify({本轮话题草稿路径:draft,记录要求:topicGuidance})},
       recall:{kind:'application',value:JSON.stringify({已有话题路径:index(root,id),查找要求:'续谈已知 id 直接复用，缺信息时只查所需条目。'})}};
   }
   function bind(id,turn,draft){if(turn)turns.set(JSON.stringify([id,turn]),draft);}
@@ -89,6 +94,7 @@ export function topicWriter(root,onChange){
       if(updates.length){
         const stored=[...updates,...rows.filter(row=>!updates.some(update=>update.id===row.id))];
         await writeJsonFileAtomic(index(root,id),stored,{mode:0o600});
+        focus.invalidate(id);
         onChange?.(id,at);
       }
       // Profile candidates are an increment on top of the published topics:
@@ -112,7 +118,7 @@ export function topicWriter(root,onChange){
       throw Object.assign(Error('写入期间轮次已结束'),{statusCode:409,publicWorkError:true});
     }
   }
-  return {prepare,bind,put,abandon:draft=>fs.rm(draft,{force:true}).catch(()=>{}),finish:save,checkpoint:(id,turn)=>save(id,turn,null,true)};
+  return {focus,prepare,bind,put,abandon:draft=>fs.rm(draft,{force:true}).catch(()=>{}),finish:save,checkpoint:(id,turn)=>save(id,turn,null,true)};
 }
 
 // Call from the direct conversation's protocol stream, with its public id.

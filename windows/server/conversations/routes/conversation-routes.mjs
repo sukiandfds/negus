@@ -18,7 +18,7 @@ const publicAttachment = ({ id, name, mimeType, url, width, height, readStatus, 
 });
 
 export const createConversationRoutes = ({
-  projectRoot, museMessages, conversations, execution, followUpQueue, contextManagement, media, submissionStore,
+  projectRoot, topicRecords, employeeProjectDirectory, museMessages, conversations, execution, followUpQueue, contextManagement, media, submissionStore,
   broadcast = () => {}, publishThreadEvent = (_threadId, event) => broadcast(event), agentConversationStore,
   employeeRuntime, roomDirectory, modelProviders, agentTasks, readAutomations, latency,
 }) => {
@@ -71,13 +71,13 @@ export const createConversationRoutes = ({
     return readAttributedSession(conversations, agentTasks, runtimeSessionId, source, pagination, conversationKind);
   };
 
-  const context = { projectRoot, latency, museMessages, conversations, execution, followUpQueue, contextManagement, media, submissionStore, publishThreadEvent, agentConversationStore, employeeRuntime, roomDirectory, modelProviders, agentTasks, authorizeAgentThread, isEmployeeDirectBinding, sessionSource, readAgentSession, readOrdinarySession, publicUserInputRequest, publicAttachment };
+  const context = { projectRoot, topicRecords, employeeProjectDirectory, latency, museMessages, conversations, execution, followUpQueue, contextManagement, media, submissionStore, publishThreadEvent, agentConversationStore, employeeRuntime, roomDirectory, modelProviders, agentTasks, authorizeAgentThread, isEmployeeDirectBinding, sessionSource, readAgentSession, readOrdinarySession, publicUserInputRequest, publicAttachment };
   context.messageRoute = createConversationMessageRoutes(context);
   context.pendingQuestion = async (source, id) => execution.questions
     ? execution.questions.get(id) || null
     : publicUserInputRequest(await source.getPendingUserInput(id));
   const routes = [
-    statusPanelRoute({ projectRoot, conversations, employeeRuntime, agentTasks, readAutomations, authorizeAgentThread }),
+    statusPanelRoute({ ...context, readAutomations }),
     context.messageRoute,
     createConversationHistoryRoutes(context),
     nativeCodexRoutes(context),

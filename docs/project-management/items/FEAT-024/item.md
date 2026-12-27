@@ -5,7 +5,7 @@ title: 对话转发与公共摘要
 category: development
 priority: P2
 status: handoff_pending
-updated_at: 2026-09-30
+updated_at: 2026-12-25
 source: docs/negus-knowledge/features/feature-records/FEAT-024-conversation-forwarding.md
 related: [FEAT-001, FEAT-002, FEAT-003]
 ---
@@ -14,7 +14,11 @@ related: [FEAT-001, FEAT-002, FEAT-003]
 
 ## 用户原话
 
-原始对话未保存在本条目中，待从原始对话补录；不根据功能文档反推用户原话。
+2026-12-25 用户原话：“比如我就是想要在一个对话中安排助手给另一个对话发送，也应该要做到。我说的不是扩大权限，而是缩小权限”“可以。快速完成”
+
+助手派工说明（对应已确认的第三项）：“删除 forward_targets 的本项目过滤，复用网页共用可转发列表，排除自身及不可用目标，更新入口说明。主动发送按指定目标，保留跨项目跨员工，不加权限或兜底。”
+
+沿用 FEAT-025 的 2026-12-20 决定，替代 12 月 14 日审查记录中的跨项目审批和范围限制。网页对话菜单“转发”和 MCP conv_forward 的 forward_targets 使用同一列表。项目参数用于定位来源。普通对话和员工主对话按实际可用状态列出，排除来源、归档、待打开、原生子代理和项目占位项。主动发送使用指定目标，不随转发列表变化。
 
 ## 简短摘要
 
@@ -29,6 +33,10 @@ related: [FEAT-001, FEAT-002, FEAT-003]
 用户可以把一段对话交给另一个助手继续处理，目标明确知道这是转发的历史内容，不误执行其中的旧指令。
 
 ## 当前状态
+
+2026-12-25 助手核验：线上从本任务查询只返回 1 项。工作区用真实 MCP 读取的普通项目及两个员工项目目录样本，对照网页 GET /api/conversation-forward/targets 和 forward_targets。网页共 9 项，各自去掉来源后 8 项，逐项编号与顺序一致，跨项目及跨员工目标解析一致。排除 5 个原生子代理及员工非主对话。未实际发送，未发布，线上网页及 MCP 待复验。
+
+涉及文件：windows/server/conversation-forward/{selection,conversation-forward-service}.mjs、external-assistant/{conversation-tools,submission-access}.mjs 和 external-assistant/mcp-groups/CONV.json。网页仍使用 ConversationActions.tsx 的 openForward。
 
 转发、分支、队列投递和快照保存已有实现，20 项定向测试记录通过；真实手机点击和真实会话投递仍待用户验收。
 

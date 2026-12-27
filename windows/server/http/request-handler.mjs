@@ -37,10 +37,18 @@ import { createWorkspaceRoutes } from '../desktop/workspace.mjs';
 import { createModelDefaultsStore } from '../models/model-defaults-store.mjs';
 import path from 'node:path';
 
+export function publicLoadedThreads(ids, employeeRuntime, publicThreadIdForNative) {
+  return [...new Set(ids.map(id => {
+    const employeeThread = employeeRuntime?.publicThreadIdForNative
+      ? employeeRuntime.publicThreadIdForNative(id) : id;
+    return employeeThread === id ? publicThreadIdForNative(id) : employeeThread;
+  }).filter(Boolean))];
+}
+
 export const createRequestHandler = ({
   topicRecords, chatPluginAttachments, museMessages, token, project, projectRoot, device, observerPort, webPort, conversations, execution, media, realtime, submissions,
   conversationForward, followUpQueue, contextManagement, groupRoom, roomDirectory, multiAgentDirectory, artifacts, webOutputs, fushengUsage, readWebVersion, serveStatic,
-  agentConversationStore, agentPublicationService,
+  agentConversationStore, agentPublicationService, publicThreadIdForNative = id => id,
   employeeRuntime, employeeRegistry, employeeProjectDirectory, employeeGrowth, modelProviders, projectActivityIndex, projectStatus, agentTasks,
   ownerOptions, latency, latencyRegistry, readAutomations = createDesktopAutomationReader({ projectRoot }),
   usage = featureUsage(projectRoot),
@@ -57,7 +65,7 @@ export const createRequestHandler = ({
     busyReasons: auto => serviceBlockers({ execution, followUpQueue, employeeRuntime, conversationForward, agentTasks,
       ...Object.fromEntries([...multiAgentDirectory.values()].map((service, i) => [`group:${i}`, service])) }, auto),
   });
-  const conversationRoutes = createConversationRoutes({ projectRoot, latency, museMessages, readAutomations,
+  const conversationRoutes = createConversationRoutes({ projectRoot, topicRecords, employeeProjectDirectory, latency, museMessages, readAutomations,
       conversations, execution, followUpQueue, contextManagement, media, submissionStore: submissions,
       broadcast: realtime.broadcast,
       publishThreadEvent: execution.publishThreadEvent,
@@ -88,11 +96,8 @@ export const createRequestHandler = ({
     conversationStore: agentConversationStore, publicationService: agentPublicationService, employeeRuntime,
   });
   const connection = createCloudflareConnection();
-  const readLoadedThreads = async () => {
-    const ids = await modelProviders.listLoadedThreadIds();
-    return [...new Set(employeeRuntime?.publicThreadIdForNative
-      ? ids.map(employeeRuntime.publicThreadIdForNative).filter(Boolean) : ids)];
-  };
+  const readLoadedThreads = async () => publicLoadedThreads(
+    await modelProviders.listLoadedThreadIds(), employeeRuntime, publicThreadIdForNative);
   const external = externalRoutes({
     messageLinkOrigins: webPort ? [`http://localhost:${webPort}`, `http://127.0.0.1:${webPort}`] : [],
     agentRoutes, latency, latencyRegistry, connection, readLoadedThreads, ownerOptions,

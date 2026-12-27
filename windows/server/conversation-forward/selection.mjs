@@ -1,5 +1,8 @@
 import { presentConversationMessage } from "../media/heartbeat-text.mjs";
 
+export const canSend = target => target && !target.archived && !target.nativeSubagent
+  && target.role !== 'project';
+
 export function forwardableMessage(message) {
   const shown = presentConversationMessage(message).message;
   const text = shown.blocks?.length

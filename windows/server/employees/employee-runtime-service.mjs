@@ -235,8 +235,8 @@ export const createEmployeeRuntimeService = ({
         const beforeRead = statusFor(employee.id);
         const authoritative = await readAuthoritativeStatus(threadId, registry.require(employee.id));
         if (authoritative.known && authoritative.active && statusFor(employee.id) === beforeRead) {
-          const turnId = authoritative.turnId || clean(statusFor(employee.id).turnId, 160);
-          publishStatus(employee.id, turnId
+          const turnId = authoritative.turnId || clean(beforeRead.turnId, 160);
+          if (!beforeRead.active || (turnId && turnId !== beforeRead.turnId)) publishStatus(employee.id, turnId
             ? { phase: "working", label: "正在处理", detail: "", active: true, turnId }
             : {
               phase: "interrupted",
@@ -293,23 +293,17 @@ export const createEmployeeRuntimeService = ({
     const current = statusFor(employee.id);
     const expected = clean(expectedTurnId, 160);
     if (expected && (!current.active || !current.turnId)) {
-      throw statusError("Goal 对应任务已不在运行，请刷新后重试", 409);
+      throw statusError("当前任务已结束，请刷新对话", 409);
     }
     if (expected && current.turnId !== expected) {
-      throw statusError("员工当前任务不属于这个 Goal，已拒绝中断", 409);
+      throw statusError("当前轮次已切换，请核对后再停止", 409);
     }
     if (!current.active || !current.turnId) return { employeeId: employee.id, status: "idle" };
     const { threadId } = await ensureOpen(employee.id);
     const runtimeClient = await clientForThread(threadId, employee);
     await interruptTurn(runtimeClient, threadId, current.turnId);
-    publishStatus(employee.id, {
-      phase: "interrupted",
-      label: "已中断",
-      detail: "Goal 已暂停或停止当前执行",
-      active: false,
-      turnId: current.turnId,
-    });
-    return { employeeId: employee.id, threadId, turnId: current.turnId, status: "interrupted" };
+    // The native turn/completed event owns termination, as in ordinary chats.
+    return { employeeId: employee.id, threadId, turnId: current.turnId, status: "interrupting" };
   };
 
   const goalRequest = async (threadId, method, patch = {}, options = {}) => {
@@ -360,6 +354,7 @@ export const createEmployeeRuntimeService = ({
   return {
     hasPendingWork: () => openPromises.size > 0 || sendLocks.size > 0 || events.hasActiveTurns(),
     ...sessions,
+    employeeName: id => registry.require(id).name,
     sendMessage,
     assertSendAvailable: models.assertSendAvailable,
     getModelSelection: models.getModelSelection,

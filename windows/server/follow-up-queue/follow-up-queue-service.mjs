@@ -7,7 +7,7 @@ import { lookupSubmission, verifySteer } from "../conversations/submission-recov
 import { canContinue } from "../execution/state.mjs";
 
 export const createFollowUpQueueService = ({
-  stateFile, latency, identifyLatencyThread = () => ({}),
+  stateFile, latency, topicRecords, identifyLatencyThread = () => ({}),
   submissionStore, modelProviders,
   museMessages,
   execution,
@@ -19,7 +19,7 @@ export const createFollowUpQueueService = ({
 }) => {
   const store = createFollowUpQueueStore({ stateFile });
   const locks = new Map();
-  const delivery = {execution, conversations, museMessages, publishThreadEvent, latency, submissionStore, modelProviders};
+  const delivery = {topicRecords, execution, conversations, museMessages, publishThreadEvent, latency, submissionStore, modelProviders};
   const actorFor = item => sourceActorFor(item.threadId, item.submissionId)
     || (item.stableDispatchId ? sourceActorFor(item.threadId, item.stableDispatchId) : null);
   const publicItem = ({ goalRequest, fingerprint, resumeStopped, receipt, modelPolicy, steerTurnId, restartTurnId, ...item }) => ({ ...item,
@@ -133,16 +133,19 @@ export const createFollowUpQueueService = ({
     for (const [index, entry] of items.entries()) await finishDelivery(entry, receipts[index]);
   };
 
+  const beginDelivery = item => {
+    const delivery = { text: item.text, attachments: item.attachments, modelSettings: item.modelSettings };
+    submissionStore.begin({ ...item, createdAt: item.sentAt, delivery });
+    return { delivery, createdAt: item.sentAt, steerTurnId: item.steerTurnId };
+  };
+
   // Only retry the receipt write. The native turn has already been accepted.
   const retries = new Set();
   let closed = false;
   const finishDelivery = async (item, receipt) => {
     const {threadId} = item;
     if (item.fingerprint && submissionStore) {
-      submissionStore.begin({ ...item, createdAt: item.sentAt, delivery: {
-        text: item.text, attachments: item.attachments, modelSettings: item.modelSettings,
-      } });
-      submissionStore.complete(item.submissionId, receipt);
+      submissionStore.complete(item.submissionId, receipt, beginDelivery(item));
       try {
         await submissionStore.flush();
       } catch (error) {
@@ -356,7 +359,15 @@ export const createFollowUpQueueService = ({
     return publicItem(await dispatchClaimed(threadId, item, status));
   });
 
-  const handleTurnTerminal = ({ threadId, status, compacted = false }) => {
+  const handleTurnTerminal = ({ threadId, turnId, status, compacted = false }) => {
+    if (status === "interrupted" && turnId && submissionStore) {
+      // A queue dispatch normally enters the receipt store only at settlement.
+      for (const item of store.list(threadId)) {
+        if (item.state === "dispatching" && item.fingerprint && !item.receipt && !item.goalRequest)
+          beginDelivery(item);
+      }
+      submissionStore.interrupt(threadId, turnId);
+    }
     if (!["completed", "idle", "failed", "interrupted", "systemError"].includes(status)) return;
     if (execution.getStatus(threadId).active) return;
     if (store.list(threadId).some(item=>item.steerTurnId && !item.receipt)) {

@@ -102,9 +102,15 @@ const mergeFallbackSessions = (primary = [], fallback = []) => {
   const byId = new Map(fallback.map((session) => [session.threadId, session]));
   for (const session of primary) {
     const fallbackSession = byId.get(session.threadId);
+    const newer = fallbackSession?.latestMessageAt && fallbackSession.latestMessage && (!session.latestMessage ||
+      Date.parse(fallbackSession.latestMessageAt) > Date.parse(session.latestMessageAt || session.updatedAt));
     byId.set(session.threadId, {
       ...fallbackSession,
       ...session,
+      ...(newer && {
+        latestMessage: fallbackSession.latestMessage, latestMessageAt: fallbackSession.latestMessageAt,
+        updatedAt: fallbackSession.updatedAt, sourceRevision: fallbackSession.sourceRevision,
+      }),
       cwd: session.cwd || fallbackSession?.cwd || null,
     });
   }
@@ -172,15 +178,16 @@ export const createConversationService = ({ primary, fallback, contentVersionSto
   const listSessions = async (...args) => {
     const primaryList = Promise.resolve().then(() => primary.listSessions(...args));
     const covered = primaryList.then(rows => new Map(rows.filter(row => row.latestMessage && row.sourceRevision)
-      .map(row => [row.threadId, row.sourceRevision])), () => new Map());
+      .map(row => [primary.nativeListId?.(row.threadId) ?? row.threadId, row.sourceRevision])), () => new Map());
     const localList = Promise.resolve().then(() => fallback.listSessions(args[0], args[1], covered));
     const results = await Promise.allSettled([primaryList, localList]);
     if (results.every(result => result.status === 'rejected')) throw results[0].reason;
-    const sessions = mergeFallbackSessions(...results.map(result => {
+    const [indexed, local] = results.map(result => {
       if (result.status === 'fulfilled') return result.value;
       console.warn(`[conversation-list] Source unavailable: ${result.reason?.message}`);
       return [];
-    }));
+    });
+    const sessions = mergeFallbackSessions(indexed, primary.fallbackSummaries?.(local) ?? local);
     const source = String(args[0] || "all");
     const archived = Boolean(args[1]);
     if (!supplementalMessages?.listSessions || archived || source === "happy") return sessions;

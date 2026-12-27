@@ -17,8 +17,8 @@ export function assertTurnReady(status) {
   if (status.active && !status.turnId) throw Object.assign(new Error("Codex 正在启动当前任务，请稍后再试"), { statusCode: 409 });
 }
 
-export const submitThreadInput = (conversations, status, threadId, text, attachments, submissionId) =>
-  status.active ? conversations.steerMessage(threadId, status.turnId, text, attachments, submissionId)
+export const submitThreadInput = (conversations, status, threadId, text, attachments, submissionId, ...options) =>
+  status.active ? conversations.steerMessage(threadId, status.turnId, text, attachments, submissionId, ...options)
     : conversations.sendMessage(threadId, text, attachments, submissionId);
 
 export async function deliverInput(context, status, input) {
@@ -66,18 +66,27 @@ export async function deliverInput(context, status, input) {
   }
   if (employee) await employee.runtime.assertSendAvailable?.(employee.id);
   else await conversations.assertSendAvailable?.(threadId, { active: status.active, sending: true });
+  if (input.answerTurnId && execution.questions?.get(threadId)?.turnId !== input.answerTurnId)
+    throw Object.assign(Error("该问题已结束，请查看原对话"), { statusCode: 409 });
   if (status.active && execution.getStatus(threadId).turnId !== status.turnId)
     throw Object.assign(Error("当前轮次已更换，请重新发送"), { statusCode: 409 });
-  if (!isRestartContinuation(submissionId)) {
-    const parts = input.parts || [{ submissionId, text, attachments: publicFiles, createdAt,
-      queueSubmissionId, ...(actor || museMessages?.actorFor(threadId, submissionId)) }];
+  const parts = isRestartContinuation(submissionId) ? [] : input.parts || [{ submissionId, text, attachments: publicFiles, createdAt,
+    queueSubmissionId, ...(actor || museMessages?.actorFor(threadId, submissionId)) }];
+  const publishParts = () => {
     for (const part of parts) publishSubmitted(publishThreadEvent, { threadId, ...part });
-  }
+  };
+  if (!input.answerTurnId) publishParts();
   const send = () => {
-    if (employee) return employee.runtime.sendMessage({employeeId:employee.id,text,attachments,requestId:submissionId});
-    return submitThreadInput(conversations, status, threadId, text, attachments, submissionId);
+    if (employee) return employee.runtime.sendMessage({
+      answerTurnId:input.answerTurnId, answerAfterCompletion:Boolean(input.answerTurnId && !status.active),
+      employeeId:employee.id,text,attachments,requestId:submissionId});
+    return submitThreadInput(conversations, status, threadId, text, attachments, submissionId,
+      ...(input.answerTurnId ? [{answerTurnId:input.answerTurnId}] : []));
   };
   const receipt = await submitWithReceipt(execution, threadId, submissionId, status, send);
+  if (input.answerTurnId) publishParts();
+  // Analyze only accepted user input. Model latency must never delay the receipt.
+  context.topicRecords?.focus?.submitted(receipt.body.threadId, parts);
   if (appliedSettings?.modelProvider) receipt.body.modelProviderId = appliedSettings.modelProvider;
   latency?.bindOperation(threadId,submissionId,receipt.body.turnId);
   latency?.markOperation(threadId,submissionId,"runtime_ack");

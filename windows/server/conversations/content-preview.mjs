@@ -33,9 +33,21 @@ export function isInternalTaskResult(text, preview = false) {
 export const isVisibleTaskMessage = message =>
   message.role !== 'user' || !isInternalTaskResult(message.text || '');
 
+export function latestMessagePreview(messages = []) {
+  const last = messages.filter(isVisibleTaskMessage).reduce((latest, message) => !latest || (Date.parse(message.createdAt || '') || 0) >= (Date.parse(latest.createdAt || '') || 0) ? message : latest, undefined);
+  if (!last) return undefined;
+  const { role, authorId, authorName, displaySourceAgentId } = last;
+  return { latestMessageAt: last.createdAt, cachedPreview: { role, authorId, authorName, displaySourceAgentId,
+    text: (contentPreview(last) || '[附件]').slice(0, 260) } };
+}
+
 export function withMessageAuthor(message, name = 'Negus 助手', agentId) {
   if (message.authorName) return message;
   if (message.role === 'user') return { ...message, authorName: '我' };
   if (message.role !== 'assistant') return message;
   return { ...message, authorName: name, ...(agentId && !message.authorId && { authorId: agentId }) };
+}
+
+export function quotedReply(quote, submittedText) {
+  return `${[`引用 ${quote.authorName}：`, quote.text].join("\n").split(/\r?\n/u).map(line => `> ${line}`).join("\n")}\n\n${submittedText}`;
 }

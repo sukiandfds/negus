@@ -40,18 +40,8 @@ export function employeeEvents({
     const unsubscribeProtocol = runtimeClient.subscribe(message => {
       // Settle execution before releasing a queue blocked on this turn.
       handleProtocolMessage(message);
-      // The default client's bootstrap already forwards context events.
-      if (runtimeClient !== defaultClient) {
-        const publicMessage = publicProtocolMessage(message);
-        const threadId = publicMessage?.params?.threadId;
-        const method = publicMessage?.method;
-        if (threadEmployees.has(threadId) && (method === "thread/compacted"
-            || method === "turn/started"
-            || (["item/started", "item/completed"].includes(method) && publicMessage.params.item?.type === "contextCompaction")
-            || method === "turn/completed" || method === "error")) {
-          onContextProtocolMessage?.(publicMessage);
-        }
-      }
+      const current = publicProtocolMessage(message);
+      if (threadEmployees.has(current?.params?.threadId)) onContextProtocolMessage?.(current);
     });
     const unsubscribeHealth = runtimeClient.subscribeHealth?.((event) => {
       if (event?.phase === "exited") handleClientExit(runtimeClient);

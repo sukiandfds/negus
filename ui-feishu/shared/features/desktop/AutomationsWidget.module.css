@@ -1,4 +1,4 @@
-.widget { display: flex; flex-direction: column; height: 100%; border: 1px solid var(--color-border-strong); border-radius: var(--radius-large); background: var(--color-surface-soft); color: var(--color-text); overflow: hidden; }
+.widget { display: flex; flex-direction: column; height: 100%; border: 1px solid var(--color-border-strong); border-radius: var(--radius-card); background: var(--color-surface-soft); color: var(--color-text); overflow: hidden; }
 .heading { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 10px 12px 0; width: 100%; background: transparent; border: 0; color: inherit; text-align: left; cursor: pointer; }
 .heading h2 { margin: 0; flex: 1; font-size: var(--text-body); font-weight: var(--weight-semibold); }
 .caption { margin: 0; padding: 2px 12px 8px; color: var(--color-text-secondary); font-size: var(--text-badge); }
@@ -14,7 +14,7 @@
 .empty, .coverage { color: var(--color-text-secondary); font-size: var(--text-label); line-height: 1.7; }
 .empty { padding: 10px 12px; }
 .error { font-size: var(--text-label); line-height: 1.6; color: var(--color-warning); }
-.dialog { padding: 0; width: min(620px, calc(100vw - 24px)); max-width: none; max-height: 82dvh; border: 1px solid var(--color-border-strong); border-radius: 18px; background: var(--color-bg); color: var(--color-text); }
+.dialog { padding: 0; width: min(620px, calc(100vw - 24px)); max-width: none; max-height: 82dvh; border: 1px solid var(--color-border-strong); border-radius: var(--radius-dialog); background: var(--color-bg); color: var(--color-text); }
 .dialog::backdrop { background: #0008; }
 .panel { display: flex; flex-direction: column; max-height: 82dvh; }
 .panel header { display: flex; align-items: center; padding: 8px 12px 8px 18px; border-bottom: 1px solid var(--color-border); }

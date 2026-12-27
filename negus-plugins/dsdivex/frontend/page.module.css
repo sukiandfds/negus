@@ -1,0 +1,13 @@
+.page { max-width: 640px; margin: auto; padding: 24px; line-height: 1.6; overflow-wrap: anywhere; }
+.page form, .page label { display: grid; gap: 12px; }
+.page input, .page textarea, .page button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  padding: 8px 12px;
+  min-width: 0;
+}
+.page button { cursor: pointer; }
+.page button[type=submit] { background: #1855bb; color: white; }

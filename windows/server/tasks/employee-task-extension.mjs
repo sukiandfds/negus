@@ -44,10 +44,13 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
   });
   const log = event => console.log(JSON.stringify({ scope: 'negus-tasks', channel: 'employee', at: new Date().toISOString(), ...event }));
   const clientFor = ({ modelProviderId }) => modelProviders ? modelProviders.getClient({ modelProviderId: modelProviderId || 'current' }) : appServerClient;
-  // Employee conversations keep their public ID when a provider switch creates a new native thread.
-  const employeeSourceClient = async (employee, threadId) => {
-    const nativeId = employee.runtimeThreadIds?.at(-1) || threadId;
-    const client = await clientFor(employee);
+  // Keep public IDs in task state and the queue. Only the provider sees native IDs.
+  const sourceClient = async (threadId, employee, fallbackProvider) => {
+    const main = employee?.mainThreadId === threadId;
+    const segment = !main && await conversations?.recordedSegment?.(threadId);
+    const nativeId = (main ? employee.runtimeThreadIds?.at(-1) : segment?.threadId) || threadId;
+    const client = await clientFor(main ? employee : { modelProviderId: segment?.providerId
+      || await providerForThread(threadId) || fallbackProvider || employee?.modelProviderId });
     if (nativeId === threadId) return client;
     return {
       request: (method, params, options) => client.request(method, { ...params, threadId: nativeId }, options),
@@ -93,9 +96,15 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       if (current?.runtime.threadId !== thread.id) return;
       return backgroundGrant(current, employee);
     }, handoffOperations(task.id));
+  // The lease follows a native session. Execution, queues and model selection use the public ID.
+  const ordinarySource = scope => {
+    const native = scope.slice('ordinary:'.length);
+    return conversations?.publicThreadIdForNative ? conversations.publicThreadIdForNative(native) : native;
+  };
   const tools = createTaskTools({ runtimeMcp, namespace: 'employee-handoff', identity: async scope => {
     if (scope.startsWith('ordinary:')) {
-      const threadId = scope.slice('ordinary:'.length);
+      const threadId = ordinarySource(scope);
+      if (!threadId) return;
       const provider = await providerForThread(threadId);
       const info = provider && await conversations?.getSessionResumeInfo?.(threadId, { readOnly: true }).catch(() => null);
       const project = projectAt(info?.cwd);
@@ -117,11 +126,12 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     const bindSource = fields => input.action === 'list' ? fields : kernel.enqueue(fields);
     let source;
     if (ordinary) {
-      const threadId = scope.slice('ordinary:'.length);
+      const threadId = ordinarySource(scope);
+      if (!threadId || threadId.startsWith('pending:')) throw Object.assign(Error('来源会话已切换，请在原对话重试'), { statusCode: 409, publicWorkError: true });
       const providerId = await providerForThread(threadId) || await conversations?.getVerifiedProviderForThread?.(threadId);
-      if (!providerId || !conversations) throw Object.assign(Error('来源对话未登记'), { statusCode: 404 });
+      if (!providerId || !conversations) throw Object.assign(Error('来源对话未登记，请重新打开原对话后重试'), { statusCode: 404, publicWorkError: true });
       const status = execution.getStatus(threadId);
-      if (!status.active || !status.turnId) throw Object.assign(Error('来源对话当前没有正在处理的请求'), { statusCode: 409 });
+      if (!status.active || !status.turnId) throw Object.assign(Error('来源对话当前没有正在处理的请求，请从原对话重新发起'), { statusCode: 409, publicWorkError: true });
       const info = await conversations.getSessionResumeInfo(threadId, { readOnly: true });
       const actor = sourceActor(providerId, info?.model || '', threadId);
       source = kernel.tasksForThread(threadId).find(task => task.kind === 'external' && task.runtime.turnId === status.turnId)
@@ -135,7 +145,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       const employee = registry.require(employeeScope ? scope.slice('employee:'.length) : binding.agentId);
       const threadId = binding?.runtimeSessionId || employee.mainThreadId;
       const status = execution.getStatus(threadId);
-      if (!status.active || !status.turnId) throw Object.assign(Error('来源对话当前没有正在处理的请求'), { statusCode: 409 });
+      if (!status.active || !status.turnId) throw Object.assign(Error('来源对话当前没有正在处理的请求，请从原对话重新发起'), { statusCode: 409, publicWorkError: true });
       source = kernel.tasksForThread(threadId).find(task => task.runtime.turnId === status.turnId)
         || await bindSource({ kind: 'external', requestKey: `source:${threadId}:${status.turnId}`,
         agentId: employee.id, conversationId: binding?.conversationId || employee.conversationId || threadId, lane: threadId,
@@ -201,7 +211,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     const modelProviderId = (employeeMain && employee.modelProviderId) || (observed && await providerForThread(task.runtime.threadId)) || task.runtime.modelProviderId || related?.runtime?.modelProviderId || employee.modelProviderId || 'current';
     if (!observed && !recovering) modelProviders?.assertChannelAvailable?.(modelProviderId);
     const modelExecution = { modelProviderId, model: employee.model, ...modelProviders?.channelAvailability?.(modelProviderId) };
-    const client = employeeMain ? await employeeSourceClient(employee, task.runtime.threadId)
+    const client = observed ? await sourceClient(task.runtime.threadId, employee, modelProviderId)
       : await clientFor({ modelProviderId });
     let threadId = task.runtime.threadId;
     if (observed) {
@@ -320,7 +330,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
   });
   const delivery = createResultDelivery({
     taskById: id => kernel.get(id), recordInput: (...args) => kernel.recordInput(...args), closing: () => closing,
-    releaseDirectory, execution, registry, providerForThread, employeeSourceClient, clientFor, sourceActor, queue,
+    releaseDirectory, execution, registry, sourceClient, sourceActor, queue,
   });
   kernel = await createTaskKernel({ deferStart: true, stateFile: path.join(stateRoot, 'tasks.json'), log, runtime,
     prepareTask: (task, parent) => prepareAssistantTask(task, parent, { registry, bindings, projectIdentity, conversations }),

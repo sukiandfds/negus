@@ -1,6 +1,8 @@
+import { quotedReply } from "../content-preview.mjs";
+import { publishSubmitted, acceptedInputEvent } from "../conversation-input.mjs";
 import { invoke } from "../../external-assistant/invoke.mjs";
 import { authorFor } from "../../external-assistant/messages.mjs";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readSubmissionModelSettings } from "../submission-model-settings.mjs";
 import { submitGoal } from "../../goals/submit-goal.mjs";
 import { resolveIncoming } from "../../media/cos-attachments.mjs";
@@ -42,6 +44,7 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
       sendJson(response, updated ? {expiresAt:publicRequest.expiresAt} : {error:"问题已结束或正在提交"}, updated ? 200 : 409);
       return true;
     }
+    const ordinary = !publicRequest.required && (!binding || binding.conversationKind === "direct");
     const rawAnswers = body.answers && typeof body.answers === "object" && !Array.isArray(body.answers)
       ? body.answers
       : {};
@@ -53,7 +56,7 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
         return true;
       }
       answers[question.id] = {
-        answers: values.map((value) => String(value).trim()).filter(Boolean).slice(0, 20),
+        answers: values.map(value => ordinary ? String(value) : String(value).trim()).filter(value => value.trim()).slice(0, 20),
       };
       if (question.options?.length && !question.isOther &&
           answers[question.id].answers.some(value => !question.options.some(option => option.label === value))) {
@@ -66,18 +69,37 @@ export const createConversationInteractionRoutes = ({ execution, latency, media,
       }
     }
     const submit = async (sync, native) => {
+      const author = ordinary && isEmployeeDirectBinding(binding)
+        ? source.employeeName(binding.agentId) : "Negus 助手";
+      const text = publicRequest.questions.map(q => {
+        const value = answers[q.id].answers.join("、");
+        if (!ordinary) return q.question + "\n" + value;
+        return quotedReply({authorName:author, text:q.question}, value);
+      }).join(ordinary ? "\n\n" : "\n");
+      const answerTurnId = ordinary ? publicRequest.turnId : undefined;
+      const submissionId = ordinary ? "answer-" + createHash("sha256")
+        .update(JSON.stringify([threadId, answerTurnId, String(requestId)])).digest("hex") : "answer-" + requestId;
       if (!sync) {
         if (request.externalActor && !request.submitAnswer)
           throw Object.assign(new Error("请从原对话或提问卡入口回答"), {statusCode:403});
-        const text = publicRequest.questions.map(q => `${q.question}\n${answers[q.id].answers.join("、")}`).join("\n");
-        const submissionId = `answer-${publicRequest.requestId}`;
         return request.externalActor
-          ? request.submitAnswer(text, submissionId)
-          : invoke(messageRoute, "/api/session/message", { externalActor:false,
+          ? request.submitAnswer(text, submissionId, answerTurnId)
+          : invoke(messageRoute, "/api/session/message", { externalActor:false, answerTurnId,
               body:{threadId, conversationId, text, submissionId} });
       }
-      if (native) native.answer(answers);
+      if (native) await native.answer(answers);
       else await source.respondToUserInput(threadId, requestId, answers);
+      if (ordinary) {
+        // Native synchronous replies have no userMessage in the rollout.
+        const id = submissionId;
+        const createdAt = new Date().toISOString();
+        const actor = request.externalActor ? authorFor(request.externalActor) : {};
+        execution.recordMessage(threadId, { ...actor, id, submissionId, role:"user", text, createdAt,
+          turnId: publicRequest.turnId, serverTimestamp:true, source:"native-answer",
+          blocks:[{id:id + ":text", type:"markdown", text}] });
+        publishThreadEvent(threadId, acceptedInputEvent(threadId, submissionId, publicRequest.turnId));
+        publishSubmitted(publishThreadEvent, { ...actor, threadId, submissionId, messageId:id, text, attachments:[], createdAt });
+      }
       execution.publishStatus?.(threadId, {
         phase:"working", label:"Codex 正在继续处理", detail:"", active:true, turnId:publicRequest.turnId,
       });

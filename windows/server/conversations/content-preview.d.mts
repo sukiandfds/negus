@@ -7,3 +7,9 @@ export function isVisibleTaskMessage(message: { role: string; text?: string }): 
 export function withMessageAuthor<T extends { role: string; authorName?: string; authorId?: string }>(
   message: T, name?: string, agentId?: string
 ): T;
+export function quotedReply(quote: {authorName: string; text: string}, submittedText: string): string;
+
+export function latestMessagePreview<T extends {role: string; createdAt?: string; text: string}>(messages: T[]): {
+  latestMessageAt?: string;
+  cachedPreview: {role: T['role']; text: string; authorId?: string; authorName?: string; displaySourceAgentId?: string};
+} | undefined;

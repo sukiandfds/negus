@@ -1,6 +1,7 @@
+import { motionDuration } from "../../../shared/hooks/useMotion";
 import { Send, Square } from "lucide-react";
 import styles from "./ConversationComposer.module.css";
-import { useEffect, type ComponentPropsWithRef, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, type ComponentPropsWithRef, type RefObject } from "react";
 
 type Props = Omit<ComponentPropsWithRef<"textarea">, "ref" | "onPaste" | "onSubmit"> & {
   ref: RefObject<HTMLTextAreaElement | null>;
@@ -9,14 +10,42 @@ type Props = Omit<ComponentPropsWithRef<"textarea">, "ref" | "onPaste" | "onSubm
 };
 
 export function MessageInput({ onFiles, submit, onKeyDown, ...props }: Props) {
-  useEffect(() => {
+  const deleting = useRef(false);
+  const resize = useCallback(() => {
     const textarea = props.ref.current;
     if (!textarea) return;
+    const before = textarea.getBoundingClientRect().height;
+    textarea.getAnimations().filter(a => a.id === "input-height").forEach(a => a.cancel());
     textarea.style.height = "auto";
     textarea.style.height = `${textarea.scrollHeight}px`;
-  }, [props.ref, props.value]);
+    const after = textarea.getBoundingClientRect().height;
+    const animate = textarea.value || deleting.current;
+    deleting.current = false;
+    if (!animate || !before || before === after || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const css = getComputedStyle(textarea);
+    textarea.animate([{ height: before + "px" }, { height: after + "px" }], {
+      id: "input-height", duration: motionDuration(textarea, "--duration-medium"),
+      easing: css.getPropertyValue("--ease-out").trim(),
+    });
+  }, [props.ref]);
+  useLayoutEffect(resize, [resize, props.value]);
+  useLayoutEffect(() => {
+    const textarea = props.ref.current;
+    if (!textarea) return;
+    let width = textarea.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (width === textarea.clientWidth) return;
+      width = textarea.clientWidth;
+      resize();
+    });
+    observer.observe(textarea);
+    return () => observer.disconnect();
+  }, [props.ref, resize]);
 
-  return <textarea rows={2} {...props} onPaste={event => {
+  return <textarea rows={2} {...props} onInput={event => {
+    deleting.current = !event.currentTarget.value;
+    props.onInput?.(event);
+  }} onPaste={event => {
     if (!onFiles || !event.clipboardData.files.length) return;
     event.preventDefault();
     onFiles(event.clipboardData.files);

@@ -46,7 +46,7 @@ export function useContextManagement(threadId: string, store: ConversationStore)
     const completed = event.phase === "completed" && current.phase !== "completed";
     if (completed) store.invalidate(event.threadId, false);
     store.update(event.threadId, { contextStatus: keepSettings
-      ? { ...event, model: current.model, reasoningEffort: current.reasoningEffort, selectedSettings: current.selectedSettings } : event }, !keepSettings, !(completed || (event.phase === "failed" && (current.phase !== event.phase || current.message !== event.message))));
+      ? { ...event, model: current.model, reasoningEffort: current.reasoningEffort, selectedSettings: current.selectedSettings } : event }, !keepSettings, current.phase === event.phase && current.message === event.message);
   }, [store]);
 
   const applyModelSettings = useCallback((changedThreadId: string, settings: { model: string; reasoningEffort: string; committed?: boolean }) => {
@@ -61,41 +61,25 @@ export function useContextManagement(threadId: string, store: ConversationStore)
   }, [store]);
 
   const compact = useCallback(async () => {
-    const { contextStatus: previous, executionStatus } = store.get(threadId);
+    const previous = store.get(threadId).contextStatus;
     if (!threadId || ["queued", "compacting"].includes(previous.phase)) return false;
-    const startedAt = new Date().toISOString();
-    setStatus({ ...previous, phase: executionStatus.active ? "queued" : "compacting",
-      message: executionStatus.active ? "当前任务完成后压缩" : "正在压缩上下文", compactionUpdatedAt: startedAt });
     try {
       handleEvent(await contextApi.compact(threadId));
       return true;
     } catch (reason) {
-      // A late transport failure must not overwrite an authoritative SSE start/completion.
-      if (store.get(threadId).contextStatus.compactionUpdatedAt !== startedAt) return false;
-      setStatus((current) => ({
-        ...current,
-        phase: "failed",
-        compactionUpdatedAt: previous.compactionUpdatedAt,
-        message: reason instanceof Error ? reason.message : String(reason),
-      }));
+      const current = store.get(threadId).contextStatus;
+      if (current.compactionRevision === previous.compactionRevision) {
+        setStatus({ ...current, phase: "failed", message: reason instanceof Error ? reason.message : String(reason) });
+      }
       return false;
     }
   }, [store, threadId, setStatus, handleEvent]);
 
   const setThreshold = useCallback(async (threshold: number | null) => {
     if (!threadId) return false;
-    try {
-      setStatus(await contextApi.setThreshold(threadId, threshold));
-      return true;
-    } catch (reason) {
-      setStatus((current) => ({
-        ...current,
-        phase: "failed",
-        message: reason instanceof Error ? reason.message : String(reason),
-      }));
-      return false;
-    }
-  }, [threadId]);
+    handleEvent(await contextApi.setThreshold(threadId, threshold));
+    return true;
+  }, [threadId, handleEvent]);
 
   const markSubmitted = useCallback((id: string, settings: { model: string; reasoningEffort: string }) => { submittedChoices.current.set(id, settings); }, []);
   const completeSettings = useCallback((id: string) => {

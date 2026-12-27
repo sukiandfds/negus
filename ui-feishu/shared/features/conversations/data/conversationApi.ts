@@ -12,6 +12,7 @@ const fetchConversationJson = <T,>(pathname: string, signal?: AbortSignal): Prom
   fetchJson<T>(pathname, AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(60000)]));
 
 export type ConversationRead = {
+  focus?: import('../../status-panel/focus/useFocus').Focus;
   deliveryMessages?: { id: string; submissionId: string; createdAt: string; text: string; attachments: import("../../../shared/model/media").MediaFile[];
     modelSettings?: import("../model/types").SubmissionModelSettings; state: "pending" | "failed"; error?: string }[];
   session?: SessionDetail | null; context?: ContextStatus; status: ExecutionStatus;

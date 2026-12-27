@@ -22,12 +22,15 @@
     {
       "name": "conv_context",
       "web": "消息→对话详情",
-      "description": "管理上下文、摘要、目标、话题和用户画像。",
+      "description": "管理上下文、摘要、话题和用户画像。消息标签下方的本次目标用 focus_get、focus_update，跨对话每日总结和未来预期工作用 focus_daily。goal_set 专用于原生持续执行。",
       "actions": [
         { "name": "context_compact", "tool": "context_compact" },
         { "name": "context_get", "tool": "context_get" },
         { "name": "context_policy_set", "tool": "context_policy_set" },
         { "name": "conversation_summarize", "tool": "conversation_summarize" },
+        { "name": "focus_get", "tool": "focus_get", "tip": "本次目标在 conv_context，直接先用 focus_get 读 revision，再用 focus_update 调整，operation 选 create、edit、switch、end、resume。目标只记一句具体目标和关键限制，不授权执行。当天活动和未来预期工作用 focus_daily。无需查 MCP 资源。" },
+        { "name": "focus_update", "tool": "focus_update", "fields": { "operation": "action" } },
+        { "name": "focus_daily", "tool": "focus_daily" },
         { "name": "goal_get", "tool": "goal_get" },
         { "name": "goal_set", "tool": "goal_set" },
         { "name": "topic_list", "tool": "topic_list" },
@@ -73,7 +76,7 @@
     {
       "name": "conv_forward",
       "web": "消息→转发",
-      "description": "查询转发目标并转发对话或消息。",
+      "description": "列出各项目可转发的普通对话和员工主对话，排除来源和不可用目标。按指定目标转发，支持跨项目、跨员工。",
       "actions": [
         { "name": "conversation_forward", "tool": "conversation_forward" },
         { "name": "forward_targets", "tool": "forward_targets" },

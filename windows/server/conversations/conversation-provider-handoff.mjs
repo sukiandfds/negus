@@ -59,6 +59,7 @@ export async function startDirectTurn(client, params, { topics, publicThreadId =
   params.additionalContext = {
     ...params.additionalContext,
     'negus.topics': topic.context,
+    ...(topic.current && { 'negus.currentGoal': topic.current }),
     'negus.topicRecall': topic.recall,
     ...(firstHandoff && { 'negus.conversationHandoff': topic.handoff }),
   };

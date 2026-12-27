@@ -1,6 +1,7 @@
+import { ThemeChoices, type Appearance } from './ThemeChoices';
 import { usePageMotion } from '../../shared/hooks/useMotion';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Link, BarChart3, ClipboardList, Image, LayoutDashboard, RefreshCw, Search, Settings2 } from 'lucide-react';
+import { Palette, ArrowLeft, Link, BarChart3, ClipboardList, Image, LayoutDashboard, RefreshCw, Search, Settings2 } from 'lucide-react';
 import { NativeCodexSettings } from '../native-codex/NativeCodexSettings';
 import { ExternalAssistant } from '../external-assistant/ExternalAssistant';
 import { ConnectionsSettings } from '../connections/ConnectionsSettings';
@@ -19,6 +20,7 @@ import { recordUse } from '../../shared/api/recordUse';
 import styles from './SettingsPage.module.css';
 
 interface SettingsProps {
+  appearance: Appearance;
   onClose: () => void;
   connected: boolean;
   device: DeviceInfo | null;
@@ -31,7 +33,7 @@ interface SettingsProps {
   currentModel: string;
 }
 
-export function SettingsPage({ models, currentModel, projects, rooms, workspace, ...system }: SettingsProps) {
+export function SettingsPage({ appearance, models, currentModel, projects, rooms, workspace, ...system }: SettingsProps) {
   const { onClose } = system;
   const [category, setCategory] = useState(() => new URLSearchParams(location.search).get('settings'));
   const [selection, setSelection] = useState(() => new URLSearchParams(location.search).get('settingsProject'));
@@ -44,6 +46,10 @@ export function SettingsPage({ models, currentModel, projects, rooms, workspace,
     { id: 'connections', label: '账号连接', icon: Link, panel: <ConnectionsSettings /> },
     { id: 'image', label: '图片生成', icon: Image, panel: <ImageSettings onDirty={setDirty} /> },
     { id: 'model', label: '模型设置', icon: Settings2, panel: <ChannelManager models={models} currentModel={currentModel} onClose={onClose} /> },
+    { id: 'appearance', label: '外观', icon: Palette, panel: <section>
+      <h2>主题</h2>
+      <ThemeChoices appearance={appearance} className={styles.themes} />
+    </section> },
     { id: 'workspace', label: '工作台', icon: LayoutDashboard, panel: <WorkspacePanel onClose={onClose} {...workspace} /> },
     { id: 'progress', label: '项目进度', feature: 'project_progress', icon: BarChart3, panel: <div className={styles.featurePanel}><ProjectProgressApp key={projectId} projectId={projectId} /></div> },
     { id: 'management', label: '项目管理', feature: 'project_entries', icon: ClipboardList, panel: <div className={styles.featurePanel}>
@@ -52,7 +58,6 @@ export function SettingsPage({ models, currentModel, projects, rooms, workspace,
     { id: 'system', label: '设备与更新', icon: RefreshCw, panel: <SystemPanel {...system} /> },
   ];
   const selected = categories.find(entry => entry.id === category) ?? categories.find(entry => entry.id === 'image') ?? categories[0];
-  const motion = usePageMotion<HTMLDivElement>(selected.id + ":" + projectId);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus(); }, []);
   useEffect(() => {
@@ -61,6 +66,7 @@ export function SettingsPage({ models, currentModel, projects, rooms, workspace,
     return () => window.removeEventListener('beforeunload', unload);
   }, [dirty]);
   const leave = (next: () => void) => { if (!dirty || window.confirm('放弃未保存的修改？')) next(); };
+  const motion = usePageMotion<HTMLDivElement>(selected.id + ":" + projectId);
   return <div className={styles.page}>
     <aside className={styles.navigation} aria-label="设置导航">
       <div className={styles.navHeading}><button type="button" title="返回" aria-label="返回原页面" onClick={() => leave(onClose)}><ArrowLeft size={20} /></button><h2 ref={title} tabIndex={-1}>设置</h2></div>

@@ -248,6 +248,19 @@ export function createProviderHistory({
     if (copyReadFailed) failed++;
     return { matches, failed };
   };
+  // Both the native index and the JSONL index enumerate physical segments.
+  const publicSummary = session => {
+    const id = publicThreadIdForNative(session.threadId);
+    if (!id) return [];
+    const parentThreadId = publicByNative.get(session.parentThreadId) || session.parentThreadId;
+    const title = id !== session.threadId && routes[id]?.summary?.title;
+    return [{ ...session, threadId: id, parentThreadId, ...(title && { title }) }];
+  };
+  history.nativeListId = nativeId;
+  history.fallbackSummaries = rows => rows.flatMap(row => {
+    if (!publicByNative.has(row.threadId)) return [row];
+    return publicSummary({ ...row, latestMessageAt: row.updatedAt }).map(decorate);
+  });
   history.listSessions = async (...args) => {
     await routesLoaded;
     const discovered = new Map();
@@ -278,13 +291,7 @@ export function createProviderHistory({
         console.warn(`[conversation-list] Using saved summaries for ${providerId}: ${error.message}`);
         continue;
       }
-      const sessions = listed.flatMap(session => {
-          const id = publicThreadIdForNative(session.threadId);
-          if (!id) return [];
-          const parentThreadId = publicByNative.get(session.parentThreadId) || session.parentThreadId;
-          return [{ ...session, threadId: id, parentThreadId,
-            ...(id !== session.threadId && routes[id]?.summary?.title ? { title: routes[id].summary.title } : {}) }];
-        });
+      const sessions = listed.flatMap(publicSummary);
       for (const session of sessions) if (session.nativeSubagent && !routes[session.threadId]) {
         const parentOwner = await parentOwnerFor(session.parentThreadId);
         const matchesParent = parentOwner === providerId || (parentOwner === 'current' && providerId !== 'current')

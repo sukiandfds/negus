@@ -4,7 +4,7 @@ import { cloneJson, createJsonWriter, readStateFileSync } from "../persistence/j
 const maxEntries = 500;
 const defaultTtlMs = 24 * 60 * 60 * 1000;
 
-export const createSubmissionStore = ({ stateFile = "", ttlMs = defaultTtlMs } = {}) => {
+export const createSubmissionStore = ({ stateFile = "", ttlMs = defaultTtlMs, onInterruptedSteer } = {}) => {
   const submissions = new Map();
   const restored = new WeakSet();
   let persistTimer;
@@ -78,11 +78,42 @@ export const createSubmissionStore = ({ stateFile = "", ttlMs = defaultTtlMs } =
     return cloneJson(next);
   };
 
-  const complete = (submissionId, result) => {
+  const reconcileInterrupted = (entry, turnId) => {
+    if (!entry.delivery || entry.delivery.answerTurnId || entry.submissionId.startsWith("muse-")) return;
+    if (entry.state === "pending") {
+      // A native stop can race the acknowledgement. Keep candidates only on in-flight sends.
+      const turns = entry.interruptedTurns ??= [];
+      if (!turns.includes(turnId)) turns.push(turnId);
+      schedulePersist();
+      return;
+    }
+    const receipt = entry.result?.body;
+    if (entry.state === "accepted" && receipt?.turnId === turnId
+        && (!receipt.threadId || receipt.threadId === entry.threadId)
+        && (receipt.status === "steered" || (receipt.recovered && entry.steerTurnId === turnId))) {
+      onInterruptedSteer?.(entry, turnId);
+    }
+  };
+
+  const interrupt = (threadId, turnId) => {
+    if (!turnId) return;
+    for (const entry of deliveryForThread(threadId)) reconcileInterrupted(entry, turnId);
+  };
+
+  const complete = (submissionId, result, dispatch) => {
     const current = submissions.get(String(submissionId || ""));
     if (!current) return null;
     const next = { ...current, state: "accepted", result, expiresAt: new Date(Date.now() + ttlMs).toISOString() };
+    if (dispatch) {
+      next.delivery = dispatch.delivery;
+      next.createdAt = dispatch.createdAt;
+      if (dispatch.steerTurnId) next.steerTurnId = dispatch.steerTurnId;
+    }
+    delete next.interruptedTurns;
     submissions.set(current.submissionId, next);
+    const turnId = result?.body?.turnId;
+    if (turnId && current.interruptedTurns?.includes(turnId))
+      reconcileInterrupted(next, turnId);
     schedulePersist();
     return cloneJson(next);
   };
@@ -116,6 +147,13 @@ export const createSubmissionStore = ({ stateFile = "", ttlMs = defaultTtlMs } =
 
   const deliveryForThread = threadId => [...submissions.values()]
     .filter(entry => entry.threadId === threadId && entry.delivery && Date.parse(entry.expiresAt) > Date.now());
-  return { get, begin, complete, fail, deferSteer, recover, deliveryForThread, flush: persist, close: persist,
+  const forgetInterrupted = (threadId, removed) => {
+    for (const entry of deliveryForThread(threadId)) {
+      if (!entry.interruptedTurns) continue;
+      entry.interruptedTurns = entry.interruptedTurns.filter(turn => !removed.has(turn));
+      schedulePersist();
+    }
+  };
+  return { get, begin, complete, interrupt, forgetInterrupted, fail, deferSteer, recover, deliveryForThread, flush: persist, close: persist,
     save: () => persist().catch(retryPersist) };
 };

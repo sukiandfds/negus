@@ -38,6 +38,11 @@ export function usePreviewUrls(source: string, thumbnail: string, display: strin
   const [attempts, setAttempts] = useState<Partial<Record<Kind, Attempt>>>({});
   const candidates = useRef<{ links: Links; expires: number }>(undefined);
   const [links, setLinks] = useState<Links>({});
+  // The same sent image can switch from a draft blob to server media.
+  useLayoutEffect(() => {
+    candidates.current = undefined;
+    setAttempts(current => current.thumbnail || current.display ? {} : current);
+  }, [source]);
   const failedLocal = (attempt: Attempt | undefined) => !!attempt?.failed && !attempt.remote;
   const thumbnailFailed = failedLocal(attempts.thumbnail);
   const displayFailed = failedLocal(attempts.display);

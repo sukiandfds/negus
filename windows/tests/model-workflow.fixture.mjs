@@ -32,7 +32,7 @@ export const migrationTargets = [
   { id:'negus-assistant', name:'negus助手', model:'gpt-6.1-terra', effort:'medium' },
 ];
 
-export async function modelWorkflow(t, serve = () => false, configureProviders, { firstEmployeeSend = false, ordinaryTitle = '普通对话' } = {}) {
+export async function modelWorkflow(t, serve = () => false, configureProviders, { firstEmployeeSend = false, ordinaryTitle = '普通对话', focusOptions } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'negus-model-workflow-'));
   let cleanup;
   t.after(async()=>{try {await cleanup?.();} finally {await rm(root,{recursive:true,force:true,maxRetries:3});}});
@@ -181,7 +181,7 @@ export async function modelWorkflow(t, serve = () => false, configureProviders, 
     execution=createExecutionTracker({broadcast(){}});
     const metadata=(id,threadId,options)=>saved(id,threadId,'all',{...options,metadataOnly:true});
     submissions = createSubmissionStore({ stateFile:path.join(root,'runtime','submissions.json') });
-    const topics = topicWriter(root);
+    const topics = topicWriter(root, undefined, focusOptions);
     const clientStore=(client,id)=>createAppServerConversationStore({
       client, projectRoot:root, historyFallback:(...args)=>saved(id,...args), topicRecords:topics,
       onSubmitted:execution.markSubmitted, onFailed:execution.markFailed,
@@ -200,7 +200,7 @@ export async function modelWorkflow(t, serve = () => false, configureProviders, 
     const conversations={...ordinary};
     runtime=createEmployeeRuntimeService({registry,conversationStore:bindings,projectRoot:root,client:clientFor('current'),modelProviders:providers,
       execution,topicRecords:topics,readRevision:async(id,threadId)=>(await metadata(id,threadId))?.sourceRevision,readHistory:saved,readSavedHistory:saved,onTurnCompleted:event=>queue.handleTurnTerminal(event)});
-    queue=createFollowUpQueueService({stateFile:path.join(root,'runtime','queue.json'),execution,media,publishThreadEvent:execution.publishThreadEvent,
+    queue=createFollowUpQueueService({topicRecords:topics,stateFile:path.join(root,'runtime','queue.json'),execution,media,publishThreadEvent:execution.publishThreadEvent,
       sourceActorFor:museMessages.actorFor,submissionStore:submissions,museMessages,modelProviders:providers,
       isCompacting:threadId=>controls.compacting?.has(threadId) === true,
       conversations:queueConversations(conversations,registry,()=>runtime),
@@ -211,7 +211,7 @@ export async function modelWorkflow(t, serve = () => false, configureProviders, 
       return {threadId,model:pick.lastSuccessfulSettings?.model||pick.current.model,reasoningEffort:pick.current.reasoningEffort,
         lastSuccessfulSettings:pick.lastSuccessfulSettings,phase:'idle',updatedAt:'2026-11-29T00:00:00.000Z',autoCompactThreshold:80};
     }};
-    const conversationRoutes=createConversationRoutes({projectRoot:root,conversations,contextManagement,execution,followUpQueue:queue,media,museMessages,
+    const conversationRoutes=createConversationRoutes({projectRoot:root,topicRecords:topics,employeeProjectDirectory:{list:async()=>({projects:projects()})},conversations,contextManagement,execution,followUpQueue:queue,media,museMessages,
       agentConversationStore:bindings,employeeRuntime:runtime,modelProviders:providers,submissionStore:submissions});
     const queueRoutes=createFollowUpQueueRoutes({queue,media,museMessages});
     const channelRoutes=createSystemRoutes({projectRoot:root,modelProviders:providers,modelDefaults:defaults,fushengUsage:{readChannelRatios:async()=>({})}});

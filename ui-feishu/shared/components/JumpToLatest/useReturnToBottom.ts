@@ -38,7 +38,8 @@ export function useReturnToBottom({
     if (!active || !root) return;
     let touchY = 0;
     const leaveBottom = () => {
-      if (root.scrollTop > 0) stickToBottomRef.current = false;
+      // Passive input can arrive after the compositor has already reached the top.
+      if (root.scrollHeight > root.clientHeight) stickToBottomRef.current = false;
     };
     const wheel = (e: WheelEvent) => { if (e.deltaY < 0 && !e.ctrlKey) leaveBottom(); };
     const start = (e: TouchEvent) => { touchY = e.touches[0].clientY; };

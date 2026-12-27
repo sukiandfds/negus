@@ -1,3 +1,4 @@
+import { usePresence } from '../../../shared/hooks/useMotion';
 import { fetchJson } from '../../../shared/api/http';
 import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Folder, Clock3, Pin, Users } from 'lucide-react';
@@ -10,6 +11,11 @@ import { conversationKey } from '../model/conversationDirectory';
 import { pinKey } from '../hooks/usePinnedConversations';
 import { visibleTaskPreview } from '../../conversations/model/taskNotice';
 import type { Conversation, ConversationState } from '../model/workspaceTypes';
+
+function Children({ open, label, children }: { open: boolean; label: string; children: () => React.ReactNode }) {
+  const { shown, exitProps } = usePresence(open);
+  return shown ? <div {...exitProps} className="conversation-children" aria-label={label}>{children()}</div> : null;
+}
 
 type Props = {
   items: Conversation[];
@@ -142,7 +148,7 @@ export function ConversationRows({
               <span className="contact-preview">
                 {opening === item.id
                   ? '正在进入…'
-                  : item.label || visibleTaskPreview(item.preview) || (item.main ? '点击开始交流' : item.subtitle)}
+                  : item.label || visibleTaskPreview(item.preview) || (item.main ? (item.time ? '查看消息记录' : '点击开始交流') : item.subtitle)}
               </span>
             </span>
           </button>
@@ -193,14 +199,14 @@ export function ConversationRows({
             />
           )}
         </div>
-        {expandable && isExpanded && (
-          <div className="conversation-children" aria-label={`${item.name}的关联对话`}>
-            {item.children!.length ? (
+        {expandable && (
+          <Children open={isExpanded} label={`${item.name}的关联对话`}>
+            {() => item.children!.length ? (
               item.children!.map(render)
             ) : (
               <p className="branch-empty">{item.main ? '暂无外派对话' : '暂无关联对话'}</p>
             )}
-          </div>
+          </Children>
         )}
       </div>
     );

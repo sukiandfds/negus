@@ -30,10 +30,11 @@ interface MessageActionsProps {
   copyLink?: boolean;
 }
 
-export function MessageActions({ children, onSelect, selectDisabled = false, onQuote, quoteDisabled = false, text, forkable = false, forkDisabled = false, forking = false, onFork, editable = false, editDisabled = false, editing = false, onEdit, retryable = false, retrying = false, onRetry, shareable = false, threadId = "", groupShare, messageId = "", copyLink = false }: MessageActionsProps) {
+export function MessageActions({ children, onSelect, selectDisabled = false, onQuote, quoteDisabled = false, text, forkable = false, forkDisabled = false, forking = false, onFork, editable = false, editDisabled = false, editing = false, onEdit, retryable = false, retrying = false, onRetry, shareable = false, threadId = "", groupShare, messageId = "", copyLink }: MessageActionsProps) {
   const [feedback, setFeedback] = useState<{ kind: "content" | "link"; success: boolean }>();
   const site = window.location.origin;
-  const path = copyLink && !groupShare && /^https?:\/\//.test(site) ? chatUrl({ threadId, messageId }) : undefined;
+  const showLink = copyLink !== undefined && !groupShare && /^https?:\/\//.test(site);
+  const path = showLink && copyLink ? chatUrl({ threadId, messageId }) : undefined;
   const target = path ? new URL(path, site) : undefined;
   if (target) {
     const params = new URLSearchParams(window.location.search);
@@ -77,7 +78,7 @@ export function MessageActions({ children, onSelect, selectDisabled = false, onQ
       >
         {feedback?.kind === "content" && feedback.success ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
       </button>
-      {link ? <button className={styles.button} type="button" aria-label={label("link", "复制消息链接")}
+      {showLink ? <button disabled={!link} className={styles.button} type="button" aria-label={label("link", "复制消息链接")}
         title={label("link", "复制消息链接")} onClick={() => void handleCopy("link", link)}>
         {feedback?.kind === "link" && feedback.success ? <Check aria-hidden="true" /> : <Link2 aria-hidden="true" />}
       </button> : null}

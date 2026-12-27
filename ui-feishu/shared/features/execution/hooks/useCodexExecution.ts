@@ -45,9 +45,6 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
   const currentTurnIdRef = useRef("");
   const retiredTurnIdsRef = useRef(new Set<string>());
   const stateRevisionRef = useRef(0);
-  const activeEventEpochRef = useRef("");
-  const knownEventEpochsRef = useRef(new Set<string>());
-  const lastEventSeqRef = useRef(0);
   const [sendingIds, setSendingIds] = useState(new Set<string>());
   const [slowIds, setSlowIds] = useState(new Set<string>());
   const markSending = (id: string, value: boolean) => setSendingIds(current => {
@@ -72,6 +69,8 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
 
   const applyStatus = useCallback((next: ExecutionStatus, revision = stateRevisionRef.current) => {
     if (!isCurrent() || next.threadId !== threadId || revision !== stateRevisionRef.current) return false;
+    if (next.restoredFromCompaction && next.restoredFromCompaction === currentTurnIdRef.current)
+      retiredTurnIdsRef.current.delete(next.turnId);
     if (next.turnId && retiredTurnIdsRef.current.has(next.turnId)) return false;
     const previousTurnId = currentTurnIdRef.current;
     if (next.turnId && previousTurnId && next.turnId !== previousTurnId) {
@@ -91,40 +90,11 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
     return store.get(threadId).executionStatus;
   }, [isCurrent, store, threadId]);
 
-  const acceptEventSequence = useCallback((event: ProjectEvent) => {
-    const sequencedEvent = event as ProjectEvent & { eventEpoch?: unknown; eventSeq?: unknown };
-    const eventEpoch = typeof sequencedEvent.eventEpoch === "string" ? sequencedEvent.eventEpoch : "";
-    const eventSeq = typeof sequencedEvent.eventSeq === "number" && Number.isSafeInteger(sequencedEvent.eventSeq)
-      ? sequencedEvent.eventSeq
-      : 0;
-    if (!eventEpoch || !eventSeq) return true;
-    if (!activeEventEpochRef.current) {
-      activeEventEpochRef.current = eventEpoch;
-      knownEventEpochsRef.current.add(eventEpoch);
-    } else if (activeEventEpochRef.current !== eventEpoch) {
-      if (knownEventEpochsRef.current.has(eventEpoch)) return false;
-      activeEventEpochRef.current = eventEpoch;
-      knownEventEpochsRef.current.add(eventEpoch);
-      while (knownEventEpochsRef.current.size > 3) {
-        const oldestEpoch = knownEventEpochsRef.current.values().next().value;
-        if (!oldestEpoch) break;
-        knownEventEpochsRef.current.delete(oldestEpoch);
-      }
-      lastEventSeqRef.current = 0;
-    }
-    if (eventSeq <= lastEventSeqRef.current) return false;
-    lastEventSeqRef.current = eventSeq;
-    return true;
-  }, []);
-
   useEffect(() => {
     stateRevisionRef.current += 1;
     const current = store.get(threadId).executionStatus;
     currentTurnIdRef.current = current.turnId || '';
     retiredTurnIdsRef.current.clear();
-    activeEventEpochRef.current = '';
-    knownEventEpochsRef.current.clear();
-    lastEventSeqRef.current = 0;
   }, [store, threadId]);
 
   const committedStatus = store.committed.get(threadId)?.executionStatus;
@@ -138,7 +108,6 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
 
   const handleEvent = useCallback((event: ProjectEvent) => {
     if (!isCurrent() || !("threadId" in event) || event.threadId !== threadId) return;
-    if (!acceptEventSequence(event)) return;
     if (event.type === "execution_status") {
       if (!applyStatus(event)) return;
       if (["failed", "interrupted", "systemError"].includes(event.phase)) {
@@ -153,7 +122,7 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
       return;
     }
 
-  }, [acceptEventSequence, applyStatus, clearStreaming, isCurrent, setStatus, threadId]);
+  }, [applyStatus, clearStreaming, isCurrent, setStatus, threadId]);
 
   const sendMessage = useCallback(async (
     text: string,

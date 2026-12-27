@@ -33,7 +33,7 @@
   gap: 5px;
   padding: 0 10px;
   border: 1px solid var(--color-border-strong);
-  border-radius: var(--control-radius);
+  border-radius: var(--radius-button);
   background: var(--color-surface-soft);
   color: var(--color-text-secondary);
   font-size: var(--text-label);

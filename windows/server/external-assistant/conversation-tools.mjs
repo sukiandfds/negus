@@ -1,4 +1,5 @@
-import { conversationBinding as binding, missingProjectThread, projectThread } from './project-data.mjs';
+import { assistantSource, conversationBinding as binding, missingProjectThread, projectThread } from './project-data.mjs';
+import { changeSchema as focusChange, isForeground, projectFocusRows } from '../status-panel/focus.mjs';
 import { searchConversations } from '../conversations/routes/conversation-history-routes.mjs';
 import { versionFor } from './approval-tools.mjs';
 import { z } from 'zod';
@@ -158,6 +159,21 @@ export function registerConversationTools({ deps, register, thread, select, id, 
     return {topic};
   });
   register('goal_get','查看目标、预算及消耗',{thread:id},(a,p)=>query(p,a.thread,'goal'));
+  const foreground = (p,t) => {
+    const row = thread(p,t);
+    if (!isForeground(row)) throw denied();
+    return row;
+  };
+  register('focus_get','读取本次目标、关键限制、原话与版本号',{thread:id},
+    (a,p)=>deps.topicRecords.focus.read(foreground(p,a.thread).threadId));
+  register('focus_daily','读取本项目前台对话的每日总结、未来预期工作和想法。传 thread 限定单个对话。',
+    {thread:id.optional()},(a,p)=>{
+      const rows = a.thread ? [foreground(p,a.thread)] : p.conversations;
+      return deps.topicRecords.focus.daily(projectFocusRows({...p,conversations:rows}));
+    });
+  register('focus_update','调整本次目标，不启动执行。用 focus_get 的 revision；create、edit 传完整 goal（title 一句具体目标、constraints 关键限制），除 create 外传目标 id。',
+    {thread:id,...focusChange.shape},({thread:t,project,requestId,...body},p,_,ctx)=>
+      deps.topicRecords.focus.change(foreground(p,t).threadId,body,assistantSource(p,ctx).actor),false,true);
   register('context_get','查看对话上下文和压缩策略',{thread:id},(a,p)=>query(p,a.thread,'context'));
   const question = async (p,t) => {
     const {request} = await query(p,t,'user-input');
@@ -172,13 +188,14 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   register('question_editing','正在填写普通问题，延长当前等待时间',{thread:id,question:z.union([id,z.int()]),turn:id},
     async(a,p)=>invoke(conversationRoutes,'/api/session/user-input',{
       body:{...binding(p,thread(p,a.thread)),requestId:a.question,turnId:a.turn,editing:true}}),false,true);
-  register('question_answer','回答指定对话中的业务选项或自填问题',{thread:id,question:z.union([id,z.int()]),choices:z.record(id,z.string().trim().min(1).max(32000))},
+  register('question_answer','回答指定对话中的业务选项或自填问题',{thread:id,question:z.union([id,z.int()]),choices:z.record(id,z.string().min(1).max(32000))},
     async(a,p,_,ctx)=>{
       const current = await question(p,a.thread);
       if (!current || String(current.requestId) !== String(a.question)) throw workError('该问题已结束或编号不匹配，请重新读取 question_get');
       const answers = Object.fromEntries(Object.entries(a.choices).map(([id,value]) => [id,{answers:[value]}]));
       return invoke(conversationRoutes,'/api/session/user-input',{
-        submitAnswer: (text,submissionId) => museMessages.submit({project:p.projectId,thread:a.thread,text,submissionId},ctx,deps),
+        externalActor:ctx.actor,
+        submitAnswer: (text,submissionId,answerTurnId) => museMessages.submit({answerTurnId,project:p.projectId,thread:a.thread,text,submissionId},ctx,deps),
         body:{...binding(p,thread(p,a.thread)),
         requestId:current.requestId,turnId:current.turnId,answers}});
     },false,true);
@@ -252,11 +269,10 @@ export function registerConversationTools({ deps, register, thread, select, id, 
   queueAction('queue_retry','重试发送失败的排队指令',{},'retry');
   queueAction('queue_dispatch','重试或立即发送排队指令',{mode:z.enum(['retry','now'])},'sendNow');
   queueAction('queue_remove','移除队列项',{},'remove');
-  register('forward_targets','查看本项目可转发的对话',{thread:id},async(a,p)=>{
+  register('forward_targets','查看各项目可转发的普通对话和员工主对话，排除来源对话',{thread:id},async(a,p)=>{
     thread(p,a.thread);
-    const allowed = new Set(p.conversations.filter(c=>canSend(c)).map(c=>c.threadId));
-    const targets = (await conversationForward.listTargets()).filter(c=>c.threadId!==a.thread && allowed.has(c.threadId));
-    return {targets:targets.map(c=>select(c,fields))};
+    const targets = await conversationForward.listTargets();
+    return {targets:targets.filter(c=>c.threadId!==a.thread)};
   });
   register('conversation_summarize','生成独立摘要，消耗模型额度',{thread:id},async(a,p)=>{
     thread(p,a.thread);

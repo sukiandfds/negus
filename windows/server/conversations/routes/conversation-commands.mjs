@@ -6,7 +6,7 @@ import { readJson, sendJson } from "../../http/request-utils.mjs";
 const commands = new Set(["name", "review", "revert", "copy", "fork", "provider-copy", "archive", "unarchive"]
   .map(name => "/api/session/" + name));
 
-export function createConversationCommands({ projectRoot, museMessages, conversations, execution, publishThreadEvent,
+export function createConversationCommands({ projectRoot, museMessages, conversations, execution, publishThreadEvent, submissionStore, followUpQueue,
   employeeRuntime, roomDirectory, authorizeAgentThread, isEmployeeDirectBinding }) {
   const providerCopies = new Map();
   const changed = threadId => publishThreadEvent(threadId, { type: "sessions_changed", threadId });
@@ -77,12 +77,32 @@ export function createConversationCommands({ projectRoot, museMessages, conversa
       const { beforeTurnId } = body;
       if (!threadId || !beforeTurnId) throw Object.assign(new Error("请选择要重新编辑的消息"), { statusCode: 400 });
       const binding = await authorize();
-      if (execution.getStatus(threadId).active) throw Object.assign(new Error("请先停止当前回复再重新编辑"), { statusCode: 409 });
-      const employee = isEmployeeDirectBinding(binding) && binding.agentId;
-      const revert = turn => employee ? employeeRuntime.revertSession(employee,turn) : conversations.revertSession(threadId,turn);
-      if (museMessages?.revert) await museMessages.revert(threadId,beforeTurnId,history(employee),revert);
-      else await revert(beforeTurnId);
-      execution.clearCompletedMessages?.(threadId);
+      const applyRevert = async () => {
+        if (execution.getStatus(threadId).active) throw Object.assign(new Error("请先停止当前回复再重新编辑"), { statusCode: 409 });
+        const employee = isEmployeeDirectBinding(binding) && binding.agentId;
+        const read = history(employee);
+        const removed = new Set([beforeTurnId]);
+        const revert = async turn => {
+          removed.add(turn);
+          // Capture the native suffix before the rollback, keeping earlier interrupted inputs.
+          if (execution.supplementalMessages?.(threadId).some(m => m.source === "interrupted-steer")
+              || submissionStore?.deliveryForThread(threadId).some(entry => entry.interruptedTurns?.length)) {
+            const { messages } = await read({ readOnly: true });
+            const cut = messages.findIndex(m => m.turnId === turn || m.protocolTurnId === turn);
+            if (cut >= 0) for (const m of messages.slice(cut)) {
+              if (m.turnId) removed.add(m.turnId);
+              if (m.protocolTurnId) removed.add(m.protocolTurnId);
+            }
+          }
+          return employee ? employeeRuntime.revertSession(employee,turn) : conversations.revertSession(threadId,turn);
+        };
+        if (museMessages?.revert) await museMessages.revert(threadId,beforeTurnId,read,revert);
+        else await revert(beforeTurnId);
+        submissionStore?.forgetInterrupted(threadId, removed);
+        execution.clearCompletedMessages?.(threadId, removed);
+      };
+      if (followUpQueue?.withThreadLock) await followUpQueue.withThreadLock(threadId, applyRevert);
+      else await applyRevert();
       changed(threadId);
       sendJson(response, { threadId });
       return true;

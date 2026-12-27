@@ -7,7 +7,7 @@
 .objective { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .progress { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .actions { display: flex; flex-shrink: 0; gap: 2px; }
-.actions button, .editor button { display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--control-radius); background: transparent; color: var(--color-text-secondary); cursor: pointer; padding: 6px; }
+.actions button, .editor button { display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-button); background: transparent; color: var(--color-text-secondary); cursor: pointer; padding: 6px; }
 .actions button:hover, .editor button:hover { background: var(--color-control-hover); }
 .actions button:disabled, .editor button:disabled { opacity: .5; cursor: default; }
 .actions svg { width: 14px; height: 14px; }
@@ -32,6 +32,6 @@
 .editorContent { flex: 1; min-height: 150px; overflow-y: auto; }
 .richText { min-height: 100%; outline: none; line-height: 1.6; overflow-wrap: anywhere; }
 .richText p { margin: 0 0 .6em; }
-.richText pre { white-space: pre-wrap; padding: 12px; border-radius: var(--radius-medium); background: var(--color-control-hover); }
+.richText pre { white-space: pre-wrap; padding: 12px; border-radius: var(--radius-card); background: var(--color-control-hover); }
 .richText a { color: var(--color-text); text-decoration: underline; }
 .richText blockquote { border-left: 2px solid var(--color-border-strong); margin-left: 0; padding-left: 12px; }

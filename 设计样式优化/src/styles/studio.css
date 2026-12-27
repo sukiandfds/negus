@@ -1,0 +1,163 @@
+.app {
+  --side:#f6f7fa; --line:#e7e9ef; --ink:#1b2232; --sub:#616b7f; --muted:#747f93;
+  --green:#345ed5; --tint:#e8eeff; --bubble:#edf2ff; --hover:#f1f4f9;
+  --action:#345fe0; --rail:#3158c9; --shadow:0 4px 20px #1b274309,0 1px 3px #1b27430c;
+  --sidebar:224px;--gutter:clamp(30px,4.2vw,84px);
+  grid-template-columns:var(--sidebar) minmax(0,1fr);
+  font-feature-settings:"tnum";
+}
+.app.dark {
+  --paper:#141721; --side:#191d29; --line:#2b3243; --ink:#f2f4fc; --sub:#b5bed2;
+  --muted:#8e9bb6; --green:#9bb7ff; --tint:#28385e; --bubble:#243357; --hover:#22293a;
+  --action:#476be4;--rail:#3058c8;
+}
+.app.warm.light {
+  --paper:#fcfaf6;--side:#f3efe9;--ink:#322725;--line:#eae3d9;--green:#a64c34;
+  --muted:#8c7d72;--sub:#725f52;--action:#aa5036;--tint:#f4e2d6;--hover:#f4efe8;--bubble:#f8e8db;
+}
+.app.conversation {grid-template-columns:var(--sidebar) clamp(294px,24vw,360px) minmax(0,1fr)}
+.conversation .directory {background:var(--paper)}
+.conversation .search,.conversation .directory header .icon {background:var(--side)}
+.conversation .chatHeader {padding:0 20px}
+.conversation .chatHeader nav {padding-left:20px;margin-left:10px}
+.conversation .mainSide .jump kbd {display:none}
+.mainSide,.sideContent,.studio {min-height:0;min-width:0}
+.mainSide {background:var(--side);border-right:1px solid var(--line)}
+.sideContent {height:100%;display:flex;flex-direction:column;overflow:auto;padding:0 16px;color:var(--sub)}
+.sideContent header,.sideContent footer,.sideContent a,.sideContent button:not(.icon),.sectionTitle,.sectionTitle button,.recent,.jobRow,.decision,.decide,.cleared,.fileLink,.topbar,.viewSwitch,.viewSwitch button,.progress,.sourceLink,.linkedJob,.options span,.decisionResult,.board header,.lane h3,.ticket footer,.ticket small,.focusMode footer,.prompts,.continue>button {display:flex;align-items:center}
+.sideContent header {flex:none;height:85px;gap:11px;padding:0 10px;color:var(--green);margin:0}
+.sideContent header b {font-size:23px;font-weight:680;color:var(--ink);letter-spacing:-.8px}
+.sideContent button:not(.icon),.sideContent a {padding:0 13px;gap:12px;flex:none;border-radius:9px;width:100%;font-size:14px;height:42px;text-align:left;color:inherit;text-decoration:none}
+.sideContent .jump {border:1px solid var(--line);background:var(--paper);box-shadow:0 1px 3px #27334804;margin:0 0 24px}
+.sideContent .jump:not(.icon) {height:38px;font-size:13px;color:var(--muted);gap:9px}
+.sideContent kbd,.sideContent em,.sideContent footer button {margin-left:auto}
+.sideContent em {font:550 12px/20px -apple-system,sans-serif;background:var(--line);padding:0 7px;border-radius:7px;color:var(--sub)}
+.sideLinks {display:grid;gap:4px}
+.sideContent button:hover,.sideContent a:hover {background:var(--hover);color:var(--ink)}
+.sideLinks button[aria-pressed=true] {color:var(--green);background:var(--tint);font-weight:600}
+.sideLinks button[aria-pressed=true] svg {stroke-width:2;fill:color-mix(in srgb,var(--green) 7%,transparent)}
+.sideContent .sideHeading:not(.icon) {margin:26px 0 3px;padding-top:8px;font-size:12px;color:var(--muted);justify-content:space-between;border-radius:0;border-top:1px solid var(--line)}
+.sideLinks.projects button {height:37px}
+.project0 {color:#557ee7}.project1 {color:#ad7a3a}.project2 {color:#8a71c7}
+.projects svg {fill:currentColor;fill-opacity:.1}
+.sideContent .utility {margin:32px 0 14px}
+.sideContent .utility a {font-size:12px;color:var(--muted);height:34px;gap:5px}
+.sideContent footer {padding:18px 4px;border-top:1px solid var(--line);gap:10px;flex:none}
+.sideContent footer b {display:block;color:var(--ink);font-size:14px;line-height:1.3}
+.sideContent footer small {font-size:11px}
+.drawer {padding:0;background:var(--side)}
+.studio {display:flex;flex-direction:column}
+.topbar {height:72px;flex:none;padding:0 var(--gutter);gap:8px;border-bottom:1px solid var(--line)}
+.mobileIdentity,.columnNav {display:none}
+.viewSwitch {background:var(--side);border:1px solid var(--line);border-radius:11px;padding:3px}
+.viewSwitch button {height:31px;gap:7px;font-size:13px;font-weight:500;padding:0 15px;color:var(--sub);border-radius:8px}
+.viewSwitch button:hover {color:var(--green)}
+.viewSwitch button[aria-pressed=true] {background:var(--paper);color:var(--green);box-shadow:0 1px 4px #0001,0 0 0 1px var(--line);font-weight:600}
+.add {font-size:13px;font-weight:550;margin-left:7px;padding:9px 15px;border-radius:9px}
+.studioBody {padding:0 var(--gutter) 44px}
+.greeting,.overviewGrid,.allTasks,.board {max-width:1320px;margin:auto}
+.greeting {position:relative;isolation:isolate;height:clamp(169px,20vh,234px);display:flex;align-items:center;border-bottom:1px solid var(--line)}
+.range {height:92%;width:76%;position:absolute;bottom:0;right:0;z-index:-1;mask-image:linear-gradient(90deg,transparent 3%,black 43%),linear-gradient(0deg,black 65%,transparent 100%);mask-composite:intersect}
+.dark .range {mix-blend-mode:screen;opacity:.52;filter:brightness(.76);mask-image:linear-gradient(90deg,transparent 12%,black 65%),linear-gradient(0deg,black 63%,transparent 100%);mask-composite:intersect}
+.greeting h1,.board h1,.allTasks h1 {font-size:30px;line-height:1.4;letter-spacing:-.7px;font-weight:650}
+.greeting h1 {margin:7px 0}
+.greeting small {font-size:13px;letter-spacing:.3px}
+.glance {display:flex;align-items:center;margin-top:14px}
+.glance button {color:var(--sub);font-size:14px;line-height:1.15;padding:0 13px;border-left:1px solid var(--line)}
+.glance button:first-child {padding-left:0;border:0;color:var(--green)}
+.glance button:last-child {color:#ad542d}
+.dark .glance button:last-child {color:#f1a078}
+.glance button:hover {text-decoration:underline}
+.localLabel {margin-right:9px}
+.sourceLink span:first-child {margin:0}
+.sourceLink span:nth-last-child(2) {margin-left:auto}
+.app .sourceLink .portrait {margin:0}
+.overviewGrid {display:grid;grid-template-columns:minmax(0,1.58fr) minmax(300px,1fr);padding-top:34px}
+.overviewGrid>div:first-child {padding-right:clamp(25px,3.1vw,60px);min-width:0}
+.rightColumn {padding-left:clamp(25px,3.1vw,60px);border-left:1px solid var(--line);min-width:0}
+.sectionTitle {gap:10px;margin:0 0 17px}
+.sectionTitle h2 {font-size:18px;letter-spacing:-.35px}
+.sectionTitle>span {font-size:12px;line-height:21px;padding:0 7px;background:var(--tint);color:var(--green);border-radius:7px;font-weight:600}
+.sectionTitle button,.cleared button {margin-left:auto;gap:3px;color:var(--muted);font-size:13px}
+.sectionTitle button:hover,.cleared button:hover,.fileLink:hover,.sourceLink:hover {color:var(--green)}
+.decision,.jobRow,.recent,.fileLink,.linkedJob {text-align:left;width:100%;gap:14px}
+.decision {padding:17px 18px;margin-bottom:12px;border:1px solid var(--line);border-radius:14px;background:var(--paper);box-shadow:0 2px 4px #23355904}
+.decision:hover,.ticket:hover,.linkedJob:hover {border-color:var(--green);box-shadow:var(--shadow)}
+.decide {gap:6px;flex:none;background:var(--bubble);color:var(--green);padding:7px 11px;border-radius:8px;font-size:13px;font-weight:550}
+.decision:hover .decide {background:var(--action);color:white}
+.entryText {display:grid;gap:4px;min-width:0;flex:1}
+.entryText b,.entryText small,.fileLink>span,.continue b {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.entryText b {font-weight:570;font-size:15px}
+.entryText small {font-size:13px;line-height:1.5}
+.cleared {padding:24px 0;gap:9px;color:var(--sub)}
+.pending {margin-bottom:34px}
+.statusNav {display:flex;gap:26px;border-bottom:1px solid var(--line)}
+.statusNav button {color:var(--sub);font-size:14px;padding-bottom:11px;margin-bottom:-1px;border-bottom:2px solid transparent}
+.statusNav button span {padding-left:6px;font-size:12px}
+.statusNav [aria-pressed=true] {color:var(--green);font-weight:600;border-color:var(--green)}
+.jobRow {padding:17px 2px;border-bottom:1px solid var(--line)}
+.jobRow>svg,.continue svg {color:var(--muted)}
+.jobRow:hover,.recent:hover,.fileLink:hover,.continue>button:hover {background:var(--side)}
+.progress {gap:11px;font-size:12px;line-height:1.45;font-variant-numeric:tabular-nums;color:var(--sub);white-space:nowrap}
+.progress>span {width:76px;height:5px;background:var(--line);border-radius:3px;overflow:hidden}
+.progress i {display:block;background:var(--green);border-radius:3px;height:100%}
+.recent {padding:12px 0;gap:12px}
+.recent .entryText {gap:2px}
+.recent .entryText b {font-size:14px}
+.timestamp {align-self:flex-start;color:var(--muted);font-size:12px}
+.timestamp i {width:7px;height:7px;border-radius:50%;display:block;margin:10px 0 0 auto;background:var(--action)}
+.recentFiles {padding-top:26px;margin-top:19px;border-top:1px solid var(--line)}
+.fileLink {gap:10px;padding:11px 0;font-size:14px}
+.fileLink svg {color:var(--green)}
+.fileLink time,.ticket time,.finder small {margin-left:auto}
+.allTasks,.board {padding-top:36px}
+.allTasks h1 {margin-bottom:30px}
+.allTasks .jobRow {padding:20px 8px}
+.board header {justify-content:space-between;margin-bottom:28px}
+.studio select {background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:8px 12px;font:inherit;font-size:14px}
+.lanes {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.lane {background:var(--side);padding:13px;border-radius:15px;min-height:55vh}
+.lane h3 {font-size:15px;gap:9px;padding:5px 4px 18px;font-weight:600}
+.lane h3 span {font-size:13px;color:var(--muted);margin-left:auto}
+.status0 h3 svg {color:#d79549}.status1 h3 svg {color:var(--green)}.status2 h3 svg,.progress.status2 {color:#cf684f}.status3 h3 svg {color:#44a183}
+.ticket {width:100%;background:var(--paper);border:1px solid var(--line);border-radius:12px;margin-bottom:12px;text-align:left;padding:16px}
+.ticket small,.ticket footer {gap:7px;font-size:12px;color:var(--muted)}
+.ticket b {display:block;font-size:15px;margin:12px 0 5px}
+.ticket p {color:var(--sub);font-size:13px;line-height:1.7}
+.ticket .progress {margin:15px 0}
+.ticket .progress>span {flex:1}
+.ticket footer {margin-top:18px}
+.focusMode {max-width:688px;margin:clamp(36px,10vh,150px) auto 0;text-align:center}
+.focusMode>svg {margin:auto;color:var(--green);width:43px;height:43px}
+.focusMode h1 {font:600 clamp(26px,3vw,40px)/1.4 "Songti SC",serif;letter-spacing:2px;margin:20px 0 30px}
+.focusMode form {background:var(--paper);border:1px solid var(--line);border-radius:21px;text-align:left;padding:19px;box-shadow:0 8px 32px #6e50250c,0 1px 4px #6e502508}
+.focusMode textarea {width:100%;resize:vertical;min-height:108px;font-size:16px}
+.focusMode footer select {border:0;padding:6px}
+.focusMode footer button {margin-left:auto;font-size:14px}
+.prompts {justify-content:center;gap:12px;margin:18px 0 50px}
+.prompts button {border:1px solid var(--line);border-radius:20px;font-size:13px;padding:7px 16px;color:var(--sub)}
+.prompts button:hover {background:var(--tint)}
+.continue {text-align:left}
+.continue>button {padding:14px 0;gap:12px;width:100%;border-top:1px solid var(--line);text-align:left}
+.continue b {font-weight:500;font-size:14px;flex:1}
+.details {width:min(420px,95vw)}
+.inspector h2 {font-size:21px;margin:10px 0}
+.inspector p {line-height:1.9;margin:22px 0}
+.sourceLink {gap:9px;font-size:13px;color:var(--sub);width:100%;border-bottom:1px solid var(--line);padding:12px 0 18px}
+.sourceLink .avatar {margin-left:0}
+.options {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.options button {border-radius:10px;border:1px solid var(--line);padding:10px;font-size:14px}
+.options [aria-pressed=true] {background:var(--bubble);border-color:var(--green);color:var(--green)}
+.options span {justify-content:center;gap:6px}
+.sample {margin-bottom:10px;background:var(--side);border-radius:7px;padding:8px;font-size:12px;height:110px}
+.sample>div {display:flex;gap:8px;align-items:center;padding:11px 0}
+.sample1>div {padding:5px 0}
+.impact,.decisionResult {color:var(--sub);font-size:14px}
+.inspector .primary {width:100%}
+.decisionResult {padding:15px;background:var(--tint);border-radius:8px}
+.decisionResult button {margin-left:auto;color:var(--green)}
+.toast button {text-decoration:underline;margin-left:12px}
+.linkedJob {border-radius:11px;border:1px solid var(--line);padding:16px;margin:12px 0;font-size:14px}
+.linkedJob span {color:var(--green);font-size:13px}
+.linkedJob svg {margin-left:auto}
+.finder .search {position:sticky;top:0;z-index:1;background:var(--side);margin:0}

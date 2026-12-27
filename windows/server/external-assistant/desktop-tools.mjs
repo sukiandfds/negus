@@ -8,17 +8,17 @@ import { collectCurrentTasks, taskPreview } from '../desktop/currentTasks.mjs';
 
 export function registerDesktopTools({ deps, register, id, select, workError }) {
   const endpoint = '/api/desktop/workspace';
-  const preference = z.enum(['origins','hiddenModels','expanded']);
+  const preference = z.enum(['origins','hiddenModels','expanded','theme']);
   const revision = z.int().nonnegative();
   const scope = (p, key) => key === 'expanded' ? p.projectId : '';
   const get = (p,key) => invoke(deps.workspaceRoutes, endpoint, { query:{ key,scope:scope(p,key) } });
   const save = async (p,ctx,key,value,revision) => {
     return invoke(deps.workspaceRoutes, endpoint, { externalActor:ctx.actor, body:{ key,scope:scope(p,key),value,revision } });
   };
-  register('workspace_preference_get','查看会话来源筛选、能力榜隐藏模型或当前项目进度展开项。', {
+  register('workspace_preference_get','查看主题 theme、会话来源筛选、能力榜隐藏模型或当前项目进度展开项。', {
     key:preference,
   }, (a,p) => get(p,a.key));
-  register('workspace_preference_set','按版本设置会话来源 origins（user、assistant、employee）、隐藏模型 hiddenModels 或展开项 expanded。', {
+  register('workspace_preference_set','按版本设置主题 theme（单元素数组 system、light 或 dark）、会话来源 origins（user、assistant、employee）、隐藏模型 hiddenModels 或展开项 expanded。', {
     key:preference, value:z.array(z.string().min(1).max(512)).max(2048), revision,
   }, (a,p,_,ctx) => save(p,ctx,a.key,a.value,a.revision),false,true);
 

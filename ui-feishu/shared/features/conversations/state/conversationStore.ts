@@ -12,7 +12,7 @@ import { conversationApi, type ConversationRead } from '../data/conversationApi'
 import { mergeMessageList, mergePendingOptimisticMessages, mergeSessionRefresh, sameSubmission } from './conversationMerge';
 import { createOptimisticMessage, queuedTranscriptMessage } from './optimisticMessage';
 
-export type ThreadSnapshot = Pick<ConversationPresentation, 'executionStatus' | 'contextStatus' | 'goal' | 'queueItems' | 'userInputRequest'> & {
+export type ThreadSnapshot = Pick<ConversationPresentation, 'executionStatus' | 'contextStatus' | 'focus' | 'goal' | 'queueItems' | 'userInputRequest'> & {
   session: SessionDetail | null;
 };
 type Patch = Partial<ThreadSnapshot>;
@@ -136,7 +136,7 @@ export class ConversationStore {
       this.committed.set(detail.threadId, { ...this.empty(detail.threadId),
         executionStatus: { ...idleStatus(detail.threadId), ...view?.executionStatus },
         contextStatus: { ...emptyStatus(detail.threadId), ...view?.contextStatus },
-        goal: view?.goal || null, queueItems: view?.queueItems || [], userInputRequest: view?.userInputRequest || null,
+        focus: view?.focus, goal: view?.goal || null, queueItems: view?.queueItems || [], userInputRequest: view?.userInputRequest || null,
         session: { ...detail, messages: detail.messages.filter(message => !isOptimisticId(message.id)) } });
     }
   }
@@ -279,7 +279,8 @@ export class ConversationStore {
     if (!body && partial) this.previewOnly.add(id);
     const session = expands || (body && matches) ? { ...merged, hasMore: history.hasMore,
       nextBefore: history.nextBefore, nextCursor: history.nextCursor } : merged;
-    this.committed.set(id, { ...(!this.committed.has(id) && view ? view : current), session });
+    const focus = current.focus ?? view?.focus;
+    this.committed.set(id, { ...(!this.committed.has(id) && view ? view : current), focus, session });
     ++this.persistVersion;
     this.notify();
   };
@@ -322,6 +323,7 @@ export class ConversationStore {
         reasoningEffort: saved.reasoningEffort } : context;
       return { session: session && { ...session, ...(incoming && result.historyFormatVersion ? { historyFormatVersion: result.historyFormatVersion } : {}), sourceRevision: bodyReady && !stale ? result.sourceRevision || session.sourceRevision : session.sourceRevision },
         contextStatus: { ...contextStatus, ...(result.context && bodyReady ? { usageSourceRevision: result.sourceRevision || session?.sourceRevision || '' } : {}) },
+        focus: result.focus?.threadId === id ? result.focus : previous.focus,
         executionStatus: result.status, goal: 'goal' in result ? result.goal! : previous.goal,
         queueItems: result.queue, userInputRequest: 'input' in result ? result.input! : previous.userInputRequest };
     };
@@ -367,17 +369,24 @@ export class ConversationStore {
     snapshot = { ...snapshot, queueItems: this.visibleQueue(id, snapshot.queueItems) };
     if (snapshot.goal?.status === 'complete' && this.dismissedGoals.get(id) === goalCompletionKey(snapshot.goal)) snapshot = { ...snapshot, goal: null };
     const latest = this.committed.get(id);
+    const focus = latest?.focus;
+    if (focus && focus.revision >= (snapshot.focus?.revision ?? -1)) snapshot = { ...snapshot, focus };
     const live = this.live.get(id);
     const liveExecution = live?.executionStatus;
     const staleBody = historyReadIsStale(this.bodyRevisions.get(id) || 0, revision);
     const executionChangedDuringRead = (this.fieldRevisions.get(id)?.executionStatus || 0) > revision;
-    const keepExecution = liveExecution && (terminalExecution(snapshot.executionStatus) || snapshot.executionStatus.active || executionChangedDuringRead)
+    // The send receipt's local clock must not outrank the first timed server state for this turn.
+    const confirmsReceipt = liveExecution?.active && liveExecution.phase === 'working' && !liveExecution.startedAt
+      && liveExecution.turnId && liveExecution.turnId === snapshot.executionStatus.turnId
+      && (terminalExecution(snapshot.executionStatus) || (snapshot.executionStatus.active && snapshot.executionStatus.startedAt));
+    const keepExecution = liveExecution && !confirmsReceipt && (terminalExecution(snapshot.executionStatus) || snapshot.executionStatus.active || executionChangedDuringRead)
       && (newerExecution(liveExecution, snapshot.executionStatus)
       || (executionChangedDuringRead
         && snapshot.executionStatus.turnId && liveExecution.turnId !== snapshot.executionStatus.turnId
         && executionOrder(liveExecution, snapshot.executionStatus) === null));
     for (const [key, changedAt] of Object.entries(this.fieldRevisions.get(id) || {}) as [keyof ThreadSnapshot, number][]) {
       if (changedAt <= revision) continue;
+      if (key === 'focus') continue; // Compared by its own revision above.
       if (key === 'executionStatus') {
         if (!liveExecution && latest && terminalExecution(latest.executionStatus)
           && !newerExecution(snapshot.executionStatus, latest.executionStatus)) snapshot = { ...snapshot, executionStatus: latest.executionStatus };

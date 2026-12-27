@@ -1,0 +1,8 @@
+{
+  "id": "dsdivex",
+  "name": "DSDiveX 后台浏览器",
+  "icon": "Puzzle",
+  "load": "demand",
+  "chat": true,
+  "actions": ["dsdivex_browser"]
+}

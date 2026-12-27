@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { isReasoningEffort } from '../models/reasoning-efforts.mjs';
 import { assistantSource, projectThread } from './project-data.mjs';
-import { runTaskAction } from '../tasks/task-routes.mjs';
+import { deliveryDetails, runTaskAction } from '../tasks/task-routes.mjs';
 import { taskChatUrl } from '../conversations/links.mjs';
 import { taskModelSettings } from '../tasks/task-startup.mjs';
 
@@ -57,7 +57,11 @@ export function registerTaskCommands({
     if (a.source && !validSource(a.source))
       throw Object.assign(Error('source 需要有效且未归档的对话 threadId。独立派工可省略 source。'), { auditReason: 'source_invalid', publicWorkError: true, statusCode: 400 });
     const parentThreadId = parent?.source?.threadId;
-    const threadId = a.source || ctx.threadIds?.find(validSource)
+    // A server-issued lease can precede the project directory entry for a fresh conversation.
+    const bound = ctx.runtime && (ctx.dotOrigin || ctx.threadIds?.at(-1));
+    if (ctx.runtime && (!bound || bound.startsWith('pending:')))
+      throw workError('来源对话仍在初始化，请在原对话重试');
+    const threadId = a.source || bound || ctx.threadIds?.find(validSource)
       || (validSource(parentThreadId) ? parentThreadId : undefined);
     if (threadId) origin.threadId = threadId;
     if (ctx.taskId) origin.sourceTaskId = ctx.taskId;
@@ -137,7 +141,7 @@ export function registerTaskCommands({
     const { service } = target;
     const receipt = () => service.deliveries().find(d => d.taskId === a.task);
     await runTaskAction(tasks, target, a.task, 'retry-delivery');
-    return { delivery: select(receipt(), ['id','taskId','state','attempts']) };
+    return { delivery: select(deliveryDetails(receipt()), ['id','taskId','state','attempts','target','threadId','projectId','eventId']) };
   });
   register('task_stop', '按目标项目和任务编号停止任务。用 task_get 查看最终状态。', { task: id }, async (a, p, _, ctx) => {
     const target = resolveTask(p, a.task);

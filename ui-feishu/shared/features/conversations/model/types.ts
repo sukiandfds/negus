@@ -30,6 +30,7 @@ export interface SessionMessage {
   modelSwitch?: string;
   modelSwitchState?: "switching" | "failed";
   submissionId?: string;
+  queueSubmissionId?: string;
   blocks?: ContentBlock[];
   createdAt?: string;
   serverTimestamp?: boolean;
@@ -93,6 +94,7 @@ export interface SessionDetail extends SessionSummary {
 
 // FEAT-001 (2026-10-30): persist associated conversation display fields with its history snapshot.
 export interface ConversationPresentation {
+  focus?: import('../../status-panel/focus/useFocus').Focus;
   syncSignature?: string;
   executionStatus: import('../../execution/model/types').ExecutionStatus;
   contextStatus: import('../../context-management/model/types').ContextStatus;

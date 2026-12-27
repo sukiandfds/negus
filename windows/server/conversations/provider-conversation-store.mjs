@@ -132,6 +132,10 @@ export const createProviderConversationStore = ({ current, providers, createStor
     archived: Boolean(routes[id]?.summary?.archived),
     ...(routes[id]?.manualTitle && {title:routes[id].manualTitle}),
   });
+  service.recordedSegment = async id => {
+    await routesLoaded;
+    if (routes[id]) return activeSegment(id);
+  };
   service.getRecordedProviderForThread = async id => { await routesLoaded; return routes[id]?.providerId || null; };
   service.getVerifiedProviderForThread = async id => {
     await ready();

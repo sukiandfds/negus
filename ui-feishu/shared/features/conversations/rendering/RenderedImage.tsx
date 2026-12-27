@@ -50,32 +50,28 @@ let observer: IntersectionObserver | undefined;
 
 export function RenderedImage(props: ImageProps) {
   const { submissionId, imageIndex } = props;
-  const lastVisible = useRef(false);
-  const retained = useRef<{ source: string; submissionId?: string; imageIndex?: number; preview: ReturnType<typeof sentImage> }>(undefined);
+  const retained = useRef<{ submissionId?: string; imageIndex?: number; preview: ReturnType<typeof sentImage> }>(undefined);
   const previous = retained.current;
   const preview = sentImage(submissionId, imageIndex) ??
     (previous && previous.submissionId === submissionId && previous.imageIndex === imageIndex ? previous.preview : undefined);
-  // Only a confirmed media source for the same local preview inherits this position.
-  const inheritVisible = lastVisible.current && !!preview && previous?.preview === preview &&
-    previous.imageIndex === imageIndex && previous.source.startsWith("blob:") && props.source.startsWith("/api/media/");
   useLayoutEffect(() => {
-    retained.current = { source: props.source, submissionId, imageIndex, preview };
+    retained.current = { submissionId, imageIndex, preview };
     return retainSentImage(preview);
-  }, [props.source, submissionId, imageIndex, preview]);
-  return <ImageSource key={props.source} {...props} previewUrl={preview?.url} lastVisible={lastVisible} initialVisible={inheritVisible} />;
+  }, [submissionId, imageIndex, preview]);
+  return <ImageSource key={submissionId ? imageIndex : props.source} {...props} previewUrl={preview?.url} />;
 }
 
-function ImageSource({ source, alt, width, height, previewUrl, lastVisible, initialVisible }: ImageProps & {
-  previewUrl?: string; lastVisible: { current: boolean }; initialVisible: boolean;
+function ImageSource({ source, alt, width, height, previewUrl }: ImageProps & {
+  previewUrl?: string;
 }) {
   const media = source.startsWith("/api/media/");
   const localThumbnail = withAccessToken(source, media ? { preview: "1" } : undefined);
   const localDisplay = withAccessToken(source, media ? { preview: "display" } : undefined);
-  const [dimensions, setDimensions] = useState<ImageDimensions | null>(() => {
-    if (validDimension(width) && validDimension(height)) return { width, height };
-    return getSourceDimensions(source) || imageDimensionsCache.get(source) || null;
-  });
-  const [visible, setVisible] = useState(initialVisible);
+  const [measured, setDimensions] = useState<ImageDimensions | null>(null);
+  const dimensions = validDimension(width) && validDimension(height) ? { width, height }
+    : measured || imageDimensionsCache.get(source) || getSourceDimensions(source);
+  const [observed, setVisible] = useState<boolean>();
+  const visible = observed === true;
   const [isOpen, setIsOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const viewerImage = useRef<HTMLSpanElement>(null);
@@ -86,11 +82,13 @@ function ImageSource({ source, alt, width, height, previewUrl, lastVisible, init
   const { thumbnail, display, fail } = usePreviewUrls(source, localThumbnail, localDisplay, visible);
   const displayUrl = display && !display.failed ? display.url : undefined;
   const ready = decoded && displayUrl && decoded.getAttribute("src") === displayUrl ? decoded : undefined;
-  const localPreview = visible || thumbnail ? previewUrl : undefined;
+  // The already decoded draft can paint before the first visibility callback.
+  // Keep remote loads gated and release the preview when observed off screen.
+  const localPreview = observed !== false ? previewUrl ?? (source.startsWith("blob:") ? source : undefined) : undefined;
   const showingLocal = !!localPreview && (!thumbnail || (localPreview !== thumbnail.url && loadedThumbnail !== thumbnail.url));
   const thumbnailFailed = thumbnail?.failed && !showingLocal;
   const failed = !source || (thumbnailFailed && display?.failed);
-  const imageClass = thumbnailFailed || !source ? styles.imageFailed : dimensions && (loadedThumbnail || showingLocal) ? styles.imageReady : styles.imagePending;
+  const imageClass = thumbnailFailed || !source ? styles.imageFailed : dimensions ? styles.imageReady : styles.imagePending;
 
   useLayoutEffect(() => {
     const element = button.current!;
@@ -98,11 +96,7 @@ function ImageSource({ source, alt, width, height, previewUrl, lastVisible, init
     observer ??= new IntersectionObserver(entries => {
       for (const entry of entries) visibilityCallbacks.get(entry.target)?.(entry.intersectionRatio > 0);
     }, { threshold: Number.MIN_VALUE });
-    lastVisible.current = visible;
-    visibilityCallbacks.set(element, next => {
-      lastVisible.current = next;
-      setVisible(next);
-    });
+    visibilityCallbacks.set(element, setVisible);
     observer.observe(element);
     return () => { observer!.unobserve(element); visibilityCallbacks.delete(element); };
   }, []);
@@ -189,23 +183,26 @@ function ImageSource({ source, alt, width, height, previewUrl, lastVisible, init
         ref={button}
         type="button"
         className={`${styles.imageThumbnail} ${imageClass}`}
+        style={dimensions && !failed ? {
+          width: Math.min(100, dimensions.width, 100 * dimensions.width / dimensions.height),
+          aspectRatio: dimensions.width + " / " + dimensions.height,
+        } : undefined}
         onClick={openViewer}
         aria-label={failed ? "图片无法显示" : `查看大图${alt ? `：${alt}` : ""}`}
         disabled={failed}
       >
-        {showingLocal && <img src={localPreview} alt={alt} width={dimensions?.width} height={dimensions?.height} />}
-        {thumbnail && !thumbnail.failed ? (
+        {showingLocal && thumbnail && !thumbnail.failed && localPreview !== thumbnail.url &&
+          <img src={thumbnail.url} alt="" className={styles.thumbnailLoading}
+            onLoad={() => setLoadedThumbnail(thumbnail.url)} onError={() => fail("thumbnail", thumbnail.url)} />}
+        {showingLocal || (thumbnail && !thumbnail.failed) ? (
           <img
-            key={thumbnail.url}
-            src={thumbnail.url}
-            alt={showingLocal ? "" : alt}
-            className={showingLocal ? styles.thumbnailLoading : undefined}
+            src={showingLocal ? localPreview : thumbnail?.url}
+            alt={alt}
             fetchPriority="high"
             width={dimensions?.width}
             height={dimensions?.height}
             onLoad={(event) => {
-              setLoadedThumbnail(thumbnail.url);
-              if (dimensions) return;
+              if (measured) return;
               const next = {
                 width: event.currentTarget.naturalWidth,
                 height: event.currentTarget.naturalHeight,
@@ -215,7 +212,7 @@ function ImageSource({ source, alt, width, height, previewUrl, lastVisible, init
               setDimensions(next);
             }}
             referrerPolicy="no-referrer"
-            onError={() => fail("thumbnail", thumbnail.url)}
+            onError={() => { if (thumbnail && !showingLocal) fail("thumbnail", thumbnail.url); }}
           />
         ) : !source || thumbnailFailed ? (
           <span className={styles.imageError}><ImageOff aria-hidden="true" />图片无法显示</span>

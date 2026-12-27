@@ -1,4 +1,5 @@
 import { assertSameRequest } from "../http/request-fingerprint.mjs";
+import { canSend } from "./selection.mjs";
 import { visibleConversationMessages, renderTranscript } from "../conversations/conversation-summary-service.mjs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -12,7 +13,7 @@ export const createConversationForwardService = ({
   const pending = new Map();
   const listTargets = async () => {
     const { projects } = await directory.list();
-    return projects.flatMap(p => (p.conversations || []).filter(c => c.threadId && !c.archived && !c.pendingOpen && (!p.employeeId || c.threadId === p.mainThreadId))
+    return projects.flatMap(p => (p.conversations || []).filter(c => canSend(c) && c.threadId && !c.pendingOpen && (!p.employeeId || c.threadId === p.mainThreadId))
       .map(c => ({ threadId: c.threadId, title: c.title, projectName: p.name,
         employeeId: p.employeeId || "", conversationId: c.conversationId || "" })));
   };

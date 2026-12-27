@@ -11,6 +11,7 @@ export interface DraftAttachment {
   id: string;
   file: File | MediaFile;
   previewUrl: string;
+  image?: { current: HTMLImageElement | null };
   phase?: "上传中" | "已上传" | "上传失败";
 }
 
@@ -116,6 +117,7 @@ export function useAttachmentDraft() {
         id: `draft-${Date.now().toString(36)}-${nextDraftId++}`,
         file,
         previewUrl: isImageFile(file) ? URL.createObjectURL(file) : "",
+        image: { current: null },
       }))];
     attachmentsRef.current = next;
     setAttachments(next);
@@ -190,11 +192,13 @@ export function useAttachmentDraft() {
   const prepareMessageAttachments = () => {
     const items = attachmentsRef.current.slice();
     const temporary: string[] = [];
-    const previews = items.map(({ id, file, previewUrl }) => {
+    const previews = items.map(({ id, file, previewUrl, image }) => {
       if (!(file instanceof File)) return file;
       const url = previewUrl || URL.createObjectURL(file);
       if (!previewUrl) temporary.push(url);
-      return { id, name: file.name, mimeType: file.type || "application/octet-stream", url };
+      const dimensions = image?.current?.naturalWidth
+        ? { width: image.current.naturalWidth, height: image.current.naturalHeight } : {};
+      return { id, ...dimensions, name: file.name, mimeType: file.type || "application/octet-stream", url };
     });
     const finishUpload = async (submissionId: string) => {
       const files = await uploadAll();

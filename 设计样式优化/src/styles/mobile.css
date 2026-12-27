@@ -1,0 +1,81 @@
+@media(max-height:800px) {
+  .chatHeader,.directory header {height:66px}
+  .chatHeader nav button[aria-pressed=true]:after {bottom:-18px}
+  .date {padding:14px 0}
+  .mine {margin-bottom:12px}
+  .reply {margin-bottom:8px}
+  .composer {margin:8px auto 18px}
+  .composer textarea {height:40px}
+  .cover {aspect-ratio:4.6}
+  .row {padding-block:11px}
+}
+@media(max-width:1050px) {
+  .app {grid-template-columns:67px 292px minmax(0,1fr)}
+  .chatHeader {padding:0 18px;gap:1px}
+  .chatHeader nav {gap:17px;margin-left:20px;padding-left:20px}
+  .stream {padding:0 26px}
+  .composer {width:calc(100% - 52px)}
+  .row {gap:10px;padding-inline:9px}
+  .filters button {padding-inline:8px}
+  .routes button {gap:7px;font-size:13px}
+  .cover {aspect-ratio:3.55}
+  .cover strong {font-size:23px}
+  .cover small {font-size:9px;letter-spacing:1.4px}
+}
+@media(max-width:760px) {
+  .app {display:flex;flex-direction:column}
+  .rail,.workspace,.chatting .directory,.chatting .mobileNav,.directory footer,kbd {display:none}
+  .chatting .workspace,.mobileNav,.mobileProfile {display:flex}
+  .directory,.workspace {flex:1;width:100%;border:0}
+  .directory {padding:0 10px;background:var(--paper)}
+  .directory header {height:67px;padding:0 8px}
+  .directory h1 {font-size:21px}
+  .search {height:40px;background:var(--side);border:0;font-size:14px}
+  .filters {gap:5px;margin-top:10px}
+  .filters button {padding:6px 12px;font-size:14px}
+  .row {gap:13px;padding:13px 10px}
+  .row[aria-current=true] {background:none}
+  .row:active {background:var(--tint)}
+  .row .avatar {width:47px!important;height:47px!important}
+  .line b {font-size:16px}
+  .snippet {font-size:14px}
+  .sectionName {padding:12px 6px 4px}
+  .mobileNav {order:5;justify-content:space-around;border-top:1px solid var(--line);padding:9px 0 max(9px,env(safe-area-inset-bottom));background:var(--paper);color:var(--muted)}
+  .mobileNav button {flex:1;font-size:11px;gap:4px}
+  .mobileNav button[aria-pressed=true] {color:var(--green);font-weight:600}
+  .mobileNav button[aria-pressed=true] svg {fill:var(--tint)}
+  .chatHeader {flex-wrap:wrap;height:98px;padding:9px 12px 0;align-content:space-between}
+  .chatHeader .back {display:grid}
+  .chatHeader .identity {gap:9px;max-width:calc(100% - 146px)}
+  .chatHeader h2 {font-size:16px}
+  .chatHeader nav {order:8;flex-basis:100%;border:0;padding:0 10px;margin:0;gap:25px}
+  .chatHeader nav button {height:39px}
+  .chatHeader nav button[aria-pressed=true]:after {bottom:0}
+  .stream {padding:0 16px}
+  .mine,.reply {gap:9px}
+  .mine .avatar,.reply .avatar {width:31px!important;height:31px!important}
+  .mine p {padding:10px 13px;line-height:1.7}
+  .date {padding:14px 0}
+  .mine {margin-bottom:14px}
+  .byline {padding-top:2px}
+  .reply p {line-height:1.75;margin:7px 0 13px}
+  .cover {aspect-ratio:3.5}
+  .cover .landscape {width:100%}
+  .cover>div {margin-left:5%}
+  .cover strong {font-size:clamp(16px,4.7vw,24px);letter-spacing:1px;margin-top:4px}
+  .cover small {font-size:8px;letter-spacing:1px}
+  .filebar {font-size:13px;padding:11px 10px;gap:6px}
+  .filebar small {display:none}
+  .routes {margin-top:15px;gap:11px}
+  .routes button {display:grid;grid-template-columns:auto 1fr;gap:3px 9px;font-size:14px}
+  .routes button span:last-child {grid-column:1/-1;font-size:13px}
+  .actions {margin-top:8px}
+  .reply {margin-bottom:8px}
+  .composer {width:calc(100% - 24px);margin:7px 12px max(12px,env(safe-area-inset-bottom));padding:11px 10px 9px;border-radius:15px}
+  .composer textarea {height:36px;font-size:16px}
+  .toolbar {gap:1px}
+  .toolbar i {margin:0 5px}
+  .model {font-size:12px}
+  .reader {padding:17px}
+  .fileList {padding:18px}
+}

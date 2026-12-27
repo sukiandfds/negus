@@ -1,11 +1,11 @@
-.block { min-width: 0; max-width: 100%; margin: 8px 0; border: 1px solid var(--color-border); border-radius: var(--radius-medium); overflow: hidden; background: var(--color-code); }
+.block { min-width: 0; max-width: 100%; margin: 8px 0; border: 1px solid var(--color-border); border-radius: var(--radius-card); overflow: hidden; background: var(--color-code); }
 .summary { padding: 8px 10px; cursor: pointer; color: var(--color-text-secondary); font: var(--text-label)/1.5 var(--font-mono); }
 .summary span { display: inline-block; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 10px; color: var(--color-text-muted); font-size: var(--text-label); }
 .toolbar button { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .diagram { padding: 12px; overflow: auto; max-height: 640px; text-align: center; cursor: zoom-in; }
-.diagram:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
-.viewer { position: fixed; inset: 0; width: calc(100vw - 32px); max-width: none; height: 90dvh; max-height: none; padding: 0; border: 1px solid var(--color-border); border-radius: var(--radius-medium); background: var(--color-code); color: #fff; overflow: hidden; }
+.diagram:focus-visible { outline: 2px solid var(--color-border-focus); outline-offset: -2px; }
+.viewer { position: fixed; inset: 0; width: calc(100vw - 32px); max-width: none; height: 90dvh; max-height: none; padding: 0; border: 1px solid var(--color-border); border-radius: var(--radius-dialog); background: var(--color-code); color: var(--color-text); overflow: hidden; }
 .viewer::backdrop { background: rgb(0 0 0 / 88%); }
 .viewerLayout { display: flex; flex-direction: column; height: 100%; }
 .viewerActions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: flex-end; }

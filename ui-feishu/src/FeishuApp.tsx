@@ -126,13 +126,13 @@ export function FeishuApp() {
     return () => mobileLayout.removeEventListener('change', closeOnDesktop);
   }, [railOpen]);
   const groupRoom = roomId ? groups.rooms.find(room => room.id === roomId) : undefined;
-  const employee = viewDirectory.projects.find(
-    p =>
-      p.employeeId === agentId ||
-      (p.employeeId && (p.mainThreadId === viewC.selectedId || p.conversations?.some(item => item.role !== 'standard' && item.threadId === viewC.selectedId)))
-  );
+  const employee = agentId
+    ? directory.projects.find(p => p.employeeId === agentId)
+    : viewDirectory.projects.find(p => p.employeeId && viewC.selectedId &&
+      (p.mainThreadId === viewC.selectedId || p.conversations?.some(item => item.role !== 'standard' && item.threadId === viewC.selectedId)));
   const autoOpenedAgent = useRef('');
-  const selectedName = employee?.name || 'Negus 助手';
+  const pendingIdentity = !page.committed && directory.loading;
+  const selectedName = employee?.name || (agentId ? (pendingIdentity ? '' : agentId) : 'Negus 助手');
   const closeSettings = () => {
     const url = new URL(location.href);
     if (url.searchParams.get('view') === 'settings') {
@@ -373,7 +373,7 @@ export function FeishuApp() {
       {roomId && (
         <GroupWorkspace
           key={roomId}
-          room={groupRoom || { id: roomId, name: '群聊', projectId: '' }}
+          room={groupRoom || { id: roomId, name: '', projectId: '' }}
           projectName={directory.projects.find(project => project.projectId === groupRoom?.projectId)?.name || ''}
           forwardTargets={[
             ...forwardTargets,

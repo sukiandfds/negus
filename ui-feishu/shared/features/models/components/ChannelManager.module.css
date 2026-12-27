@@ -1,9 +1,9 @@
-.dialog { composes: ui-fields from global; width: min(420px, calc(100vw - 40px)); max-height: calc(100dvh - 40px); overflow: auto; border: 1px solid var(--color-border-strong); border-radius: var(--radius-large); box-shadow: var(--shadow-dialog); padding: 16px; background: var(--color-surface); color: var(--color-text); }
+.dialog { composes: ui-fields from global; width: min(420px, calc(100vw - 40px)); max-height: calc(100dvh - 40px); overflow: auto; border: 1px solid var(--color-border-strong); border-radius: var(--radius-dialog); box-shadow: var(--shadow-dialog); padding: 16px; background: var(--color-surface); color: var(--color-text); }
 .dialog::backdrop { background: rgb(0 0 0 / 60%); }
 .dialog header, .toolbar, .dialog footer { display: flex; align-items: center; gap: 8px; }
 .dialog header { justify-content: space-between; margin-bottom: 14px; }
 .dialog h2 { margin: 0; font-size: var(--text-title); letter-spacing: 0; }
-.dialog button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; border: 1px solid var(--color-border); border-radius: var(--radius-small); padding: 6px 10px; background: var(--color-surface-soft); color: var(--color-text); cursor: pointer; }
+.dialog button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 34px; border: 1px solid var(--color-border); border-radius: var(--radius-button); padding: 6px 10px; background: var(--color-surface-soft); color: var(--color-text); cursor: pointer; }
 .dialog button:disabled { opacity: .5; cursor: default; }
 .toolbar select { flex: 1; min-width: 0; }
 .dialog fieldset { display: grid; gap: 12px; margin: 16px 0; border: 0; padding: 0; }
@@ -16,7 +16,7 @@
 .toolbar > span { flex: 1; color: var(--color-text-muted); font-size: var(--text-label); }
 .channels { display: grid; margin-top: 12px; }
 .channel { display: flex; gap: 4px; align-items: center; border-bottom: 1px solid var(--color-border); padding: 6px 0; }
-.channel[data-active='true'] { background: var(--color-surface-soft); border-radius: var(--radius-small); }
+.channel[data-active='true'] { background: var(--color-surface-soft); border-radius: var(--radius-button); }
 .dialog .iconButton { flex: 0 0 34px; width: 34px; min-height: 34px; padding: 0; }
 .dialog .danger { color: var(--color-danger); }
 .channelInfo { flex: 1; min-width: 0; display: grid; gap: 5px; }
@@ -29,7 +29,7 @@
 .nameRow { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
 .badge { font-size:var(--text-badge); font-weight:var(--weight-normal); color:var(--color-text-secondary); border:1px solid var(--color-border); border-radius:var(--radius-tag); padding:2px 4px; white-space:nowrap; }
 .actions { position:relative; flex-shrink:0; }
-.actionMenu { composes: ui-dropdown from global; --menu-offset: -3px; position:fixed; z-index:100; width:144px; max-height:calc(100dvh - 16px); overflow:auto; padding:4px; background:var(--color-surface); border:1px solid var(--color-border-strong); border-radius:var(--radius-medium); }
+.actionMenu { composes: ui-dropdown from global; --menu-offset: -3px; position:fixed; z-index:100; width:144px; max-height:calc(100dvh - 16px); overflow:auto; padding:4px; background:var(--color-surface); border:1px solid var(--color-border-strong); border-radius:var(--radius-card); }
 .dialog .actionMenu button { display:flex; width:100%; border:0; justify-content:flex-start; background:transparent; }
 .dialog .actionMenu button:hover { background:var(--color-surface-soft); }
 .ratio { flex:0 0 auto; min-width:48px; margin:0 8px; font-size:var(--text-label); color:var(--color-text-secondary); }

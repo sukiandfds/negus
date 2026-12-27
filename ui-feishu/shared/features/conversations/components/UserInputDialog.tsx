@@ -41,11 +41,11 @@ export function UserInputDialog({ request, onSubmit }: {
     const result: Record<string, { answers: string[] }> = {};
     for (const question of request.questions) {
       const value = draft[question.id] === otherValue ? draft["text:"+question.id] : draft[question.id];
-      const answer = String(value || "").trim();
-      if (answer) result[question.id] = { answers: [answer] };
+      const answer = String(value || "");
+      if (answer.trim()) result[question.id] = { answers: [modal ? answer.trim() : answer] };
     }
     return result;
-  }, [draft, request.questions]);
+  }, [draft, modal, request.questions]);
 
   const complete = request.questions.length > 0
     && request.questions.every((question) => answers[question.id]?.answers.length);

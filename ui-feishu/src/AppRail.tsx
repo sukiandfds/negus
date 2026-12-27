@@ -1,53 +1,86 @@
+import { ThemeChoices, type Appearance } from '../shared/features/settings/ThemeChoices';
 import { usePresence } from '../shared/shared/hooks/useMotion';
-import { Bot, CalendarDays, CheckSquare, ChevronDown, ContactRound, FileText, Files, Grid2X2, Hash, MessageCircle, Puzzle, Settings, Star, Video, type LucideIcon } from 'lucide-react';
+import { Bot, CalendarDays, CheckSquare, ChevronDown, ContactRound, FileText, Files, Grid2X2, Hash, MessageCircle, MoreHorizontal, Settings, Star, Video, type LucideIcon } from 'lucide-react';
 import { plugins } from './plugins';
 import { Avatar } from '../shared/components/Avatar';
 import { useRef } from 'react';
 import { useDismissibleLayer } from '../shared/shared/hooks/useDismissibleLayer';
 import type { Section } from '../shared/features/project-directory/model/workspaceTypes';
 
+const nav: { label: string; icon: LucideIcon; id: Section; secondary?: boolean }[] = [
+  { label: '消息', icon: MessageCircle, id: 'messages' },
+  { label: '工作伙伴', icon: Bot, id: 'employees' },
+  { label: '任务', icon: CheckSquare, id: 'tasks' },
+  { label: '通讯录', icon: ContactRound, id: 'employees', secondary: true },
+];
+
+const pending = [
+  { label: '云文档', icon: FileText }, { label: '视频会议', icon: Video },
+  { label: '日历', icon: CalendarDays }, { label: '多维表格', icon: Grid2X2 },
+  { label: '工作台', icon: Grid2X2 }, { label: '收藏', icon: Star },
+  { label: '知识库', icon: Files }, { label: '应用中心', icon: Hash },
+];
+
 type Props = {
   section: Section;
   connected: boolean;
   open: boolean;
   onClose: () => void;
-  onSearch: () => void;
+  appearance: Appearance;
   onSectionChange: (section: Section) => void;
   onSettings: () => void;
 };
 
-export function AppRail({ section, connected, open, onClose, onSectionChange, onSettings }: Props) {
+export function AppRail({ section, connected, open, appearance, onClose, onSectionChange, onSettings }: Props) {
   const drawer = usePresence(open);
   const rail = useRef<HTMLElement>(null);
   useDismissibleLayer({ active: open, onDismiss: onClose, isInside: target => target instanceof Node && Boolean(rail.current?.contains(target) || target instanceof Element && target.closest(".rail-backdrop, .mobile-navigation")) });
-  const nav: { label: string; icon: LucideIcon; id?: Section }[] = [
-    { label: '消息', icon: MessageCircle, id: 'messages' },
-    { label: '工作伙伴', icon: Bot, id: 'employees' },
-    { label: '任务', icon: CheckSquare, id: 'tasks' },
-    { label: '云文档', icon: FileText }, { label: '视频会议', icon: Video },
-    { label: '日历', icon: CalendarDays }, { label: '多维表格', icon: Grid2X2 },
-    { label: '工作台', icon: Grid2X2 }, { label: '收藏', icon: Star },
-    { label: '知识库', icon: Files }, { label: '通讯录', icon: ContactRound, id: 'employees' },
-    { label: '应用中心', icon: Hash },
-  ];
+  const status = connected ? '已连接' : '正在连接';
+  const navigate = (id: Section) => {
+    onSectionChange(id);
+    onClose();
+  };
   const navigation = <>
-      <div className="rail-profile"><Avatar name="N" /><span>Negus<small>我的工作空间</small></span><ChevronDown size={15} /></div>
-      <nav>{nav.map(({ label, icon: Icon, id }) => <button key={label} className={`rail-item ${id === section ? 'selected' : ''} ${label === '通讯录' ? 'rail-secondary' : ''}`} title={id ? label : `${label} · 暂未接入`} disabled={!id}
-        aria-current={id === section ? 'page' : undefined}
-        onClick={() => { if (id) onSectionChange(id); }}><Icon size={18} /><span>{label}</span>
-        </button>)}
-        {plugins.length > 0 && <div className="rail-plugins" role="group" aria-label="自制插件">
-          <div className="rail-item" title="自制插件"><Puzzle size={18} aria-hidden="true" /><span>自制插件</span></div>
-          {plugins.map(({ id, name, Icon }) => (
-            <button key={id} type="button" className={`rail-item ${section === id ? 'selected' : ''}`}
-              title={name} aria-label={name} onClick={() => onSectionChange(id)}>
-              <Icon size={18} /><span>{name}</span>
-            </button>
-          ))}
-        </div>}
-      </nav>
-      <div className="rail-bottom"><button className="rail-item" onClick={onSettings}><Settings size={18} /><span>设置</span></button>
-        <span className={`connection ${connected ? 'online' : ''}`}><i />{connected ? '已连接' : '正在连接'}</span></div>
+    <div className="rail-profile">
+      <div className="rail-avatar">
+        <Avatar name="N" size="small" />
+        <span className={connected ? 'online' : ''} role="status" title={status} aria-label={status} />
+      </div>
+      <strong>Negus<small>我的工作空间</small></strong>
+    </div>
+    <nav>
+      {nav.map(({ label, icon: Icon, id, secondary }) => {
+        const current = id === section && !secondary;
+        return <button key={label} className={`rail-item ${current ? 'selected' : ''} ${secondary ? 'rail-secondary' : ''}`}
+          title={label} aria-label={label} aria-current={current ? 'page' : undefined} onClick={() => navigate(id)}>
+          <Icon size={19} /><span>{label}</span>
+        </button>;
+      })}
+      {plugins.length > 0 && <div className="rail-plugins" role="group" aria-label="自制插件">
+        <h3>自制插件</h3>
+        {plugins.map(({ id, name, Icon }) => (
+          <button key={id} type="button" className={`rail-item ${section === id ? 'selected' : ''}`}
+            aria-current={section === id ? 'page' : undefined} title={name} aria-label={name} onClick={() => navigate(id)}>
+            <Icon size={19} /><span>{name}</span>
+          </button>
+        ))}
+      </div>}
+      <details className="rail-more">
+        <summary className="rail-item" aria-label="更多功能" title="更多功能">
+          <MoreHorizontal size={19} /><span>更多功能</span><ChevronDown size={15} />
+        </summary>
+        {pending.map(({ label, icon: Icon }) =>
+          <button key={label} className="rail-item" disabled title={`${label} · 暂未接入`} aria-label={`${label} · 暂未接入`}>
+            <Icon size={19} /><span>{label}</span>
+          </button>)}
+      </details>
+    </nav>
+    <div className="rail-bottom">
+      <div className="rail-appearance"><ThemeChoices appearance={appearance} icons className="rail-themes" /></div>
+      <button className="rail-item" title="设置" aria-label="设置" onClick={() => { onSettings(); onClose(); }}>
+        <Settings size={19} /><span>设置</span>
+      </button>
+    </div>
   </>;
   return <>
     <aside className="app-rail" aria-label="功能导航" inert={!!drawer.shown}>{navigation}</aside>

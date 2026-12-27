@@ -16,7 +16,7 @@ export const workerInstructions = [
 export function conversationPrompt(role = "", context = "") {
   return [negusSystemPrompt,
     '用户需要选择时先调用可用的提问工具，受理不等于用户已看到。未触发提问时直接问一次，不预告发卡，不用命令轮询。',
-    role && capabilityIndex(), negusToolPrompt(), role, context].filter(Boolean).join("\n\n");
+    (role || context === workerInstructions) && capabilityIndex(), negusToolPrompt(), role, context].filter(Boolean).join("\n\n");
 }
 
 export const modelContext = model => ({ "negus.model": { kind: "application",

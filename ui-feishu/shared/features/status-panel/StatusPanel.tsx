@@ -8,7 +8,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Bolt, CalendarClock, ChevronDown, ChevronRight } from 'lucide-react';
 import { recordUse } from '../../shared/api/recordUse';
 import { postJson } from '../../shared/api/http';
-import { ExecutionTimeline } from '../execution/components/ExecutionTimeline';
+import { compactionLabel, ExecutionTimeline } from '../execution/components/ExecutionTimeline';
 import { scheduleLabel } from '../desktop/AutomationsWidget';
 import { goalStatusLabels } from '../goals/model/types';
 import type { ExecutionStatus } from '../execution/model/types';
@@ -96,7 +96,7 @@ export function StatusPanel({agentId,subtitle,actions,exitProps,thread,conversat
       {profile}
       {topics.error && <p role="alert">{topics.error}</p>}
       {current && status.active && <section className="sp-running"><h3>正在运行</h3>{!compact && <ExecutionTimeline status={status} summary/>}<div className="sp-steps"><ActivitySteps steps={[...liveSteps.values()]}/></div><button onClick={()=>void onStop()}>停止本轮</button></section>}
-      {compact && <Badge kind="compact" label={context.compactionUpdatedAt ? "正在压缩上下文" : "正在准备压缩上下文"}/>}
+      {compact && <Badge kind="compact" label={compactionLabel(context)}/>}
       {goal?.threadId===thread && <p><Badge kind="goal" label={goalStatusLabels[goal.status]}/> {goal.displayObjective||goal.objective}</p>}
       {schedules.data && <details className="sp-section sp-schedules" data-empty={!schedules.data.length} open><summary>{schedules.data.length} 项日程<ChevronDown size={16}/></summary>{schedules.data.map(s=><div className="sp-entry" key={s.id}><i><CalendarClock size={17}/></i><div>{s.name}<small>{scheduleLabel(s.schedule)}</small></div></div>)}<button className="sp-all" onClick={()=>select('schedule')}>查看全部日程</button></details>}
       {(tasks.error||stopError) && <p role="alert">{tasks.error||stopError}</p>}

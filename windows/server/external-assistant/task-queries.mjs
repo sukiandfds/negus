@@ -27,7 +27,7 @@ export function registerTaskQueries({ deps, register, select, id, threadFields, 
         row.url = task.url;
         if (roomId) row.roomId = roomId;
         else if (task.id === detailId) row.brief = task.instructions;
-        if (receipt) row.delivery = select(receipt, ['id','state','attempts','error']);
+        if (receipt) row.delivery = select(receipt, ['id','state','attempts','error','target','threadId','projectId','eventId']);
         if (task.taskRouting) row.route = select(task.taskRouting, ['selectedModel','selectedProviderId','selectedProviderName','reason']);
         if (failure) {
           row.failure = select(failure, ['code','model','modelProviderId','billingChannelId','turnId','submissionId','reason']);

@@ -7,7 +7,7 @@ const systemInterrupted = task => task?.state === 'interrupted' && !task.cancelR
   task.interruptionReason === 'serviceRestart' || /^(?:重启后原执行会话未加载，任务未自动重复启动|重启后未找到原执行，任务未自动重复启动|服务重启时)/u.test(task.error || ''));
 
 export function createResultDelivery({ taskById, recordInput, closing, releaseDirectory, execution, registry,
-  providerForThread, employeeSourceClient, clientFor, sourceActor, queue }) {
+  sourceClient, sourceActor, queue }) {
   return {
     recoverDelivery: (delivery, task, parent) => {
       if (delivery.error !== blockedMessage || task?.state !== 'completed' || !systemInterrupted(parent)) return false;
@@ -24,13 +24,12 @@ export function createResultDelivery({ taskById, recordInput, closing, releaseDi
         if (closing()) throw Error('服务关闭，结果投递将在下次启动时核对');
       }
       const assistant = source.kind === 'assistant';
-      const registeredEmployee = assistant || source.kind === 'conversation' ? null : registry.require(source.agentId);
-      const client = registeredEmployee?.mainThreadId === source.threadId
-        ? await employeeSourceClient(registeredEmployee, source.threadId)
-        : await clientFor({ modelProviderId: assistant || registeredEmployee
-          ? await providerForThread(source.threadId) || registeredEmployee?.modelProviderId : source.providerId });
+      const registeredEmployee = assistant ? registry.list().find(employee => employee.mainThreadId === source.threadId)
+        : source.kind === 'conversation' ? null : registry.require(source.agentId);
       const marker = `[Negus任务结果 ${task.id}]`;
       const acknowledged = async () => {
+        // Resolve again after dispatch in case the queued result crossed a channel switch.
+        const client = await sourceClient(source.threadId, registeredEmployee, source.providerId);
         const history = await client.request('thread/read', { threadId: source.threadId, includeTurns: true });
         return history.thread?.turns?.some(turn => turn.items?.some(item => {
           if (item.type === 'userMessage') return JSON.stringify(item.content || []).includes(marker);

@@ -3,8 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { projectsFor } from './project-data.mjs';
 import { denied } from './access.mjs';
 
-export const canSend = target => target && !target.archived && !target.nativeSubagent
-  && target.role !== 'project';
+import { canSend } from '../conversation-forward/selection.mjs';
+export { canSend };
 
 async function verifiedBytes(item, expected) {
   if (item.id !== expected.mediaId) throw denied();

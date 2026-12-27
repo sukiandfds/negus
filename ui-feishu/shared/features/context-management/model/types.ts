@@ -15,6 +15,7 @@ export interface ContextStatus {
   message: string;
   updatedAt: string | null;
   compactionUpdatedAt?: string | null;
+  inTurn?: boolean;
   compactionRevision?: number;
   usageSourceRevision?: string;
 }

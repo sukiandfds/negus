@@ -1,4 +1,6 @@
-import { latestMessagePreview, visibleTaskPreview } from '../model/taskNotice';
+import { cacheContent } from '../../../shared/state/cacheContent';
+import { latestMessagePreview } from '../../../../../windows/server/conversations/content-preview.mjs';
+import { visibleTaskPreview } from '../model/taskNotice';
 import type { DirectoryProject } from "../../project-directory/model/types";
 import type { Pins } from "../../project-directory/data/conversationPins";
 import type { GroupRoom, GroupSnapshot } from "../../group-chat/model/types";
@@ -187,7 +189,7 @@ export function writeConversationSnapshot({ saveList = true, session, cachedSess
     const isPartial = partial?.has(threadId) ?? false;
     if (previous?.entry.session === session && previous.entry.isPartial === isPartial
       && previous.view?.executionStatus === view?.executionStatus && previous.view?.contextStatus === view?.contextStatus
-      && previous.view?.goal === view?.goal && previous.view?.queueItems === view?.queueItems
+      && previous.view?.focus === view?.focus && previous.view?.goal === view?.goal && previous.view?.queueItems === view?.queueItems
       && previous.view?.userInputRequest === view?.userInputRequest) continue;
     const record = { threadId, entry: { savedAt, session, isPartial }, view };
     savedRecords.set(threadId, record);
@@ -209,7 +211,7 @@ export function writeConversationSnapshot({ saveList = true, session, cachedSess
         index >= start || isOptimisticId(message.id)), hasMore: true,
         nextBefore: (session.nextBefore ?? 0) + omitted, nextCursor: null } : session;
       const head = { threadId, entry: { session: first, anchored: true, savedAt, isPartial: short || clean.isPartial },
-        view: clean.view };
+        view: clean.view && { ...clean.view, focus: cacheContent(clean.view.focus) } };
       return { head, full: entry.isPartial ? undefined : { threadId, entry: { ...entry, session }, view: head.view } };
     });
     const commit = (includeHistory: boolean) => new Promise<void>((resolve, reject) => {

@@ -29,10 +29,23 @@ const emptyStatus = (threadId, threshold) => ({
 });
 
 export const createContextManagementService = async ({
-  stateFile, broadcast, getExecutionStatus, getRuntimeContext, compactContext, onCompacted = () => {}, onError = () => {},
+  stateFile, broadcast, getExecutionStatus, knownFinishedTurn, getRuntimeContext, compactContext, onCompacted = () => {}, onError = () => {},
 }) => {
   const states = new Map();
   const compactions = new Map();
+  // Standalone employee compactions may never enter the execution tracker.
+  const finished = new Map();
+  const rememberCompaction = (threadId, operation) => {
+    if (!operation?.turnId) return;
+    const turns = finished.get(threadId) || new Map();
+    finished.set(threadId, turns);
+    // One user turn may contain multiple distinct native compaction items.
+    if (operation.native && operation.itemId) {
+      const items = turns.get(operation.turnId) || new Set();
+      items.add(operation.itemId);
+      turns.set(operation.turnId, items);
+    } else turns.set(operation.turnId, null);
+  };
   const noticeTimers = new Map();
   const validThreshold = value => Number.isInteger(value) && value >= MIN_THRESHOLD && value <= MAX_THRESHOLD;
   let settings = await readStateFile(stateFile, { version: 1, defaultThreshold: DEFAULT_THRESHOLD, threads: {} },
@@ -57,14 +70,15 @@ export const createContextManagementService = async ({
   const publish = (threadId, patch = {}) => {
     const current = statusFor(threadId);
     const next = { ...current, ...patch, updatedAt: now() };
-    if (patch.phase && patch.phase !== current.phase) {
-      next.compactionUpdatedAt = patch.phase === "idle" ? null : next.updatedAt;
+    if (patch.phase && (patch.phase !== current.phase || patch.compactionUpdatedAt)) {
+      next.compactionUpdatedAt = patch.phase === "compacting" ? patch.compactionUpdatedAt ?? null : null;
+      next.inTurn = patch.phase === "compacting" && Boolean(compactions.get(threadId)?.native);
       next.compactionRevision = current.compactionRevision + 1;
     }
     states.set(threadId, next);
-    broadcast(publicStatus(next));
     if (current.phase === "compacting" && ["completed", "failed"].includes(patch.phase)) {
       const operation = compactions.get(threadId);
+      rememberCompaction(threadId, operation);
       compactions.delete(threadId);
       onCompacted(threadId, patch.phase, operation);
       if (patch.phase === "completed") {
@@ -76,14 +90,8 @@ export const createContextManagementService = async ({
         noticeTimers.set(threadId, timer);
       }
     }
+    broadcast(publicStatus(next));
     return next;
-  };
-
-  const persistSettings = () => {
-    writeChain = writeChain.then(async () => {
-      await writeJsonFileAtomic(stateFile, settings);
-    });
-    return writeChain;
   };
 
   const clearNotice = threadId => {
@@ -112,8 +120,7 @@ export const createContextManagementService = async ({
       operation.turnId ||= result?.turnId || result?.turn?.id;
       return publicStatus(statusFor(threadId));
     } catch (error) {
-      const latest = statusFor(threadId);
-      const isCurrent = latest.phase === "compacting" && latest.compactionRevision === started.compactionRevision;
+      const isCurrent = compactions.get(threadId) === operation;
       onError(threadId, error, { current: isCurrent, compactionRevision: started.compactionRevision });
       const message = compactionFailure(error);
       if (isCurrent) publish(threadId, { phase: "failed", message });
@@ -201,8 +208,13 @@ export const createContextManagementService = async ({
       error.statusCode = 400;
       throw error;
     }
-    settings = { ...settings, threads: { ...settings.threads, [threadId]: threshold } };
-    await persistSettings();
+    const write = writeChain.then(async () => {
+      const next = { ...settings, threads: { ...settings.threads, [threadId]: threshold } };
+      await writeJsonFileAtomic(stateFile, next);
+      settings = next;
+    });
+    writeChain = write.catch(() => {});
+    await write;
     publish(threadId, { autoCompactThreshold: threshold });
     maybeAutoCompact(threadId);
     return publicStatus(statusFor(threadId));
@@ -214,35 +226,59 @@ export const createContextManagementService = async ({
     if (!threadId) return;
 
     const operation = compactions.get(threadId);
-    const turnId = params.turnId || params.turn?.id;
+    const turnId = params.turnId || params.turn?.id || params.item?.turnId;
     const compactionItem = params.item?.type === "contextCompaction";
-    if (operation && statusFor(threadId).phase === "queued") {
+    const phase = states.get(threadId)?.phase;
+    const past = turnId ? finished.get(threadId)?.get(turnId) : undefined;
+    const stale = past === null || past?.has(params.item?.id);
+    if (stale && (compactionItem || method === "thread/compacted" ||
+        method === "turn/started" || method === "turn/completed" || method === "error")) return;
+    if (method === "item/started" && compactionItem) {
+      if (turnId && knownFinishedTurn?.(threadId, turnId)) return;
+      const execution = getExecutionStatus(threadId);
+      if (execution.active && execution.turnId && turnId && execution.turnId !== turnId) return;
+      if (phase === "compacting") {
+        if ((operation.turnId && operation.turnId !== turnId) || operation.itemId) return;
+        operation.turnId ||= turnId;
+        operation.itemId = params.item.id;
+        publish(threadId, { phase, compactionUpdatedAt: now() });
+      } else {
+        // Native compression in the running turn also satisfies a pending request.
+        if (operation?.waitingFor && operation.waitingFor !== turnId) return;
+        compactions.set(threadId, { turnId, itemId: params.item.id, native: true });
+        publish(threadId, { phase: "compacting", compactionUpdatedAt: now(),
+          message: "正在自动压缩上下文", compactionSource: "auto" });
+      }
+      return;
+    }
+    if (phase === "queued") {
       if (method === "turn/started" && !operation.waitingFor) operation.waitingFor = turnId;
-      if (method === "turn/completed" && (!operation.waitingFor || turnId === operation.waitingFor)) {
+      if (method === "turn/completed" && (operation.waitingFor ? turnId === operation.waitingFor
+          : !getExecutionStatus(threadId).active)) {
         void startCompaction(threadId, statusFor(threadId).compactionSource).catch(() => {});
         return;
       }
     }
-    if (operation && statusFor(threadId).phase === "compacting") {
-      // compact/start can return an empty acknowledgement. Only native compaction
-      // items identify its turn reliably when an automatic goal turn races it.
-      if (compactionItem || method === "thread/compacted" || params.turn?.items?.some(item => item.type === "contextCompaction")) {
-        operation.turnId ||= turnId;
-      }
-      const ownTurn = operation.turnId ? turnId === operation.turnId : !turnId && !getExecutionStatus(threadId).active;
+    if (phase === "compacting") {
       const compacted = method === "thread/compacted" || (method === "item/completed" && compactionItem);
-      if (compacted && (!turnId || ownTurn)) {
+      const terminal = method === "turn/completed" || (method === "error" && !params.willRetry);
+      if (compacted || terminal) {
+        if (turnId && operation.turnId && turnId !== operation.turnId) return;
+        if (compactionItem && operation.itemId && operation.itemId !== params.item.id) return;
         const execution = getExecutionStatus(threadId);
-        if (operation.turnId && execution.active && execution.turnId === operation.turnId) return;
-        publish(threadId, { phase: "completed", message: "上下文压缩完成" });
-        broadcast({ type: "sessions_changed", threadId });
-        return;
-      }
-      if (ownTurn && (method === "turn/completed" || (method === "error" && !params.willRetry))) {
-        const completed = params.turn?.status === "completed";
-        const error = params.turn?.status === "interrupted" ? "上下文压缩已中断"
-          : compactionFailure(params.error || params.turn?.error);
-        publish(threadId, { phase: completed ? "completed" : "failed", message: completed ? "上下文压缩完成" : error });
+        const identified = compactionItem || params.turn?.items?.some(item => item.type === "contextCompaction");
+        if (!operation.turnId && (identified || method === "thread/compacted")) {
+          if (turnId && operation.previous?.turnId === turnId) return;
+          operation.turnId = turnId;
+        }
+        if (!operation.turnId && (turnId || execution.active)) return;
+        if (!turnId && !compacted && execution.active) return;
+        // Standalone compaction has its own native terminal event on both routes.
+        if (compacted && !operation.native && operation.turnId) return;
+        const completed = compacted || params.turn?.status === "completed";
+        const message = completed ? "上下文压缩完成" : params.turn?.status === "interrupted"
+          ? "上下文压缩已中断" : compactionFailure(params.error || params.turn?.error);
+        publish(threadId, { phase: completed ? "completed" : "failed", message });
         broadcast({ type: "sessions_changed", threadId });
         return;
       }
@@ -261,21 +297,12 @@ export const createContextManagementService = async ({
       maybeAutoCompact(threadId);
       return;
     }
-    if (method === "thread/settings/updated") {
-      const model = params.threadSettings?.model || statusFor(threadId).model;
+    if (method === "thread/settings/updated" || method === "model/rerouted") {
+      const model = params.threadSettings?.model || params.toModel || statusFor(threadId).model;
       const modelChanged = Boolean(model && statusFor(threadId).model && model !== statusFor(threadId).model);
       publish(threadId, {
         model,
         reasoningEffort: params.threadSettings?.effort || statusFor(threadId).reasoningEffort,
-        ...(modelChanged ? { usedTokens: null, contextWindow: null, percentage: null } : {}),
-      });
-      return;
-    }
-    if (method === "model/rerouted") {
-      const model = params.toModel || statusFor(threadId).model;
-      const modelChanged = Boolean(model && statusFor(threadId).model && model !== statusFor(threadId).model);
-      publish(threadId, {
-        model,
         ...(modelChanged ? { usedTokens: null, contextWindow: null, percentage: null } : {}),
       });
       return;

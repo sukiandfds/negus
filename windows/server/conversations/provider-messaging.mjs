@@ -135,7 +135,8 @@ export function createProviderMessaging({ index, models, providers, ready, save,
       return publicResult(id, result);
     } catch (error) {
       if (providers.executionRecords) {
-        providers.executionRecords.fail(attempted, error);
+        // A rejected question stays in the form, never in the retryable message list.
+        providers.executionRecords.fail(insertion?.options[0]?.answerTurnId ? {...attempted, text:undefined} : attempted, error);
         const failure = modelFailure(error);
         if (failure.code !== "execution_failed") error.modelExecutionFailed = true;
         if (error.code !== "MODEL_CHANNEL_BALANCE" && (failure.code !== "execution_failed" || !error.statusCode)) {

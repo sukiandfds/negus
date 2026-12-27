@@ -28,7 +28,6 @@ export const stateFromItem = (item) => {
     case "dynamicToolCall": return { phase: "tool", label: "Codex 正在调用工具" };
     case "enteredReviewMode": return { phase: "tool", label: "正在进行代码审查" };
     case "exitedReviewMode": return { phase: "tool", label: "已结束代码审查" };
-    case "contextCompaction": return { phase: "tool", label: "正在压缩上下文" };
     case "webSearch": return { phase: "tool", label: "Codex 正在搜索资料" };
     case "agentMessage": return { phase: "responding", label: "Codex 正在回复" };
     default: return null;

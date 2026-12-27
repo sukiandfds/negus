@@ -8,7 +8,7 @@ import { startDirectTurn } from "../conversations/conversation-provider-handoff.
 import { conversationPrompt, modelContext } from "../conversations/conversation-prompt.mjs";
 import { nativeThreadId, routeForEmployee } from "./employee-model.mjs";
 import { modelFailure } from "../models/model-execution-records.mjs";
-import { idleStatus, isWaiting } from "./events.mjs";
+import { idleStatus } from "./events.mjs";
 import { pendingForSend } from "./models.mjs";
 
 const isOccupiedError = (error) => error?.statusCode === 409 || /already active|already running|in progress|busy|occupied/iu.test(String(error?.message || error));
@@ -37,6 +37,13 @@ export function employeeSender({
 
   function markSubmitted(submission, turnId) {
     submission.requestMethod = turnId ? "turn/steer" : "turn/start";
+    const current = statusFor(submission.employeeId);
+    if (turnId) {
+      if (!current.active || current.turnId !== turnId)
+        publishStatus(submission.employeeId, { phase: "working", label: "正在处理", detail: "", active: true, turnId });
+      return;
+    }
+    if (current.phase === "submitted" && !current.turnId) return;
     publishStatus(submission.employeeId, { phase: "submitted", label: "已提交", detail: "", active: true, turnId });
   }
 
@@ -48,9 +55,6 @@ export function employeeSender({
         phase: "occupied", label: "被占用中", detail: String(error?.message || error),
         active: true, turnId: native.turnId,
       });
-    } else {
-      const live = statusFor(employeeId);
-      if (!live.active || live.turnId !== snapshot.turnId || !isWaiting(live.phase)) publishStatus(employeeId, snapshot);
     }
   }
 
@@ -65,19 +69,14 @@ export function employeeSender({
         return await steerTurn(client, params, expectedTurnId, { latency });
       } catch (error) {
         if (events.closed) throw error;
-        if (error.uncertainSteer) {
-          const live = statusFor(employee.id);
-          if (live.phase === "submitted" && live.turnId === submission.snapshot.turnId) publishStatus(employee.id, submission.snapshot);
-          throw handled(error);
-        }
+        if (error.uncertainSteer) throw handled(error);
         const native = await readAuthoritativeStatus(threadId, registry.require(employee.id));
         if (events.closed) throw error;
-        if (!native.known || native.active || !isEndedTurnError(error)) {
+        if (submission.answerTurnId || !native.known || native.active || !isEndedTurnError(error)) {
           restoreAfterSteer(submission, native, error);
           throw handled(error);
         }
         // The turn ended during submission. Retry once with the same input and submission ID.
-        submission.requestMethod = "turn/start";
         clearEarlyEvents(submission);
         publishStatus(employee.id, idleStatus());
         markSubmitted(submission, "");
@@ -100,7 +99,7 @@ export function employeeSender({
   }
 
   async function acceptTurn(submission, employee, result, fallbackTurnId) {
-    const { attempted, requestMethod, threadId, conversationId, snapshot } = submission;
+    const { attempted, requestMethod, threadId, conversationId } = submission;
     const { submissionId: requestId, text } = attempted;
     if (growthService?.suggestFromMessage) {
       void Promise.resolve().then(() => growthService.suggestFromMessage(employee.id, text, requestId))
@@ -113,7 +112,6 @@ export function employeeSender({
     if (!steering && !turnId) throw statusError("Codex 未返回当前任务编号，无法确认执行状态", 502);
     if (current.active && current.turnId && current.turnId !== turnId) {
       clearEarlyEvents(submission);
-      if (steering && current.phase === "submitted" && current.turnId === snapshot.turnId) publishStatus(employee.id, snapshot);
       throw handled(statusError("响应属于其他任务，已忽略", 409));
     }
     assertOpen();
@@ -126,11 +124,8 @@ export function employeeSender({
       status: steering ? "steered" : "inProgress", turnId,
     };
     if (!steering && employee.modelSwitchPending) await models.recordSwitch(employee, receipt);
-    if (current.active && (!current.turnId || current.turnId === turnId)) {
-      const processing = ["submitted", "working"].includes(current.phase);
-      const patch = processing ? { phase: "working", label: "正在处理", active: true } : {};
-      if (isWaiting(current.phase)) patch.active = true;
-      publishStatus(employee.id, { ...patch, turnId });
+    if (!steering && current.active && current.phase === "submitted") {
+      publishStatus(employee.id, { phase: "working", label: "正在处理", active: true, turnId });
     }
     if (!events.closed) replayEarlyEvents(submission, turnId, handleProtocolMessage);
     return receipt;
@@ -171,7 +166,7 @@ export function employeeSender({
     });
     assertOpen();
     const initial = statusFor(employeeId);
-    markSubmitted(submission, initial.active ? initial.turnId : "");
+    if (!initial.active) markSubmitted(submission, "");
     try {
       if (!resumedHere || archived) await resumeThread(threadId, registry.require(employeeId));
       assertOpen();
@@ -180,30 +175,31 @@ export function employeeSender({
       const input = await inputFromAttachments(attempted.text, attempted.attachments, { pluginActor: employeeId });
       assertOpen();
       const current = statusFor(employeeId);
-      if (current.turnId && current.turnId === submission.snapshot.turnId && current.phase !== "submitted") {
-        submission.snapshot = current;
-      }
       const native = await readAuthoritativeStatus(threadId, registry.require(employeeId));
       assertOpen();
-      const live = native.known ? native : current;
+      // A native read can finish after a newer turn event has already arrived.
+      const latest = statusFor(employeeId);
+      const live = native.known && latest === current ? native : latest;
       const expectedTurnId = live.active ? live.turnId : "";
+      if (submission.answerTurnId && (submission.answerAfterCompletion ? live.active : expectedTurnId !== submission.answerTurnId))
+        throw statusError("原轮次已结束或切换，请查看当前对话", 409);
       markSubmitted(submission, expectedTurnId);
       const result = await requestTurn(submission, employee, client, input, expectedTurnId);
       assertOpen();
-      return await acceptTurn(submission, employee, result, current.turnId);
+      return await acceptTurn(submission, employee, result, expectedTurnId);
     } catch (error) {
-      await publishFailure(submission, error);
+      if (submission.requestMethod === "turn/start") await publishFailure(submission, error);
       throw error;
     }
   }
 
-  return async function sendMessage({ employeeId, text, attachments = [], requestId = "" }) {
+  return async function sendMessage({ employeeId, answerTurnId, answerAfterCompletion, text, attachments = [], requestId = "" }) {
     const beforePrepare = latency?.now();
     await modelChanges.get(employeeId);
     await reconcileEmployeeIdle(employeeId);
     await models.assertSendAvailable(employeeId);
     const employee = registry.require(employeeId);
-    const cleanText = String(text || "").trim();
+    const cleanText = answerTurnId ? text : String(text || "").trim();
     if (!cleanText && !attachments.length) throw statusError("消息不能为空", 400);
     if (cleanText.length > 32000) throw statusError("消息过长", 413);
     const snapshot = statusFor(employee.id);
@@ -217,7 +213,7 @@ export function employeeSender({
       || modelProviders?.channelAvailability?.(attempted.modelProviderId));
     if (sendLocks.has(employee.id)) throw statusError("员工消息正在提交", 409);
     const submission = {
-      employeeId: employee.id, snapshot, attempted, threadId: "", requestMethod: "", latencyReceivedAt:beforePrepare,
+      employeeId: employee.id, answerTurnId, answerAfterCompletion, snapshot, attempted, threadId: "", requestMethod: "", latencyReceivedAt:beforePrepare,
       earlyEvents: [], earlyCompletionWithoutTurnId: null, replaying: false,
     };
     sendLocks.set(employee.id, submission);
@@ -227,7 +223,7 @@ export function employeeSender({
     } catch (error) {
       if (submission.threadId && !error.uncertainSteer) latency?.markOperation(submission.threadId,attempted.submissionId,"submit_failed");
       if (records && attempted.threadId && !error.uncertainSteer && error.code !== 'EMPLOYEE_RUNTIME_CLOSED') {
-        const failure = records.fail(attempted, error);
+        const failure = records.fail(answerTurnId ? {...attempted, text:undefined} : attempted, error);
         if (failure.code !== 'execution_failed' || !error.statusCode) error.message = failure.reason;
       }
       throw error;

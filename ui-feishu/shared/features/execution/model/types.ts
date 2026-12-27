@@ -43,6 +43,7 @@ export interface ExecutionStatus {
   label: string;
   detail: string;
   commentary: string;
+  restoredFromCompaction?: string;
   interruptionReason?: string;
   notices?: string[];
   hasFinalAnswer?: boolean;

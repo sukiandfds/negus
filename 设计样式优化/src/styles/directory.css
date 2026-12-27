@@ -1,0 +1,42 @@
+.rail,.directory,.workspace {display:flex;flex-direction:column;min-height:0;min-width:0}
+.rail {background:var(--rail);align-items:center;color:#c0d4ca;padding:23px 0;gap:10px}
+.rail button:not(.icon),.mobileNav button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:11px;line-height:1.45;white-space:nowrap}
+.rail button {height:60px;width:58px;border-radius:13px;color:inherit;flex:none}
+.rail .mark {height:39px;margin-bottom:22px}
+.rail button:hover {color:white;background:#ffffff0d}
+.rail button[aria-pressed=true] {background:#ffffff20;color:white}
+.rail [aria-pressed=true] svg {fill:#ffffff1f}
+.rail .profile,.rail .icon {height:41px}
+.rail .avatar i {border-color:var(--rail)}
+.directory {background:var(--side);border-right:1px solid var(--line);padding:0 12px}
+.directory header {display:flex;align-items:center;gap:12px;padding:0 8px;height:78px;flex:none}
+.directory header .icon {background:var(--paper);border:1px solid var(--line);color:var(--ink);box-shadow:0 1px 3px #102f2607}
+.directory header .icon:hover {background:var(--tint)}
+.search {display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);background:var(--paper);border:1px solid var(--line);padding:0 12px;margin:0 7px;height:39px;flex:none;border-radius:10px}
+.search:focus-within {border-color:var(--green)}
+.search input {flex:1;color:var(--ink);padding:0}
+kbd {font:11px -apple-system,sans-serif;border:1px solid var(--line);border-radius:5px;padding:2px 5px}
+.filters {display:flex;align-items:center;gap:3px;margin:12px 5px 4px}
+.filters button {font-size:13px;color:var(--sub);padding:5px 10px;border-radius:8px}
+.filters button:hover {background:var(--hover)}
+.filters .icon {padding:0;width:27px;height:29px}
+.filters button[aria-pressed=true] {background:var(--tint);color:var(--green);font-weight:600}
+.sectionName {display:flex;gap:5px;align-items:center;color:var(--muted);font-size:12px;font-weight:500;padding:14px 6px 6px;width:100%}
+.contacts {padding-bottom:16px}
+.contacts section+section {margin-top:7px}
+.row {width:100%;display:flex;align-items:center;text-align:left;gap:12px;padding:14px 12px;border-radius:12px;margin:1px 0}
+.row:hover {background:var(--hover)}
+.row[aria-current=true] {background:var(--tint)}
+.rowText {display:grid;gap:5px;flex:1;min-width:0}
+.line {display:flex;gap:6px;align-items:center;line-height:1.4;min-width:0;white-space:nowrap}
+.line b,.snippet,.identity h2 {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.line b {font-size:15px;font-weight:570}
+.line svg {color:var(--muted);transform:rotate(28deg)}
+.line time,.line em {margin-left:auto}
+.line em {height:17px;min-width:17px;padding:0 4px;background:var(--action);color:white;text-align:center;font:600 11px/17px sans-serif;border-radius:12px}
+.tag {padding:1px 5px;font-size:10px;background:#e8e6f5;color:#6e609a;border-radius:5px}
+.kind项目 {background:#f4e9d5;color:#946523}
+.kind后台 {background:var(--tint);color:var(--green)}
+.snippet {font-size:13px;color:var(--sub)}
+.directory footer {height:47px;display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);margin:0 8px;color:var(--muted);font-size:12px;flex:none}
+.mobileNav,.mobileProfile {display:none}

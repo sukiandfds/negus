@@ -1,3 +1,4 @@
+import { submissionIdOf } from "../message-identity.mjs";
 import { mergedHistoryPage } from "../conversation-service.mjs";
 import { randomUUID } from "node:crypto";
 import { isVisibleTaskMessage } from "../content-preview.mjs";
@@ -147,8 +148,8 @@ export const createConversationHistoryRoutes = options => {
           : readAgentSession(binding, source, pagination)
         : readOrdinarySession(threadId, source, pagination);
       // A page boundary can itself be a goal or one part of a queued turn.
-      const goals = execution.goalMessages?.(threadId) || [];
-      const merged = goals.length > 0 || followUpQueue?.hasBatches?.(threadId);
+      const supplemental = execution.supplementalMessages?.(threadId) || [];
+      const merged = supplemental.length > 0 || followUpQueue?.hasBatches?.(threadId);
       const page = merged ? { readOnly: pagination.readOnly } : pagination;
       let session = await (museMessages?.read ? museMessages.read(threadId, page, read) : read(page));
       if (session && execution.completeSession) session = execution.completeSession(session,
@@ -159,13 +160,25 @@ export const createConversationHistoryRoutes = options => {
         ? combineRevision(session.sourceRevision, await actor) : await initialRevision;
       if (merged) {
         const expanded = followUpQueue?.expandMessages?.(threadId, session.messages) ?? session.messages;
-        session = mergedHistoryPage({ ...session, messages: [] }, [...expanded, ...goals], pagination, { visibleOnly: true, messageId });
+        const turns = new Set(expanded.map(m => m.protocolTurnId || m.turnId));
+        const submitted = new Set(expanded.filter(m => m.role === "user").map(submissionIdOf));
+        const extra = supplemental.filter(m => m.source !== "interrupted-steer"
+          || (turns.has(m.turnId) && !submitted.has(m.submissionId)));
+        session = mergedHistoryPage({ ...session, messages: [] }, [...expanded, ...extra], pagination, { visibleOnly: true, messageId });
       }
-      const settings = new Map(submissionStore?.deliveryForThread?.(threadId)
-        .filter(entry => entry.delivery.modelSettings).map(entry => [entry.result?.body?.submissionId || entry.submissionId, entry.delivery.modelSettings]));
-      if (settings.size && Array.isArray(session.messages)) session = { ...session, messages: session.messages.map(message => {
-        const choice = message.deliveryState === "failed" && settings.get(message.submissionId);
-        return choice ? { ...message, sendModelSettings: choice } : message;
+      // A reconnect can skip the dispatch event. The receipt still links the history row to its queued draft.
+      const deliveries = new Map();
+      for (const entry of submissionStore?.deliveryForThread?.(threadId) || []) {
+        const sent = entry.result?.body?.submissionId || entry.submissionId;
+        if (entry.delivery.modelSettings || sent !== entry.submissionId) deliveries.set(sent, entry);
+      }
+      if (deliveries.size && Array.isArray(session.messages)) session = { ...session, messages: session.messages.map(message => {
+        const entry = message.role === "user" && deliveries.get(message.submissionId);
+        if (!entry) return message;
+        if (message.deliveryState === "failed" && entry.delivery.modelSettings)
+          return { ...message, sendModelSettings: entry.delivery.modelSettings };
+        return !message.queueSubmissionId && entry.submissionId !== message.submissionId
+          ? { ...message, queueSubmissionId: entry.submissionId } : message;
       }) };
       if (!messageId) return session;
       const { messageLookup, ...result } = session;
@@ -177,8 +190,16 @@ export const createConversationHistoryRoutes = options => {
       const capture = (key, read) => Promise.resolve().then(read).then(value => { ready[key] = value; }, error => {
         errors[key] = { message: error.message, statusCode: error.statusCode || 500 };
       });
+      const includeFocus = (!binding || isEmployeeDirectBinding(binding))
+        && !agentTasks?.ownsThread?.(threadId) && options.topicRecords?.focus;
       await Promise.all([
         capture('session', readBody),
+        // Same authorized snapshot for a full page, a preview and an unchanged body.
+        // Read only the last durable result. Never join the inference queue.
+        includeFocus && capture('focus', async () => {
+          const { revision, currentId, goals } = await options.topicRecords.focus.read(threadId);
+          return { threadId, revision, currentId, goals };
+        }),
         capture('context', () => contextManagement.load(threadId)),
         capture('goal', async () => {
           const { goal } = await revisionSource.getGoal(threadId);
@@ -200,7 +221,7 @@ export const createConversationHistoryRoutes = options => {
       }
       const queue = followUpQueue.list(threadId);
       const deliveryMessages = (submissionStore?.deliveryForThread?.(threadId) || [])
-        .filter(entry => entry.state !== "accepted" && !entry.submissionId.startsWith("muse-")
+        .filter(entry => !entry.delivery.answerTurnId && entry.state !== "accepted" && !entry.submissionId.startsWith("muse-")
           && !queue.some(item => item.submissionId === entry.submissionId))
         .map(entry => ({ id:entry.messageId, submissionId:entry.submissionId, createdAt:entry.createdAt,
           text:entry.delivery.text, attachments:entry.delivery.attachments, modelSettings:entry.delivery.modelSettings,

@@ -25,7 +25,7 @@ export const createConversationMessageRoutes = (context) => {
     const receivedAt = latency ? latencyNow() : undefined;
     const body = await readJson(request);
     const threadId = String(body.threadId || "").trim();
-    const text = String(body.text || "").trim();
+    const text = request.answerTurnId ? String(body.text) : String(body.text || "").trim();
     const attachments = await resolveIncoming(media, body.attachmentIds);
     if (!threadId || (!text && !attachments.length)) {
       sendJson(response, { error: "threadId and message content are required" }, 400);
@@ -61,7 +61,7 @@ export const createConversationMessageRoutes = (context) => {
     };
     const queued = followUpQueue?.findSubmission?.(threadId, submissionId);
     let entry = queued || submissionStore?.get(submissionId);
-    const retryUnaccepted = body.retryUnaccepted === true;
+    const retryUnaccepted = body.retryUnaccepted === true || Boolean(request.answerTurnId && entry?.state === "failed");
     if (!queued && retryUnaccepted && entry?.state === "failed" && entry.delivery && !request.externalActor) {
       // A rejected send can be retried on another channel. Keep the original content and identity.
       assertSameRequest(entry, fingerprintFor(entry.delivery.modelSettings));
@@ -93,6 +93,10 @@ export const createConversationMessageRoutes = (context) => {
       conversation:binding?.conversationId, browser:request.externalActor ? null : body.latency, at:receivedAt });
     const run = async () => {
       const status = execution.getStatus(threadId);
+      const { answerTurnId } = request;
+      if (answerTurnId && (status.turnId !== answerTurnId || status.interruptionReason
+          || (!status.active && status.phase !== "completed") || followUpQueue?.isCompacting?.(threadId)))
+        throw Object.assign(Error("原轮次已中断、切换或正在压缩，请查看当前对话"), {statusCode:409});
       const publicFiles = attachments.map(publicAttachment);
       const insertingIntoGoal = status.active && execution.hasActiveGoal?.(threadId);
       if (followUpQueue?.isCompacting?.(threadId) || (status.active && !insertingIntoGoal && modelSettings?.continueCurrent && followUpQueue)) {
@@ -101,11 +105,11 @@ export const createConversationMessageRoutes = (context) => {
         return {statusCode:202,body:{threadId,submissionId,itemId:item?.id,status:"pending"}};
       }
       latency?.stage(trace, 'dequeued');
-      return deliverInput(context, status, {threadId,submissionId,text,attachments,publicFiles,createdAt,
+      return deliverInput(context, status, {answerTurnId,threadId,submissionId,text,attachments,publicFiles,createdAt,
         modelSettings: insertingIntoGoal ? undefined : modelSettings, modelPolicy,
         employee:employeeDirect ? {id:binding.agentId,runtime:employeeRuntime} : null});
     };
-    const delivery = { text, attachments: attachments.map(publicAttachment), modelSettings };
+    const delivery = { ...(request.answerTurnId && {answerTurnId:request.answerTurnId}), text, attachments: attachments.map(publicAttachment), modelSettings };
     submissionStore?.begin({ submissionId, threadId, fingerprint, messageId, createdAt, delivery }, { retryUnaccepted });
     latency?.stage(trace, "queued");
     const dispatch = async () => {

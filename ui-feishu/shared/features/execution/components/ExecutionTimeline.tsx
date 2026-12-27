@@ -1,8 +1,8 @@
+import type { ContextStatus } from "../../context-management/model/types";
 import { executionNotices } from "../model/notices";
 import { useEffect, useState } from "react";
 import { Brain, ChevronRight, CircleAlert, FilePenLine, LoaderCircle, Search, Terminal, Wrench } from "lucide-react";
 import type { ExecutionActivity, ExecutionStatus } from "../model/types";
-import type { ContextStatus } from "../../context-management/model/types";
 import styles from "./ExecutionTimeline.module.css";
 import { CodeBlock } from "../../../components/CodeBlock";
 
@@ -20,61 +20,71 @@ const elapsedText = (durationMs: number) => {
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 };
 
+export function compactionLabel(context: Pick<ContextStatus, "compactionUpdatedAt">) {
+  return Number.isFinite(Date.parse(context.compactionUpdatedAt || "")) ? "正在压缩上下文" : "正在准备压缩上下文";
+}
+
 export function ExecutionNotice({ text }: { text: string }) {
   return <div className={styles.failureDetail} role="status"><CircleAlert aria-hidden="true" /><span>{text}</span></div>;
 }
 
 export function ExecutionTimeline({
   status,
-  contextStatus, compactSummary = false,
+  summary = false,
+  compaction,
 }: {
   status: ExecutionStatus;
-  contextStatus: ContextStatus;
-  compactSummary?: boolean;
+  summary?: boolean;
+  compaction?: Pick<ContextStatus, "compactionUpdatedAt">;
 }) {
+  const active = !!compaction || status.active;
+  const start = compaction ? compaction.compactionUpdatedAt : status.startedAt;
   const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
     setExpanded(false);
     setNow(Date.now());
-  }, [status.startedAt]);
+  }, [status.threadId, status.turnId]);
 
   useEffect(() => {
-    if (!status.active) return;
+    if (!active || !start) return;
+    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [status.active]);
+  }, [active, start]);
 
   const failed = status.phase === "failed" || status.phase === "systemError";
   const interrupted = status.phase === "interrupted";
   const terminalIssue = failed || interrupted;
   const notices = executionNotices(status);
   const activities = status.activities || [];
-  const startedAt = Date.parse(status.startedAt || "");
-  const liveDurationMs = Number.isFinite(startedAt) ? now - startedAt : 0;
-  const elapsed = status.active
-    ? elapsedText(liveDurationMs)
+  const startedAt = Date.parse(start || "");
+  const elapsed = active
+    ? Number.isFinite(startedAt) ? elapsedText(now - startedAt) : ""
     : Number.isFinite(status.durationMs) ? elapsedText(status.durationMs || 0) : "";
-  const compacting = contextStatus.threadId === status.threadId && contextStatus.phase === "compacting";
-  if (compacting && status.phase === "completed") return null;
-  const label = compacting ? "正在压缩上下文" : status.phase === "submitted" ? "连接状态" : status.label.replace(/^Codex\s*/u, "");
+  const label = compaction ? compactionLabel(compaction) : status.phase === "submitted" ? "连接状态" : status.label.replace(/^Codex\s*/u, "");
 
-  if (compactSummary) return <p role="status">{label}{elapsed ? " · "+elapsed : ""}</p>;
+  if (summary) return <p role="status">{label}{elapsed ? " · "+elapsed : ""}</p>;
 
-  return (
-    <section className={styles.timeline} aria-label="Codex 工作过程">
-      <button className={styles.header} type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
-        {status.active
+  const progress = (
+    <>
+        {active
           ? <LoaderCircle className={styles.spinner} aria-hidden="true" />
           : terminalIssue
             ? <CircleAlert className={failed ? styles.failed : styles.interrupted} aria-hidden="true" />
             : null}
         <span>{label}</span>
         {elapsed ? <time>{elapsed}</time> : null}
-        <ChevronRight className={expanded ? styles.expanded : ""} aria-hidden="true" />
-      </button>
-      {(
+    </>
+  );
+  return (
+    <section className={styles.timeline} aria-label="Codex 工作过程">
+      {compaction ? <div className={styles.header} role="status">{progress}</div> : <>
+        <button className={styles.header} type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
+          {progress}
+          <ChevronRight className={expanded ? styles.expanded : ""} aria-hidden="true" />
+        </button>
         <div className={`${styles.activitiesWrap} ${expanded ? styles.open : ""}`} aria-hidden={!expanded}>
         <div className={styles.activities}>
           {activities.length ? activities.map((activity) => {
@@ -97,8 +107,8 @@ export function ExecutionTimeline({
           }) : null}
         </div>
         </div>
-      )}
-      {notices.map(notice => <ExecutionNotice key={notice} text={notice} />)}
+        {notices.map(notice => <ExecutionNotice key={notice} text={notice} />)}
+      </>}
     </section>
   );
 }

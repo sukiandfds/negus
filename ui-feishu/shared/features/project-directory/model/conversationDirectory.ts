@@ -15,7 +15,7 @@ declare module '../../../../../windows/server/project-directory/conversation-ord
 export { byLatest, conversationKey };
 export const uniqueConversations = (items: Conversation[]) => [...new Map(items.map(item => [conversationKey(item), item])).values()].sort(byLatest);
 export const snapshotStatusByThread = (store: Pick<ConversationStore, 'committed' | 'live' | 'get'>,
-  _selectedId: string, projects: DirectoryState['projects']) => {
+  selectedId: string, projects: DirectoryState['projects']) => {
   const statuses: Record<string, ThreadSnapshot['executionStatus']> = {};
   const directoryStatus = new Map<string, ProjectRuntimeStatus>();
   for (const project of projects) for (const item of project.conversations || []) {
@@ -34,6 +34,12 @@ export const snapshotStatusByThread = (store: Pick<ConversationStore, 'committed
   for (const [id, patch] of store.live) {
     const status = patch.executionStatus, directory = directoryStatus.get(id);
     if (status && (!terminalExecution(directory) || !status.active || newerExecution(status, directory!))) statuses[id] = status;
+  }
+  // A standalone compact/start can emit a native turn without a user request.
+  // Keep its lifecycle in context status, including after reloading the page.
+  for (const id of new Set([...Object.keys(statuses), selectedId])) {
+    const context = store.live.get(id)?.contextStatus || store.committed.get(id)?.contextStatus;
+    if (context?.phase === 'compacting' && !context.inTurn) statuses[id] = idleStatus(id);
   }
   return statuses;
 };
@@ -68,11 +74,20 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
   const toConversation = (project: DirectoryProject, entry: Entry): Conversation => {
     const listed = summaries.get(entry.threadId || '');
     const cached = cachedSessions?.get(entry.threadId || '');
-    const session = listed || (cached && withPreview(cached));
+    // A directory refresh can arrive before either the session index or the five-message page.
+    const saved = entry.main && entry.threadId ? previous?.get(entry.threadId) : undefined;
+    const cleared = entry.main && entry.messageCount === 0 && !entry.lastActivityAt && entry.cachedPreview === null;
+    const body = listed || (cached && withPreview(cached)) || saved;
+    const session = cleared && !cached ? undefined : body;
     const isTask = /^(task|handoff)-/.test(entry.conversationId || '');
     const sessionTime = session?.latestMessageAt || session?.updatedAt;
     const directoryTime = entry.lastActivityAt;
     const directoryIsNewer = Boolean(directoryTime) && (!sessionTime || Date.parse(directoryTime!) > (Date.parse(sessionTime) || 0));
+    const sameBody = entry.sourceRevision && (cached?.sourceRevision === entry.sourceRevision
+      || cached?.sourceRevision?.startsWith(entry.sourceRevision + '|'));
+    const newerMain = entry.main && !sameBody && directoryIsNewer && entry.cachedPreview;
+    const preview = newerMain || (cached ? session?.cachedPreview
+      : cleared ? undefined : (directoryIsNewer && entry.cachedPreview || session?.cachedPreview || entry.cachedPreview || undefined));
     const status = directory.statusByThread[entry.threadId || ''] || entry.status;
     return {
       id: entry.id, name: entry.main && project.employeeId ? project.name : entry.title || session?.title || entry.id,
@@ -85,7 +100,7 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
       time: entry.main && project.employeeId ? mainMessageTime(entry, session)
         : activityTime(entry.threadId || '', directoryIsNewer ? directoryTime : sessionTime || entry.lastActivityAt || entry.updatedAt),
       active: Boolean(status?.active), label: conversationStatus(status, directory.contextByThread[entry.threadId || '']),
-      preview: formatBodyPreview(cached ? session?.cachedPreview : (directoryIsNewer && entry.cachedPreview || session?.cachedPreview || entry.cachedPreview), employeesById,
+      preview: formatBodyPreview(preview, employeesById,
         entry.nativeSubagent || session?.nativeSubagent ? undefined : project.employeeId, entry.main), session,
     };
   };
@@ -107,17 +122,15 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
         pendingOpen: !project.mainThreadId, status: project.status,
       }) : null);
       if (!main) continue;
-      const mainActive = Boolean((directory.statusByThread[main.threadId || ''] || mainEntry?.status)?.active);
       const workRows = [...rows.filter(row => !row.main), ...groupRows];
       const activeWork = workRows.filter(row => row.active);
-      const activeCount = Number(mainActive) + activeWork.length;
+      const activeCount = Number(main.active) + activeWork.length;
       const employee = {
         ...main,
-        active: mainActive,
-        label: activeCount > 1 ? `正在进行 ${activeCount} 项工作`
-          : mainActive ? '正在主对话工作'
-            : groupRows.some(row => row.active) ? '正在群聊工作'
-              : activeWork.length ? '正在处理后台任务' : '',
+        label: directory.contextByThread[main.threadId || ''] === 'compacting' ? main.label
+          : activeCount > 1 ? `正在进行 ${activeCount} 项工作`
+          : main.label || (groupRows.some(row => row.active) ? '正在群聊工作'
+            : activeWork.length ? '正在处理后台任务' : ''),
         children: uniqueConversations(workRows),
       };
       employees.push(employee);
