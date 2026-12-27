@@ -1,4 +1,4 @@
-import { bindingName, devices, legacy } from './directory.mjs';
+import { bindingName, devices, legacy, localDirectory } from './directory.mjs';
 import { selector } from './selector.mjs';
 
 const uncached = { 'Cache-Control': 'no-store' };
@@ -13,10 +13,9 @@ self.addEventListener('activate', event => event.waitUntil((async () => {
   }
 })()));`;
 
-async function describe(device, env, origin, localId) {
+async function describe(device, env, origin) {
   const url = new URL(device.href, origin);
   const entry = { ...device, url: url.href };
-  if (localId) return { ...entry, online: device.id === localId };
   const service = env[bindingName(device.id)];
   try {
     const probe = new URL('/api/device', url);
@@ -67,7 +66,8 @@ async function forward(request, env, device, path, scoped) {
 export async function route(url, env, localId) {
   const { pathname } = url;
   if (pathname === '/.negus/devices') {
-    const rows = await Promise.all(Array.from(devices.values(), d => describe(d, env, url.origin, localId)));
+    if (localId) return Response.json(localDirectory(url.origin, localId), { headers: uncached });
+    const rows = await Promise.all(Array.from(devices.values(), d => describe(d, env, url.origin)));
     return Response.json({ devices: rows }, { headers: uncached });
   }
   if (pathname === '/sw.js') {

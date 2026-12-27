@@ -19,13 +19,23 @@ export function selectDevice(id) {
   return device;
 }
 
-// Both the selector and Negus MCP read this same edge endpoint.
-export async function readDirectory(origin, id) {
+// A direct tunnel serves exactly one local instance, even when the WAN is down.
+export function localDirectory(origin, localId) {
+  return { devices: Array.from(devices.values(), device => ({
+    ...device, url: new URL(device.href, origin).href, online: device.id === localId,
+  })) };
+}
+
+async function remoteDirectory(origin) {
   const response = await fetch(new URL('/.negus/devices', origin), {
     cache: 'no-store', signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) throw Error('设备列表读取失败 HTTP ' + response.status);
-  const result = await response.json();
+  return response.json();
+}
+
+export async function readDirectory(origin, id, localId) {
+  const result = localId ? localDirectory(origin, localId) : await remoteDirectory(origin);
   if (!id) return result;
   const entry = result.devices.find(item => item.id === id);
   if (!entry) throw Error('设备不存在: ' + id);
