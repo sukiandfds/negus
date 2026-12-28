@@ -1,3 +1,4 @@
+import { noteNativeSource } from '../ops-latency/compaction.mjs';
 import { nativeInput } from './input-questions.mjs';
 import { conversationContext } from "../conversations/conversation-context.mjs";
 import { executionParams, initializeTransport } from "./execution-policy.mjs";
@@ -136,11 +137,22 @@ export const createAppServerClient = ({
       stderrLines.push(...String(chunk).split(/\r?\n/u).filter(Boolean));
       if (stderrLines.length > 200) stderrLines.splice(0, stderrLines.length - 200);
     });
+    // Pin this read to the emitting process. requestRaw with runningChild
+    // never starts a client or enters probe's recovery path.
+    const readLatestTurn = async threadId => {
+      const current = () => child === spawned && !closed && !restartPromise && !spawned.killed && spawned.exitCode === null;
+      if (!current()) return null;
+      const page = await requestRaw("thread/turns/list", {
+        threadId, limit: 1, sortDirection: "desc", itemsView: "notLoaded",
+      }, 2000, spawned);
+      return current() ? page?.data?.[0] : null;
+    };
     spawned.stdout.on("data", (chunk) => {
       for (const line of readLines(chunk)) {
         if (!line) continue;
         try {
           const message = JSON.parse(line);
+          if (message?.method) noteNativeSource(message, effectiveHome, readLatestTurn);
           if (message.method && message.id !== undefined) {
             if (message.method === "item/tool/requestUserInput") {
               const key = String(message.id);

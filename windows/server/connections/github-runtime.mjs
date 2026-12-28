@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const root = process.env.NEGUS_INSTALL_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-export const githubBinDirectory = path.join(root, 'runtime', 'bin');
+const githubBinDirectory = path.join(root, 'runtime', 'bin');
 
 const systemProxy = () => {
   if (process.platform !== 'darwin') return '';

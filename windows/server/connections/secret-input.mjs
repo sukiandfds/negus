@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import {pending,slot} from './secret-requests.mjs';
 import { readJson, sendJson } from '../http/request-utils.mjs';
 const endpoint='/api/connections/secret-input';
-export function validGoogleClient(w) {
+function validGoogleClient(w) {
   const project = process.env.NEGUS_GOOGLE_PROJECT_ID || 'negus-515610';
   const redirect = process.env.NEGUS_GOOGLE_REDIRECT_URI || 'https://auth.negus.us.ci/api/auth/callback/google';
   return !(w?.project_id!==project ||

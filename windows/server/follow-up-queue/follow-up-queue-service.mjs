@@ -11,6 +11,7 @@ export const createFollowUpQueueService = ({
   submissionStore, modelProviders,
   museMessages,
   execution,
+  compactionTraceFor,
   isCompacting = () => false,
   conversations,
   media,
@@ -19,6 +20,7 @@ export const createFollowUpQueueService = ({
 }) => {
   const store = createFollowUpQueueStore({ stateFile });
   const locks = new Map();
+  const compactWaits = new Map();
   const delivery = {topicRecords, execution, conversations, museMessages, publishThreadEvent, latency, submissionStore, modelProviders};
   const actorFor = item => sourceActorFor(item.threadId, item.submissionId)
     || (item.stableDispatchId ? sourceActorFor(item.threadId, item.stableDispatchId) : null);
@@ -101,6 +103,7 @@ export const createFollowUpQueueService = ({
         await finishDelivery(item);
         return { ...item, state: "accepted" };
       }
+      for (const entry of items) compactWaits.get(entry.id)?.mark('queue_dispatch',{id:entry.id});
       receipt = await deliverInput(delivery, status, {
         threadId, submissionId, text: parts.map(part => part.text).join("\n\n"), attachments,
         parts, publicFiles: item.attachments,
@@ -166,6 +169,8 @@ export const createFollowUpQueueService = ({
       }
     }
     store.complete(threadId, item.id);
+    compactWaits.get(item.id)?.mark('queue_removed',{id:item.id});
+    compactWaits.delete(item.id);
     broadcastQueue(threadId, "completed");
     await store.flush().catch(() => {}); // The receipt remains authoritative if the queue write fails.
   };
@@ -274,8 +279,15 @@ export const createFollowUpQueueService = ({
     const resumeStopped = explicit && !held && isStopped(execution.getStatus(threadId));
     const goalRequest = input.goalRequest && { ...input.goalRequest, afterCompaction: isCompacting(threadId) };
     const item = store.enqueue({ ...input, goalRequest, resumeStopped });
+    const trace = compactionTraceFor?.(threadId);
+    if (trace) {
+      if (compactWaits.size >= 4096) compactWaits.delete(compactWaits.keys().next().value);
+      compactWaits.set(item.id,trace);
+      trace.mark(held ? 'held' : 'queued',{id:item.id});
+    }
     try { await store.flush(); }
     catch (error) {
+      compactWaits.delete(item.id);
       if (!existing) store.remove(threadId, item.id);
       throw error;
     }
@@ -320,6 +332,8 @@ export const createFollowUpQueueService = ({
   const remove = async (threadId, itemId) => withThreadLock(threadId, async () => {
     const removed = store.remove(threadId, itemId);
     if (!removed) throw Object.assign(new Error("该指令不存在或正在发送"), { statusCode: 409 });
+    compactWaits.get(itemId)?.mark('queue_cancelled',{id:itemId});
+    compactWaits.delete(itemId);
     if (submissionStore?.get(removed.submissionId)?.state === "pending")
       submissionStore.fail(removed.submissionId, "排队指令已取消");
     broadcastQueue(threadId, "removed");

@@ -16,7 +16,7 @@ const debugModels = async args => {
   return JSON.parse(stdout).models;
 };
 
-export const compatibleMetadata = (source, local) => {
+const compatibleMetadata = (source, local) => {
   const suffix = family.exec(source.slug)?.[1];
   const template = suffix && local.find(entry => family.exec(entry.slug)?.[1] === suffix);
   if (!template || !Number.isSafeInteger(source.context_window) || source.context_window <= 0) return;

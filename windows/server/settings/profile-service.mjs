@@ -9,7 +9,7 @@ import { readJsonFile, writeJsonFileAtomic, writeTextFileAtomic } from "../persi
 // the limit. Per the user's decision (2026-11-24), profile candidates are
 // written through immediately without approval; only a candidate that would
 // overflow the limit stays queued for manual handling.
-export const PROFILE_LIMIT = 12000;
+const PROFILE_LIMIT = 12000;
 const SECTION_TITLE = "## 纠正沉淀";
 const SECTION_COMMENT = "<!-- 助手被纠正或用户愤怒后，把教训蒸馏成一行祈使句追加到这里，格式：- 规则（日期，吐血表条目编号）。已有同义规则时不重复添加，只在原规则后补记新条目编号。本区由系统每轮自动注入，写在这里的规则对所有新对话立即生效。 -->";
 

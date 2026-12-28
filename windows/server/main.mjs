@@ -119,6 +119,7 @@ const identifyLatencyThread = thread => {
   return { employee, conversation:binding?.conversationId };
 };
 const execution = createExecutionTracker({
+  onUserStop: (threadId, turnId) => contextManagement?.cancelRead(threadId, turnId),
   observeLatency: latencyRuntimeEvents(latency, identifyLatencyThread),
   broadcast: event => {
     if (event.type === "user_message_submitted" && !event.queueSubmissionId) contextManagement?.clearNotice(event.threadId);
@@ -276,6 +277,7 @@ followUpQueue = createFollowUpQueueService({
   museMessages, latency, identifyLatencyThread, topicRecords,
   submissionStore: submissions, modelProviders,
   stateFile: path.join(projectRoot, "runtime", "follow-up-queues.json"),
+  compactionTraceFor: threadId => contextManagement?.traceFor(threadId),
   isCompacting: threadId => contextManagement?.getStatus(threadId).phase === "compacting",
   execution,
   conversations: queueConversations(conversations, employeeRegistry, () => employeeRuntime),
@@ -285,12 +287,14 @@ followUpQueue = createFollowUpQueueService({
 });
 
 contextManagement = await createContextManagementService({
+  latency,
   onError: (threadId, _error, { current, compactionRevision }) => {
     if (!current) console.warn("[context-management] stale compaction request failed", { threadId, compactionRevision });
   },
   stateFile: path.join(projectRoot, "runtime", "context-settings.json"),
   onCompacted: (threadId, status, operation) => {
     execution.restoreAfterCompaction(threadId, operation);
+    operation?.trace?.mark('queue_release');
     followUpQueue.handleTurnTerminal({ threadId, status, compacted: true });
   },
   broadcast: realtime.broadcast,

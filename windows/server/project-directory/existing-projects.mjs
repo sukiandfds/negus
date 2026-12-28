@@ -1,8 +1,8 @@
 import { topicWriter } from '../status-panel/topics.mjs';
-import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readJsonFile } from '../persistence/json-file.mjs';
 import { readLocalThreadIndex } from '../conversations/local-thread-index.mjs';
 import { createAppServerClient } from '../execution/app-server-client.mjs';
 import { createAppServerConversationStore } from '../conversations/app-server-conversation-store.mjs';
@@ -13,13 +13,9 @@ import { createModelProviderService } from '../models/model-provider-service.mjs
 import { readCurrentApiConfiguration } from '../models/current-api-configuration.mjs';
 
 const installationRoot = process.env.NEGUS_INSTALL_ROOT || fileURLToPath(new URL('../../../', import.meta.url));
-const readJson = async (file, fallback) => {
-  try { return JSON.parse(await fs.readFile(file, 'utf8')); }
-  catch (error) { if (error.code === 'ENOENT') return fallback; throw error; }
-};
 export async function existingProjects(currentRoot) {
   if (path.resolve(currentRoot) === path.resolve(installationRoot)) return [];
-  const state = await readJson(path.join(installationRoot, 'runtime/project-identities.json'), { projects: [] });
+  const state = await readJsonFile(path.join(installationRoot, 'runtime/project-identities.json'), { projects: [] });
   return state.projects.filter(project => project.kind === 'personal' && project.root && project.root !== currentRoot)
     .map(project => ({ key: project.key, name: project.name, root: project.root, provider: project.provider || 'codex', kind: project.kind }));
 }
@@ -69,7 +65,7 @@ export async function withExistingConversations(current, options) {
   if (!projects.length) return current;
   const home = path.join(os.homedir(), '.codex');
   const routesFile = path.join(installationRoot, 'runtime/conversation-provider-routes.json');
-  const routes = await readJson(routesFile, {});
+  const routes = await readJsonFile(routesFile, {});
   const previousIds = new Set(Object.keys(routes));
   const clients = createAppServerClient({ codexHome: home, workingDirectory: installationRoot, label: 'existing-projects' });
   const providers = createModelProviderService({ projectRoot: installationRoot, defaultClient: clients,
@@ -85,7 +81,7 @@ export async function withExistingConversations(current, options) {
     return histories.get(id);
   };
   const listHistory = async (...args) => {
-    const savedRoutes = await readJson(routesFile, {});
+    const savedRoutes = await readJsonFile(routesFile, {});
     const ids = new Set(['current', ...Object.values(savedRoutes).map(route => route.providerId).filter(Boolean)]);
     const hidden = new Set(Object.values(savedRoutes).flatMap(route => (route.historySegments || []).map(segment => segment.threadId)));
     const publicByNative = new Map(Object.entries(savedRoutes).filter(([, route]) => route.nativeThreadId).map(([id, route]) => [route.nativeThreadId, id]));

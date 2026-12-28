@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-const AUTO_FOLLOW_DISTANCE = 120;
 const DEFAULT_PROMPT_DISTANCE = 800;
 const noTrailingContent = () => 0;
 

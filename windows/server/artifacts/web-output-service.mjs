@@ -10,7 +10,7 @@ const defaultTicketTtlMs = 5 * 60 * 1000;
 const statusError = (message, statusCode) => Object.assign(new Error(message), { statusCode });
 const cleanText = (value, maxLength) => String(value || "").trim().slice(0, maxLength);
 
-export const isWebOutputRequest = (text) => {
+const isWebOutputRequest = (text) => {
   const value = String(text || "").trim();
   if (!value) return false;
   const asksForOutput = /(?:生成|制作|创建|做(?:一个|一份)?|输出|交付|generate|create|build|make)/iu.test(value);
@@ -18,7 +18,7 @@ export const isWebOutputRequest = (text) => {
   return asksForOutput && asksForWebPage;
 };
 
-export const validateHtmlFile = async (file) => {
+const validateHtmlFile = async (file) => {
   let stat;
   try {
     stat = await fs.stat(file);
@@ -35,7 +35,7 @@ export const validateHtmlFile = async (file) => {
   return { content, size: stat.size };
 };
 
-export const validatePdfFile = async (file) => {
+const validatePdfFile = async (file) => {
   let stat;
   try {
     stat = await fs.stat(file);
@@ -76,7 +76,7 @@ const browserCandidates = () => {
     .flatMap((directory) => names.map((name) => path.join(directory, name)));
 };
 
-export const findEdgeBinary = async (configured = process.env.EDGE_BIN || process.env.CHROME_BIN) => {
+const findEdgeBinary = async (configured = process.env.EDGE_BIN || process.env.CHROME_BIN) => {
   for (const candidate of [configured, ...browserCandidates()].filter(Boolean)) {
     try {
       const stat = await fs.stat(candidate);
@@ -86,7 +86,7 @@ export const findEdgeBinary = async (configured = process.env.EDGE_BIN || proces
   throw statusError("未找到 Microsoft Edge 或其他 Chromium 浏览器，无法生成 PDF", 503);
 };
 
-export const renderPdfWithEdge = async ({ url, outputFile, edgeBin, timeoutMs = 60_000, spawnProcess = spawn }) => {
+const renderPdfWithEdge = async ({ url, outputFile, edgeBin, timeoutMs = 60_000, spawnProcess = spawn }) => {
   const executable = await findEdgeBinary(edgeBin);
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), "codex-web-output-"));
   await fs.rm(outputFile, { force: true });

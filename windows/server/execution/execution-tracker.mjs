@@ -10,7 +10,7 @@ import { isMediaToolCall } from "../media/content-media.mjs";
 const phaseLabels = { idle: "Codex 已就绪", working: "Codex 正在处理任务", systemError: "Codex 连接异常",
   waitingOnApproval: "需要在电脑端确认", waitingOnUserInput: "Codex 正在等待补充信息" };
 
-export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTerminal = () => {}, registerMedia = () => null, observeLatency }) => {
+export const createExecutionTracker = ({ broadcast, onUserStop, stateFile = "", onTurnTerminal = () => {}, registerMedia = () => null, observeLatency }) => {
   const {
     statuses, completedMessages, history, historyChanged, messageTimes, eventEpoch, schedulePersist, persistNow, close,
     checkpointRestart, restartPending, resumeRestart,
@@ -138,6 +138,7 @@ export const createExecutionTracker = ({ broadcast, stateFile = "", onTurnTermin
     if (!turnId || current?.turnId !== turnId) return;
     statuses.delete(threadId);
     statuses.set(threadId, { ...current, interruptionReason: "userStop" });
+    onUserStop?.(threadId, turnId);
     questions.transition(threadId, statuses.get(threadId));
     if (stateFile) await persistNow();
   };

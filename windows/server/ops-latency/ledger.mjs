@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { nativeCompactionEvents } from './compaction-native.mjs';
 import { latencyNow } from './clock.mjs';
 import { stages } from './timeline.mjs';
 import { incidentIndex, incidentSchema, turnSubject } from './incidents.mjs';
@@ -89,6 +90,7 @@ export function createLatencyLedger({ root, now = latencyNow, enabled = true, ca
     begin:'INSERT OR IGNORE INTO attempts(id,operation,employee,thread,conversation,page,at,origin,browser_attempt) VALUES(?,?,?,?,?,?,?,?,?)',
     bind:'UPDATE attempts SET turn=? WHERE id=?',
     ownStage:'INSERT OR IGNORE INTO stages SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM attempts WHERE id=? )',
+    lastCompaction:'INSERT OR REPLACE INTO stages VALUES (?,?,?,?,?,?,?,?,?,?)',
     stage:'INSERT OR IGNORE INTO stages VALUES (?,?,?,?,?,?,?,?,?,?)',
     audit:'INSERT INTO latency_queries VALUES(?,?,?,?)',
     queue:'INSERT INTO attempts(id,operation,employee,thread,conversation,page,at,origin,browser_attempt) SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM attempts WHERE operation=?)',
@@ -135,6 +137,18 @@ export function createLatencyLedger({ root, now = latencyNow, enabled = true, ca
       lost += batch.length;
       console.warn('[assistant-latency] batch:', error.code || 'write_failed', 'dropped:', batch.length);
     } finally { batchMs += performance.now() - start; }
+  }
+
+  // Separate subjects keep diagnostic events out of message/incident timelines.
+  function compaction(subject, name, {id = '', at = now(), elapsed, status, eventNo} = {}) {
+    if (!/^compact\/[\w.:@-]{1,160}\/[a-f0-9-]{36}$/.test(subject) || !/^[a-z_]{1,32}$/.test(name)) return;
+    const last = name === 'last_activity';
+    const safeId = /^[\w.:@/-]{0,160}$/.test(id) ? id : '';
+    enqueue(last ? 'lastCompaction' : 'stage',[subject,'compact_' + name,last ? '' : safeId,
+      instance,wall(at) ?? now(),'',duration(elapsed),last ? safeId : statusCodes.has(status) ? status : null,wall(eventNo),null]);
+  }
+  function compactionNative(subject, home, thread, turn) {
+    nativeCompactionEvents(home,thread,turn,(name,fields) => compaction(subject,name,fields));
   }
 
   function stage(subject, name, { id = '', at = now(), page = '', elapsed, status, eventNo, clientWall, client = false } = {}) {
@@ -317,6 +331,6 @@ export function createLatencyLedger({ root, now = latencyNow, enabled = true, ca
     dueTimer.unref?.();
   }
 
-  return { noteLoss(count) { if (Number.isSafeInteger(count) && count > 0) { lost += count; schedule(); } }, begin,bind,stage,turn,receipt,query,flush,runtimeStart,markOperation,bindOperation,queueEnter,queueDispatch,publishBody,openedAt,instance,now, stats:() => ({ lost,recorded,batchMs,queued:pending.length }),
+  return { compaction, compactionNative, noteLoss(count) { if (Number.isSafeInteger(count) && count > 0) { lost += count; schedule(); } }, begin,bind,stage,turn,receipt,query,flush,runtimeStart,markOperation,bindOperation,queueEnter,queueDispatch,publishBody,openedAt,instance,now, stats:() => ({ lost,recorded,batchMs,queued:pending.length }),
     close() { clearTimeout(timer); clearInterval(dueTimer); flush(); clearTimeout(timer); closed=true; db?.close(); } };
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { currentConversationId } from "../../../shared/api/conversationScope";
 import { goalApi } from "../data/goalApi";
 import type { ProjectEvent } from "../../execution/model/types";
-import { goalCompletionKey, type EditableGoalStatus, type ThreadGoal } from "../model/types";
+import { goalCompletionKey, type ThreadGoal } from "../model/types";
 
 interface Snapshot {
   goal: ThreadGoal | null;

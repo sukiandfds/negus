@@ -65,6 +65,8 @@ export function createLatencyService({root, capacity = 4096, onIncidentChange = 
     .map(name=>[name,(...args)=>write(name,...args)]));
   return {
     ...methods,
+    compaction: (subject,stage,fields) => write('compaction',subject,stage,{...fields,at:fields?.at ?? Date.now()}),
+    compactionNative: (...args) => write('compactionNative',...args),
     stage: (id,stage,fields) => write('stage',id,stage,{...fields,at:fields?.at ?? latencyNow()}),
     turn: (thread,turn,stage,fields) => write('turn',thread,turn,stage,{...fields,at:fields?.at ?? latencyNow()}),
     runtimeStart: (thread,turn,identity,at = latencyNow()) => write('runtimeStart',thread,turn,identity,at),

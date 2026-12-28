@@ -87,7 +87,7 @@ export const verifiedContextWindow = model => {
   return Number.isFinite(percent) ? Math.floor(entry.context_window * percent / 100) : entry.context_window;
 };
 
-export const neutralThreadInstructions = async file => {
+const neutralThreadInstructions = async file => {
   if (!file) return {};
   if (file.endsWith('.zst')) {
     const entry = JSON.parse(zstdDecompressSync(await fs.promises.readFile(file)).toString('utf8').split('\n')[0]);

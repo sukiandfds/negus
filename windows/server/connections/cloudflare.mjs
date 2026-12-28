@@ -4,7 +4,7 @@ import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { auth, Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { runtime, readJson, writeJson, withLock } from '../../../scripts/negus-service-common.mjs';
 
-export const cloudflareUrl = 'https://mcp.cloudflare.com/mcp';
+const cloudflareUrl = 'https://mcp.cloudflare.com/mcp';
 export const callbackPath = '/integrations/cloudflare/callback';
 const scope = 'offline_access user:read account:read zone.read dns.read dns.write pages.metadata_read workers-scripts.read workers-scripts.write workers-scripts.edit analytics.read account-analytics.read';
 const hash = value => createHash('sha256').update(value).digest('hex');

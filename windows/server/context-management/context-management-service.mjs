@@ -1,4 +1,5 @@
 import { readStateFile, isRecord, writeJsonFileAtomic } from "../persistence/json-file.mjs";
+import { compactionTrace, scheduleCompactionRead } from '../ops-latency/compaction.mjs';
 import { modelFailure } from "../models/model-execution-records.mjs";
 import { verifiedContextWindow } from '../models/model-catalog.mjs';
 
@@ -29,10 +30,11 @@ const emptyStatus = (threadId, threshold) => ({
 });
 
 export const createContextManagementService = async ({
-  stateFile, broadcast, getExecutionStatus, knownFinishedTurn, getRuntimeContext, compactContext, onCompacted = () => {}, onError = () => {},
+  stateFile, latency, broadcast, getExecutionStatus, knownFinishedTurn, getRuntimeContext, compactContext, onCompacted = () => {}, onError = () => {},
 }) => {
   const states = new Map();
   const compactions = new Map();
+  let closed = false;
   // Standalone employee compactions may never enter the execution tracker.
   const finished = new Map();
   const rememberCompaction = (threadId, operation) => {
@@ -78,8 +80,10 @@ export const createContextManagementService = async ({
     states.set(threadId, next);
     if (current.phase === "compacting" && ["completed", "failed"].includes(patch.phase)) {
       const operation = compactions.get(threadId);
+      operation?.cancelRead?.();
       rememberCompaction(threadId, operation);
       compactions.delete(threadId);
+      operation?.trace?.finish(patch.phase);
       onCompacted(threadId, patch.phase, operation);
       if (patch.phase === "completed") {
         const timer = setTimeout(() => {
@@ -102,11 +106,12 @@ export const createContextManagementService = async ({
     }
   };
 
-  const startCompaction = async (threadId, source) => {
+  const startCompaction = async (threadId, source, trace) => {
     const current = statusFor(threadId);
     if (current.phase === "compacting") return publicStatus(current);
     const previous = getExecutionStatus(threadId);
-    const operation = { previous, turnId: null };
+    const operation = { previous, turnId: null, trace };
+    trace?.mark('starting');
     compactions.set(threadId, operation);
     clearTimeout(noticeTimers.get(threadId));
     noticeTimers.delete(threadId);
@@ -117,9 +122,11 @@ export const createContextManagementService = async ({
     });
     try {
       const result = await compactContext(threadId);
+      trace?.mark('accepted');
       operation.turnId ||= result?.turnId || result?.turn?.id;
       return publicStatus(statusFor(threadId));
     } catch (error) {
+      trace?.mark('rejected');
       const isCurrent = compactions.get(threadId) === operation;
       onError(threadId, error, { current: isCurrent, compactionRevision: started.compactionRevision });
       const message = compactionFailure(error);
@@ -129,25 +136,32 @@ export const createContextManagementService = async ({
   };
 
   const requestCompaction = async (threadId, source = "manual") => {
+    const trace = compactionTrace(latency,threadId,source);
     if (!statusFor(threadId).model) {
-      const runtime = await getRuntimeContext(threadId);
+      let runtime;
+      try { runtime = await getRuntimeContext(threadId); }
+      catch (error) { trace?.mark('prepare_failed'); throw error; }
       publish(threadId, {
         model: runtime.model || "",
         reasoningEffort: runtime.reasoningEffort || "",
       });
     }
     const current = statusFor(threadId);
-    if (current.phase === "compacting" || current.phase === "queued") return publicStatus(current);
+    if (current.phase === "compacting" || current.phase === "queued") {
+      trace?.mark('already_pending');
+      return publicStatus(current);
+    }
     const execution = getExecutionStatus(threadId);
     if (execution.active) {
-      compactions.set(threadId, { waitingFor: execution.turnId });
+      trace?.mark('waiting');
+      compactions.set(threadId, { waitingFor: execution.turnId, trace });
       return publicStatus(publish(threadId, {
         phase: "queued",
         message: source === "auto" ? "已到阈值，任务完成后自动压缩" : "当前任务完成后压缩",
         compactionSource: source,
       }));
     }
-    return startCompaction(threadId, source);
+    return startCompaction(threadId, source, trace);
   };
 
   const maybeAutoCompact = (threadId) => {
@@ -245,9 +259,16 @@ export const createContextManagementService = async ({
       } else {
         // Native compression in the running turn also satisfies a pending request.
         if (operation?.waitingFor && operation.waitingFor !== turnId) return;
-        compactions.set(threadId, { turnId, itemId: params.item.id, native: true });
+        compactions.set(threadId, { turnId, itemId: params.item.id, native: true,
+          trace: operation?.trace ?? compactionTrace(latency,threadId,'native') });
         publish(threadId, { phase: "compacting", compactionUpdatedAt: now(),
           message: "正在自动压缩上下文", compactionSource: "auto" });
+      }
+      const current = compactions.get(threadId);
+      current.trace?.observe(method,params,turnId);
+      if (!closed && current.turnId && !current.cancelRead &&
+          !(execution.turnId === current.turnId && execution.interruptionReason === 'userStop')) {
+        current.cancelRead = scheduleCompactionRead(params.item, current.turnId, current.trace);
       }
       return;
     }
@@ -255,13 +276,15 @@ export const createContextManagementService = async ({
       if (method === "turn/started" && !operation.waitingFor) operation.waitingFor = turnId;
       if (method === "turn/completed" && (operation.waitingFor ? turnId === operation.waitingFor
           : !getExecutionStatus(threadId).active)) {
-        void startCompaction(threadId, statusFor(threadId).compactionSource).catch(() => {});
+        void startCompaction(threadId, statusFor(threadId).compactionSource, operation.trace).catch(() => {});
         return;
       }
     }
     if (phase === "compacting") {
       const compacted = method === "thread/compacted" || (method === "item/completed" && compactionItem);
       const terminal = method === "turn/completed" || (method === "error" && !params.willRetry);
+      if (!compacted && !terminal && turnId && turnId === operation.turnId)
+        operation.trace?.observe(method,params,turnId);
       if (compacted || terminal) {
         if (turnId && operation.turnId && turnId !== operation.turnId) return;
         if (compactionItem && operation.itemId && operation.itemId !== params.item.id) return;
@@ -273,6 +296,7 @@ export const createContextManagementService = async ({
         }
         if (!operation.turnId && (turnId || execution.active)) return;
         if (!turnId && !compacted && execution.active) return;
+        operation.trace?.observe(method,params,turnId);
         // Standalone compaction has its own native terminal event on both routes.
         if (compacted && !operation.native && operation.turnId) return;
         const completed = compacted || params.turn?.status === "completed";
@@ -313,13 +337,20 @@ export const createContextManagementService = async ({
   };
 
   return {
+    traceFor: threadId => compactions.get(threadId)?.trace,
     getStatus: (threadId) => publicStatus(statusFor(threadId)),
     load,
     setThreshold,
     requestCompaction,
     handleProtocolMessage,
     clearNotice,
+    cancelRead(threadId, turnId) {
+      const operation = compactions.get(threadId);
+      if (operation?.turnId === turnId) operation?.cancelRead?.();
+    },
     close: () => {
+      closed = true;
+      for (const operation of compactions.values()) operation.cancelRead?.();
       for (const timer of noticeTimers.values()) clearTimeout(timer);
       return writeChain;
     },

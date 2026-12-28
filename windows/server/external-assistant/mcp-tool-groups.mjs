@@ -58,6 +58,24 @@ export function signature(name, schema) {
   return args.length ? name + '(' + args.join(',') + ')' : name;
 }
 
+// Share creation guidance across tools/list, action schemas and the assistant index.
+const creationTip = (entry, effort) =>
+  `${entry}时，若已指定分组和模型，直接传 modelProviderId 和 model，指定强度再传 ${effort}。不要先用默认模型创建再切换。`;
+const creationGuides = {
+  conv_session: {
+    tools: ['conversation_create'],
+    text: creationTip('新建对话', 'effort') + '首条消息用创建回执的 threadId 作为 message_submit 的 thread。',
+  },
+  source_task: {
+    tools: ['create_background_task', 'delegate_task'],
+    text: creationTip('新建或委派后台任务', 'reasoningEffort'),
+  },
+  project_assignment: {
+    tools: ['task_create', 'repair_task_create', 'task_delegate'],
+    text: creationTip('创建项目任务、修复任务或委派子任务', 'effort'),
+  },
+};
+
 function actionSchema({ name, tool, fields = {}, schema, description }) {
   const aliases = new Map();
   for (const [external, original] of Object.entries(fields)) {
@@ -91,6 +109,13 @@ export function createToolGroups(expose) {
     for (const group of groups) {
       const actions = group.actions.filter(action => action.execute);
       if (!actions.length) continue;
+      const guide = creationGuides[group.name];
+      const targets = guide && actions.filter(a => guide.tools.includes(a.tool));
+      if (targets?.length) {
+        group.description = guide.text + group.description;
+        targets[0].tip = [targets[0].tip, guide.text].filter(Boolean).join(' ');
+        for (const target of targets) target.description = guide.text + target.description;
+      }
       const byName = new Map(actions.map(action => [action.name, action]));
       const schema = z.discriminatedUnion('action', actions.map(actionSchema));
       describe?.(group, schema.options.map((s, i) => signature(actions[i].name, s)).join(' '), actions);

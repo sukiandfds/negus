@@ -1,6 +1,6 @@
-import { readJsonFile, writeJsonFileAtomic } from '../persistence/json-file.mjs';
+import { isRecord, readJsonFile, writeJsonFileAtomic } from '../persistence/json-file.mjs';
 
-export const defaultPanelSkillNames = Object.freeze([
+const defaultPanelSkillNames = Object.freeze([
   'social-link-notes',
   'negus-image',
   'idle-process-cleanup',
@@ -10,8 +10,6 @@ export const defaultPanelSkillNames = Object.freeze([
 
 const invalid = message => Object.assign(new Error(message), { statusCode: 400 });
 const unreadable = message => Object.assign(new Error(message), { statusCode: 500 });
-const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-
 const validKey = (value, label) => {
   if (typeof value !== 'string' || !value || value.length > 240 || /[\r\n\0]/u.test(value))
     throw invalid(`${label}无效`);

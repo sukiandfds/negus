@@ -19,8 +19,6 @@ import { backgroundToolConfig, executionPolicy, turnExecutionPolicy } from '../e
 import { followupTask } from '../tasks/task-followup.mjs';
 import { migrateGroupAgentThread } from './model-handoff.mjs';
 
-const clip = (value, length) => String(value || '').trim().slice(0, length);
-
 export async function createGroupTaskService({ stateRoot, room, projectRoot, installationRoot = projectRoot, projectFor, employeeWorkRoots = {}, modelProviders,
   changingMembers = () => false, runtimeMcp, latency, media,
   appServerClient, broadcast = () => {}, resolveAttachments = () => [], resolveArtifacts = () => [], onContextDelivered = async () => {}, bindings, agentTasks, queue, execution, registerSession, providerForThread = async () => null, transferThread, selectGroupAgent = null, employeeProfiles = () => room.listAgents() }) {

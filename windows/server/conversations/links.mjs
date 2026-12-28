@@ -30,7 +30,7 @@ export const taskChatUrl = task => chatUrl({
 export const groupUrl = roomId => deviceHome() + '?' + new URLSearchParams({ view: 'group', roomId });
 
 const routeBase = 'https://negus.invalid';
-export const validMessageLinkId = value => typeof value === 'string' && /^[\p{L}\p{N}_.:~%-]{1,240}$/u.test(value)
+const validMessageLinkId = value => typeof value === 'string' && /^[\p{L}\p{N}_.:~%-]{1,240}$/u.test(value)
   && !/%(?![0-9a-f]{2})/i.test(value) && !/^(?:optimistic-|\.{1,2}$)/.test(value);
 
 export function parseMessageLink(input, origins = []) {
