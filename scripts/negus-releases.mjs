@@ -145,6 +145,14 @@ async function assembleRelease({ directory, id, revision, inputRoot, build, sour
     for (const relative of codePaths) await fs.cp(path.join(inputRoot, relative), path.join(directory, relative), { recursive: true, verbatimSymlinks: true });
     await fs.copyFile(path.join(inputRoot, "package.json"), path.join(directory, "package.json"));
   }
+  // Check the assembled package, not the checkout; older releases stay rollbackable.
+  if (build) for (const name of ["AGENTS.md", "base-instructions.txt"]) {
+    const promptPath = path.join(directory, "windows/server", name);
+    const prompt = await fs.readFile(promptPath, "utf8").catch(error => {
+      throw new Error(`发布包缺少或无法读取 windows/server/${name}`, { cause: error });
+    });
+    if (!prompt.trim()) throw new Error(`发布包 windows/server/${name} 为空`);
+  }
   await copyInstalledModules(inputRoot, directory);
   const webRoot = path.join(directory, "ui-feishu/dist");
   if (build) {

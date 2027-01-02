@@ -1,3 +1,4 @@
+import { isReasoningEffort } from '../models/reasoning-efforts.mjs';
 import { turnOutcomes } from "../execution/protocol.mjs";
 import { createModelDefaultsStore } from '../models/model-defaults-store.mjs';
 import fs from 'node:fs/promises';
@@ -7,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 const installRoot = process.env.NEGUS_INSTALL_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 export const TASK_ROUTING_CONFIG_FILE = path.join(installRoot, 'runtime', 'model-routing.json');
 const bundledRoutingConfig = path.resolve(path.dirname(fileURLToPath(import.meta.url)), './model-routing.default.json');
-const reasoningEfforts = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 
 const normalizeRoutingPolicy = value => {
   if (value?.version !== 1 || !Array.isArray(value?.channels) || !value.channels.length)
@@ -192,7 +192,7 @@ export const selectTaskRoute = async (providers, request = {}, {
         reason,
         attempted,
         ...(refreshError ? { refreshWarning: refreshError } : {}),
-      }, reasoningEffort: requestedEffort && reasoningEfforts.has(requestedEffort)
+      }, reasoningEffort: requestedEffort && isReasoningEffort(requestedEffort)
         ? requestedEffort : routing.reasoningEffort };
     } catch (error) {
       attempted.push({ providerId: provider.id, displayName: provider.displayName || provider.id, model,

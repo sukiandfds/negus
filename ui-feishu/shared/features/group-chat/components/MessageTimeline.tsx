@@ -162,7 +162,8 @@ export function MessageTimeline({
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   useMessageMotion(scrollRef, active && !history?.date && !history?.hasNewer ? roomId : "",
-    messages.map(message => ({ id: message.id, key: timelineMessageKey(message), createdAt: message.createdAt })));
+    messages.filter(message => message.type !== "agent" || !message.pending)
+      .map(message => ({ id: message.id, key: timelineMessageKey(message), createdAt: message.createdAt })));
   const streams = Object.entries(streaming).filter(([, value]) => value.text);
   const reportedFailures = new Set(messages.filter(row => row.type === "system" && row.failure).map(row => row.replyTo?.id));
   const messageWorkIds = new Set(messages.map((message) => message.workId).filter(Boolean));
@@ -286,7 +287,7 @@ export function MessageTimeline({
           const contentAvailable = !message.pending && hasContent;
           const selectActionAvailable = hasContent && message.type !== "system";
           const selectable = contentAvailable && message.type !== "system";
-          const editableMessage = message.type === "human" && !message.pending && !message.failure;
+          const editableMessage = message.type === "human" && !message.failure;
           return (
             <MessageRow key={timelineMessageKey(message)} id={message.id} focused={highlightedId === message.id}
               selected={selectable ? selectedMessages : null} onSelect={onSelectMessage}>

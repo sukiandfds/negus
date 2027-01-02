@@ -1,0 +1,44 @@
+.root { display:grid; gap:10px; padding:0 0 22px; color:var(--color-text) }
+.section { display:grid; gap:8px; padding:12px; border:1px solid var(--color-border); border-radius:var(--radius-card); background:var(--color-surface) }
+.heading { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:var(--text-small); font-weight:var(--weight-medium); color:var(--color-text-secondary) }
+.heading>span { display:flex; align-items:center; gap:6px }
+.heading em { min-width:22px; padding:1px 6px; border-radius:999px; background:var(--color-surface-soft); color:var(--color-text-muted); font-style:normal; text-align:center; font-size:11px }
+.goalTitle { font-size:var(--text-body); line-height:1.5; font-weight:var(--weight-semibold) }
+.meta { display:flex; align-items:flex-start; flex-wrap:wrap; gap:6px; color:var(--color-text-muted); font-size:var(--text-small) }
+.source { padding:0; border:0; background:none; color:var(--color-accent); cursor:pointer; font:inherit; white-space:nowrap }
+.clamp { display:-webkit-box; overflow:hidden; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-height:1.5; overflow-wrap:anywhere }
+.empty { margin:0; color:var(--color-text-muted); font-size:var(--text-small); line-height:1.6 }
+.holdRow { display:flex; align-items:center; justify-content:space-between; gap:10px; padding-top:2px }
+.holdActive,.holdIdle { display:flex; align-items:center; gap:5px; font-size:var(--text-small); font-weight:var(--weight-medium) }
+.holdActive { color:var(--color-danger) }
+.holdIdle { color:var(--color-text-muted) }
+.primaryButton,.secondaryButton { display:flex; align-items:center; gap:5px; min-height:34px; padding:0 12px; border:1px solid var(--color-border-strong); border-radius:var(--radius-button); background:var(--color-surface-raised); color:var(--color-text); font:inherit; font-size:var(--text-small); cursor:pointer }
+.primaryButton { color:var(--color-accent); border-color:var(--color-accent) }
+.secondaryButton:hover,.primaryButton:hover { background:var(--color-control-hover) }
+.primaryButton:disabled,.secondaryButton:disabled { opacity:.55; cursor:default }
+.holdReason,.detail { margin:0; padding:8px 10px; border-radius:var(--radius-button); background:var(--color-surface-soft); color:var(--color-text-secondary); font-size:var(--text-small); line-height:1.6; overflow-wrap:anywhere }
+.expandButton { width:100%; min-height:36px; border:1px solid var(--color-border); border-radius:var(--radius-button); background:var(--color-surface); color:var(--color-accent); font:inherit; font-size:var(--text-small); cursor:pointer }
+.expandButton:hover { background:var(--color-control-hover) }
+.rows,.members { display:grid; gap:6px; margin:0; padding:0; list-style:none }
+.rows li { min-width:0 }
+.rowButton { display:grid; gap:2px; width:100%; padding:8px 9px; border:1px solid transparent; border-radius:var(--radius-button); background:var(--color-surface-soft); color:var(--color-text); text-align:left; font:inherit; cursor:pointer }
+.rowButton:hover { border-color:var(--color-border); background:var(--color-surface-hover) }
+.rowButton:disabled { cursor:default; opacity:.85 }
+.rowButton:disabled:hover { border-color:transparent; background:var(--color-surface-soft) }
+.rowButton small { color:var(--color-text-muted); font-size:11px }
+.inactive { display:grid; gap:4px; padding-top:2px }
+.inactive .rowButton { padding:6px 9px; background:transparent; color:var(--color-text-muted) }
+.inactive .clamp { text-decoration:line-through; -webkit-line-clamp:1 }
+.basis { margin:0; color:var(--color-text-muted); font-size:var(--text-small); line-height:1.55 }
+.members li { display:grid; gap:3px; padding:9px; border-radius:var(--radius-button); background:var(--color-surface-soft) }
+.memberTop { display:flex; align-items:center; justify-content:space-between; gap:8px }
+.memberTop strong { font-size:var(--text-small); font-weight:var(--weight-medium) }
+.working,.idle { flex:none; padding:1px 7px; border-radius:999px; font-size:11px }
+.working { color:var(--color-accent); background:var(--color-accent-soft) }
+.idle { color:var(--color-text-muted); background:var(--color-surface) }
+.members p,.members small { margin:0; color:var(--color-text-muted); font-size:var(--text-small); line-height:1.5; overflow-wrap:anywhere }
+.members small { font-size:11px }
+@media (max-width:480px) {
+  .section { padding:11px }
+  .primaryButton,.secondaryButton { min-height:36px }
+}

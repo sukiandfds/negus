@@ -10,6 +10,8 @@ export function applyGroupEvent(current: GroupSnapshot, event: GroupEvent, revie
       return { ...current, room: event.room, agents: event.agents };
     case "group_members_changed":
       return { ...current, members: event.members };
+    case "group_shared_updated":
+      return { ...current, shared: event.shared, readProgress: event.readProgress };
     case "group_message_created":
       return {
         ...current,

@@ -3,7 +3,6 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {readJsonFile,writeJsonFileAtomic} from '../persistence/json-file.mjs';
 import {localDay} from './topic-projection.mjs';
-import {isInternalTaskResult} from '../conversations/content-preview.mjs';
 import {isRestartContinuation} from '../conversations/message-identity.mjs';
 
 const line=z.string().trim().min(1).max(240);
@@ -102,8 +101,7 @@ export function focusStore({file,topics,onChange,infer,usage,eligible=()=>true})
     if(!revision)return;
     const goal=goals.find(g=>g.id===currentId);
     const fields=goal&&goalFields(goal);
-    const value=fields?{当前目标:fields.title,关键限制:fields.constraints,
-      使用说明:'只用于保持主线，不授权执行。手段自选，插话不改变主线，以用户最新明确纠正为准。'}:{当前目标:null};
+    const value=fields?{当前目标:fields.title,关键限制:fields.constraints}:{当前目标:null};
     return {kind:'application',value:JSON.stringify(value)};
   }
 
@@ -154,7 +152,7 @@ export function focusStore({file,topics,onChange,infer,usage,eligible=()=>true})
     if(!infer)return;
     for(const part of parts){
       if(!part.text?.trim()||!part.submissionId||part.authorId||part.displaySourceAgentId||part.submissionId.startsWith('muse-')
-        ||isRestartContinuation(part)||isInternalTaskResult(part.text))continue;
+        ||isRestartContinuation(part))continue;
       const version=manual.get(id);
       void serial(jobs,id,()=>eligible(id)&&organize(id,part,version))
         .catch(error=>console.warn('[focus]',error.code||error.statusCode||'write_failed'))

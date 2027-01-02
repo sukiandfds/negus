@@ -37,12 +37,12 @@ interface InterruptResult {
 }
 
 export const executionApi = {
-  sendMessage: (threadId: string, text: string, attachmentIds: string[] = [], submissionId = "", signal?: AbortSignal, conversationId = currentConversationId(), retryUnaccepted = false, modelSettings?: SubmissionModelSettings) => postJson<SendMessageResult>(
+  sendMessage: (threadId: string, text: string, attachmentIds: string[] = [], submissionId = "", signal?: AbortSignal, conversationId = currentConversationId(threadId), retryUnaccepted = false, modelSettings?: SubmissionModelSettings) => postJson<SendMessageResult>(
     "/api/session/message",
     withConversation({ threadId, text, attachmentIds, submissionId, latency:latencySendMetadata(threadId,submissionId), ...(retryUnaccepted && { retryUnaccepted }), ...(modelSettings && { modelSettings }) }, conversationId),
     signal,
   ),
-  submissionStatus: (threadId: string, submissionId: string, signal?: AbortSignal, conversationId = currentConversationId()) => fetchJson<SubmissionStatusResult>(
+  submissionStatus: (threadId: string, submissionId: string, signal?: AbortSignal, conversationId = currentConversationId(threadId)) => fetchJson<SubmissionStatusResult>(
     `/api/session/submission?threadId=${encodeURIComponent(threadId)}&submissionId=${encodeURIComponent(submissionId)}${conversationQuery(conversationId)}`,
     signal ?? AbortSignal.timeout(8000),
   ),

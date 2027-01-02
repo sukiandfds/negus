@@ -1,11 +1,9 @@
 import { useMessageMotion } from "../../../shared/hooks/useMessageMotion";
 import { useMessageLocation } from '../hooks/useMessageLocation';
-import { isPendingThread } from '../model/pendingThread';
-import { isOptimisticId } from '../../../../../windows/server/conversations/message-identity.mjs';
 import { MessageRow, MessageViewport } from './MessageViewport';
 import { useLatencyBody } from "../realtime/latencyReceipts";
 import { OccupationNotice } from "./OccupationNotice";
-import { terminalPhases } from "../../../../../windows/server/execution/protocol.mjs";
+import { terminalPhases } from "../../../../../windows/server/execution/turn-phases.mjs";
 import { executionHandoff } from "../state/executionHandoff";
 import { useCallback, Fragment, type ReactNode, type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { CircleAlert, CalendarClock, Check, Clock3, LoaderCircle, Target } from "lucide-react";
@@ -112,7 +110,7 @@ export function Message({
   if (assistantText === "" && !executionStatus && !executionPlaceholder && !richBlocks) return null;
   return (
     <><article data-submitting={own && !queued && (message.deliveryState === "preparing" || message.deliveryState === "sending") || undefined} className={`${styles.message} ${own ? styles.user : styles.assistant}`}>
-      <Avatar name={own ? "我" : message.authorName || ""} agentId={own ? undefined : sender} />
+      <Avatar name={own ? (message.authorName || "我") : message.authorName || ""} agentId={own ? undefined : sender} />
       {message.authorName ? <span className={styles.authorName}>{message.authorName}</span> : null}
       {formattedTime || reserveTimestamp ? (
         <time className={styles.timestamp} dateTime={queued ? undefined : message.createdAt} aria-hidden={!formattedTime}>
@@ -125,8 +123,8 @@ export function Message({
           <span>由已安排任务发送</span>
         </div>
       ) : null}
-      {!executionPlaceholder ? <div ref={bodyRef} className={`${styles.body} ${own ? styles.userBubble : styles.assistantBody}`}>
-        {!queued && message.modelSwitchState !== "switching" && message.deliveryState === "pending" ? <Clock3 className={styles.waiting} role="status" aria-label="正在确认指令是否已送达" /> : null}
+      {!executionPlaceholder ? <div ref={bodyRef} data-message-body={own ? "out" : "in"} className={`${styles.body} ${own ? styles.userBubble : styles.assistantBody}`}>
+        {!queued && message.modelSwitchState !== "switching" && message.deliveryState === "pending" && !message.deliveryError ? <Clock3 className={styles.waiting} role="status" aria-label="正在确认指令是否已送达" /> : null}
         {message.modelSwitchState !== "switching" && (message.deliveryState === "sending" || (liveUser && message.deliveryState === "preparing")) ? <LoaderCircle className={liveUser ? styles.liveSending : styles.sending} role="status" aria-label="发送中" /> : null}
         {accepted ? <Check className={styles.waiting} role="img" aria-label="已受理" /> : null}
         {heartbeatUser ? <CollapsedMarkdown text={heartbeatUser.instructions} /> : <ContentRenderer message={shown} threadId={threadId} />}
@@ -154,7 +152,6 @@ export function Message({
             shareable={shareable}
             threadId={threadId}
             groupShare={groupShare}
-            copyLink={queued ? undefined : saved && !message.deliveryState && !isOptimisticId(message.id) && !isPendingThread(threadId || "")}
             messageId={message.id}
           />}
           {completedGoal ? <span className={styles.goalAchieved} aria-label="目标达成结果"><Target aria-hidden="true" />已在 {Math.floor(completedGoal.timeUsedSeconds)} 秒内达成目标</span> : null}
@@ -165,6 +162,7 @@ export function Message({
         <ExecutionTimeline status={executionStatus} compaction={compaction} />
       ) : null}
     </article>
+    {message.deliveryState === "pending" && message.deliveryError ? <ExecutionNotice text={message.deliveryError} /> : null}
     {message.deliveryState === "failed" && !failureReported && message.modelSwitchState !== "failed"
       ? <ExecutionNotice text={message.deliveryError || "发送失败"} /> : null}
     {message.blocks?.map(block => block.type === "file" && block.file?.readStatus === "failed"
@@ -173,11 +171,12 @@ export function Message({
 }
 
 function ModelSwitchNotice({ message }: { message: SessionMessage }) {
-  const switching = message.modelSwitchState === "switching";
-  const notice = modelSwitchNotice(message.modelSwitch || "", message.modelSwitchState);
+  const state = message.deliveryState === "failed" ? "failed" : message.modelSwitchState;
+  const switching = state === "switching";
+  const notice = modelSwitchNotice(message.modelSwitch || "", state);
   return <div role="status" className={styles.modelSwitch}>
     {switching ? <LoaderCircle aria-hidden="true" /> : null}
-    {notice}
+    {notice}{state === "failed" && message.deliveryError && message.deliveryError !== notice ? `：${message.deliveryError}` : null}
   </div>;
 }
 
@@ -333,7 +332,7 @@ export function ConversationView({
   const rowKey = (item: ConversationItem) => item.message.role === "user"
     ? `message:${messageListKey(item.message, queueRowIds)}` : item.id;
   useMessageMotion(scrollRef, active && !loading ? session?.threadId || "" : "",
-    visibleItems.map(item => ({ id: item.message.id, key: rowKey(item), createdAt: item.message.createdAt })));
+    visibleItems.map(item => ({ id: item.message.id, key: rowKey(item), progress: item.executionPlaceholder, createdAt: item.message.createdAt })), followBottomRef);
   // A failed submission can already have several assistant messages. Place its notice after the last one.
   const notices = new Map<string, string>();
   const lastByTurn = new Map<string, string>();

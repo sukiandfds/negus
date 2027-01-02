@@ -324,6 +324,22 @@ export function useGroupRoom(initialRoomId = "current-project") {
     }
   }, [roomId]);
 
+  const setHold = useCallback(async (active: boolean, reason: string) => {
+    if (!member) return false;
+    setError("");
+    try {
+      const result = await groupApi.setHold(member, roomId, active, reason);
+      setSnapshot(current => current && current.room.id === roomId
+        ? { ...current, shared: result.shared, readProgress: result.readProgress }
+        : current);
+      setNotice(active ? "已暂停当前目标的后续写入" : "已恢复当前目标写入");
+      return true;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+      return false;
+    }
+  }, [member, roomId]);
+
   const retry = useCallback(async (message: GroupMessage) => {
     const clientMessageId = String(message.clientMessageId || "").trim();
     if (!member || message.type !== "human" || message.authorId !== member.id
@@ -376,7 +392,7 @@ export function useGroupRoom(initialRoomId = "current-project") {
   }, [member, roomId]);
 
   return {
-    snapshot, roomId, selectRoom, member, loading, initialSyncReady, sending, error, notice, send, retry, retryingMessageId, edit, forward, interrupt, refresh,
+    snapshot, roomId, selectRoom, member, loading, initialSyncReady, sending, error, notice, send, retry, retryingMessageId, edit, forward, interrupt, setHold, refresh,
     historyLoading, historyNotice, historyNavigation, focusRequest, loadOlder, loadNewer, jumpToDate, returnToLatest, revealMessage,
     connected: realtime.connected,
     streaming: realtime.streaming,

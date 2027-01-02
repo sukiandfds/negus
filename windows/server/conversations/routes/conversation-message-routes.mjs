@@ -113,6 +113,7 @@ export const createConversationMessageRoutes = (context) => {
     submissionStore?.begin({ submissionId, threadId, fingerprint, messageId, createdAt, delivery }, { retryUnaccepted });
     latency?.stage(trace, "queued");
     const dispatch = async () => {
+      if (context.conversations?.isDeleted?.(threadId)) throw Object.assign(Error('对话已删除'),{statusCode:404});
       if (modelSettings) await submissionStore?.flush?.();
       return run();
     };

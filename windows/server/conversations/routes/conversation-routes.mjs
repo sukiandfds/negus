@@ -18,11 +18,12 @@ const publicAttachment = ({ id, name, mimeType, url, width, height, readStatus, 
 });
 
 export const createConversationRoutes = ({
-  projectRoot, topicRecords, employeeProjectDirectory, museMessages, conversations, execution, followUpQueue, contextManagement, media, submissionStore,
+  projectRoot, artifacts, topicRecords, employeeProjectDirectory, museMessages, conversations, execution, followUpQueue, contextManagement, media, submissionStore,
   broadcast = () => {}, publishThreadEvent = (_threadId, event) => broadcast(event), agentConversationStore,
   employeeRuntime, roomDirectory, modelProviders, agentTasks, readAutomations, latency,
 }) => {
   const authorizeAgentThread = async ({ threadId, conversationId, allowGroup = false }) => {
+    if (conversations.isDeleted?.(threadId)) throw Object.assign(Error('对话已删除'),{statusCode:404});
     if (!agentConversationStore) return null;
     const cleanThreadId = String(threadId || "").trim();
     const cleanConversationId = String(conversationId || "").trim();
@@ -71,7 +72,7 @@ export const createConversationRoutes = ({
     return readAttributedSession(conversations, agentTasks, runtimeSessionId, source, pagination, conversationKind);
   };
 
-  const context = { projectRoot, topicRecords, employeeProjectDirectory, latency, museMessages, conversations, execution, followUpQueue, contextManagement, media, submissionStore, publishThreadEvent, agentConversationStore, employeeRuntime, roomDirectory, modelProviders, agentTasks, authorizeAgentThread, isEmployeeDirectBinding, sessionSource, readAgentSession, readOrdinarySession, publicUserInputRequest, publicAttachment };
+  const context = { projectRoot, artifacts, topicRecords, employeeProjectDirectory, latency, museMessages, conversations, execution, followUpQueue, contextManagement, media, submissionStore, publishThreadEvent, agentConversationStore, employeeRuntime, roomDirectory, modelProviders, agentTasks, authorizeAgentThread, isEmployeeDirectBinding, sessionSource, readAgentSession, readOrdinarySession, publicUserInputRequest, publicAttachment };
   context.messageRoute = createConversationMessageRoutes(context);
   context.pendingQuestion = async (source, id) => execution.questions
     ? execution.questions.get(id) || null

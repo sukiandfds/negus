@@ -123,7 +123,7 @@ export function EditableDesktop({ workspace, onDiscuss, editing, onEditingChange
   return <div ref={scroll} className={`${styles.viewport} ${editing ? styles.customizing : ""}`} onPointerDownCapture={(event) => { suppressClick.current = false; if (event.isPrimary === false) cancelGesture(); }} onPointerMove={move} onPointerUp={finish} onPointerCancel={cancelGesture}
     onClickCapture={(event) => { if (suppressClick.current) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false; } }}
     onContextMenu={(event) => { if (editing) event.preventDefault(); }}>
-    {!editing && <a className={styles.photoShortcut} href="./api/apps/lynn/">仿拍生图 <ArrowDownRight size={16} /></a>}
+    {!editing && <a className={styles.photoShortcut} href="./api/apps/lynn/">创作 · 仿拍生图 <ArrowDownRight size={16} /></a>}
     {workspace.storageError && <p className={styles.hint} role="alert">布局同步失败，请刷新后重试。</p>}
     {hint && <div className={styles.feedback} role="status">{hint}</div>}
     <div ref={canvas} className={`${styles.canvas} ${editing ? styles.editing : ""} ${dragging ? styles.dragging : ""}`} style={{ height }} aria-label="桌面绘制区域"

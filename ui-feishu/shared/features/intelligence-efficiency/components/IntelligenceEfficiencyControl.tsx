@@ -135,7 +135,7 @@ export function IntelligenceEfficiencyControl() {
                 }) : <div className={styles.empty}>请至少选择一个模型</div>}
               </div>
             </>
-          ) : <div className={styles.state}><p>{loading ? "正在读取智力效率数据..." : error || "暂无数据"}</p>{error ? <button type="button" onClick={refresh}>重试</button> : null}</div>}
+          ) : <div className={styles.state} role={error ? "alert" : "status"} aria-busy={loading}><p>{loading ? "正在读取智力效率数据..." : error || "暂无数据"}</p>{error ? <button type="button" onClick={refresh}>重试</button> : null}</div>}
           {error && snapshot && <p role="alert">读取最新榜单失败，当前显示上次结果。</p>}
           <footer className={styles.footer}><span>数据仅供模型选择参考</span><a href="https://codexradar.com" target="_blank" rel="noreferrer">Codex Radar</a></footer>
         </ModelInfoDialog>

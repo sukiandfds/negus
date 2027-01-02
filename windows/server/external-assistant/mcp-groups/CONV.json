@@ -86,7 +86,7 @@
     {
       "name": "conv_question",
       "web": "消息→提问卡片",
-      "description": "查询和回答普通业务问题。",
+      "description": "/skill user-choice：查询和回答已有提问卡片。向用户发起选择用当前会话提问工具，受理不等于已回答。",
       "actions": [
         { "name": "question_editing", "tool": "question_editing" },
         { "name": "question_answer", "tool": "question_answer" },

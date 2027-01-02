@@ -13,3 +13,9 @@ export function latestMessagePreview<T extends {role: string; createdAt?: string
   latestMessageAt?: string;
   cachedPreview: {role: T['role']; text: string; authorId?: string; authorName?: string; displaySourceAgentId?: string};
 } | undefined;
+
+export function groupMessagePreview(message: {
+  id: string; sequence?: number; type: 'agent' | 'human' | 'system'; text: string;
+  authorId: string; authorName: string; attachments?: FileInfo[];
+}): { id: string; sequence?: number; role: 'user' | 'assistant'; text: string;
+  authorId?: string; authorName?: string } | undefined;

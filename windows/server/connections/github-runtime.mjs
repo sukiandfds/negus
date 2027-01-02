@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 const root = process.env.NEGUS_INSTALL_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const githubBinDirectory = path.join(root, 'runtime', 'bin');
 
-const systemProxy = () => {
+export const systemProxy = () => {
   if (process.platform !== 'darwin') return '';
   const result = spawnSync('/usr/sbin/scutil', ['--proxy'], { encoding: 'utf8', timeout: 2000 });
   const text = result.status === 0 ? result.stdout : '';

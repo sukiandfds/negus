@@ -8,7 +8,7 @@
 .status[data-state="error"] { color: var(--color-danger); }
 
 .backdrop { composes: ui-backdrop from global; }
-.dialog { composes: ui-dialog ui-sheet from global; --sheet-width: 360px; overflow: hidden; }
+.dialog { composes: ui-dialog ui-sheet from global; --sheet-width: 360px; overflow-x: hidden; }
 
 .header {
   justify-content: space-between;
@@ -52,4 +52,4 @@
 }
 
 .error { color: var(--color-danger); }
-.spinning { animation: var(--spin-animation) .9s linear infinite; }
+.spinning { composes: ui-spinner from global; }

@@ -1,3 +1,4 @@
+import { formatBodyPreview } from '../../conversations/model/taskNotice';
 import { useMemo } from 'react';
 import type { ChatRoom } from '../../group-chat/hooks/useGroupChats';
 import { buildConversationDirectory, byLatest } from '../model/conversationDirectory';
@@ -28,7 +29,7 @@ export function useConversationRoster(
         ...roomConversation(room, labels.get(room.projectId)),
         projectId: room.projectId,
         time: room.lastActivityAt,
-        preview: room.latestMessage?.text,
+        preview: formatBodyPreview(room.latestMessage?.role ? room.latestMessage : room.latestMessage?.text, base.employeesById),
         origin: room.createdBy,
         creatorName: room.creatorName,
       }));

@@ -41,6 +41,12 @@ export function latestMessagePreview(messages = []) {
     text: (contentPreview(last) || '[附件]').slice(0, 260) } };
 }
 
+export function groupMessagePreview(message) {
+  const { id, sequence, type } = message;
+  const preview = latestMessagePreview([{ ...message, role: type === 'human' ? 'user' : 'assistant' }]);
+  return preview && { id, sequence, ...preview.cachedPreview };
+}
+
 export function withMessageAuthor(message, name = 'Negus 助手', agentId) {
   if (message.authorName) return message;
   if (message.role === 'user') return { ...message, authorName: '我' };

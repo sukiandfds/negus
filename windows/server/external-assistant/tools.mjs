@@ -71,9 +71,9 @@ export function externalTools(deps) {
       const error = parsed.issues.map(issue => [issue.path?.join('.'), issue.message].filter(Boolean).join(' ')).join(', ');
       throw Error(JSON.stringify({callId,error:present(error)}));
     } } };
-    if (schema.shape) deps.describeTool?.(name, plugins.find(plugin => plugin.actions.includes(name))?.name, signature(name, schema));
+    if (schema.shape) deps.describeTool?.(name, plugins.find(plugin => plugin.actions.includes(name))?.name, signature(name, schema), desc);
     server.registerTool(name,{description: desc, inputSchema,
-      annotations:{readOnlyHint:!write,destructiveHint:false,openWorldHint:false}},
+      annotations:{readOnlyHint:!write,destructiveHint:name==='conversation_delete',openWorldHint:false}},
       execute);
   }
   function register(name, desc, fields, run, catalog = false, write = false, options = {}) {
@@ -183,7 +183,7 @@ export function externalTools(deps) {
           if (current.revision !== original.revision) throw denied();
         };
         const ctx = { outputKey, taskImages, checkIdentity, callId, actor:original.actor, credentialId:original.id, signal:signals.length ? AbortSignal.any(signals) : undefined,
-          runtime: original.runtime === true, taskId: original.taskId, nativeTools: original.nativeTools === true, threadIds: original.threadIds || [], dotOrigin: original.dotOrigin, dotAgent: original.dotAgent, pluginActor: nativeAttachment ? original.pluginActor : undefined, requestId:args.requestId };
+          runtime: original.runtime === true, senderAgent:original.pluginActor, taskId: original.taskId, nativeTools: original.nativeTools === true, threadIds: original.threadIds || [], dotOrigin: original.dotOrigin, dotAgent: original.dotAgent, pluginActor: nativeAttachment ? original.pluginActor : undefined, requestId:args.requestId };
         stage = 'business_action';
         mcpStage('mcp_action_start');
         const invoke = async () => {
@@ -261,7 +261,7 @@ export function externalTools(deps) {
         const receipt = await deps.runtimeOperations.handoff({ action, ...await inheritedSettings(deps, ctx, input), ...input });
         if (!input.waitForResult) return receipt;
         return { ...select(receipt, ['id','state','result','error','nextStatusCheckAt']),
-          startup: select(receipt.startup, ['confirmed','state','threadId','turnId','model','modelProviderId','reasoningEffort','error']) };
+          startup: select(receipt.startup, ['confirmed','state','message','threadId','turnId','model','modelProviderId','reasoningEffort','error']) };
       }
       const projects = directory?.list ? await projectsFor(directory) : [];
       if (action === 'followup' || action === 'delegate' || action === 'background') {

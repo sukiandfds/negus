@@ -31,7 +31,6 @@
   border-color: var(--color-border);
   background: var(--color-sidebar);
 }
-.dialog::backdrop { background: rgb(0 0 0 / 50%); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
 .dialog header, .dialog footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .dialog p { font-size: var(--text-small); line-height: 1.5; color: var(--color-text-muted); }
 .dialog .source { overflow-wrap: anywhere; }
@@ -40,3 +39,10 @@
 .dialog footer { margin-top: 16px; justify-content: flex-end; }
 
 .menu .error { color: var(--color-danger); font-size: var(--text-label); padding: 6px; }
+.deleteFilter { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
+.deleteFilter input, .deleteFilter select { max-width:135px; }
+.deleteRows { max-height:40dvh; overflow-y:auto; }
+.dialog .deleteRows label { display:flex; align-items:center; padding:9px 0; overflow-wrap:anywhere; }
+.deleteRows input[type=checkbox] { width:17px; height:17px; flex:none; }
+.deleteRows small { display:block; margin-top:4px; color:var(--color-text-muted); }
+.menu button.error { color:var(--color-danger); }

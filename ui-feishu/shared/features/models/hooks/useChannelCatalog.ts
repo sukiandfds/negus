@@ -15,21 +15,42 @@ const channelCatalog = createCachedResource<ChannelList>(channelCacheKey + ':met
   (next, previous) => ({ ...next, pricing: next.pricing || previous?.pricing }));
 let localLoaded = false;
 let pricingLoaded = false;
+let pricingRequest: Promise<void> | undefined;
+let revision = 0;
+
+// Ratios are supplementary. Never make a save or a local read wait for pricing.
+function refreshPrices(force: boolean) {
+  if (pricingRequest || (!force && pricingLoaded)) return;
+  const token = revision;
+  pricingRequest = fetchJson<ChannelList>('/api/model-channels' + (force ? '?refresh=1' : ''), AbortSignal.timeout(15000))
+    .then(result => {
+      const current = channelCatalog.getSnapshot().data;
+      if (!current || revision !== token) return;
+      const prices = new Map(result.channels.map(row => [row.id, row]));
+      channelCatalog.restore({ pricing: result.pricing, channels: current.channels.map(row => {
+        const source = prices.get(row.id);
+        if (!source || source.version !== row.version || source.baseUrl !== row.baseUrl) return row;
+        const { priceRatio, priceGroup, multiplier } = source;
+        return { ...row, priceRatio, priceGroup, multiplier };
+      }) });
+      pricingLoaded = true;
+    }).catch(() => {}).finally(() => {
+      pricingRequest = undefined;
+      if (token !== revision) refreshPrices(false);
+    });
+}
 
 export async function readChannels(force = false, localOnly = false) {
   const cached = channelCatalog.getSnapshot().data;
-  if (!force && cached && (localOnly ? localLoaded : pricingLoaded)) return cached.channels;
-
-  const query = localOnly ? '?pricing=0' : force ? '?refresh=1' : '';
-  const result = await channelCatalog.refresh(
-    () => fetchJson<ChannelList>(`/api/model-channels${query}`, AbortSignal.timeout(15000)),
-    !localOnly,
+  if (force) { revision++; pricingLoaded = false; }
+  const result = !force && cached && localLoaded ? cached : await channelCatalog.refresh(
+    () => fetchJson<ChannelList>('/api/model-channels?pricing=0' + (force ? '&refresh=1' : ''), AbortSignal.timeout(15000)),
+    force,
   );
   localLoaded = true;
-  if (!localOnly) pricingLoaded = true;
+  if (!localOnly || force) refreshPrices(force);
   return result.channels;
 }
-
 
 function groupModels(models: CodexModel[]) {
   const groups = new Map<string, CodexModel[]>();
@@ -56,12 +77,17 @@ function builtInChannels(groups: Map<string, CodexModel[]>, currentModel: string
 }
 
 export function useChannelCatalog(models: CodexModel[], currentModel: string, mode: "menu" | "manage" | false = "manage") {
-  const { data } = useSyncExternalStore(channelCatalog.subscribe, channelCatalog.getSnapshot);
+  const { data, refreshing, error } = useSyncExternalStore(channelCatalog.subscribe, channelCatalog.getSnapshot);
   const defaults = useModelDefaults();
   useEffect(() => {
-    if (!mode) return;
+    if (!mode) {
+      void readChannels(false, true).catch(() => {});
+      return;
+    }
     void readChannels(false, mode === "menu").catch(() => {});
-    const refresh = () => { void readChannels(true).catch(() => {}); };
+    const refresh = (event: Event) => {
+      if (!(event as CustomEvent).detail?.channelsLoaded) void readChannels(true, true).catch(() => {});
+    };
     window.addEventListener('negus-channels-updated', refresh);
     return () => window.removeEventListener('negus-channels-updated', refresh);
   }, [mode]);
@@ -83,5 +109,5 @@ export function useChannelCatalog(models: CodexModel[], currentModel: string, mo
     const channelOptions = managementChannels.filter(entry => entry.switchable !== false && entry.availableModel);
     return { channels, managed, managementChannels, channelOptions };
   }, [models, currentModel, data, defaults.archivedProviderIds]);
-  return { ...catalog, defaults, load: readChannels };
+  return { ...catalog, defaults, load: readChannels, channelsLoading: refreshing, channelError: error };
 }

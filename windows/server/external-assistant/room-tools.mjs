@@ -48,6 +48,17 @@ export function registerRoomTools({ deps, register, select, id, rooms, workError
     return { ...page, messages: page.messages.map(publicMessage), room: describe(room.info()), ...roster(room),
       next: page.hasOlder ? page.oldestSequence : null };
   });
+  register('room_state_get', '查看群聊的共享目标、用户原话决定及替代撤回、未决风险、停写状态、任务成果，以及每个成员的已读序号和未读缺口。', {
+    room: id,
+  }, async (a, p) => {
+    const room = local(p, a.room);
+    return {
+      room: describe(room.info()),
+      shared: room.sharedState(),
+      readProgress: room.contextProgress(),
+      ...roster(room),
+    };
+  });
   write('room_create', '在项目中新建群聊，名称和员工均可省略。', { name: z.string().trim().max(120).optional(), members: members.default([]) },
     async (a, p, projects, ctx) => {
       checkMembers(p, projects, a.members);
@@ -83,6 +94,49 @@ export function registerRoomTools({ deps, register, select, id, rooms, workError
       text: a.text || '', attachments: files.map(file => file.entry), replyTo: a.replyTo && { id: a.replyTo },
     });
     return { ...result, message: publicMessage(result.message), accepted: true };
+  });
+  write('room_state_update', '更新当前群的共享协作状态。决定、改口、撤回必须引用用户本人的消息并逐字给 quote；助手归纳只能记风险或待确认，不能写成用户决定。hold 会暂停当前目标后续写入并中断在途任务。', {
+    room: id,
+    action: z.enum(['decision_record', 'decision_withdraw', 'risk_open', 'risk_resolve', 'hold', 'clear_hold', 'goal_set', 'goal_end']),
+    text: z.string().trim().min(1).max(2000).optional(),
+    quote: z.string().trim().min(1).max(2000).optional(),
+    sourceMessage: id.optional(),
+    supersedes: id.optional(),
+    decision: id.optional(),
+    risk: id.optional(),
+    kind: z.enum(['risk', 'blocker', 'question']).optional(),
+    reason: z.string().trim().max(500).optional(),
+    goalTitle: z.string().trim().min(1).max(240).optional(),
+    constraints: z.string().trim().max(9600).optional(),
+    goalId: id.optional(),
+  }, async (a, p, _, ctx) => {
+    const room = local(p, a.room, true);
+    const actor = assistantSource(p, ctx).actor;
+    const sourceMessageId = a.sourceMessage || undefined;
+    let change;
+    if (a.action === 'decision_record') {
+      change = {
+        action: 'decision_record', text: a.quote || a.text, quote: a.quote || a.text,
+        sourceMessageId, supersedes: a.supersedes,
+      };
+    } else if (a.action === 'decision_withdraw') {
+      change = { action: 'decision_withdraw', decision: a.decision, sourceMessageId, quote: a.quote || a.text };
+    } else if (a.action === 'risk_open') {
+      change = { action: 'risk_open', text: a.text, kind: a.kind || 'risk', sourceMessageId };
+    } else if (a.action === 'risk_resolve') {
+      change = { action: 'risk_resolve', risk: a.risk, sourceMessageId };
+    } else if (a.action === 'hold' || a.action === 'clear_hold') {
+      change = { action: a.action, active: a.action === 'hold', reason: a.reason, sourceMessageId, goalId: a.goalId };
+    } else if (a.action === 'goal_set') {
+      change = {
+        action: 'goal', mode: 'create', title: a.goalTitle || a.text, constraints: a.constraints || '',
+        sourceMessageId, inferred: false,
+      };
+    } else {
+      change = { action: 'goal', mode: 'end', goalId: a.goalId, sourceMessageId };
+    }
+    const result = await groupService(multiAgentDirectory, room).updateShared(change, actor);
+    return { result, shared: room.sharedState(), readProgress: room.contextProgress() };
   });
   write('room_message_edit', '编辑指定群里的用户消息，保留原作者并记录编辑者。', { room: id, message: id, text, expectedText: z.string().max(12000).optional() }, async (a, p, _, ctx) => {
     const room = local(p, a.room, true);

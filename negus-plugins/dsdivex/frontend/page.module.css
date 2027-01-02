@@ -1,13 +1,28 @@
-.page { max-width: 640px; margin: auto; padding: 24px; line-height: 1.6; overflow-wrap: anywhere; }
-.page form, .page label { display: grid; gap: 12px; }
-.page input, .page textarea, .page button {
-  font: inherit;
-  color: inherit;
-  background: transparent;
-  border: 1px solid currentColor;
-  border-radius: 8px;
-  padding: 8px 12px;
-  min-width: 0;
+.page {
+  composes: ui-plugin from global;
+  width: min(100%, 660px);
+  justify-self: center;
+  padding: clamp(16px, 4vw, 36px);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
-.page button { cursor: pointer; }
-.page button[type=submit] { background: #1855bb; color: white; }
+.page h2 { margin: 14px 0 8px; font-size: var(--text-section); font-weight: var(--weight-semibold); }
+.page p { margin: 0 0 24px; font-size: var(--text-small); color: var(--color-text-secondary); }
+.back { border: none; background: transparent; color: var(--color-accent); padding: 8px 4px; }
+.form {
+  composes: ui-card ui-fields from global;
+  display: grid;
+  gap: 20px;
+  padding: clamp(14px, 3vw, 24px);
+}
+.form label { display: grid; min-width: 0; gap: 8px; font-size:var(--text-small); font-weight: var(--weight-semibold); }
+.form input, .form textarea {
+  min-width: 0;
+  border-radius: var(--radius-button);
+  background: var(--color-bg);
+  font-weight: var(--weight-normal);
+}
+.form textarea { resize: vertical; }
+.form button { min-height: 44px; font-size: var(--text-body); font-weight:var(--weight-semibold); }
+.form output { color: var(--color-text-secondary); }
+.form output:empty { display: none; }

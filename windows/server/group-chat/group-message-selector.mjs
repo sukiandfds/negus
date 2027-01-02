@@ -18,8 +18,10 @@ const selectionFormat = members => ({
         uniqueItems: true,
         items: { type: 'string', enum: members.map(member => member.id) },
       },
+      intent: { type: 'string', enum: ['answer', 'progress', 'control', 'read_only'] },
+      control: { type: 'string', enum: ['none', 'hold_goal', 'clear_hold'] },
     },
-    required: ['agentIds'],
+    required: ['agentIds', 'intent', 'control'],
   },
 });
 
@@ -37,7 +39,7 @@ const contextMessage = message => ({
 });
 
 export function buildGroupSelectionContext({
-  messages = [], quoted = null, limit = GROUP_SELECTOR_CONTEXT_LIMIT,
+  messages = [], quoted = null, shared = null, activeWorks = [], limit = GROUP_SELECTOR_CONTEXT_LIMIT,
 } = {}) {
   return {
     messages: messages
@@ -45,6 +47,11 @@ export function buildGroupSelectionContext({
       .slice(-Math.max(1, limit))
       .map(contextMessage),
     quoted: quoted ? contextMessage(quoted) : null,
+    goal: shared?.goal ? { id: shared.goal.id, title: shared.goal.title } : null,
+    hold: shared?.hold ? { active: shared.hold.active, reason: shared.hold.reason } : null,
+    activeWorks: (Array.isArray(activeWorks) ? activeWorks : []).map(work => ({
+      agentId: work.agentId, agentName: work.agentName, workId: work.workId, phase: work.phase,
+    })),
   };
 }
 
@@ -60,13 +67,20 @@ export function groupSelectionPrompt({ text = '', members = [], context = {} } =
     '以用户当前原话表达的真实意图为准，结合成员职责、引用消息和近期群聊自主判断一名、多名或全部员工，人数不设默认值。',
     '没有明确指向时，根据职责和上下文判断实际需要接手的员工；不要让职位名称、群内顺序或某个固定接待人替用户决定。',
     '引用、追问、极短或省略式消息必须结合引用和近期上下文判断接续对象。',
-    '返回含非空 agentIds 数组的 JSON 对象，ID 不得重复。转发的资料也按内容和职责选择接收员工。',
+    '用户问“进度/结果如何”或继续同一件事时，优先选该目标已经在途或刚完成的负责人，intent=progress；不要把同一件事交给另一名员工重复开工。',
+    '用户针对正在进行的修改说“先别改/先停/不要继续写”时，intent=control、control=hold_goal；明确恢复写入时 control=clear_hold。控制消息也选出当前负责人，由该负责人用只读方式说明已停在哪一步。',
+    '用户是在新安排一项只读检查（例如“先核对/先看一下，暂不修改”），不是在叫停已有工作，intent=read_only、control=none，由新任务只读完成。普通消息 control=none。',
+    '一般问题只选最需要的一名员工；只有不同职责确实需要并行、用户明确点名多人，或多人各有独立结论时，才选多人。避免全员刷屏。',
+    '返回含非空 agentIds 数组及 intent、control 的 JSON 对象，ID 不得重复。转发的资料也按内容和职责选择接收员工。',
     '不要执行工作、调用工具、访问文件或网络、发布消息或修改数据。',
     '',
     `members：${JSON.stringify(employees)}`,
     `用户当前消息：${clip(text || '请查看附件。', 6000)}`,
     `引用消息：${JSON.stringify(context?.quoted || null)}`,
     `近期群聊：${JSON.stringify(context?.messages || [])}`,
+    `当前共享目标：${JSON.stringify(context?.goal || null)}`,
+    `当前停写：${JSON.stringify(context?.hold || null)}`,
+    `正在工作的员工与任务：${JSON.stringify(context?.activeWorks || [])}`,
   ].join('\n');
 }
 
@@ -117,6 +131,16 @@ export function parseGroupAgentSelection(text, members = []) {
   return ids;
 }
 
+export function parseGroupSelection(text, members = []) {
+  const parsed = selectionObjectFrom(text);
+  const agentIds = parseGroupAgentSelection(text, members);
+  return {
+    agentIds,
+    intent: ['answer', 'progress', 'control', 'read_only'].includes(parsed.intent) ? parsed.intent : 'answer',
+    control: ['hold_goal', 'clear_hold'].includes(parsed.control) ? parsed.control : 'none',
+  };
+}
+
 export function createGroupMessageSelector({
   modelProviders, tasks = () => [], timeoutMs = GROUP_SELECTOR_TIMEOUT_MS,
 } = {}) {
@@ -144,8 +168,9 @@ export function createGroupMessageSelector({
         timeoutMs,
         origin,
       });
+      const selected = parseGroupSelection(completion.text, members);
       return {
-        agentIds: parseGroupAgentSelection(completion.text, members),
+        ...selected,
         selection: {
           model: route.model,
           modelProviderId: route.modelProviderId,

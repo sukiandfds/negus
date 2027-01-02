@@ -1,18 +1,30 @@
+import { deleteSessions } from '../session-deletion.mjs';
 import { creatorFor } from '../../external-assistant/messages.mjs';
 import { qualifyModel } from "../../models/provider-sessions.mjs";
 import { roomTranscript, withCopyHistory } from '../conversation-copy.mjs';
 import { readJson, sendJson } from "../../http/request-utils.mjs";
 
-const commands = new Set(["name", "review", "revert", "copy", "fork", "provider-copy", "archive", "unarchive"]
+const commands = new Set(["delete", "name", "review", "revert", "copy", "fork", "provider-copy", "archive", "unarchive"]
   .map(name => "/api/session/" + name));
 
-export function createConversationCommands({ projectRoot, museMessages, conversations, execution, publishThreadEvent, submissionStore, followUpQueue,
-  employeeRuntime, roomDirectory, authorizeAgentThread, isEmployeeDirectBinding }) {
+export function createConversationCommands(options) {
+  const { projectRoot, museMessages, conversations, execution, publishThreadEvent, submissionStore, followUpQueue,
+  employeeRuntime, roomDirectory, authorizeAgentThread, isEmployeeDirectBinding } = options;
   const providerCopies = new Map();
   const changed = threadId => publishThreadEvent(threadId, { type: "sessions_changed", threadId });
   return async (request, response, url) => {
     if (request.method !== "POST" || !commands.has(url.pathname)) return false;
     const body = await readJson(request);
+    if (url.pathname === '/api/session/delete') {
+      const targets = body.targets;
+      if (body.permanent !== true || !Array.isArray(targets) || !targets.length || targets.length > 100 ||
+          (body.stopTurnId !== undefined && (targets.length !== 1 || typeof body.stopTurnId !== 'string' || !body.stopTurnId.trim())) ||
+          targets.some(t => typeof t?.threadId !== 'string' || !t.threadId) ||
+          new Set(targets.map(t=>t.threadId)).size !== targets.length) {
+        sendJson(response,{error:'请指定 1 至 100 个不同的对话并确认永久删除'},400);
+      } else sendJson(response,await deleteSessions(options, targets, body.stopTurnId, request.externalActor ? {id:"external:"+request.externalActor,name:request.externalActor} : {id:"user",name:"我"}));
+      return true;
+    }
     const threadId = String(body.threadId || "").trim();
     const conversationId = String(body.conversationId || "").trim();
     if (!threadId && ["/api/session/review", "/api/session/archive", "/api/session/unarchive"].includes(url.pathname)) {

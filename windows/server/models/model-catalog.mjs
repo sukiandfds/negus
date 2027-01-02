@@ -5,7 +5,8 @@ import { writeJsonFileAtomic } from '../persistence/json-file.mjs';
 import TOML from '@iarna/toml';
 import { zstdDecompressSync } from 'node:zlib';
 
-export const neutralModelInstructions = text => text?.replace(/^You are Codex, (?:an agent|a coding agent) based on GPT-[\w.-]+\.(?=\s|$)/u, 'You are a coding assistant.');
+const baseInstructions = fs.readFileSync(new URL('../base-instructions.txt', import.meta.url), 'utf8').trim();
+const neutralModelInstructions = text => text ? baseInstructions : text;
 
 const sharedModelCatalogFile = () => {
   const home = path.join(os.homedir(), '.codex');
@@ -31,6 +32,16 @@ export function modelCatalog(rows, configured, includeUnavailable) {
     models: includeUnavailable ? rows : available };
 }
 
+// Codex uses this field to gate localImage and view_image before the provider sees them.
+// Enable transport, not a claim that the remote model understands images.
+export function prepareCatalogModel(model) {
+  model.input_modalities = [...new Set(['text', 'image', ...(model.input_modalities ?? [])])];
+  model.base_instructions = neutralModelInstructions(model.base_instructions);
+  if (model.model_messages?.instructions_template) model.model_messages = { ...model.model_messages,
+    instructions_template: neutralModelInstructions(model.model_messages.instructions_template) };
+  return model;
+}
+
 let cachedCatalog;
 function sharedCatalog() {
   const file = sharedModelCatalogFile();
@@ -38,6 +49,7 @@ function sharedCatalog() {
   const { mtimeMs, size } = fs.statSync(file);
   if (cachedCatalog?.file !== file || cachedCatalog.mtimeMs !== mtimeMs || cachedCatalog.size !== size) {
     const catalog = JSON.parse(fs.readFileSync(file, 'utf8'));
+    catalog.models.forEach(prepareCatalogModel);
     cachedCatalog = { file, mtimeMs, size, catalog, entries: new Map(catalog.models.map(entry => [entry.slug, entry])) };
   }
   return cachedCatalog;

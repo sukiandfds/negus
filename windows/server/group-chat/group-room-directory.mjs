@@ -1,4 +1,4 @@
-import { contentPreview } from "../conversations/content-preview.mjs";
+import { groupMessagePreview } from "../conversations/content-preview.mjs";
 
 const summarize = store => {
   const room = store.info();
@@ -7,7 +7,7 @@ const summarize = store => {
   return {
     ...room,
     lastActivityAt: last.createdAt,
-    latestMessage: { id: last.id, sequence: last.sequence, text: (contentPreview(last) || "[附件]").slice(0, 260) },
+    latestMessage: groupMessagePreview(last),
   };
 };
 

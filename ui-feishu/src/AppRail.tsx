@@ -1,24 +1,23 @@
 import { deviceBase } from '../shared/shared/device';
 import { ThemeChoices, type Appearance } from '../shared/features/settings/ThemeChoices';
 import { usePresence } from '../shared/shared/hooks/useMotion';
-import { Bot, CalendarDays, CheckSquare, ChevronDown, ContactRound, FileText, Files, Grid2X2, Hash, MessageCircle, MoreHorizontal, Settings, Star, Video, type LucideIcon } from 'lucide-react';
+import { Bot, CalendarDays, CheckSquare, ChevronDown, LayoutDashboard, FileText, Files, Grid2X2, Hash, MessageCircle, MoreHorizontal, Settings, Star, Video, type LucideIcon } from 'lucide-react';
 import { plugins } from './plugins';
 import { Avatar } from '../shared/components/Avatar';
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { useDismissibleLayer } from '../shared/shared/hooks/useDismissibleLayer';
 import type { Section } from '../shared/features/project-directory/model/workspaceTypes';
 
-const nav: { label: string; icon: LucideIcon; id: Section; secondary?: boolean }[] = [
+const nav: { label: string; icon: LucideIcon; id: Section }[] = [
   { label: '消息', icon: MessageCircle, id: 'messages' },
   { label: '工作伙伴', icon: Bot, id: 'employees' },
   { label: '任务', icon: CheckSquare, id: 'tasks' },
-  { label: '通讯录', icon: ContactRound, id: 'employees', secondary: true },
 ];
 
 const pending = [
   { label: '云文档', icon: FileText }, { label: '视频会议', icon: Video },
   { label: '日历', icon: CalendarDays }, { label: '多维表格', icon: Grid2X2 },
-  { label: '工作台', icon: Grid2X2 }, { label: '收藏', icon: Star },
+  { label: '收藏', icon: Star },
   { label: '知识库', icon: Files }, { label: '应用中心', icon: Hash },
 ];
 
@@ -29,12 +28,18 @@ type Props = {
   onClose: () => void;
   appearance: Appearance;
   onSectionChange: (section: Section) => void;
-  onSettings: () => void;
+  onSettings: (page?: string) => void;
 };
 
 export function AppRail({ section, connected, open, appearance, onClose, onSectionChange, onSettings }: Props) {
   const drawer = usePresence(open);
   const rail = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const toggle = rail.current?.parentElement?.querySelector<HTMLButtonElement>('.mobile-navigation');
+    rail.current?.querySelector<HTMLElement>('[aria-current="page"], nav button.selected')?.focus({ preventScroll: true });
+    return () => toggle?.focus({ preventScroll: true });
+  }, [open]);
   useDismissibleLayer({ active: open, onDismiss: onClose, isInside: target => target instanceof Node && Boolean(rail.current?.contains(target) || target instanceof Element && target.closest(".rail-backdrop, .mobile-navigation")) });
   const status = connected ? '已连接' : '正在连接';
   const navigate = (id: Section) => {
@@ -50,19 +55,22 @@ export function AppRail({ section, connected, open, appearance, onClose, onSecti
       <strong>Negus<small>{deviceBase.slice(1) || "我的工作空间"}</small></strong>
     </a>
     <nav>
-      {nav.map(({ label, icon: Icon, id, secondary }) => {
-        const current = id === section && !secondary;
-        return <button key={label} className={`rail-item ${current ? 'selected' : ''} ${secondary ? 'rail-secondary' : ''}`}
-          title={label} aria-label={label} aria-current={current ? 'page' : undefined} onClick={() => navigate(id)}>
-          <Icon size={19} /><span>{label}</span>
+      {nav.map(({ label, icon: Icon, id }) => {
+        const current = id === section;
+        return <button key={label} className={`rail-item ${current ? 'selected' : ''}`}
+          title={label} aria-label={label} aria-description={id === 'employees' ? '通讯录' : undefined} aria-current={current ? 'page' : undefined} onClick={() => navigate(id)}>
+          <Icon size={19} /><span>{label}{id === "employees" && <small className="rail-alias">通讯录</small>}</span>
         </button>;
       })}
+      <button type="button" className="rail-item" title="工作台" onClick={() => { onSettings('workspace'); onClose(); }}>
+        <LayoutDashboard size={19}/><span>工作台</span>
+      </button>
       {plugins.length > 0 && <div className="rail-plugins" role="group" aria-label="自制插件">
-        <h3>自制插件</h3>
+        <h3>工具 · 自制插件</h3>
         {plugins.map(({ id, name, Icon }) => (
           <button key={id} type="button" className={`rail-item ${section === id ? 'selected' : ''}`}
             aria-current={section === id ? 'page' : undefined} title={name} aria-label={name} onClick={() => navigate(id)}>
-            <Icon size={19} /><span>{name}</span>
+            <Icon size={19} /><span>{id === "plugin:dsdivex" ? "后台浏览器" : name}<small>{id === 'plugin:dsdivex' ? 'DSDiveX · 指令准备' : id === 'plugin:image-border' ? '图片处理' : ''}</small></span>
           </button>
         ))}
       </div>}
@@ -70,6 +78,7 @@ export function AppRail({ section, connected, open, appearance, onClose, onSecti
         <summary className="rail-item" aria-label="更多功能" title="更多功能">
           <MoreHorizontal size={19} /><span>更多功能</span><ChevronDown size={15} />
         </summary>
+        <p>待接入 · 暂不可用</p>
         {pending.map(({ label, icon: Icon }) =>
           <button key={label} className="rail-item" disabled title={`${label} · 暂未接入`} aria-label={`${label} · 暂未接入`}>
             <Icon size={19} /><span>{label}</span>
@@ -87,7 +96,7 @@ export function AppRail({ section, connected, open, appearance, onClose, onSecti
     <aside className="app-rail" aria-label="功能导航" inert={!!drawer.shown}>{navigation}</aside>
     {drawer.shown && <>
       <div {...drawer.exitProps} className="rail-backdrop" aria-hidden="true" onClick={onClose} />
-      <aside {...drawer.exitProps} ref={rail} className="app-rail expanded" aria-label="插件导航">
+      <aside {...drawer.exitProps} ref={rail} id="mobile-rail" className="app-rail expanded" aria-label="插件导航">
         {navigation}
       </aside>
     </>}

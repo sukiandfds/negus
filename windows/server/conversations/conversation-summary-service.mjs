@@ -1,3 +1,5 @@
+import { providerFetch, homeProvider } from '../models/provider-network.mjs';
+
 import { isVisibleTaskMessage } from './content-preview.mjs';
 import { parseHeartbeatUser, heartbeatAssistantText } from '../media/heartbeat-text.mjs';
 import fs from "node:fs/promises";
@@ -32,7 +34,9 @@ export const renderTranscript = messages => messages.map(m =>
 export const createSummaryGenerator = ({ configuration = readCurrentApiConfiguration, fetchResponse = fetch } = {}) => async (text) => {
   const cfg = await configuration();
   if (!cfg?.model) throw summaryError('当前配置未提供可用于摘要的 API 模型；未转发任何内容',400);
-  const response = await fetchResponse(cfg.baseUrl + "/responses", {
+  const sendRequest = (url, options) => providerFetch(homeProvider(process.env.CODEX_HOME), fetchResponse, url, options, "模型");
+  const response = await sendRequest(cfg.baseUrl + "/responses", {
+
     method: "POST", redirect: "error", signal: AbortSignal.timeout(90000),
     headers: { Authorization: "Bearer " + cfg.key, "Content-Type": "application/json" },
     body: JSON.stringify({

@@ -1,4 +1,6 @@
-import { taskModelSettings } from './task-startup.mjs';
+import { taskSender } from '../execution/message-sender.mjs';
+import { hasModelOutput } from '../execution/model-output.mjs';
+import { taskModelSettings, tracksStartup } from './task-startup.mjs';
 import { turnCompletion, turnOutcomes as terminal, startTurn, interruptTurn } from "../execution/protocol.mjs";
 import { withProjectAccess } from '../execution/execution-policy.mjs';
 import { finalModelError, modelFailure } from '../models/model-execution-records.mjs';
@@ -74,6 +76,13 @@ export function createNativeTaskRuntime({ resolve, installationRoot, projectFor,
       latency.stage(traceId,'preparing',{ at:preparingAt });
     }
     let turnId = recovering ? task.runtime.turnId || '' : '';
+    // Only the first reply or tool action for this exact turn confirms dispatch.
+    let outputSeen = !tracksStartup(task) || Boolean(turnId && task.runtime.outputTurnId === turnId);
+    const observeOutput = async (method, params) => {
+      if (outputSeen || !turnId || !hasModelOutput(method, params)) return;
+      outputSeen = true;
+      await controls.checkpoint({ outputTurnId: turnId });
+    };
     let startRequested = false;
     const route = prepared.modelExecution || initial;
     const settleModelFailure = result => {
@@ -155,6 +164,7 @@ export function createNativeTaskRuntime({ resolve, installationRoot, projectFor,
           finish({ status: 'failed', modelError, error: modelError.message || '', text });
           return;
         }
+        if (!outputSeen) await observeOutput(method, params);
         await onEvent(task, event);
         if (method === 'turn/completed') {
           const result = resultFrom(params.turn || {});
@@ -190,6 +200,7 @@ export function createNativeTaskRuntime({ resolve, installationRoot, projectFor,
         await controls.checkpoint({ threadId, turnId: found.id });
         turnId = found.id;
       }
+      await observeOutput('turn/completed', { turn: found });
       if (terminal.has(found.status)) return resultFrom(found);
       if (value.thread?.status?.type === 'notLoaded') return { status: 'unknown', error: '原执行会话已断开，正在等待状态核对' };
       await started();
@@ -264,13 +275,14 @@ export function createNativeTaskRuntime({ resolve, installationRoot, projectFor,
         startRequested = true;
         try {
           if (traceId) latency.stage(traceId,"dispatch");
-          const response = await startTurn(client, { ...turnOptions, threadId, input });
+          const response = await startTurn(client, { ...turnOptions, threadId, input, messageSender:taskSender(task) });
           if (!response?.turn?.id) throw Error('运行时没有返回执行编号');
           turnId ||= response.turn.id;
           if (traceId) latency.stage(traceId,"runtime_ack");
           await started();
           if (controls.signal.aborted) await interrupt();
           if (earlyErrors.has(turnId)) finish({ status: 'failed', modelError: earlyErrors.get(turnId), text });
+          if (response.turn.id === turnId) await observeOutput('turn/completed', response);
           if (terminal.has(response.turn.status)) {
             await prepared.onHistory?.(response.turn);
             finish(resultFrom(response.turn));

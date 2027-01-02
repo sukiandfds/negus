@@ -1,5 +1,5 @@
 import { readConversationSnapshot } from '../../conversations/data/conversationSnapshot';
-import { contentPreview } from "../../../../../windows/server/conversations/content-preview.mjs";
+import { groupMessagePreview } from "../../../../../windows/server/conversations/content-preview.mjs";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { observeProjectStream } from '../../../shared/api/projectEvents';
 import { groupApi } from '../data/groupApi';
@@ -55,8 +55,7 @@ export function useGroupChats() {
     let refreshTimer = 0;
     const trackMessage = (roomId: string, message: GroupMessage) => {
       const activity: RoomActivity = { lastActivityAt: message.createdAt,
-        latestMessage: { id: message.id, sequence: message.sequence,
-          text: (contentPreview(message) || '[附件]').slice(0, 260) } };
+        latestMessage: groupMessagePreview(message) };
       const previous = observedActivity.current.get(roomId);
       if (previous && compareActivity(activity, previous.activity) < 0) return;
       observedActivity.current.set(roomId, { activity, version: ++eventVersion.current });

@@ -10,6 +10,8 @@ export function useModels() {
   const models = cached.data ?? readModelCatalog();
   const loading = cached.refreshing;
   useEffect(() => {
+    // Warm only this conversation's local directory; never query a supplier on open.
+    void refreshModelCatalog("", conversationId, false).catch(() => {});
     const refresh = () => {
       void refreshModelCatalog("", conversationId).catch(() => {});
     };

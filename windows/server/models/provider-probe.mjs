@@ -1,4 +1,5 @@
-import { fetchProviderModels, openKodoDirect } from "./provider-model-catalog.mjs";
+import { providerFetch } from '../models/provider-network.mjs';
+import { fetchProviderModels } from "./provider-model-catalog.mjs";
 import { withVerifiedReasoning } from './model-capabilities.mjs';
 
 export const responseText = (payload) => (payload?.output || [])
@@ -32,13 +33,14 @@ export const createProviderProbe = ({ resolveDraft, fetchImpl = globalThis.fetch
   let response, payload;
   try {
     if (!testing) {
-      const models = (await fetchProviderModels(fetchImpl, baseUrl + "/models", key)).sort();
+      const hints = new Map();
+      const models = (await fetchProviderModels(fetchImpl, baseUrl + "/models", key, 10000, input.id ? 'ccswitch_'+input.id : undefined, hints)).sort();
       if (!models.length) throw failure("这个 Key 未查询到模型", 502);
-      return { models, capabilities: models.map(model => withVerifiedReasoning({ model })) };
+      return { models, capabilities: models.map(model => withVerifiedReasoning({ model, ...hints.get(model) })) };
     }
-    const dispatcher = openKodoDirect(baseUrl);
-    response = await fetchImpl(baseUrl + "/responses", {
-      method: "POST", ...(dispatcher && { dispatcher }), redirect: "error",
+    const sendRequest = (url, options) => providerFetch(input.id ? 'ccswitch_'+input.id : undefined, fetchImpl, url, options, "模型");
+    response = await sendRequest(baseUrl + "/responses", {
+      method: "POST",  redirect: "error",
       headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
       signal: AbortSignal.timeout(45000),
       body: JSON.stringify({ model, input: "Reply only OK.", max_output_tokens: 128, store: false, stream: true }),

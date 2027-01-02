@@ -1,2 +1,1 @@
-export const terminalPhases: ReadonlySet<string>;
-export const turnOutcomes: ReadonlySet<string>;
+export { terminalPhases, turnOutcomes } from './turn-phases.mjs';

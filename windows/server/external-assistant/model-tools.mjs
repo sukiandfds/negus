@@ -34,14 +34,14 @@ export function registerModelTools({ deps, register, select, id, workError, thre
     catch { return { configured, executionFallback: null, fallbackStatus: 'unavailable' }; }
   };
   const meaning = 'isCurrent 表示 CC Switch 占用，codexInUse 表示 Codex 运行环境占用，isDefault 表示渠道内默认。Negus 默认看 defaults.configured，执行回退看 defaults.executionFallback。';
-  register('model_list','渠道、数量、型号和新对话默认设置用 summary=true。查模型支持的思考档位用 summary=false 读取 models[].supportedReasoningEfforts。includeUnavailable 仅控制明细。',
+  register('model_list','渠道、数量、型号和新对话默认设置用 summary=true。查模型支持的思考档位用 summary=false 读取 models[].supportedReasoningEfforts。manualEfforts 仅为可手选的协议档位，非供应商声明。includeUnavailable 仅控制明细。',
     {includeUnavailable:z.boolean().optional(),summary:z.boolean().optional()},async a=>{
       const rows = await conversations.listModels();
       const settings = await defaults(a.summary);
       const {summary,models} = modelCatalog(rows,settings.configured,a.includeUnavailable);
       if (a.summary) return {summary};
       return {summary,meaning,defaults:settings,models:models.map(m=>({
-        ...select(m,['id','model','modelProviderId','displayName','providerDisplayName','available','experimental','description','isDefault']),
+        ...select(m,['id','model','modelProviderId','displayName','providerDisplayName','available','experimental','description','isDefault','contextWindow','inputModalities','manualEfforts']),
         supportedReasoningEfforts:(m.supportedReasoningEfforts || []).map(e=>select(e,['reasoningEffort','description']))}))};
     });
   if (deps.modelProviders?.channelAvailability) register('channel_list','查看渠道可用状态和停用原因（不读取余额或凭证）。'+meaning,{refresh:z.boolean().optional()},async a=>{

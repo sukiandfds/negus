@@ -2,7 +2,7 @@ import { providerModel } from './model-tools.mjs';
 import { registerDesktopTools } from './desktop-tools.mjs';
 import { z } from 'zod';
 import { readStoredTopics } from '../status-panel/topics.mjs';
-import { listProfileCandidates, addProfileCandidate } from '../settings/profile-service.mjs';
+import { listProfileCandidates, addProfileCandidate, activeProfileRules, isActiveRule } from '../settings/profile-service.mjs';
 import { denied } from './access.mjs';
 import { missingProjectEmployee } from './project-data.mjs';
 import { invoke } from './invoke.mjs';
@@ -115,15 +115,17 @@ export function registerWorkspaceTools({deps, register, thread, id, select, work
     });
   }
   register('profile_candidates','查看本对话话题相关画像候选',{thread:id},async(a,p)=>({candidates:await candidates(p,a.thread)}));
-  register('profile_rules','查看本对话已生效的画像规则',{thread:id},async(a,p)=>({
-    rules:(await candidates(p,a.thread)).filter(c=>c.status==='approved').map(c=>select(c,['rule','topicId','turnId','at'])),
-  }));
-  register('profile_propose','按已发布话题提交长期规则，临时偏好以“临时偏好：”开头，跳过永久写入',{thread:id,turn:id,topic:id,rule:text,reference:id.optional()},async(a,p,_,ctx)=>{
+  register('profile_rules','查看本对话已生效的画像规则',{thread:id},async(a,p)=>{
+    const active=await activeProfileRules(projectRoot);
+    return {rules:(await candidates(p,a.thread)).filter(c=>c.status==='approved' && isActiveRule(active,c.rule))
+      .map(c=>select(c,['rule','topicId','turnId','at']))};
+  });
+  register('profile_propose','仅提交跨任务长期偏好，临时偏好以“临时偏好：”开头跳过。每条最多25字，多条换行，画像最多20条、含格式500字。合并相似偏好或按最新决定更新时用 replaces 指明原条目正文。',{thread:id,turn:id,topic:id,rule:text,replaces:z.array(text).max(20).optional(),reference:id.optional()},async(a,p,_,ctx)=>{
     thread(p,a.thread);
     const topic=(await readStoredTopics(projectRoot,a.thread)).find(t=>t.id===a.topic);
     if (!topic || (topic.turnId!==a.turn && !topic.turnIds?.includes(a.turn))) throw workError('请在轮次完成后用 topic_list 核对已发布话题和轮次编号');
     if (!deps.museMessages.ownsTurn(a.thread,a.turn,ctx.actor)) throw workError('请使用本助手发起的轮次提交画像候选');
-    const {candidate}=await addProfileCandidate(projectRoot,{topicId:a.topic,turnId:a.turn,rule:a.rule,ref:a.reference});
+    const {candidate}=await addProfileCandidate(projectRoot,{topicId:a.topic,turnId:a.turn,rule:a.rule,replaces:a.replaces,ref:a.reference});
     return {candidate};
   },false,true);
 }

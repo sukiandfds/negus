@@ -30,16 +30,18 @@ function request(id: string, callback: (links: Links) => void) {
 }
 
 type Kind = "thumbnail" | "display";
-type Attempt = { url: string; failed?: boolean; remote?: boolean };
+type Attempt = { url: string; failed?: boolean; remote?: boolean; rejected?: string };
 
 export function usePreviewUrls(source: string, thumbnail: string, display: string, visible: boolean) {
   const id = typeof window !== "undefined" && window.location.protocol === "https:" && window.location.hostname !== "localhost"
     ? /^\/api\/media\/([a-f0-9]{32})(?:\?|$)/u.exec(source)?.[1] : undefined;
   const [attempts, setAttempts] = useState<Partial<Record<Kind, Attempt>>>({});
+  const paintedThumbnail = useRef<string>(undefined);
   const candidates = useRef<{ links: Links; expires: number }>(undefined);
   const [links, setLinks] = useState<Links>({});
   // The same sent image can switch from a draft blob to server media.
   useLayoutEffect(() => {
+    paintedThumbnail.current = undefined;
     candidates.current = undefined;
     setAttempts(current => current.thumbnail || current.display ? {} : current);
   }, [source]);
@@ -51,10 +53,14 @@ export function usePreviewUrls(source: string, thumbnail: string, display: strin
     if (!visible || !source) return;
     setAttempts(last => {
       const update = (attempt: Attempt | undefined, local: string, kind: Kind) => {
-        if (!attempt) return { url: local };
         const candidate = candidates.current;
         const remote = candidate && candidate.expires > Date.now() && candidate.links[kind];
-        return failedLocal(attempt) && remote && remote !== attempt.url ? { url: remote, remote: true } : attempt;
+        if (kind === "thumbnail" && attempt && !attempt.failed && paintedThumbnail.current === attempt.url) return attempt;
+        // Start locally while signing, then prefer each signed variant independently.
+        if (remote && remote !== attempt?.rejected && remote !== attempt?.url) {
+          return { url: remote, remote: true };
+        }
+        return attempt ?? { url: local };
       };
       const thumb = update(last.thumbnail, thumbnail, "thumbnail");
       const large = update(last.display, display, "display");
@@ -92,8 +98,12 @@ export function usePreviewUrls(source: string, thumbnail: string, display: strin
   const fail = (kind: Kind, url: string) => {
     setAttempts(last => {
       const attempt = last[kind];
-      return attempt?.url === url && !attempt.failed ? { ...last, [kind]: { ...attempt, failed: true } } : last;
+      if (attempt?.url !== url || attempt.failed) return last;
+      const fallback = attempt.remote
+        ? { url: kind === "thumbnail" ? thumbnail : display, rejected: url }
+        : { ...attempt, failed: true };
+      return { ...last, [kind]: fallback };
     });
   };
-  return { ...attempts, fail };
+  return { ...attempts, fail, markPainted: (url: string) => { paintedThumbnail.current = url; } };
 }

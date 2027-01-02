@@ -54,10 +54,11 @@ export async function buildFrontend(inputRoot, destination) {
   const cwd = path.join(inputRoot, 'ui-feishu');
   const modules = path.join(cwd, 'node_modules');
   // tsconfig has noEmit. Wait for both processes before validating or removing the stage.
+  const options = { cwd, timeout: 180000, killSignal: "SIGKILL" };
   const results = await Promise.allSettled([
-    run(process.execPath, [path.join(modules, 'typescript/bin/tsc'), '-b'], { cwd }),
+    run(process.execPath, [path.join(modules, 'typescript/bin/tsc'), '-b'], options),
     run(process.execPath, [path.join(modules, 'vite/bin/vite.js'), 'build',
-      '--config', 'vite.config.ts', '--outDir', destination, '--emptyOutDir'], { cwd }),
+      '--config', 'vite.config.ts', '--outDir', destination, '--emptyOutDir'], options),
   ]);
   for (const result of results) if (result.status === 'rejected') throw result.reason;
   return validateBuild(destination);
@@ -156,7 +157,14 @@ export const main = async (args = process.argv.slice(2)) => {
     console.log(JSON.stringify({ state: "scheduled", action, jobId, workerPid: child.pid, result: "runtime/negus-frontend-result.json" }));
     if (follow) {
       // The worker closes IPC after recording the result and releasing the publication lock.
-      if (child.connected) await once(child, "disconnect");
+      if (child.connected) {
+        try { await once(child, "disconnect", { signal: AbortSignal.timeout(300000) }); }
+        catch (error) {
+          if (error.name !== "AbortError") throw error;
+          child.channel?.unref();
+          throw Error("等待发布回执超过 5 分钟，请按原作业核对结果，勿重复发布 " + jobId);
+        }
+      }
       const result = await readJson(path.join(runtime, "negus-frontend-result.json"));
       if (result?.jobId !== jobId) throw new Error("缺少本次发布结果，请检查 negus-frontend-worker.log，作业 " + jobId);
       console.log(JSON.stringify(result));

@@ -1,21 +1,15 @@
-import { Agent } from "undici";
-
+import { providerHints } from './model-capabilities.mjs';
+import { providerFetch } from './provider-network.mjs';
 const failure = message => Object.assign(new Error(message), { statusCode: 502 });
 
-// Node's 250 ms address rotation can discard both IPv4 connections before
-// either completes when the IPv6 routes are unreachable. Keep the total deadline.
-const directAgent = new Agent({ autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 2500 });
+export async function fetchProviderModels(fetchImpl, url, key, timeout = 10000, id, hints) {
 
-export const openKodoDirect = url => new URL(url).origin === "https://api.openkodo.ai" ? directAgent : undefined;
-
-export async function fetchProviderModels(fetchImpl, url, key, timeout = 10000) {
-  const dispatcher = new URL(url).origin === "https://fushengyunsuan.cn" ? directAgent : openKodoDirect(url);
   try {
-    const response = await fetchImpl(url, {
+    const response = await providerFetch(id,fetchImpl,url, {
       method: "GET", headers: { Authorization: `Bearer ${key}` }, redirect: "error",
-      signal: AbortSignal.timeout(timeout), ...(dispatcher && { dispatcher }),
-    });
-    return await readProviderModels(response);
+      signal: AbortSignal.timeout(timeout),
+    }, "目录");
+    return await readProviderModels(response, hints);
   } catch (error) {
     if (["ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT"].includes(error.cause?.code))
       throw failure("配置模型目录连接超时，请重试");
@@ -23,7 +17,7 @@ export async function fetchProviderModels(fetchImpl, url, key, timeout = 10000) 
   }
 }
 
-export const readProviderModels = async response => {
+export const readProviderModels = async (response, hints) => {
   if (!response.ok) {
     const detail = response.status === 401 ? "密钥失效（HTTP 401），请更新 API Key"
       : response.status === 403 ? "HTTP 403，当前 Key 无权访问此分组" : `供应商返回 HTTP ${response.status}`;
@@ -43,5 +37,10 @@ export const readProviderModels = async response => {
     || !entry.id.trim() || entry.id.length > 120 || entry.id.includes("::") || /[\r\n]/u.test(entry.id))) {
     throw failure("配置模型目录响应格式错误");
   }
-  return [...new Set(payload.data.map(entry => entry.id))];
+  const ids = new Set();
+  for (const entry of payload.data) {
+    if (!ids.has(entry.id)) hints?.set(entry.id, providerHints(entry));
+    ids.add(entry.id);
+  }
+  return [...ids];
 };

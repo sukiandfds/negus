@@ -1,7 +1,8 @@
 import { inputQuestions } from './input-questions.mjs';
 import { createExecutionState, completedNotices, itemKey } from "./state.mjs";
 import { codexMessageId, isRestartContinuation, protocolUserSubmission } from "../conversations/message-identity.mjs";
-import { acceptedInputEvent } from "../conversations/conversation-input.mjs";
+import { noticeAuthor } from "./progress-notice.mjs";
+import { acceptedInputEvent, publishSubmitted } from "../conversations/conversation-input.mjs";
 import { threadPhase, turnCompletion, waitingPhaseFor } from "./protocol.mjs";
 import { activityFromItem, detailFromItem, stateFromItem, terminalPhases } from "./activity.mjs";
 import { messageFromThreadItem } from "../conversations/content-blocks.mjs";
@@ -16,6 +17,7 @@ export const createExecutionTracker = ({ broadcast, onUserStop, stateFile = "", 
     checkpointRestart, restartPending, resumeRestart,
   } = createExecutionState(stateFile);
   const activeGoals = new Set();
+  const inferredFinal = new Map();
   const itemTurns = new Map();
   const retiredTurns = new Map();
   const completedTurns = new Map();
@@ -88,6 +90,7 @@ export const createExecutionTracker = ({ broadcast, onUserStop, stateFile = "", 
     if (beginsTurn && previous?.turnId && previous.turnId !== incomingTurnId) {
       rememberTurn(retiredTurns, threadId, previous.turnId);
     }
+    if (beginsTurn || !active) inferredFinal.delete(threadId);
     let activities = beginsTurn ? [] : previous?.activities || [];
     if (next.activity) {
       const index = activities.findIndex((activity) => activity.id === next.activity.id);
@@ -309,10 +312,23 @@ export const createExecutionTracker = ({ broadcast, onUserStop, stateFile = "", 
       if (itemId) rememberItemTurn(threadId, itemId, eventTurnId);
 
       const submissionId = protocolUserSubmission(params.item);
-      if (submissionId) broadcastThreadEvent(threadId, acceptedInputEvent(threadId, submissionId, eventTurnId));
+      if (submissionId) {
+        const author = noticeAuthor(submissionId);
+        if (author.authorId) publishSubmitted(broadcastThreadEvent, {
+          threadId, submissionId, ...author, createdAt: new Date().toISOString(),
+          text: messageFromThreadItem(params.item, registerMedia, eventTurnId)?.text || "",
+        });
+        broadcastThreadEvent(threadId, acceptedInputEvent(threadId, submissionId, eventTurnId));
+      }
       const state = stateFromItem(params.item);
+      // Phase-less assistant text is only provisionally final. Further work
+      // on that same turn makes it progress, not a reason to skip recovery.
+      const resumedWork = state && params.item.type !== "agentMessage" && eventTurnId
+        && inferredFinal.get(threadId) === eventTurnId;
+      if (resumedWork) inferredFinal.delete(threadId);
       if (state) publish(threadId, {
         ...state,
+        ...(resumedWork && { hasFinalAnswer: false }),
         detail: detailFromItem(params.item),
         activity: activityFromItem(params.item),
       });
@@ -326,7 +342,9 @@ export const createExecutionTracker = ({ broadcast, onUserStop, stateFile = "", 
 
       if (params.item?.type === "agentMessage" && params.item.phase !== "commentary" && !isRetiredTurn(threadId, eventTurnId)) {
         const current = statuses.get(threadId);
-        if (current) {
+        if (current && current.turnId === eventTurnId) {
+          if (!params.item.phase && current.active) inferredFinal.set(threadId, eventTurnId);
+          else inferredFinal.delete(threadId);
           const status = { ...current, hasFinalAnswer: Boolean(String(params.item.text || "").trim()), ...nextEventMetadata(threadId) };
           statuses.set(threadId, status);
           schedulePersist();

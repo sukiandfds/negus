@@ -1,4 +1,5 @@
-import { textFromItem } from '../conversations/content-blocks.mjs';
+import { isModelOutput, hasModelOutput } from '../execution/model-output.mjs';
+export { isModelOutput, hasModelOutput };
 import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -36,24 +37,6 @@ export function messageAttachments(attachments) {
     /^\/api\/media\/[\w.-]+(?:\?w=\d+&h=\d+)?$/u.test(url))
     .map(({ id, name, mimeType, url, width, height }) => ({ id, name, mimeType, url,
       ...(Number.isSafeInteger(width) && Number.isSafeInteger(height) ? { width, height } : {}) }));
-}
-
-const actions = new Set([
-  'commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall',
-  'webSearch', 'imageGeneration', 'imageView', 'function_call', 'custom_tool_call', 'web_search_call', 'image_generation_call',
-]);
-
-export function isModelOutput(item) {
-  if (actions.has(item?.type)) return true;
-  if (item?.type === 'agent_message') return typeof item.message === 'string' && Boolean(item.message.trim());
-  return (item?.type === 'agentMessage' || (item?.type === 'message' && item.role === 'assistant'))
-    && Boolean(textFromItem(item).trim());
-}
-
-export function hasModelOutput(method, params) {
-  if (method === 'item/agentMessage/delta') return Boolean(params.delta?.trim());
-  if (method === 'item/started' || method === 'item/completed') return isModelOutput(params.item);
-  return method === 'turn/completed' && params.turn?.items?.some(isModelOutput);
 }
 
 export function createModelExecutionRecords(file) {
@@ -108,6 +91,9 @@ export function createModelExecutionRecords(file) {
       goalTurns.set(threadId, {turnId, model, modelProviderId, reasoningEffort});
   };
   const recordedTurns = new Map();
+  const markOutput = (threadId, turnId) => {
+    if (threadId && turnId) recordedTurns.set(threadId, turnId);
+  };
   const recordOutput = (threadId, turnId) => {
     if (!threadId || !turnId || recordedTurns.get(threadId) === turnId) return;
     const native = goalTurns.get(threadId);
@@ -135,7 +121,11 @@ export function createModelExecutionRecords(file) {
     }
     return rows.length > 0;
   };
-  const list = thread => hasStore() ? store().prepare('SELECT data FROM attempts WHERE thread=? ORDER BY rowid').all(thread).map(row => JSON.parse(row.data)) : [];
+  const list = thread => hasStore() ? store().prepare('SELECT data FROM attempts WHERE thread=? ORDER BY rowid').all(thread).map(row => {
+    const value = JSON.parse(row.data);
+    if (value.turnId && recordedTurns.get(thread) === value.turnId) value.hasOutput = true;
+    return value;
+  }) : [];
   const submission = (threadId, submissionId) => {
     const row = submissionId && hasStore() && store().prepare("SELECT data FROM attempts WHERE thread=? AND submission=? AND task=''")
       .get(threadId, submissionId);
@@ -164,17 +154,29 @@ export function createModelExecutionRecords(file) {
       else if (turn.status === 'failed' || turn.error && turn.status !== 'interrupted') fail({ ...input, turnId }, turn.error);
     }, close: () => unsubscribe?.() };
   };
-  return { fail, active, startGoalTurn, terminal, list, submission, failedSubmission, task, revision, observe, recordOutput, rememberSuccess, lastSuccess,
+  return { fail, active, startGoalTurn, terminal, list, submission, failedSubmission, task, revision, observe, recordOutput, markOutput, rememberSuccess, lastSuccess,
     close: () => { if (db) { db.close(); db = null; } } };
 }
 
 export function withModelFailures(session, records, { recent = false, switchModel } = {}) {
-  if (!session || !records?.length || !Array.isArray(session.messages)) return session;
+  if (!session || !Array.isArray(session.messages)) return session;
+  // Acceptance is not output. Match by turn, never by model name or message position.
+  if (session.messages.some(message => message.modelSwitch)) {
+    const confirmed = new Set((records || []).filter(r => r.hasOutput).map(r => r.turnId));
+    const turnOf = message => message.protocolTurnId || message.turnId;
+    for (const message of session.messages) {
+      if (message.role === 'assistant' && turnOf(message) && isModelOutput({type:'agentMessage', text:message.text}))
+        confirmed.add(turnOf(message));
+    }
+    session = { ...session, messages: session.messages.map(message => message.modelSwitch
+      ? { ...message, modelSwitchState: confirmed.has(turnOf(message)) ? 'confirmed' : 'selected' } : message) };
+  }
+  if (!records?.length) return session;
   const failures = records.filter(row => row.state === 'failed' && row.submissionId && !row.taskId);
   if (!failures.length) return session;
   const bySubmission = new Map(failures.map(row => [row.submissionId, row]));
   const mark = (message, row) => {
-    const model = !row.turnId && switchModel?.(row);
+    const model = message.modelSwitch || switchModel?.(row);
     return { ...message, deliveryState: 'failed', deliveryError: row.reason,
       ...(model && { modelSwitch: model, modelSwitchState: 'failed' }) };
   };

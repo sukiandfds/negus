@@ -66,7 +66,7 @@ export const createRequestHandler = ({
     busyReasons: auto => serviceBlockers({ execution, followUpQueue, employeeRuntime, conversationForward, agentTasks,
       ...Object.fromEntries([...multiAgentDirectory.values()].map((service, i) => [`group:${i}`, service])) }, auto),
   });
-  const conversationRoutes = createConversationRoutes({ projectRoot, topicRecords, employeeProjectDirectory, latency, museMessages, readAutomations,
+  const conversationRoutes = createConversationRoutes({ projectRoot, artifacts, topicRecords, employeeProjectDirectory, latency, museMessages, readAutomations,
       conversations, execution, followUpQueue, contextManagement, media, submissionStore: submissions,
       broadcast: realtime.broadcast,
       publishThreadEvent: execution.publishThreadEvent,

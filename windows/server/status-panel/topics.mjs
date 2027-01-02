@@ -13,12 +13,10 @@ export async function readStoredTopics(root,id){return readJsonFile(index(root,i
 export async function readTopics(root,id,now){return projectTopics(await readStoredTopics(root,id),now);}
 
 const topicGuidance = [
-  "有新结论、决定或进展就用工具写本轮草稿，能与业务操作合并就同次写。关键进展确认后立即写 confirmed:true，工具完成即同步。无内容跳过。",
-  "新话题写 {title,mainline:对话主线,summary:累计摘要}，同轮沿用标题。同话题沿用已有 id，只写变动字段，内容不变只写 {id}。多事项分条写成数组。",
-  "只记脱敏要点和实际结果，不抄流水或在聊天复述。可附 stage、requirement（路径和锚点）、dailyCategory（product/longTerm/other）、highlights:{decisions:[],results:[],pending:[]}，只补本地当天新增决定和结果，待办写当前全量，办完填 []。",
-  "改动和提交分别追加 actions:[{kind:change或commit,text:说明,ref:文件与函数或提交号}]。",
-  "仅遇纠正或愤怒时，把长期规则写入对应项 profileCandidate:{rule:一句祈使句,ref:吐血表编号,anger:布尔值}，画像候选保留到最终草稿，成功轮末处理。",
-  "用户要求记住偏好时，写入成功后仅在最终回复保留原意并说明落点「对话详情→话题记录」，失败直说，勿声称已入长期画像。",
+  "有进展才写脱敏草稿，关键结果及时标 confirmed:true。新话题 {title,mainline,summary}，续谈用 id 和变化项，多事项用数组。",
+  "可附 stage、requirement、dailyCategory(product/longTerm/other)、highlights:{decisions,results,pending}（前两项仅当天新增，待办列全，完成填[]），actions:[{kind:change或commit,text,ref}]。",
+  "明确要求记住或纠正体现长期偏好时，成功轮末保留 profileCandidate:{longTerm:true,rule,ref,anger,replaces}。单次细节不入画像。每条≤25字，多条换行，含格式≤500字、≤20条。去重合并，按最新决定用 replaces 列被替换的原文，不删无关项。",
+  "用户要求记住时按实告知「对话详情→话题记录」保存结果，勿把候选当已生效。",
 ].join('');
 
 // Ordinary drafts publish on success. Explicit checkpoints also survive interruption.
@@ -60,8 +58,8 @@ export function topicWriter(root,onChange,options={}){
         if(![title,summary,mainline].every(s=>typeof s==='string'&&s.trim()))throw Error('话题缺少标题、摘要或主线');
         const key=previous?.id || (!updates.length && !rows.some(row=>row.id===turn)?turn:randomUUID());
         const candidate=item.profileCandidate;
-        if(!confirmedOnly && candidate && typeof candidate.rule==='string' && candidate.rule.trim())
-          candidates.push({rule:candidate.rule.trim(),ref:typeof candidate.ref==='string'?candidate.ref:'',anger:candidate.anger===true,topicId:key,turnId:turn});
+        if(!confirmedOnly && candidate?.longTerm===true && typeof candidate.rule==='string' && candidate.rule.trim())
+          candidates.push({rule:candidate.rule.trim(),replaces:candidate.replaces,ref:typeof candidate.ref==='string'?candidate.ref:'',anger:candidate.anger===true,topicId:key,turnId:turn});
         const stage=clean(item.stage)||previous?.stage, requirement=clean(item.requirement)||previous?.requirement;
         const history=[...(previous?.history||[])];
         if(previous && localDay(previous.at)!==day && previous.summary){

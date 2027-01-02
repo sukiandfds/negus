@@ -1,6 +1,7 @@
 import type { ContextStatus } from "../../context-management/model/types";
 import { executionNotices } from "../model/notices";
-import { useEffect, useState } from "react";
+import { motionDuration, reduced } from "../../../shared/hooks/useMotion";
+import { useEffect, useRef, useState } from "react";
 import { Brain, ChevronRight, CircleAlert, FilePenLine, LoaderCircle, Search, Terminal, Wrench } from "lucide-react";
 import type { ExecutionActivity, ExecutionStatus } from "../model/types";
 import styles from "./ExecutionTimeline.module.css";
@@ -39,6 +40,22 @@ export function ExecutionTimeline({
 }) {
   const active = !!compaction || status.active;
   const start = compaction ? compaction.compactionUpdatedAt : status.startedAt;
+  const spinner = useRef<SVGSVGElement>(null);
+  const responding = status.phase === "responding";
+  const stream = status.phase === "working" && status.detail ? status.detail : status.commentary;
+  const previous = useRef({ responding, stream });
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = { responding, stream };
+    const icon = spinner.current;
+    const started = responding && !before.responding;
+    const updated = stream && stream !== before.stream;
+    if (!icon || compaction || !(started || updated) || document.hidden || reduced()) return;
+    // One accent per burst. Keep the existing rotation and all text untouched.
+    if (icon.getAnimations().some(animation => animation.id === "reply-progress")) return;
+    icon.animate([{}, { scale: 1.3, color: getComputedStyle(icon).getPropertyValue("--color-accent"), offset: .35 }, {}],
+      { id: "reply-progress", duration: motionDuration(icon, "--duration-page"), easing: "ease-in-out" });
+  }, [responding, stream, compaction]);
   const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(Date.now());
 
@@ -70,7 +87,7 @@ export function ExecutionTimeline({
   const progress = (
     <>
         {active
-          ? <LoaderCircle className={styles.spinner} aria-hidden="true" />
+          ? <LoaderCircle ref={spinner} className={styles.spinner} aria-hidden="true" />
           : terminalIssue
             ? <CircleAlert className={failed ? styles.failed : styles.interrupted} aria-hidden="true" />
             : null}

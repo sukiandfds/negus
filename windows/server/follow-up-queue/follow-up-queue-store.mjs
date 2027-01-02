@@ -14,6 +14,7 @@ const normalizeItem = (threadId, item, index = 0) => {
     id: String(item?.id || `queued-${randomUUID()}`),
     threadId,
     submissionId: String(item?.submissionId || randomUUID()),
+    ...(item?.messageSender && {messageSender:item.messageSender}),
     ...(item?.stableDispatchId ? { stableDispatchId: String(item.stableDispatchId) } : {}),
     ...(item?.restartTurnId ? { restartTurnId: item.restartTurnId } : {}),
     ...(item?.resumeStopped && state === "pending" ? { resumeStopped: true } : {}),
@@ -92,7 +93,7 @@ export const createFollowUpQueueStore = ({ stateFile = "" } = {}) => {
   const find = (threadId, itemId) => itemsFor(threadId).find((item) => item.id === itemId) || null;
   const findBySubmissionId = (threadId, submissionId) => itemsFor(threadId).find((item) => item.submissionId === submissionId) || null;
 
-  const enqueue = ({ threadId, text, goalRequest, attachmentIds = [], attachments = [], submissionId = "", modelSettings, modelPolicy, stableDispatchId = "", held = false, resumeStopped, fingerprint, restartTurnId }) => {
+  const enqueue = ({ messageSender, threadId, text, goalRequest, attachmentIds = [], attachments = [], submissionId = "", modelSettings, modelPolicy, stableDispatchId = "", held = false, resumeStopped, fingerprint, restartTurnId }) => {
     const existing = submissionId ? findBySubmissionId(threadId, submissionId) : null;
     if (existing) return { ...existing };
     if (itemsFor(threadId).length >= maxItemsPerThread) throw Object.assign(new Error("排队消息已满，请先处理已有消息"), { statusCode: 409 });
@@ -100,7 +101,7 @@ export const createFollowUpQueueStore = ({ stateFile = "" } = {}) => {
     const item = normalizeItem(threadId, {
       id: `queued-${randomUUID()}`,
       submissionId: submissionId || randomUUID(),
-      stableDispatchId,
+      messageSender, stableDispatchId,
       held, resumeStopped, fingerprint, restartTurnId,
       text,
       attachmentIds,

@@ -1,3 +1,5 @@
+import { stripSender } from '../execution/message-sender.mjs';
+import { noticeAuthor } from '../execution/progress-notice.mjs';
 import { contentPreview } from "./content-preview.mjs";
 import { cleanUserAttachmentEnvelope, cleanStoredUserAttachments } from "./user-attachment-envelope.mjs";
 import { submissionIdOf } from "./message-identity.mjs";
@@ -19,7 +21,7 @@ const textFromContent = (value) => {
 
 export const textFromItem = (item) => item?.type === "agentMessage"
   ? String(item.text || "")
-  : textFromContent(item?.content);
+  : textFromContent(item?.type === "userMessage" ? stripSender(item.content, submissionIdOf(item)) : item?.content);
 
 const UI_DIRECTIVES = [
   /<options>[\s\S]*?<\/options>/giu,
@@ -242,7 +244,7 @@ export const messageFromItem = (item, registerMedia, turnId) => {
     role = "assistant";
     content = payload.message ?? payload.content;
   } else return null;
-  const blocks = role === "user" ? userBlocksFromContent(content, registerMedia) : assistantBlocksFromContent(content, registerMedia, payload.turn_id || item.turnId || turnId || payload.id || item.id);
+  const blocks = role === "user" ? userBlocksFromContent(stripSender(content, submissionIdOf(payload) || submissionIdOf(item)), registerMedia) : assistantBlocksFromContent(content, registerMedia, payload.turn_id || item.turnId || turnId || payload.id || item.id);
   const text = visibleText(blocks);
   if (!blocks.length) return null;
   const itemId = item.id || payload?.id || payload?.client_id || "";
@@ -254,7 +256,7 @@ export const messageFromItem = (item, registerMedia, turnId) => {
     blocks,
     ...(role === "assistant" && payload.phase ? { phase: payload.phase } : {}),
     ...(itemId ? { itemId } : {}),
-    ...(role === "user" && submissionIdOf(payload) ? { submissionId: submissionIdOf(payload) } : {}),
+    ...(role === "user" && submissionIdOf(payload) ? { submissionId: submissionIdOf(payload), ...noticeAuthor(submissionIdOf(payload)) } : {}),
     ...(payload.turn_id || item.turnId ? { turnId: payload.turn_id || item.turnId } : {}),
   };
 };
@@ -292,7 +294,7 @@ export const dedupeAssistantMediaMessages = (messages, seen = new Set()) => (Arr
 
 export const messageFromThreadItem = (item, registerMedia, turnId) => {
   if (item?.type === "userMessage") {
-    const blocks = userBlocksFromContent(item.content, registerMedia);
+    const blocks = userBlocksFromContent(stripSender(item.content, submissionIdOf(item)), registerMedia);
     const text = visibleText(blocks);
     if (!blocks.length) return null;
     const submissionId = submissionIdOf(item);
@@ -301,7 +303,7 @@ export const messageFromThreadItem = (item, registerMedia, turnId) => {
       role: "user",
       text,
       blocks,
-      ...(submissionId ? { submissionId } : {}),
+      ...(submissionId ? { submissionId, ...noticeAuthor(submissionId) } : {}),
     };
   }
   if (item?.type === "agentMessage") {

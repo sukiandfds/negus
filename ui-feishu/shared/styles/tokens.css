@@ -1,12 +1,14 @@
 :root {
   color-scheme: light dark;
-  --color-bg: light-dark(#f5f7fb, #161719);
+  --color-bg: light-dark(#f1f4f9, #14161a);
+  --color-accent-soft: color-mix(in srgb, var(--color-accent) 7%, var(--color-surface));
+  --color-divider: color-mix(in srgb, var(--color-text-muted) 16%, transparent);
   --color-sidebar: light-dark(#ffffff, #1d1e21);
   --color-surface: light-dark(#ffffff, #27292d);
   --color-surface-soft: var(--color-sidebar);
   --color-surface-hover: light-dark(#132b5410, #ffffff0b);
   --color-surface-active: light-dark(#e2ecff, #303b4c);
-  --color-user-message: light-dark(#dbeaff, #283952);
+  --color-user-message: light-dark(#dceaff, #233f63);
   --color-composer: light-dark(#ffffff, #202226);
   --color-border: light-dark(#1834671c, #ffffff0d);
   --color-border-strong: light-dark(#18346735, #ffffff20);
@@ -16,8 +18,8 @@
   --color-control-hover: light-dark(#17326712, #ffffff12);
   --color-border-focus: light-dark(#4875ba, #819dcc);
   --color-accent: light-dark(#194fae, #a5c3ff);
-  --color-rail: light-dark(#edf2fa, #191a1d);
-  --color-assistant-message: light-dark(#ffffff, #212327);
+  --color-rail: light-dark(#e9eff8, #1b1e24);
+  --color-assistant-message: light-dark(#ffffff, #24272e);
   --color-composer-border: light-dark(#19366b36, #ffffff24);
   --color-send: #2958a4;
   --color-disabled: light-dark(#e0e5ed, #303238);
@@ -98,7 +100,11 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 :root {
-  --soft-shadow: 0 3px 4px -3px light-dark(#19355547, #0009);
+  --soft-shadow: 0 3px 4px -3px light-dark(#19355531, #0007);
   --gloss: linear-gradient(165deg, light-dark(#ffffff25, #ffffff09), transparent 68%);
+  --scrim: light-dark(#10203b57, #04060c99);
+  --field-focus: inset 0 0 0 1px var(--color-border-focus), 0 0 0 3px color-mix(in srgb, var(--color-accent) 10%, transparent);
+  --warning-line: color-mix(in srgb, var(--color-warning) 38%, transparent);
+  --warning-bg: color-mix(in srgb, var(--color-warning) 8%, var(--color-surface));
   --shadow-dialog: 0 12px 16px -10px light-dark(#19355547, #0009);
 }

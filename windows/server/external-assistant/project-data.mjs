@@ -1,3 +1,4 @@
+import { mcpSender } from '../execution/message-sender.mjs';
 import { actorName, denied } from './access.mjs';
 
 export const projectThread = (p, id) => id && p.conversations?.find(row => row.threadId === id);
@@ -31,6 +32,7 @@ export const conversationBinding = (project, row) => ({
 
 export const assistantSource = (project, ctx) => ({
   kind: 'assistant', projectId: project.projectId,
+  messageSender:mcpSender(ctx,{authorId:'external:'+ctx.actor,authorName:actorName(ctx.actor)}),
   actor: { id: 'external:' + ctx.actor, name: actorName(ctx.actor) },
   credentialId: ctx.credentialId, callId: ctx.callId,
 });

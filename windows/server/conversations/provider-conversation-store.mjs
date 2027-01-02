@@ -367,5 +367,11 @@ export const createProviderConversationStore = ({ current, providers, createStor
   };
   service.createFromProvider = createFromProvider;
   service.close = () => { for (const store of stores.values()) void store.then((value) => value.close()).catch(() => {}); };
+  service.enableDeletion = async (projectRoot, { sessionRoots } = {}) => {
+    const { deletionStore } = await import('./session-deletion.mjs');
+    const store = await deletionStore({ projectRoot, sessionRoots, providers, routes, ready, save, owner, nativeId, publicByNative, models, readyStores });
+    service.isDeleted = store.isDeleted;
+    return store;
+  };
   return service;
 };

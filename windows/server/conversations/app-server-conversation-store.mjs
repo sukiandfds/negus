@@ -9,7 +9,7 @@ import path from "node:path";
 import os from "node:os";
 import { requestThreadGoal } from "../goals/thread-goal-objective.mjs";
 import { createAppServerClient } from "../execution/app-server-client.mjs";
-import { conversationPrompt, modelContext } from "./conversation-prompt.mjs";
+import { conversationPrompt } from "./conversation-prompt.mjs";
 import { createNativeHistory } from "./native-history.mjs";
 import { monitorNativeRuns } from "./native-run-monitor.mjs";
 import { createNativeResume, isSameProjectRoot, threadNotLoaded, unloadIdleThread } from "./native-resume.mjs";
@@ -203,14 +203,13 @@ export const createAppServerConversationStore = ({
     const publicId = settings.publicThreadId || threadId;
     onSubmitted?.(publicId);
     try {
-      const runtime = await resumeThread(threadId, publicId, true);
+      await resumeThread(threadId, publicId, true);
       const { runtimeOptions, managed } = await ensureProjectThread(threadId, publicId);
       const input = withDeveloperInstructions({
         threadId,
         input: await inputFromAttachments(text, attachments, { pluginActor: 'negus-assistant' }),
         ...(submissionId ? { clientUserMessageId: submissionId } : {}),
         ...(runtimeOptions?.turn || {}),
-        additionalContext: { ...modelContext(settings.model || runtime?.model), ...runtimeOptions?.turn?.additionalContext },
         ...(settings.model ? { model: settings.model } : {}),
         ...(settings.reasoningEffort ? { effort: settings.reasoningEffort } : {}),
       });
@@ -333,6 +332,7 @@ export const createAppServerConversationStore = ({
 
   return {
     summarizeThreads, listSessions, listNativeSubagents, createSession, renameSession, applyInitialTopicTitle, findSession, sendMessage, steerMessage, interrupt,
+    forgetDeletedSession(id) { threadCache.delete(id); freshThreadRuntime.delete(id); },
     forkSession, archiveSession, unarchiveSession,
     listModels, updateModel, updateReasoningEffort, getRuntimeContext, getThreadStatus,
     revertSession, compactContext, reviewSession, getGoal, setGoal, clearGoal,

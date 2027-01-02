@@ -14,13 +14,30 @@ export function MessageInput({ onFiles, submit, onKeyDown, ...props }: Props) {
   const resize = useCallback(() => {
     const textarea = props.ref.current;
     if (!textarea) return;
-    const before = textarea.getBoundingClientRect().height;
-    textarea.getAnimations().filter(a => a.id === "input-height").forEach(a => a.cancel());
-    textarea.style.height = "auto";
-    textarea.style.height = `${textarea.scrollHeight}px`;
-    const after = textarea.getBoundingClientRect().height;
+    // Measuring on the live textarea briefly expands the message viewport,
+    // clamping scrollTop even when the final line count stays the same.
     const animate = textarea.value || deleting.current;
     deleting.current = false;
+    const probe = textarea.cloneNode(false) as HTMLTextAreaElement;
+    probe.removeAttribute("id");
+    probe.removeAttribute("name");
+    probe.removeAttribute("autofocus");
+    probe.tabIndex = -1;
+    probe.setAttribute("aria-hidden", "true");
+    Object.assign(probe.style, {
+      position: "fixed", top: "0", left: "0", visibility: "hidden",
+      width: getComputedStyle(textarea).width, height: "auto", overflow: "hidden",
+    });
+    probe.value = textarea.value;
+    textarea.after(probe);
+    const height = probe.scrollHeight + "px";
+    probe.remove();
+    if (textarea.style.height === height) return;
+
+    const before = textarea.getBoundingClientRect().height;
+    textarea.getAnimations().filter(a => a.id === "input-height").forEach(a => a.cancel());
+    textarea.style.height = height;
+    const after = textarea.getBoundingClientRect().height;
     if (!animate || !before || before === after || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const css = getComputedStyle(textarea);
     textarea.animate([{ height: before + "px" }, { height: after + "px" }], {

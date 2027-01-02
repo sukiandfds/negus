@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ChevronRight, Code2, GitCommitHorizontal, MessageCircle, MessagesSquare, Rocket, Search, TestTubeDiagonal } from 'lucide-react';
+import { ChevronRight, Code2, GitCommitHorizontal, MessageCircle, MessagesSquare, Rocket, Search, TestTubeDiagonal, Target } from 'lucide-react';
 import { SmallTag, detailTone } from '../../components/SmallTag';
 import { localDay } from '../../shared/format/dateTime';
 import { timeOfDay } from '../../shared/format/dateTime';
@@ -7,7 +7,7 @@ import { timeOfDay } from '../../shared/format/dateTime';
 type TopicAction = {kind:'change'|'commit';text:string;ref:string;at:string|null};
 type TopicSource = {id:string;at?:string;day?:string;turnId?:string;summary?:string;requirement?:string};
 type TopicItem = {id:string;title:string;stage?:string;decisions:string[];results:string[];pending:string[];requirements:string[];actions:TopicAction[];sources:TopicSource[]};
-export type MatterRow={id:string;title:string;stage?:string;at?:string;summary?:string;requirements?:string[];requirement?:string;actions?:TopicAction[];turnIds?:string[]};
+export type MatterRow={id:string;goal?:boolean;title:string;stage?:string;at?:string;summary?:string;requirements?:string[];requirement?:string;actions?:TopicAction[];turnIds?:string[]};
 export type Topic = {matters?:MatterRow[];id:string;title:string;summary:string;mainline:string;at?:string;kind?:'daily'|'weekly'|'monthly';day?:string;period?:{key:string;end?:string};category?:string;stage?:string;requirement?:string;actions?:TopicAction[];turnIds?:string[];items?:TopicItem[]};
 function fileName(ref:string) {
   return ref.split('#')[0].split(/[\\/]/).pop() || ref;
@@ -65,13 +65,13 @@ function stageLabel(stage = '') {
 }
 
 export function ExpandableMatter({row,expanded,toggle,children,stable=true}:{row:MatterRow;expanded:boolean;toggle:()=>void;children:ReactNode;stable?:boolean}){
-  const stage = stageLabel(row.stage), Icon = topicIcon(stage);
+  const stage = stageLabel(row.stage), Icon = row.goal ? Target : topicIcon(stage);
   return <details className={'sp-work'+(stable?' matter':'')} open={expanded}>
     <summary className="sp-entry" onClick={e=>{
       if((e.target as Element).closest('summary')!==e.currentTarget)return;
       e.preventDefault();toggle();
     }}>
-      {(stable||!expanded)&&<i data-morandi={detailTone(stage, 'icon')}><Icon size={14}/></i>}
+      {(stable||!expanded)&&<i data-morandi={detailTone(stage, 'icon')}><Icon size={16}/></i>}
       <span><span className="sp-topic-title"><strong>{row.title}</strong>
         {stage && !['闲聊','聊天'].includes(stage) && <SmallTag>{stage}</SmallTag>}
         {row.at&&<time>{timeOfDay(row.at)}</time>}</span>

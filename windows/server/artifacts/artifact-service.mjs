@@ -250,5 +250,6 @@ export const createArtifactService = async ({ stateFile, allowedRoot, projectId,
   };
 
   await persist();
-  return { publish, get, list, review, close };
+  const hasTaskArtifact = ids => ids.size > 0 && [...artifacts.values()].some(row => ids.has(row.taskId));
+  return { publish, get, list, review, close, hasTaskArtifact };
 };

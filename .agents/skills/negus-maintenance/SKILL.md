@@ -1,6 +1,13 @@
+---
+name: negus-maintenance
+description: 检查、恢复、发布或重启 Negus，核对作业和实际运行版本。
+---
+
 # 维护 Negus
 
-只维护 Negus 自身；从安装目录执行。仅检查时用只读命令。发布、重启、恢复按已有授权执行。
+适用于 Negus 自身。检查服务只读；发布、重启或恢复按用户授权在安装目录执行。
+
+先看 status 中的作业及运行版本。已有作业正在执行时沿用原编号，不另起作业或等待脚本。交接失败时核对旧服务、失败原因和相关任务，外部操作结果不明时保留原执行，先查原回执，不强停、不绕过保护、不重复提交。阻塞解除后再按已有授权处理。
 
 ## macOS：按目的选入口
 
@@ -16,8 +23,8 @@
 
 发布前按安装目录 AGENTS.md 核对有效需求，确认当前工作区完整且分支为 `main` 或 `develop`，显式设置 `NEGUS_SOURCE_ROOT="$PWD"`。含后端只用 restart，它会一起构建前端。首升需要可验证的回退快照；同一时间只做一次切换。
 
-前端看同一作业的最终结果，`published` 含线上核对过的版本。仅在调用断开时按 `jobId` 查 `runtime/negus-frontend-result.json`。日志不带凭据。
+前端看同一作业的最终结果，`published` 含线上核对过的版本。调用断开时可按 `jobId` 查 `runtime/negus-frontend-result.json`。日志不带凭据。
 
-明确重启时立即交接。收到 `scheduled` 报已安排并结束本轮。恢复后用 `status` 核对同一作业的结果和运行版本。失败或回退照实报告。
+`scheduled` 表示已安排重启，尚未生效。收到安排回执后交还当前轮次，不在发起重启的对话里持续等待。恢复后用 `status` 核对同一作业的结果、运行版本和原任务恢复情况。失败或回退照实报告。
 
-Windows 先读 `windows/scripts/restart-web-demo.ps1` 和 PROJECT.md。
+Windows 维护入口参见 `windows/scripts/restart-web-demo.ps1` 和 PROJECT.md。

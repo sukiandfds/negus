@@ -1,6 +1,7 @@
+import { providerFetch } from '../models/provider-network.mjs';
 import { readProviderReply, responseText } from "./provider-probe.mjs";
 import { nativePages } from '../execution/native-pages.mjs';
-import { fetchProviderModels, openKodoDirect } from "./provider-model-catalog.mjs";
+import { fetchProviderModels } from "./provider-model-catalog.mjs";
 import { withVerifiedReasoning } from './model-capabilities.mjs';
 import { readCurrentApiConfiguration } from "./current-api-configuration.mjs";
 import fs from "node:fs/promises";
@@ -71,7 +72,10 @@ export const createModelProviderService = ({
     ? defaultCodexHome : path.join(path.resolve(runtimeRoot), id, 'codex-home');
   const usesDefaultHome = id => Boolean(defaultClient) &&
     path.resolve(runtimeRoot, id, 'codex-home') === path.resolve(defaultCodexHome);
-  const isInUse = id => activeUses.has(id) || clientPromises.has(id)
+  // A directory read checks the channel version before committing. It still blocks
+  // deletion, but is not a running client and must not lock the configuration editor.
+  const catalogRequests = new Map();
+  const isInUse = (id, { editing = false } = {}) => activeUses.has(id) || (!editing && catalogRequests.has(id)) || clientPromises.has(id)
     || id.startsWith('ccswitch_') && usesDefaultHome(id);
   const ownedClients = new Map();
   const searchClients = new Map();
@@ -165,7 +169,6 @@ export const createModelProviderService = ({
     return refreshing;
   };
 
-  const catalogRequests = new Map();
   let catalogWrite = Promise.resolve();
   const refreshProviderModels = async (providerId) => {
     const id = requireProviderId(providerId);
@@ -173,7 +176,8 @@ export const createModelProviderService = ({
     if (id.startsWith("ccswitch_")) await refreshShared({ force: true });
     else await catalogReady;
     if (catalogRequests.has(id)) return catalogRequests.get(id);
-    const request = withProviderUse(id, async () => {
+    assertAvailable(id);
+    const request = (async () => {
       const provider = providerMap.get(id);
       if (!provider) throw statusError("配置不存在，请刷新配置列表", 404);
       const baseUrl = provider.baseUrl;
@@ -186,24 +190,21 @@ export const createModelProviderService = ({
       if (configuredUrl?.replace(/\/$/, "") !== baseUrl.replace(/\/$/, "")) {
         throw statusError("配置已变更，请重新刷新", 409);
       }
+      const hints = new Map();
       let modelIds;
       try {
         const url = new URL(`${baseUrl.replace(/\/$/, "")}/models`);
         if (url.protocol !== "https:" || url.username || url.password) throw new Error("地址必须使用 HTTPS");
-        modelIds = await fetchProviderModels(fetchModels, url, credential);
+        modelIds = await fetchProviderModels(fetchModels, url, credential, 10000, id, hints);
       } catch (error) {
         throw error.statusCode ? error : statusError(error.name === "TimeoutError"
           ? "配置模型目录读取超时，请重试" : "配置模型目录读取失败，请检查地址和网络", 502);
       }
       const ids = modelIds.filter(model => id !== GROK_MODEL_PROVIDER_ID || /^grok-/i.test(model));
-      if (syncModelCatalog && ids.some(id => id.startsWith('gpt-'))) {
-        try { await syncModelCatalog(ids); }
-        catch (error) { console.warn('Negus 模型能力目录同步失败，保留原能力目录', error.code || error.name); }
-      }
-      const models = ids.map(model => provider.models.find(entry => entry.model === model) || {
+      const models = ids.map(model => ({ ...(provider.models.find(entry => entry.model === model) || {
         id: model, model, displayName: model, description: provider.displayName, isDefault: false,
-        supportedReasoningEfforts: [], experimental: false,
-      });
+        experimental: false,
+      }), ...hints.get(model) }));
       const write = catalogWrite.catch(() => {}).then(async () => {
         const latest = await sourceFor();
         if (providerMap.get(id)?.baseUrl !== baseUrl || latest.key !== credential || latest.version !== version) {
@@ -216,8 +217,11 @@ export const createModelProviderService = ({
       });
       catalogWrite = write;
       await write;
+      // Supplier results are usable immediately; official metadata enrichment is optional.
+      if (syncModelCatalog && ids.length) void Promise.resolve().then(() => syncModelCatalog(ids))
+        .catch(error => console.warn('Negus 模型能力目录同步失败，保留原能力目录', error.name));
       return { count: ids.length, version };
-    });
+    })();
     catalogRequests.set(id, request);
     try { return await request; }
     finally { catalogRequests.delete(id); }
@@ -269,8 +273,7 @@ export const createModelProviderService = ({
     for (const provider of providerMap.values()) {
       const available = channelAvailability(provider.id).available && await isProviderConfigured(provider.id);
       external.push(...provider.models.map((storedModel) => {
-        const nativeEfforts = /^gpt-/u.test(storedModel.model)
-          ? nativeByModel.get(storedModel.model)?.supportedReasoningEfforts : null;
+        const nativeEfforts = nativeByModel.get(storedModel.model)?.supportedReasoningEfforts;
         const model = withVerifiedReasoning({ ...storedModel,
           supportedReasoningEfforts: storedModel.supportedReasoningEfforts?.length ? storedModel.supportedReasoningEfforts : nativeEfforts || [],
         });
@@ -346,10 +349,10 @@ export const createModelProviderService = ({
       if (!baseUrl || !credential) throw Object.assign(statusError('选定渠道缺少可用的 Responses API 配置', 503), { safeModelError: true });
       const account = billingAccountId(baseUrl, credential);
       channel = { ...assertChannelAvailable(route.modelProviderId), billingAccountId: account };
-      const dispatcher = openKodoDirect(baseUrl);
-      const response = await fetchResponse(`${baseUrl}/responses`, {
+      const sendRequest = (url, options) => providerFetch(provider.id, fetchResponse, url, options, "模型");
+      const response = await sendRequest(`${baseUrl}/responses`, {
         method: 'POST',
-        ...(dispatcher && { dispatcher }),
+
         redirect: 'error',
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
         headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' },
@@ -366,7 +369,7 @@ export const createModelProviderService = ({
       });
       if (response.ok) await onAccepted?.();
       const payload = await readProviderReply(response).catch(error => {
-        if (dispatcher && response.ok && error.name === 'TimeoutError') throw error;
+        if (response.ok && error.name === 'TimeoutError') throw error;
         return {};
       });
       signal?.throwIfAborted();
@@ -452,6 +455,12 @@ export const createModelProviderService = ({
         }
       }
     },
+    async releaseSession(provider, threadId) {
+      const client = provider === 'current' || usesDefaultHome(provider) ? defaultClient : ownedClients.get(provider);
+      if ((await client?.listLoadedThreadIds?.())?.includes(threadId)) {
+        await client.request('thread/unsubscribe',{threadId});
+      }
+    },
     listLoadedThreadIds: async () => {
       const clients = new Set([defaultClient, ...ownedClients.values()]);
       const results = await Promise.allSettled([...clients].map(client => client?.listLoadedThreadIds?.() ?? []));
@@ -462,6 +471,7 @@ export const createModelProviderService = ({
     sharedConfig,
     refreshShared,
     refreshProviderModels,
+    applyNetwork: id => (usesDefaultHome(id) ? defaultClient : ownedClients.get(id))?.applyNetwork?.(),
     homeFor,
     prepareResumeFile: (id, ...args) => prepareResumeFile(homeFor(id), ...args),
     close,

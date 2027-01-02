@@ -3,7 +3,7 @@ import { configureDeviceLinks } from "./conversations/links.mjs";
 import { readJson, serviceEndpoint, serviceStateFile, writeJson, config } from "../../scripts/negus-service-common.mjs";
 import { createEmployeeWorkspace } from "./employees/workspace.mjs";
 import { executionPolicy, turnExecutionPolicy } from "./execution/execution-policy.mjs";
-import { inferFocus } from './status-panel/focus-model.mjs';
+import { inferFocus, inferGroupFocus } from './status-panel/focus-model.mjs';
 import { topicWriter } from './status-panel/topics.mjs';
 import { queueConversations } from './follow-up-queue/queue-conversations.mjs';
 import {externalMessages} from './external-assistant/messages.mjs';
@@ -80,6 +80,7 @@ const token = managedDevice ? (await config()).token : getArg("--token", randomB
 const deviceName = String(getArg("--device-name", devices.get(deviceId)?.name || os.hostname())).trim() || os.hostname();
 const device = { id: deviceId, hostname: ingress?.hostname, name: deviceName, startedAt: new Date().toISOString() };
 const sessionRoot = process.env.CODEX_SESSION_DIR || path.join(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "sessions");
+const fallbackSessionRoots = [path.join(os.homedir(), '.codex', 'sessions')];
 const loadBusinessProjectConfig = createBusinessProjectLoader(path.join(projectRoot, "runtime", "business-projects.json"));
 const businessProjects = [...await loadBusinessProjectConfig(), ...await existingProjects(projectRoot)];
 const projectRoots = [projectRoot, ...businessProjects.map((entry) => entry.root)];
@@ -138,7 +139,7 @@ function onHistoryError(thread, error) {
 }
 const jsonlConversations = createJsonlConversationStore({
   sessionRoot,
-  fallbackSessionRoots: [path.join(os.homedir(), '.codex', 'sessions')],
+  fallbackSessionRoots,
   projectRoot,
   projectRoots,
   registerMedia: media.reference,
@@ -269,7 +270,17 @@ let conversations = createConversationService({
   contentVersionStore: conversationVersions,
   supplementalMessages: imageGenerationRuns,
 });
-conversations = await withExistingConversations(conversations, conversationStoreOptions);
+const directoryConversations = await withExistingConversations(conversations, conversationStoreOptions);
+const deletion = await appServerConversations.enableDeletion(projectRoot, { sessionRoots: [sessionRoot, ...fallbackSessionRoots] });
+conversations = {
+  ...directoryConversations, ...deletion,
+  listSessions: async (...args) => (await directoryConversations.listSessions(...args)).filter(row=>!deletion.isDeleted(row.threadId)),
+  findSession: (id,...args) => deletion.isDeleted(id) ? Promise.resolve(null) : directoryConversations.findSession(id,...args),
+  sendMessage: async (id,...args) => {
+    if (deletion.isDeleted(id)) throw Object.assign(Error('对话已删除'),{statusCode:404});
+    return directoryConversations.sendMessage(id,...args);
+  },
+};
 const museMessages = externalMessages(projectRoot, {
   usage, submissions, modelProviders, directory: () => employeeProjectDirectory,
 });
@@ -323,7 +334,8 @@ agentTasks = await extendEmployeeTasks(agentTasks, {
       stateRoot: path.join(process.env.NEGUS_UI_STATE_ROOT || path.join(projectRoot, 'runtime', 'ui-feishu'), 'employee-tasks'),
       registry: employeeRegistry, modelProviders, appServerClient, bindings: employeeConversationStore,
       providerForThread: threadId => appServerConversations.getRecordedProviderForThread(threadId),
-      conversations: appServerConversations,
+      // Task startup must see the same legacy history as the directory before pruning missing tasks.
+      conversations: { ...appServerConversations, listSessions: conversations.listSessions },
       registerSession: appServerConversations.registerSession,
       execution, queue: followUpQueue, broadcast: realtime.broadcast,
     });
@@ -443,6 +455,8 @@ await registerGroupRooms({ stateRoot: path.resolve(process.env.NEGUS_UI_STATE_RO
     broadcast: event => realtime.broadcast({ ...event, roomId: room.info().id }),
     media, resolveAttachments: media.resolveMany, resolveArtifacts: resolveArtifactInputs,
     onContextDelivered: ({ agentId, threadId, messages }) => groupHistory.record({ identity, room, agentId, threadId, messages }),
+    inferFocus: input => inferFocus(modelProviders, input),
+    inferGroupFocus: input => inferGroupFocus(modelProviders, input),
     appServerClient, modelProviders, bindings: employeeConversationStore, agentTasks, queue: followUpQueue, execution,
     registerSession: appServerConversations.registerSession, providerForThread: threadId => appServerConversations.getRecordedProviderForThread(threadId),
   }),

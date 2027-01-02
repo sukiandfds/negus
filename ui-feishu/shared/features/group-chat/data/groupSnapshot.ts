@@ -50,6 +50,8 @@ export const reconcileGroupSnapshot = (
   return restoreActiveGroupWorks({
     ...incoming,
     messages,
+    shared: incoming.shared || current?.shared,
+    readProgress: incoming.readProgress || current?.readProgress,
     history: current?.history && (current.history.date || current.history.hasNewer)
       ? current.history
       : incoming.history,

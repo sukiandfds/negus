@@ -1,6 +1,8 @@
+import { TaskDialogHeader } from "./TaskDialogHeader";
 import { recordUse } from "../../shared/api/recordUse";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Maximize2, RefreshCw, X, Clock3 } from "lucide-react";
+import { useTaskDialog } from "./useTaskDialog";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Maximize2, Clock3 } from "lucide-react";
 import { fetchJson } from "../../shared/api/http";
 import { createCachedResource } from "../../shared/state/localCache";
 import styles from "./AutomationsWidget.module.css";
@@ -31,9 +33,11 @@ export function AutomationsWidget({ active }: { active: boolean }) {
   const { data, error, refreshing: loading } = useSyncExternalStore(automations.subscribe, automations.getSnapshot);
   const [revision, setRevision] = useState(0);
   const [filter, setFilter] = useState("all");
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [visible, setVisible] = useState(false);
+  const { dialog, exitProps } = useTaskDialog(visible);
+  const close = () => setVisible(false);
   useEffect(() => {
-    if (!active) { dialog.current?.close(); return; }
+    if (!active) { close(); return; }
     const refresh = () => {
       if (document.hidden) return;
       void automations.refresh(() => fetchJson<Snapshot>("/api/desktop/automations", AbortSignal.timeout(8000))).catch(() => {});
@@ -45,7 +49,7 @@ export function AutomationsWidget({ active }: { active: boolean }) {
   }, [active, revision]);
   const items = data?.items || [];
   const warning = error || data?.warnings[0];
-  const open = () => dialog.current?.showModal();
+  const open = () => setVisible(true);
   const count = items.filter((item) => item.status === "ACTIVE").length;
   const detailItems = items.filter((item) => filter === "all" || (filter === "enabled" ? item.status === "ACTIVE" : item.status !== "ACTIVE"));
   return <>
@@ -60,9 +64,10 @@ export function AutomationsWidget({ active }: { active: boolean }) {
       {data && !items.length && !warning && <p className={styles.empty}>暂无已配置的 Codex 自动化</p>}
       <button className={styles.footer} onClick={open}><Clock3 size={12} />{data ? "查看全部与执行记录" : "查看数据来源"}</button>
     </section>
-    <dialog ref={dialog} className={styles.dialog} onClick={(event) => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
+    <dialog {...exitProps} ref={dialog} aria-label="自动化任务" onCancel={event => { event.preventDefault(); close(); }} className={styles.dialog} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
       <div className={styles.panel}>
-        <header><h2>自动化任务</h2><button aria-label="刷新自动化任务" disabled={loading} onClick={() => { setRevision(value => value + 1); recordUse("schedule_list"); }}><RefreshCw size={17} /></button><button aria-label="关闭自动化任务" onClick={() => dialog.current?.close()}><X size={19} /></button></header>
+        <TaskDialogHeader name="自动化任务" busy={loading} close={close}
+          refresh={() => { setRevision(value => value + 1); recordUse("schedule_list"); }} />
         <div className={styles.body}>
           <p className={styles.coverage}>{data ? `${warning ? "快照时间" : "更新于"} ${time(data.checkedAt)}` : "正在读取任务"}</p>
           {warning && <p role="status" className={styles.coverage}>{error ? "正在重新连接" : "正在补全任务数据"}{data ? " · 保留上次读取的记录" : "，连接后自动显示任务"}</p>}

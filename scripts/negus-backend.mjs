@@ -43,7 +43,7 @@ export const startBackend = async (cfg, entryScript, loaderScript) => {
   const pid = await detached(entry, ["--port", String(cfg.port), "--observer-port", String(cfg.observerPort),
     "--project", cfg.project, "--project-root", root, "--web-root", cfg.webRoot,
     "--token", cfg.token, "--device-name", cfg.deviceName], "negus-web-demo.log",
-    { NEGUS_INSTALL_ROOT: root, NEGUS_UI_STATE_ROOT: path.join(runtime, "ui-feishu") },
+    { NEGUS_INSTALL_ROOT: root, NEGUS_UI_STATE_ROOT: path.join(runtime, "ui-feishu"), NEGUS_BIND_HOST: "127.0.0.1" },
     loader ? ["--import", loader] : []);
   const owner = await identity(pid, entry);
   const state = { pid, entryScript: entry, ...(loader ? { loaderScript: loader } : {}), port: cfg.port, startedAt: new Date().toISOString(), processStarted: owner?.started,

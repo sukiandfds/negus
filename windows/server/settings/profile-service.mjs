@@ -3,16 +3,6 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { readJsonFile, writeJsonFileAtomic, writeTextFileAtomic } from "../persistence/json-file.mjs";
 
-// Profile storage and projection share the same 12000-character source limit.
-// The writer appends distilled correction rules to the
-// 纠正沉淀 section and refuses writes that would push the injected content past
-// the limit. Per the user's decision (2026-11-24), profile candidates are
-// written through immediately without approval; only a candidate that would
-// overflow the limit stays queued for manual handling.
-const PROFILE_LIMIT = 12000;
-const SECTION_TITLE = "## 纠正沉淀";
-const SECTION_COMMENT = "<!-- 助手被纠正或用户愤怒后，把教训蒸馏成一行祈使句追加到这里，格式：- 规则（日期，吐血表条目编号）。已有同义规则时不重复添加，只在原规则后补记新条目编号。本区由系统每轮自动注入，写在这里的规则对所有新对话立即生效。 -->";
-
 const profileFile = (root) => path.join(root, "USER_PROFILE.md");
 const candidatesFile = (root) => path.join(root, "runtime", "profile-candidates.json");
 
@@ -26,98 +16,71 @@ const withLock = (root, task) => {
   return current.finally(() => { if (chains.get(root) === current) chains.delete(root); });
 };
 
-const normalizeRule = (value) => String(value || "")
-  .replace(/[，。：；！？]/g, (ch) => ({ "，": ",", "。": ".", "：": ":", "；": ";", "！": "!", "？": "?" }[ch]))
-  .replace(/（/g, "(").replace(/）/g, ")")
-  .replace(/\s+/g, " ").trim().replace(/\.+$/, "").trim();
+// The budget covers the rendered profile (including Markdown), not audit metadata.
+const size = text => Array.from(text).length;
+const header = "# 用户画像\n\n## 纠正沉淀\n\n";
+const key = text => text.normalize("NFC").replace(/[，。：；！？]/gu,
+  ch => ",.:;!?"["，。：；！？".indexOf(ch)]).replace(/\s+/gu, " ").trim().replace(/\.+$/, "");
+const linesOf = text => text.split(/\r?\n/u).map(s => s.trim().replace(/^-\s+/u, "")).filter(Boolean);
+const render = lines => lines.length ? header + lines.map(line => "- " + line).join("\n") : "";
+const citation = /(?:（\d{4}-\d{2}-\d{2}(?:[，、,]\s*[A-Z][A-Z0-9]*-[A-Z0-9-]+)*）)+$/u;
+const temporary = /^(?:临时偏好|临时规则|仅本轮|仅本次|仅限本次|只在本轮|只在本次|本次任务|本轮任务)/u;
+const readProfile = async root => fs.readFile(profileFile(root), "utf8").catch(error => {
+  if (error.code === "ENOENT") return "";
+  throw error;
+});
 
-// A stored line looks like "- 规则（日期，编号）". Split off the trailing
-// parenthetical so rule texts can be compared without their references.
-const parseRuleLine = (line) => {
-  const match = /^\s*-\s+(.+)$/.exec(line);
-  if (!match) return null;
-  const body = match[1].trim();
-  const suffix = /\(([^()]*)\)\s*$/.exec(body) || /（([^（）]*)）\s*$/.exec(body);
-  return {
-    text: suffix ? body.slice(0, suffix.index).trim() : body,
-    refs: suffix ? suffix[1].split(/[,、，]/).map((x) => x.trim()).filter(Boolean) : [],
-    hasSuffix: Boolean(suffix),
-  };
-};
-
-const sectionRange = (lines) => {
-  const start = lines.findIndex((line) => line.trim() === SECTION_TITLE);
-  if (start < 0) return null;
-  let end = lines.length;
-  for (let i = start + 1; i < lines.length; i++) {
-    if (/^##\s/.test(lines[i])) { end = i; break; }
-  }
-  return { start, end };
-};
-
-// Keep audit citations on disk. Only strip a dated review reference at the
-// end of a correction, never a date or parentheses in the rule itself.
-export function profileForContext(source) {
-  const content = source.trim().slice(0, PROFILE_LIMIT);
-  const lines = content.split("\n");
-  const range = sectionRange(lines);
-  if (!range) return content;
-  for (let i = range.start + 1; i < range.end; i++) {
-    if (/^\s*-\s+/.test(lines[i])) {
-      lines[i] = lines[i].replace(/(?:（\d{4}-\d{2}-\d{2}(?:[，、,]\s*[A-Z][A-Z0-9]*-[A-Z0-9-]+)+）)+(?=\s*$)/u, "");
-    }
-  }
-  return lines.join("\n");
+function unpack(source) {
+  return linesOf(source).filter(s => !/^#{1,6}\s|^<!--/u.test(s)).map(s => s.replace(citation, "").trim()).filter(Boolean);
 }
 
-// Lock-free core; exported functions and candidate operations wrap it in
-// withLock, and candidate flows call it directly while already holding it.
-const internalAppend = async (root, { rule, ref = "", date = "" }) => {
-  const text = String(rule || "").trim();
-  if (!text) throw Object.assign(new Error("画像规则不能为空"), { statusCode: 400 });
-  const reference = String(ref || "").trim();
-  const day = String(date || "").trim() || new Date().toISOString().slice(0, 10);
-  const file = profileFile(root);
-  const original = await fs.readFile(file, "utf8").catch((error) => {
-    if (error?.code === "ENOENT") return "";
-    throw error;
-  });
-  const lines = original.split("\n");
-  const range = sectionRange(lines);
-  const target = normalizeRule(text);
-  if (range) {
-    for (let i = range.start + 1; i < range.end; i++) {
-      const parsed = parseRuleLine(lines[i]);
-      if (!parsed || normalizeRule(parsed.text) !== target) continue;
-      if (reference && !parsed.refs.includes(reference)) {
-        lines[i] = parsed.hasSuffix
-          ? lines[i].replace(/[)）]\s*$/, `，${reference}）`)
-          : `${lines[i].trimEnd()}（${day}，${reference}）`;
-      }
-      const next = lines.join("\n");
-      if (next.trim().length > PROFILE_LIMIT) return { status: "overflow" };
-      if (next !== original) await writeTextFileAtomic(file, next);
-      return { status: "merged", line: lines[i].trim() };
-    }
+function exceeds(lines) {
+  if (lines.some(s => size(s) > 25)) return "单条超过25字，请提炼或按完整意思拆成多行";
+  if (lines.length > 20 || size(render(lines)) > 500) return "画像最多20条、500字，请合并相近偏好后再提交";
+  return "";
+}
+
+// Legacy/manual content: keep complete entries only. Never rewrite a file
+// during projection or infer replacements from similarity alone.
+export function profileForContext(source) {
+  const kept = [];
+  for (const line of unpack(source)) {
+    if (!exceeds([...kept, line])) kept.push(line);
+    if (kept.length === 20) break;
   }
-  const entry = `- ${text}（${reference ? `${day}，${reference}` : day}）`;
-  let next;
-  if (range) {
-    let insertAt = -1;
-    for (let i = range.end - 1; i > range.start; i--) {
-      if (parseRuleLine(lines[i]) || lines[i].includes("<!--")) { insertAt = i + 1; break; }
-    }
-    if (insertAt < 0) insertAt = range.start + 1;
-    lines.splice(insertAt, 0, entry);
-    next = lines.join("\n");
-  } else {
-    const base = original.replace(/\s*$/, "");
-    next = `${base ? `${base}\n\n` : ""}${SECTION_TITLE}\n\n${SECTION_COMMENT}\n${entry}\n`;
+  return render(kept);
+}
+
+export async function activeProfileRules(root) {
+  return new Set(unpack(profileForContext(await readProfile(root))).map(key));
+}
+export const isActiveRule = (keys, rule) => linesOf(rule).every(line => keys.has(key(line)));
+
+async function internalAppend(root, { rule, replaces = [] }) {
+  const original = await readProfile(root);
+  const old = unpack(original);
+  const incoming = linesOf(rule);
+  const pending = note => ({status:"overflow", note});
+  if (!incoming.length || incoming.some(line => /^(?:#|<!--|-\s)|[\r\u2028\u2029]/u.test(line) || citation.test(line)))
+    return pending("请用纯文本逐行填写偏好，来源单独记录");
+  const existing = new Map(old.map(line => [key(line), line]));
+  const remove = new Set(replaces.map(key));
+  const next = new Map([...existing].filter(([k]) => !remove.has(k)));
+  for (const line of incoming) if (!next.has(key(line))) next.set(key(line), line);
+  const result = [...next.values()];
+  if (replaces.some(line => !old.includes(line))) {
+    if (replaces.every(line => !old.includes(line)) && incoming.every(line => existing.has(key(line))))
+      return {status:"merged"};
+    return pending("待替换偏好已变化，请按最新画像重新提炼");
   }
-  if (next.trim().length > PROFILE_LIMIT) return { status: "overflow" };
-  await writeTextFileAtomic(file, next.endsWith("\n") ? next : `${next}\n`);
-  return { status: "added", line: entry };
-};
+  const note = exceeds(result);
+  if (note) return pending(note);
+  if (!remove.size && next.size === existing.size) return {status:"merged"};
+  if (original.trim() && original.trim() !== render(old))
+    return pending("原文件包含旧格式或额外内容，请保留原文后整理画像");
+  await writeTextFileAtomic(profileFile(root), render(result) + "\n");
+  return {status:remove.size ? "merged" : "added", line:rule};
+}
 
 const readCandidates = async (root) => readJsonFile(candidatesFile(root), []);
 const saveCandidates = (root, rows) => writeJsonFileAtomic(candidatesFile(root), rows, { mode: 0o600 });
@@ -127,16 +90,18 @@ export const listProfileCandidates = async (root, { status } = {}) => {
   return (status ? rows.filter((row) => row.status === status) : rows).map((row) => ({ ...row }));
 };
 
-export const addProfileCandidate = (root, { rule, ref = "", anger = false, topicId = "", turnId = "" } = {}) =>
+export const addProfileCandidate = (root, { rule, replaces = [], ref = "", anger = false, topicId = "", turnId = "" } = {}) =>
   withLock(root, async () => {
     const text = String(rule || "").trim();
     if (!text) throw Object.assign(new Error("画像候选规则不能为空"), { statusCode: 400 });
-    if (/^(?:临时偏好|临时规则|仅本轮|仅本次|仅限本次|只在本轮|只在本次)[：:，,\s]/u.test(text)) {
+    if (!Array.isArray(replaces) || replaces.some(item => typeof item !== "string" || !item.trim()))
+      throw Object.assign(new Error("替换项须为原画像条目列表"), {statusCode:400});
+    if (linesOf(text).some(line => temporary.test(line))) {
       return { candidate: { status: "skipped", note: "临时偏好仅在当前对话使用" } };
     }
     const candidate = {
       id: randomUUID(),
-      rule: text,
+      rule: text, replaces,
       ref: String(ref || "").trim(),
       anger: anger === true,
       topicId: String(topicId || ""),
@@ -144,17 +109,18 @@ export const addProfileCandidate = (root, { rule, ref = "", anger = false, topic
       status: "pending",
       at: new Date().toISOString(),
     };
-    // 用户已决定画像规则不需要批准：候选产生即经画像写入落盘（保留去重与上限）。
-    // 只有写不下（overflow）时才留待批准队列等人工处理。
+    const rows = await readCandidates(root);
+    const previous = turnId && rows.find(row => row.turnId === turnId && row.topicId === topicId &&
+      row.rule === text && row.ref === candidate.ref && JSON.stringify(row.replaces || []) === JSON.stringify(replaces));
+    if (previous) return {candidate:{...previous}};
     const profile = await internalAppend(root, candidate);
     if (profile.status === "overflow") {
-      candidate.note = "画像已达上限，规则未写入，留待人工处理";
+      candidate.note = profile.note;
     } else {
       candidate.status = "approved";
       candidate.resolution = profile.status;
       candidate.resolvedAt = new Date().toISOString();
     }
-    const rows = await readCandidates(root);
     rows.push(candidate);
     await saveCandidates(root, rows);
     return { candidate: { ...candidate }, profile };
@@ -167,6 +133,7 @@ export const approveProfileCandidate = (root, id) => withLock(root, async () => 
   if (candidate.status !== "pending") throw Object.assign(new Error("该候选已处理"), { statusCode: 409 });
   const profile = await internalAppend(root, candidate);
   if (profile.status === "overflow") return { status: "overflow", candidate: { ...candidate }, profile };
+  delete candidate.note;
   candidate.status = "approved";
   candidate.resolution = profile.status;
   candidate.resolvedAt = new Date().toISOString();

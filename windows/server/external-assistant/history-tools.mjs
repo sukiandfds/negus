@@ -186,7 +186,7 @@ export function registerHistoryTools({ deps, register, select, id, thread, prote
       .filter(r=>!r.taskId && deps.museMessages?.submission(a.thread,r.submissionId)?.state !== 'reverted') || [];
     const fields = ['code','model','modelProviderId','billingChannelId','turnId'];
     const visibleModelSwitch = message => modelSwitchNotice(message?.modelSwitch,
-      message?.modelSwitchState || (message?.deliveryState === 'failed' ? 'failed' : undefined));
+      message?.deliveryState === 'failed' ? 'failed' : message?.modelSwitchState);
     const notices = new Set(executionNotices(status));
     const context = deps.contextManagement?.getStatus?.(a.thread);
     if (context?.phase === 'failed' && context.message) notices.add(context.message);

@@ -1,7 +1,7 @@
-.widget { display: flex; flex-direction: column; height: 100%; border: 1px solid var(--color-border-strong); border-radius: var(--radius-card); background: var(--color-surface-soft); color: var(--color-text); overflow: hidden; }
-.heading { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 10px 12px 0; width: 100%; background: transparent; border: 0; color: inherit; text-align: left; cursor: pointer; }
+.widget { composes: ui-card from global; display: flex; flex-direction: column; height: 100%; color: var(--color-text); overflow: hidden; }
+.heading { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 10px 12px 0; width: 100%; background: transparent; border: 0; color: inherit; text-align: left; cursor: pointer; }
 .heading h2 { margin: 0; flex: 1; font-size: var(--text-body); font-weight: var(--weight-semibold); }
-.caption { margin: 0; padding: 2px 12px 8px; color: var(--color-text-secondary); font-size: var(--text-badge); }
+.widget .caption { background: var(--color-accent-soft); border-bottom: 1px solid var(--color-divider); margin: 0; padding: 2px 12px 8px; color: var(--color-text-secondary); font-size: var(--text-badge); }
 .rows { min-height: 0; overflow: auto; padding: 0 8px; }
 .row { display: block; width: 100%; height: 76px; overflow: hidden; text-align: left; padding: 10px 4px; border: 0; border-top: 1px solid var(--color-border); color: inherit; background: transparent; cursor: pointer; }
 .title { display: flex; align-items: baseline; gap: 5px; }
@@ -14,12 +14,8 @@
 .empty, .coverage { color: var(--color-text-secondary); font-size: var(--text-label); line-height: 1.7; }
 .empty { padding: 10px 12px; }
 .error { font-size: var(--text-label); line-height: 1.6; color: var(--color-warning); }
-.dialog { padding: 0; width: min(620px, calc(100vw - 24px)); max-width: none; max-height: 82dvh; border: 1px solid var(--color-border-strong); border-radius: var(--radius-dialog); background: var(--color-bg); color: var(--color-text); }
-.dialog::backdrop { background: #0008; }
+.dialog { padding: 0; width: min(620px, calc(100vw - 24px)); max-width: none; max-height: 82dvh; background: var(--color-bg); }
 .panel { display: flex; flex-direction: column; max-height: 82dvh; }
-.panel header { display: flex; align-items: center; padding: 8px 12px 8px 18px; border-bottom: 1px solid var(--color-border); }
-.panel h2 { margin: 0; flex: 1; font-size: var(--text-title); }
-.panel header button { width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: transparent; color: inherit; cursor: pointer; }
 .body { overflow: auto; padding: 4px 16px 16px; }
 .filters { display: flex; gap: 6px; }
 .filters button { min-height: 40px; padding: 6px 12px; border: 1px solid transparent; background: transparent; border-radius: var(--radius-button); color: var(--color-text-secondary); cursor: pointer; }
@@ -37,3 +33,5 @@
 .link { display: inline-flex; align-items: center; min-height: 44px; font-size: var(--text-label); }
 .widget button:hover, .panel button:hover { background: var(--color-control-hover); }
 .widget button:focus-visible, .dialog :focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+
+.widget .heading { background:var(--color-accent-soft); }

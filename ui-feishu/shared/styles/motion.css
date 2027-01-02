@@ -27,8 +27,9 @@
     --surface-duration:var(--duration-overlay);
   }
   :is(.settings-overlay, .rail-backdrop, .ui-backdrop, .conversation-children) { --surface-offset:0 0 }
+  .ui-sheet { --surface-y: 10px }
   .detail-panel, dialog[data-drawer] { --surface-offset:12px 0 }
-  .app-rail.expanded { --surface-offset:-14px 0 }
+  .app-rail.expanded { --surface-offset:-100% 0 }
   [data-exiting], [data-exiting] > .ui-dialog { opacity:0; translate:var(--surface-offset) }
 
   dialog[open]::backdrop {

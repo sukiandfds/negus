@@ -48,7 +48,7 @@ export async function orderedRolloutFiles(files) {
 
 // A catalog refresh shares one directory read per history root. A subsequent
 // refresh starts clean, so new volumes and archive moves are visible immediately.
-async function indexVolumes(root) {
+export async function indexVolumes(root) {
   const files = new Map();
   for (const entry of await fs.readdir(root, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || !rolloutNamePattern.test(entry.name)) continue;

@@ -16,6 +16,7 @@ import { useUsageMonitor } from '../shared/features/usage-monitor/hooks/useUsage
 import { useDeviceInfo } from '../shared/features/device/hooks/useDeviceInfo';
 import { AppRail } from './AppRail';
 import { ConversationList } from '../shared/features/project-directory/components/ConversationList';
+import { useWarmDaily } from '../shared/features/status-panel/panelCache';
 import { ChatWorkspace } from '../shared/features/conversations/components/ChatWorkspace';
 import { roomConversation, useConversationRoster } from '../shared/features/project-directory/hooks/useConversationRoster';
 import { usePinnedConversations } from '../shared/features/project-directory/hooks/usePinnedConversations';
@@ -60,6 +61,7 @@ export function FeishuApp() {
   );
   const c = useProjectConversations();
   const directory = useProjectDirectory(c.store);
+  useWarmDaily(directory.projects);
   const groups = useGroupChats();
   const [roomId, setRoomId] = useState(initialRoute.roomId);
   const [desktopId, setDesktopId] = useState('');
@@ -69,6 +71,7 @@ export function FeishuApp() {
   const residency = useThreadResidency();
   const usage = useUsageMonitor();
   const device = useDeviceInfo(c.connected);
+  const previousList = useRef<Section>('messages');
   const [section, setSection] = useState<Section>(
     initialView === 'employees' ? 'employees' : initialView === 'tasks' ? 'tasks' : pluginSection(initialView) ?? 'messages'
   );
@@ -80,7 +83,7 @@ export function FeishuApp() {
   const singleChat = useRef(viewC);
   if (!roomId) singleChat.current = viewC;
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<ConversationFilter>('all');
+  const [filter, setFilter] = useState<ConversationFilter>(initialView === 'employees' ? 'employees' : initialView === 'tasks' ? 'background' : 'all');
   const [theme, saveTheme, themeError] = useWorkspacePreference(
     'theme', () => [document.documentElement.dataset.theme || 'system'], 'negus.theme');
   useLayoutEffect(() => {
@@ -99,6 +102,7 @@ export function FeishuApp() {
   const [opening, setOpening] = useState('');
   const [openError, setOpenError] = useState('');
   const [details, setDetails] = useState(() => new URLSearchParams(location.search).get("details") === "growth");
+  const [destination, setDestination] = useState<{page?: string; project?: string}>({});
   const [settings, setSettings] = useState(initialView === 'settings');
   const [sharing, setSharing] = useState(false);
   const closeSharing = useCallback(() => setSharing(false), []);
@@ -133,13 +137,20 @@ export function FeishuApp() {
   const autoOpenedAgent = useRef('');
   const pendingIdentity = !page.committed && directory.loading;
   const selectedName = employee?.name || (agentId ? (pendingIdentity ? '' : agentId) : 'Negus 助手');
+  const openSettings = (page?: string, project?: string) => {
+    setDestination({page, project});
+    setSettings(true);
+  };
   const closeSettings = () => {
     const url = new URL(location.href);
-    if (url.searchParams.get('view') === 'settings') {
+    if (url.searchParams.get('view') === 'settings' || url.searchParams.has('settingsProject') || url.searchParams.has('item')) {
+      url.searchParams.delete('item');
       url.searchParams.delete('settings');
       url.searchParams.delete('settingsProject');
-      url.searchParams.delete('project');
-      url.searchParams.set('view', 'conversation');
+      if (url.searchParams.get('view') === 'settings') {
+        url.searchParams.delete('project');
+        url.searchParams.set('view', 'conversation');
+      }
       replaceRoute(url);
     }
     setSettings(false);
@@ -150,14 +161,15 @@ export function FeishuApp() {
       setRoomId(next.roomId);
       setAgentId(next.agentId);
       setLegacyGroup(next.view === 'group');
+      setDestination({});
       setSettings(next.view === 'settings');
       const plugin = pluginSection(next.view);
       if (history.state?.messageList) {
-        setSection('messages');
+        setSection(previousList.current);
         setRailOpen(false);
         setSharing(false);
-      } else if (next.view === 'employees') setSection('employees');
-      else if (next.view === 'tasks') setSection('tasks');
+      } else if (next.view === 'employees') { setSection('employees'); setFilter('employees'); }
+      else if (next.view === 'tasks') { setSection('tasks'); setFilter('background'); }
       else if (plugin) setSection(plugin);
       else if (next.view === 'group' || next.view === 'conversation' || next.agentId) setSection('messages');
       setTab('messages');
@@ -215,6 +227,7 @@ export function FeishuApp() {
   );
   const open = async (item: Conversation) => {
     if (opening) return false;
+    previousList.current = section;
     if (item.roomId) {
       navigateChat({ roomId: item.roomId });
       setOpenError('');
@@ -265,14 +278,16 @@ export function FeishuApp() {
   };
   const personalProject = directory.projects.find(project => project.kind === 'personal');
   const create = () => {
-    const owner = employee || directory.projects.find(p => p.conversations?.some(row => row.threadId === c.selectedId));
-    const root = owner?.root || (!employee && c.session?.cwd) || personalProject?.root || c.project?.root || '';
+    const owner = directory.projects.find(p => p.conversations?.some(row => row.threadId === c.selectedId));
+    const fromEmployee = Boolean(agentId || owner?.kind === 'employee');
+    const target = fromEmployee ? personalProject : owner;
+    const root = target?.root || (!fromEmployee && c.session?.cwd) || personalProject?.root || c.project?.root || '';
     navigateChat({});
     setAgentId('');
     autoOpenedAgent.current = '';
     setLegacyGroup(false);
     setDetails(false);
-    c.openNewSession(root, '', '', { deferred: true, projectId: owner?.projectId });
+    c.openNewSession(root, '', '', { deferred: true, projectId: target?.projectId });
     setRoomId('');
     setMobileChat(true);
     setSection('messages');
@@ -310,12 +325,14 @@ export function FeishuApp() {
         appearance={appearance}
         onSectionChange={next => {
           changeSection(next);
-          setFilter(next === 'employees' ? 'employees' : 'all');
+          setFilter(next === 'employees' ? 'employees' : next === 'tasks' ? 'background' : 'all');
           setOpenError('');
         }}
-        onSettings={() => setSettings(true)}
+        onSettings={openSettings}
       />
       <ConversationList
+        onWorkspace={() => openSettings("workspace")}
+        onProject={openSettings}
         c={viewC}
         residency={residency}
         section={section}
@@ -323,7 +340,8 @@ export function FeishuApp() {
         filter={filter}
         origins={origins}
         onOriginsChange={updateOrigins}
-        onOpenNavigation={() => setRailOpen(open => !open)}
+        navigationOpen={railOpen && !mobileChat}
+        onToggleNavigation={() => setRailOpen(open => !open)}
         opening={opening}
         openError={pins.error || openError}
         hasRoster={hasRoster}
@@ -418,6 +436,9 @@ export function FeishuApp() {
         <div {...settingsPage.exitProps} className="settings-overlay">
           <LazyPage name="设置" onBack={closeSettings}>
             <SettingsPage
+              key={[destination.page, destination.project].join(':')}
+              destination={destination}
+              onTasks={() => { closeSettings(); changeSection('tasks'); setFilter('background'); setQuery(''); }}
               appearance={appearance}
               rooms={groups.rooms}
               workspace={{ source: c, directory: viewDirectory, onThread: setDesktopId }}

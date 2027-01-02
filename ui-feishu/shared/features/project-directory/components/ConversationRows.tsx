@@ -17,7 +17,10 @@ function Children({ open, label, children }: { open: boolean; label: string; chi
   return shown ? <div {...exitProps} className="conversation-children" aria-label={label}>{children()}</div> : null;
 }
 
+import { canDelete } from './DeleteSessions';
 type Props = {
+  onDelete?: (row:Conversation)=>void;
+  onProject?: (page:string, project:string) => void;
   items: Conversation[];
   c: Pick<ConversationState, 'project' | 'selectedId' | 'archivedView' | 'archiveBusyIds' | 'archiveSession' | 'unarchiveSession'>;
   opening: string;
@@ -46,6 +49,7 @@ function rowColor(item: Conversation) {
 
 // Shared flat/tree rows for recent chats, employees, projects and task conversations.
 export function ConversationRows({
+  onDelete, onProject,
   items,
   c,
   opening,
@@ -103,6 +107,11 @@ export function ConversationRows({
     const inThread = item.threadId && item.threadId === c.selectedId;
     const current = item.roomId ? item.roomId === selectedRoomId : !selectedRoomId && inThread;
     const Icon = item.kind && kindAppearance[item.kind].icon;
+    const toggleChildren = () => setExpanded(previous => {
+      const next = new Set(previous);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
     const archive = () => {
       if (group && item.roomId && onArchiveRoom) void onArchiveRoom(item.roomId, !c.archivedView);
       else if (c.archivedView) void c.unarchiveSession(item.threadId!);
@@ -157,14 +166,7 @@ export function ConversationRows({
               className="icon-button contact-expand"
               aria-label={`${isExpanded ? '折叠' : '展开'}${item.name}`}
               aria-expanded={isExpanded}
-              onClick={() =>
-                setExpanded(previous => {
-                  const next = new Set(previous);
-                  if (next.has(key)) next.delete(key);
-                  else next.add(key);
-                  return next;
-                })
-              }
+              onClick={toggleChildren}
             >
               {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
             </button>
@@ -195,10 +197,18 @@ export function ConversationRows({
               archived={c.archivedView}
               disabled={!group && c.archiveBusyIds.has(item.threadId || '')}
               className="contact-more"
+              onDelete={onDelete && canDelete(item) ? ()=>onDelete(item) : undefined}
               onArchive={archive}
             />
           )}
         </div>
+        {item.kind === 'project' && item.projectId && onProject && (
+          <div className="project-links" role="group" aria-label={item.name + '项目导航'}>
+            <button aria-expanded={item.threadId ? undefined : isExpanded} onClick={item.threadId ? () => onOpen(item) : toggleChildren}>讨论</button>
+            <button onClick={() => onProject('progress', item.projectId!)}>进度</button>
+            <button onClick={() => onProject('management', item.projectId!)}>管理</button>
+          </div>
+        )}
         {expandable && (
           <Children open={isExpanded} label={`${item.name}的关联对话`}>
             {() => item.children!.length ? (
@@ -214,10 +224,10 @@ export function ConversationRows({
   return (
     <>
       {hits?.error && <p role="alert">{hits.error}</p>}
-      {term && !hits && <p role="status">正在搜索对话…</p>}
+      {term && !hits && <p className="ui-state" role="status" aria-busy="true">正在搜索对话…</p>}
       {items.some(matches)
         ? items.map(render)
-        : (!term || hits) && !hits?.error && <div className="list-empty">{term ? '没有匹配的对话' : '暂无对话'}</div>}
+        : (!term || hits) && !hits?.error && <div className="list-empty ui-state">{term ? '没有匹配的对话' : '暂无对话'}</div>}
     </>
   );
 }

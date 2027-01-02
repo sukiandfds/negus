@@ -1,3 +1,5 @@
+import { submissionIdOf as nativeSubmission } from '../conversations/message-identity.mjs';
+import { noticeAuthor } from '../execution/progress-notice.mjs';
 import { clean } from "../models/model-provider-config.mjs";
 import { bufferEarlyEvent, turnIdFromMessage } from "../execution/early-events.mjs";
 import { turnCompletion, waitingPhaseFor } from "../execution/protocol.mjs";
@@ -167,6 +169,7 @@ export function employeeEvents({
       employeeId,
       threadId,
       message: publicMessage({
+        ...noticeAuthor(nativeSubmission(item)),
         id: item.id || `${params.turnId || "turn"}:${role}:${text}`,
         role,
         text,

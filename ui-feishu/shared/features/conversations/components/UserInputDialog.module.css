@@ -104,7 +104,6 @@
   padding: 0;
 }
 .credential:not([open]) { display: none; }
-.credential::backdrop { background: rgb(0 0 0 / 68%); }
 .close { composes: ui-icon from global; margin-left: auto; width: 36px; height: 36px; flex: none; color: inherit; }
 .close:hover { background: var(--color-surface); }
 @media (max-width: 600px) {

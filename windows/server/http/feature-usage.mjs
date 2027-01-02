@@ -12,7 +12,7 @@ const commands = new Map(Object.entries({
   'session/interrupt': 'turn_interrupt', 'session/user-input': 'question_answer',
   'session/name': 'conversation_rename', 'session/copy': 'conversation_copy',
   'session/fork': 'conversation_fork', 'session/provider-copy': 'conversation_transfer',
-  'session/archive': 'conversation_archive_set', 'session/unarchive': 'conversation_archive_set',
+  'session/delete': 'conversation_delete', 'session/archive': 'conversation_archive_set', 'session/unarchive': 'conversation_archive_set',
   'session/model': 'conversation_model_set', 'session/reasoning-effort': 'conversation_effort_set',
   'session/context/compact': 'context_compact', 'session/context/settings': 'context_policy_set',
   'session/review': 'conversation_review', 'session/revert': 'conversation_revert',
@@ -38,7 +38,7 @@ const actions = new Map(Object.entries({
   'session/profile-candidates': { approve:'profile_approve', reject:'profile_reject' },
   'connections/cloudflare': { connect:'connection_connect', disconnect:'connection_disconnect', test:'connection_test' },
   'settings/image-generation': { default:'image_config_select', save:'image_config_save', delete:'image_config_delete', discover:'image_config_probe', test:'image_config_probe' },
-  'model-channels': { rename:'channel_label_set', discover:'channel_discover', test:'channel_test', delete:'channel_delete', saveDefaultModel:'channel_model_set', save:'channel_save' },
+  'model-channels': { network:'channel_network', rename:'channel_label_set', discover:'channel_discover', test:'channel_test', delete:'channel_delete', saveDefaultModel:'channel_model_set', save:'channel_save' },
   'model-channels/catalog': { refresh:'channel_catalog_refresh', 'delete-empty':'channel_cleanup' },
   'external-assistant': { sendCode:'owner_code_send', login:'owner_login', issue:'assistant_issue', revoke:'assistant_revoke', review:'approval_decide' },
 }));

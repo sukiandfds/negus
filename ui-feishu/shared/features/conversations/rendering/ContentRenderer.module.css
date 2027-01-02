@@ -124,7 +124,6 @@
 }
 .imageGallery .imageThumbnail { margin: 0; }
 .imageThumbnail { position: relative; }
-.imageThumbnail img.thumbnailLoading { position: absolute; inset: 0; visibility: hidden; }
 .imageError {
   display: flex;
   min-height: 92px;
@@ -150,6 +149,7 @@
 }
 .viewerImage {
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   grid-area: 1 / 1;
   place-items: center;
   width: 100%;
@@ -158,17 +158,17 @@
   color: #fff;
   cursor: default;
 }
+.viewerImage img, .viewerImage [role=status] { grid-area: 1 / 1; }
 .viewerImage img {
   display: block;
-  width: auto;
-  min-height: 0;
+  width: 100%;
+  height: 100%;
   min-width: 0;
-  max-width: 100%;
-  height: auto;
-  max-height: 100%;
+  min-height: 0;
   object-fit: contain;
-  cursor: default;
+  cursor: grab;
 }
+.viewerImage img:active { cursor: grabbing; }
 .imageActions { grid-area: 2 / 1; display: flex; width: 100%; justify-content: center; gap: 12px; }
 .imageActions a { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; width: min(44%, 160px); border-radius: var(--radius-button); background: var(--color-surface); color: var(--color-text); font-size: var(--text-body); font-weight: var(--weight-medium); text-decoration: none; }
 .imageActions a + a { background: var(--color-surface-active); color: var(--color-accent); }
@@ -207,3 +207,54 @@
 .file a svg { width: 18px; height: 18px; }
 
 :global(.chat-surface .chat-messages) .content { font-size:15px; line-height:1.6; letter-spacing:normal; }
+
+.imageStage {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  touch-action: none;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.previewCovered { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .previewCovered { animation: coverPreview 120ms; }
+  .displayUpgrade { animation: sharpen 120ms; }
+}
+@keyframes coverPreview { from, to { visibility: visible; } }
+@keyframes sharpen { from { opacity: 0; } to { opacity: 1; } }
+.imageNav {
+  position: absolute;
+  top: max(6px, env(safe-area-inset-top));
+  display: flex;
+  align-items: center;
+  color: white;
+  font-variant-numeric: tabular-nums;
+  gap: 10px;
+  cursor: default;
+}
+.imageNav button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.imageNav button:disabled { opacity: .3; cursor: default; }
+
+.imageStage { position: relative; overflow: hidden; }
+.imageSlide {
+  position: absolute;
+  inset: 0;
+  transition: transform 230ms cubic-bezier(.2,.7,.2,1);
+}
+.imageStage[data-dragging] .imageSlide { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .imageSlide { transition: none; }
+}

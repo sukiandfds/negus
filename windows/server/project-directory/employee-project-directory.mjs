@@ -144,6 +144,7 @@ export const createEmployeeProjectDirectory = ({
     const conversationStatuses = {};
     const entriesByEmployee = new Map(employees.map(employee => [employee.id, []]));
     for (const { employeeId, ...entry } of agentTasks?.directoryEntries() || []) {
+      if (conversations?.isDeleted?.(entry.threadId)) continue;
       const session = sessionsById.get(entry.threadId);
       const latest = summarize({...entry, updatedAt:session?.latestMessageAt, cachedPreview:session?.cachedPreview});
       entriesByEmployee.get(employeeId)?.push({
@@ -313,7 +314,7 @@ export const createEmployeeProjectDirectory = ({
   // Share only ongoing reads. A later refresh must still see current activity.
   let pendingList;
   const forMessage = async threadId => {
-    if (employeeRuntime?.ownsThread?.(threadId) || agentTasks?.ownsThread?.(threadId)
+    if (conversations?.isDeleted?.(threadId) || employeeRuntime?.ownsThread?.(threadId) || agentTasks?.ownsThread?.(threadId)
         || employeeConversations?.findByRuntimeSession?.("codex", threadId)
         || roomDirectory?.threadIds?.()?.includes(threadId)
         || registry?.list?.().some(employee => employee.mainThreadId === threadId)) return null;

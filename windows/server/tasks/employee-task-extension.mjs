@@ -1,3 +1,4 @@
+import { reportSender } from '../execution/message-sender.mjs';
 import { listSourceTasks } from './task-routes.mjs';
 import { prepareAssistantTask, assistantTaskOperations, deliverAssistantResult } from './assistant-work.mjs';
 import { actorName } from '../external-assistant/access.mjs';
@@ -6,7 +7,7 @@ import { createResultDelivery } from './task-delivery.mjs';
 import { backgroundChecks, checkWindow } from '../status-panel/task-check.mjs';
 import { handoffConversationId, bindTaskThread, registerTaskThread, taskThreadOptions, taskConversationOptions } from "./task-thread.mjs";
 import { startConversationThread, resumeConversationThread } from "../execution/protocol.mjs";
-import { containsSubmittedInput } from "../conversations/message-identity.mjs";
+import { containsSubmittedInput, protocolUserSubmission } from "../conversations/message-identity.mjs";
 import { taskModelSettings, taskStartupReceipt } from "./task-startup.mjs";
 import { backgroundTaskRoute, routeForTask } from './model-policy.mjs';
 import path from 'node:path';
@@ -165,6 +166,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     if (input.action === 'list') return listSourceTasks(kernel, input, source, () => registry.list(), taskTarget);
     if (input.action === 'followup') {
       const { task: target, ledger } = taskTarget(input.taskId);
+      if (conversations.isDeleted?.(target?.runtime?.threadId)) throw Object.assign(Error('任务对话已删除'), {statusCode:409});
       return followupTask({ kernel: ledger, source, target, input, queue, execution, clientFor, providerForThread,
         actor: handoffSource(source).actor, sourceOrigin: handoffSource(source) });
     }
@@ -236,7 +238,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
     const panelTask = agentless && task.background && task.source.kind === 'conversation';
     const notify = async (id, text) => {
       const submissionId = 'progress:' + task.id + ':' + id;
-      const receipt = await queue.enqueue({ threadId: task.source.threadId, submissionId, stableDispatchId: submissionId,
+      const receipt = await queue.enqueue({ messageSender:reportSender({...task, agentName:employee.name}, 'progress'), threadId: task.source.threadId, submissionId, stableDispatchId: submissionId,
         text: `[Negus任务阶段结果 ${task.id}]\n阶段结果：${text}\n请汇报此阶段结果。后台任务仍在继续，不要再次派发。` });
       if (receipt.state === 'failed') throw Error(receipt.error || '阶段结果投递失败');
     };
@@ -377,10 +379,28 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
   } catch (error) {
     log({ event: 'task_cleanup_skipped', code: error?.code || 'session_list_failed' });
   }
+  // Deliberately deleted chats are not lost tasks: retain the audit ledger.
+  if (threadIds) for (const task of kernel.summaries()) {
+    if (conversations.isDeleted?.(task.runtime.threadId)) threadIds.add(task.runtime.threadId);
+  }
   await kernel.start(threadIds);
+  // Repair pre-upgrade timeouts from the actual source history, never from queue absence.
+  async function recoverLateReceipts() {
+    for (const row of kernel.deliveries()) {
+      if (closing) return;
+      if (row.state !== 'failed' || !/^回传队列等待超时|^来源历史缺少结果通知|^核对来源历史超时/u.test(row.error || '')) continue;
+      const task = kernel.get(row.taskId);
+      if (!task) continue;
+      try {
+        const receipt = await delivery.lateReceipt(task);
+        if (receipt) await kernel.confirmLateDelivery(row.id, receipt);
+      } catch (error) { log({event:'task_receipt_check_failed', taskId:row.taskId, code:error.code}); }
+    }
+  }
+  void recoverLateReceipts().catch(error => log({event:'task_receipt_check_failed', code:error.code}));
   // FEAT-001: completed tasks stay in the directory and need their original conversation binding too.
   for (const task of kernel.list()) {
-    if (!terminalStates.has(task.state) || ['external', 'followup'].includes(task.kind) || !task.runtime.threadId || !task.conversationId || !task.agentId
+    if (conversations.isDeleted?.(task.runtime.threadId) || !terminalStates.has(task.state) || ['external', 'followup'].includes(task.kind) || !task.runtime.threadId || !task.conversationId || !task.agentId
       || bindings.findByRuntimeSession?.('codex', task.runtime.threadId)?.conversationId === task.conversationId) continue;
     await bindTaskThread(bindings, task);
   }
@@ -400,14 +420,21 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       if (!['turn/started', 'turn/completed', 'item/started', 'item/completed'].includes(event.method)) return;
       const threadId = event.params?.threadId;
       const turnId = event.params?.turn?.id || event.params?.turnId;
+      const submission = event.method === 'item/completed' && protocolUserSubmission(event.params.item);
+      if (submission && submission.startsWith('result:result:')) {
+        const task = kernel.get(submission.slice('result:result:'.length));
+        if (task && delivery.received(task, threadId, event.params.item))
+          await kernel.confirmLateDelivery('result:' + task.id, { threadId, turnId, acknowledged:true });
+      }
       const binding = bindings.findByRuntimeSession?.('codex', threadId);
       const tracked = kernel.tasksForThread(threadId);
       const known = tracked.find(task => task.kind !== 'external');
       if (known?.kind === 'assistant' || !turnId || (binding?.conversationKind !== 'task' && !known) || (original.ownsThread(threadId) && !known)) return;
       const existing = tracked.find(task => task.kind === 'followup' && task.runtime.turnId === turnId);
       if (existing?.assistantFollowup || existing?.cancelRequested) return;
-      const candidates = tracked.filter(task => task.kind !== 'followup').flatMap(task =>
-        (task.inputs || []).filter(input => input.accepted && !input.cancelled && input.sourceTaskId)
+      // An accepted submission belongs to the targeted record, including a previous followup.
+      const candidates = tracked.filter(task => task.kind !== 'external' && task.runtime.turnId !== turnId).flatMap(task =>
+        (task.inputs || []).filter(input => input.accepted && !input.cancelled && input.sourceTaskId && input.submissionId)
           .map(input => ({ parentTaskId: task.id, submissionId: input.submissionId, sourceTaskId: input.sourceTaskId, source: input.source })));
       const directItems = [...(event.params?.turn?.items || []), event.params?.item].filter(Boolean);
       const match = items => {
@@ -489,6 +516,7 @@ export async function extendEmployeeTasks(original, { stateRoot, projectRoot, pr
       await Promise.all(children.filter(task => !terminalStates.has(task.state))
         .map(task => kernel.cancel(task.id, { suppressContinuation: true })));
     },
+    deletionGuard: kernel.deletionGuard,
     tasks: publicTasks, onTaskCommit: kernel.onTaskCommit, deliveries: kernel.deliveries, cancelTask: kernel.cancel, reconcileTask: kernel.reconcile, retryDelivery: kernel.retryDelivery,
     ...attribution,
     providerForThread: threadId => (belongs({ id: threadId }) || visibleProviderTasks(threadId)[0])?.runtime.modelProviderId,

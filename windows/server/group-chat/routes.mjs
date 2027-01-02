@@ -69,6 +69,24 @@ export const createGroupRoutes = ({ groupRoom, roomDirectory, media, multiAgentD
     sendJson(response, await service.interruptDiscussion(), 202);
     return true;
   }
+  if (url.pathname === "/api/group/shared") {
+    if (request.method === "POST") {
+      const body = await readJson(request);
+      const room = resolveRoom(body);
+      const action = String(body.action || "").trim();
+      if (!["hold", "clear_hold"].includes(action)) {
+        sendJson(response, { error: "群共享状态网页入口只支持暂停或恢复写入" }, 400);
+        return true;
+      }
+      const actor = member(body);
+      const service = groupService(multiAgentDirectory, room);
+      const result = await service.updateShared({
+        action, active: body.active !== false, reason: String(body.reason || "").trim(),
+      }, actor);
+      sendJson(response, { result, shared: room.sharedState(), readProgress: room.contextProgress() }, 202);
+      return true;
+    }
+  }
   if (url.pathname === "/api/group/share-targets" && request.method === "GET") {
     const sourceRoom = roomDirectory.require(url.searchParams.get("sourceRoomId") || groupRoom.info().id);
     const agentId = String(url.searchParams.get("agentId") || "").trim();

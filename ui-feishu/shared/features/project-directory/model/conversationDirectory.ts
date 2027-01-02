@@ -175,5 +175,5 @@ export function buildConversationDirectory(directory: DirectoryState, sessions: 
     const latest = project.children.find(row => row.time);
     if (latest && (!project.time || byLatest(latest, project) < 0)) project.time = latest.time;
   }
-  return { all: uniqueConversations(all), employees: employees.sort(byLatest), projects: projects.sort(byLatest) };
+  return { employeesById, all: uniqueConversations(all), employees: employees.sort(byLatest), projects: projects.sort(byLatest) };
 }

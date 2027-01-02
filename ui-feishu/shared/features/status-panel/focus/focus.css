@@ -1,5 +1,8 @@
 .focus-slot { position:relative; flex:none; min-width:0 }
-.focus-summary[aria-label] { width:100%; margin:0; padding:0 12px 0 16px; background:color-mix(in srgb,var(--color-accent) 8%,var(--color-rail)); border-bottom:1px solid var(--color-border) }
+.focus-summary[aria-label] { --focus-inset:12px; width:calc(100% - 24px); margin:6px auto; padding:0 4px 0 var(--focus-inset); background:var(--color-sidebar); border-radius:var(--radius-button); box-shadow:inset 0 0 0 1px var(--color-border) }
+.focus-summary .focus-line { gap:8px; color:var(--color-text); font-size:var(--text-small) }
+.focus-line>svg,.focus-summary .focus-line>button>svg { width:var(--control-icon-size); height:var(--control-icon-size); stroke-width:1.8; color:var(--color-text-muted) }
+.focus-summary .focus-line>svg { color:var(--color-accent) }
 .focus-summary .focus-line,.focus-summary .focus-line>button { flex-wrap:nowrap }
 .focus-summary .focus-line>button>span:first-of-type { flex:1; max-width:none }
 .focus-summary .focus-line>button>svg { flex:none; transition:transform var(--duration-fast) var(--ease-out) }
@@ -8,7 +11,7 @@
 .focus-summary .focus-body>label:focus-within { outline:2px solid var(--color-accent); border-radius:var(--radius-input) }
 .focus-summary select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
 .focus-body { font-size:var(--text-small); line-height:1.65; overflow-wrap:anywhere; white-space:pre-wrap }
-.focus-summary>.focus-body { position:absolute; z-index:10; inset:100% 8px auto; max-height:min(46dvh, calc(var(--app-viewport-height,100dvh) * .5), 420px); overflow:auto; overscroll-behavior:contain; box-shadow:var(--shadow-menu); padding:12px 14px; border:1px solid var(--color-border); border-radius:var(--radius-card); background:var(--color-sidebar); }
+.focus-summary>.focus-body { position:absolute; z-index:10; inset:100% 0 auto; max-height:min(46dvh, calc(var(--app-viewport-height,100dvh) * .5), 420px); overflow:auto; overscroll-behavior:contain; box-shadow:var(--shadow-menu); padding:12px 14px; border:1px solid var(--color-border); border-radius:var(--radius-card); background:var(--color-sidebar); }
 .focus-body p,.focus-body details,.focus-body blockquote { margin:6px 0 }
 .focus-body>strong { display:block; margin-bottom:8px; font-size:var(--text-body) }
 .focus-body b { margin-right:8px; font-weight:var(--weight-medium); color:var(--color-text-secondary) }
@@ -18,29 +21,30 @@
 .focus-body .focus-actions button:first-child { color:var(--color-accent) }
 .focus-body form label { display:block; margin-bottom:8px }
 .focus-body input,.focus-body textarea { display:block; width:100%; border:1px solid var(--color-border-strong); background:var(--color-bg); color:inherit; padding:7px; border-radius:var(--radius-input); resize:vertical }
-.focus-scope { display:flex; gap:4px; margin-top:14px; padding:3px; background:var(--color-bg); border-radius:var(--radius-card) }
-.focus-scope button { flex:1; border:0; background:none; border-radius:var(--radius-button); padding:6px }
-.focus-scope button[aria-pressed=true] { background:var(--color-surface-raised); color:var(--color-accent) }
-.focus-day h4 { margin:12px 0 0; color:var(--color-text-secondary); font-size:var(--text-small) }
-@media(max-width:760px) { .focus-summary[aria-label] { padding:2px 10px } }
+.focus-scope { display:flex; gap:6px; margin-top:12px }
+.status-panel .focus-scope button { flex:1; height:var(--control-touch-text-height); border:0; background:none; border-radius:var(--radius-button); color:var(--color-text-secondary); font-size:var(--text-small) }
+.status-panel .focus-scope button[aria-pressed=true] { background:var(--color-surface-active); color:var(--color-accent); font-weight:var(--weight-medium) }
+.focus-tools { display:flex; align-items:center; justify-content:space-between; padding-top:4px }
+.status-panel .focus-tools .sp-all { display:flex; gap:6px; align-items:center; margin:0; padding:8px 0; font-size:var(--text-small); color:var(--color-accent) }
+.focus-tools .icon-button { width:36px; height:36px; color:var(--color-text-secondary); margin-right:-8px }
 @media(prefers-reduced-motion:reduce) { .focus-summary,.focus-summary>.focus-body { animation:none } }
 
-.focus-summary .focus-line { min-height:36px; color:var(--color-accent); font-size:13px }
-.focus-summary .focus-line button { height:36px; font-size:inherit; letter-spacing:normal }
+
+.focus-summary .focus-line button { height:36px; font-size:inherit; font-weight:var(--weight-medium); letter-spacing:normal }
 .focus-summary .focus-more { display:grid; place-items:center; width:36px; border:0; background:transparent; color:inherit; cursor:pointer }
-.focus-summary .focus-recent { display:block; width:100%; text-align:left; background:transparent; color:var(--color-text-secondary); border:0; padding:0 12px 0 21px; height:36px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; cursor:pointer }
+.focus-summary .focus-recent { display:block; width:100%; text-align:left; background:transparent; color:var(--color-text-secondary); border:0; padding:0 12px 0 24px; height:36px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:var(--text-small); cursor:pointer }
 .focus-summary .focus-recent:hover,.focus-summary .focus-more:hover { background:var(--color-control-hover); border-radius:var(--radius-button) }
 .focus-summary .focus-body>label { float:right; cursor:pointer }
 .focus-summary .focus-actions { flex-wrap:wrap }
 
 .focus-options {
   position:absolute; inset:100% 0 auto; z-index:10;
-  padding:2px 12px 6px 16px; border-radius:0 0 var(--radius-card) var(--radius-card);
+  padding:4px var(--focus-inset); border-radius:var(--radius-button); border:1px solid var(--color-border);
   background:var(--color-sidebar); box-shadow:var(--shadow-menu);
   max-height:38dvh; overflow:auto; overscroll-behavior:contain;
 }
 .focus-line button:disabled { opacity:1; -webkit-text-fill-color:currentColor }
-@media(max-width:760px) { .focus-options { padding-inline:10px } }
+
 @media(prefers-reduced-motion:no-preference) {
   .focus-options { --surface-y:-4px }
 }

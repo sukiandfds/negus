@@ -55,7 +55,7 @@ const requestJson = async <T,>(pathname: string, {
     const message = typeof payload?.error === "string" && payload.error.trim()
       ? payload.error
       : method === "GET" ? `项目数据服务暂不可用（${response.status}）` : `${errorMessage}（${response.status}）`;
-    throw method === "GET" ? new HttpError(message, response.status) : new Error(message);
+    throw new HttpError(message, response.status);
   }
   if (requireJsonContentType && !(response.headers.get("content-type") || "").toLowerCase().includes("application/json")) {
     throw new Error("当前链接未连接到项目数据服务，请核对 Negus 服务地址和端口");

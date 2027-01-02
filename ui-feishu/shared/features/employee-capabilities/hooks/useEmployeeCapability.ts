@@ -1,7 +1,7 @@
 import { observeProjectStream } from "../../../shared/api/projectEvents";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { hasAccessToken } from "../../../shared/api/http";
-import { employeeCapabilityApi } from "../data/employeeCapabilityApi";
+import { capabilityInfo } from "../../status-panel/employeeInfo";
 import type { EmployeeCapabilityResponse } from "../model/types";
 
 type EmployeeEvent = EmployeeCapabilityResponse & {
@@ -14,8 +14,8 @@ const sameSnapshot = (left: EmployeeCapabilityResponse | null, right: EmployeeCa
 );
 
 export function useEmployeeCapability(employeeId: string) {
-  const [snapshot, setSnapshot] = useState<EmployeeCapabilityResponse | null>(null);
-  const [loading, setLoading] = useState(Boolean(employeeId));
+  const [snapshot, setSnapshot] = useState<EmployeeCapabilityResponse | null>(() => capabilityInfo.peek(employeeId) ?? null);
+  const [loading, setLoading] = useState(Boolean(employeeId && !capabilityInfo.peek(employeeId)));
   const [error, setError] = useState("");
   const requestVersionRef = useRef(0);
 
@@ -32,7 +32,7 @@ export function useEmployeeCapability(employeeId: string) {
       return;
     }
     try {
-      const result = await employeeCapabilityApi.status(employeeId, signal);
+      const result = await capabilityInfo.refresh(employeeId);
       if (signal?.aborted || requestVersion !== requestVersionRef.current) return;
       applySnapshot(result);
       setError("");
@@ -47,8 +47,8 @@ export function useEmployeeCapability(employeeId: string) {
 
   useEffect(() => {
     const controller = new AbortController();
-    setSnapshot(null);
-    setLoading(Boolean(employeeId));
+    setSnapshot(capabilityInfo.peek(employeeId) ?? null);
+    setLoading(Boolean(employeeId && !capabilityInfo.peek(employeeId)));
     setError("");
     void refresh(controller.signal);
     if (!employeeId || !hasAccessToken || typeof EventSource === "undefined") {

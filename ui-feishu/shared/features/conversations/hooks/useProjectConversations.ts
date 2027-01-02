@@ -1,6 +1,6 @@
 import { useConversationModel } from "./useConversationModel";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { terminalPhases } from "../../../../../windows/server/execution/protocol.mjs";
+import { terminalPhases } from "../../../../../windows/server/execution/turn-phases.mjs";
 import { currentConversationId } from "../../../shared/api/conversationScope";
 import type { MediaFile } from "../../../shared/model/media";
 import type { RealtimeRecoveryReason } from "../../../shared/model/realtime";
@@ -24,9 +24,9 @@ import { attachmentsFromMessage, useConversationDelivery } from "./useConversati
 import { useConversationLocationSync } from "./useConversationLocationSync";
 
 export function useProjectConversations(shared?: SharedCatalog & { store: ConversationStore; connected: boolean }) {
-  const conversationScope = currentConversationId();
   const [initial] = useState(readInitialConversationState);
   const selection = useConversationSession(initial, shared?.store);
+  const conversationScope = currentConversationId(selection.selectedId);
   const serverThreadId = isPendingThread(selection.selectedId) ? "" : selection.selectedId;
 
   const execution = useCodexExecution(serverThreadId, selection.store);
@@ -175,7 +175,7 @@ export function useProjectConversations(shared?: SharedCatalog & { store: Conver
         return { ...current, contentVersion: undefined, messages: index < 0 ? current.messages : current.messages.slice(0, index) };
       });
       cancelEditMessage();
-      return await sendDirectMessage(text, attachments);
+      return await sendDirectMessage(text, attachments, { preparedThread: threadId, finishUpload });
     } finally {
       setForkingMessageId("");
     }
@@ -332,6 +332,7 @@ export function useProjectConversations(shared?: SharedCatalog & { store: Conver
     openNewSession,
     creating: catalog.creating,
     setArchiveViewMode: catalog.setArchiveViewMode,
+    deleteSessions: catalog.deleteSessions,
     archiveSession: catalog.archiveSession,
     unarchiveSession: catalog.unarchiveSession,
     archiveBusyIds: catalog.archiveBusyIds,

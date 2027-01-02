@@ -87,13 +87,6 @@ export const channelProviderId = (entry: { id: string; modelKey?: string }) => {
   return `ccswitch_${entry.id}`;
 };
 
-export const chooseEffort = (entry: CodexModel | undefined, preferred = "") => {
-  const options = entry?.supportedReasoningEfforts.map((item) => item.reasoningEffort) || [];
-  if (preferred && options.includes(preferred)) return preferred;
-  if (options.includes("medium")) return "medium";
-  return options[0] || "";
-};
-
 const availableModels = (models: CodexModel[], defaults: ModelDefaults) => {
   const archived = new Set(defaults.archivedProviderIds);
   const open = models.filter((entry) => entry.available !== false && !archived.has(providerIdOf(entry)));

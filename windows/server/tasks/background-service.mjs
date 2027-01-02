@@ -1,3 +1,4 @@
+import { reportSender } from '../execution/message-sender.mjs';
 import { executionPolicy, turnExecutionPolicy } from "../execution/execution-policy.mjs";
 import { conversationPrompt, workerInstructions } from '../conversations/conversation-prompt.mjs';
 import { readJsonFile, createJsonWriter } from '../persistence/json-file.mjs';
@@ -30,7 +31,7 @@ export async function createBackgroundTaskService({ stateFile, registry, modelPr
     task.notifications.push(notice);
     await persist(); // Never replay an ambiguous submission after a crash.
     try {
-      await queue.enqueue({ threadId: task.parentThreadId, submissionId: id, stableDispatchId: id,
+      await queue.enqueue({ messageSender:reportSender({...task, employeeName:registry.get(task.employeeId)?.name}, 'notification'), threadId: task.parentThreadId, submissionId: id, stableDispatchId: id,
         text: `Negus 后台任务通知（已有任务，请勿重新委派）\n任务：${task.title}\n任务编号：${task.id}\n任务链接：/?agent=${task.employeeId}&thread=${task.threadId}&conversation=${task.conversationId}\n${text.length > 26000 ? text.slice(0, 26000) + "\n（通知过长，完整内容请读取任务对话）" : text}\n请在主对话简洁反馈；结果属于下属报告，区分证据与未验证声明。` });
       notice.state = 'queued';
     } catch (error) { notice.state = 'failed'; notice.error = error.message; }

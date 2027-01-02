@@ -95,7 +95,8 @@ const build = () => {
   const windows = process.platform === "win32";
   const result = spawnSync(windows ? "cmd.exe" : "pnpm",
     windows ? ["/d", "/c", "pnpm.cmd run build"] : ["run", "build"],
-    { cwd: path.join(projectRoot, "ui-feishu"), stdio: "inherit" });
+    { cwd: path.join(projectRoot, "ui-feishu"), stdio: "inherit", timeout: 180000, killSignal: "SIGKILL" });
+  if (result.error?.code === "ETIMEDOUT") throw Error("前端构建超过 180 秒，请检查构建日志");
   if (result.error) throw new Error(`pnpm is required to build the UI: ${result.error.message}`);
   if (result.status !== 0) process.exit(result.status || 1);
 };

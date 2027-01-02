@@ -1,6 +1,6 @@
 import { usePresence } from '../../../shared/hooks/useMotion';
 import { navigateChat } from "../model/chatRoute";
-import { Archive, ArchiveRestore, Copy, Forward, MoreHorizontal, Pencil, Pin, PinOff, X } from "lucide-react";
+import { Archive, ArchiveRestore, Trash2, Copy, Forward, MoreHorizontal, Pencil, Pin, PinOff, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { resolveConversationId } from "../../../shared/api/conversationScope";
@@ -12,8 +12,8 @@ import styles from "./ConversationActions.module.css";
 import { copyWithFallback } from "../../../shared/api/clipboard";
 
 type Target = { threadId: string; title: string; projectName: string; employeeId: string; conversationId: string };
-type Props = { conversationId?: string; copyId?: string; session: SessionSummary; archived: boolean; disabled: boolean; onArchive: () => void; className: string; pinned?: boolean; onTogglePin?: () => void; pinOnly?: boolean; onRename?: (name: string) => Promise<void>; showForward?: boolean; showCopy?: boolean; showArchive?: boolean; unavailableForward?: boolean; };
-export function ConversationActions({ conversationId, copyId, session, archived, disabled, onArchive, className, pinned, onTogglePin, pinOnly, onRename, showForward = true, showCopy = true, showArchive = true, unavailableForward = false }: Props) {
+type Props = { conversationId?: string; copyId?: string; session: SessionSummary; archived: boolean; disabled: boolean; onDelete?: () => void; onArchive: () => void; className: string; pinned?: boolean; onTogglePin?: () => void; pinOnly?: boolean; onRename?: (name: string) => Promise<void>; showForward?: boolean; showCopy?: boolean; showArchive?: boolean; unavailableForward?: boolean; };
+export function ConversationActions({ conversationId, copyId, session, archived, disabled, onDelete, onArchive, className, pinned, onTogglePin, pinOnly, onRename, showForward = true, showCopy = true, showArchive = true, unavailableForward = false }: Props) {
   const [idCopied, setIdCopied] = useState(false);
   const [menu, setMenu] = useState(false);
   const [dialog, setDialog] = useState<"forward" | "rename" | "copy" | "">("");
@@ -116,6 +116,7 @@ export function ConversationActions({ conversationId, copyId, session, archived,
       }}><Pencil />重命名</button>
       {showForward && <button role="menuitem" disabled={busy} onClick={() => unavailableForward ? setError("暂不支持") : void openForward()}><Forward />转发</button>}
       {showCopy && <button role="menuitem" disabled={busy} onClick={() => { setMenu(false); setError(""); setDialog("copy"); }}><Copy />{busy ? "复制中…" : "复制"}</button>}
+      {onDelete && <button role="menuitem" className={styles.error} disabled={busy} onClick={()=>{setMenu(false); onDelete();}}><Trash2/>永久删除</button>}
       {showArchive && <button role="menuitem" disabled={busy} onClick={() => { setMenu(false); onArchive(); }}>{archived ? <ArchiveRestore /> : <Archive />}{archived ? "恢复" : "归档"}</button>}
       </>}
       {error && !dialog ? <p role="alert" className={styles.error}>{error}</p> : null}

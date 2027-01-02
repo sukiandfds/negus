@@ -1,8 +1,6 @@
-import { devicePath } from '../../../shared/device';
-import { chatUrl } from "../../../../../windows/server/conversations/links.mjs";
 import { copyWithFallback } from "../../../shared/api/clipboard";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Check, Copy, Edit3, GitBranch, ListChecks, Link2, RefreshCw, Quote } from "lucide-react";
+import { Check, Copy, Edit3, GitBranch, ListChecks, RefreshCw, Quote } from "lucide-react";
 import { AgentMessageShareControl } from "../../agent-sharing/components/AgentMessageShareControl";
 import styles from "./MessageActions.module.css";
 
@@ -28,41 +26,25 @@ interface MessageActionsProps {
   threadId?: string;
   groupShare?: { roomId: string; agentId: string };
   messageId?: string;
-  copyLink?: boolean;
 }
 
-export function MessageActions({ children, onSelect, selectDisabled = false, onQuote, quoteDisabled = false, text, forkable = false, forkDisabled = false, forking = false, onFork, editable = false, editDisabled = false, editing = false, onEdit, retryable = false, retrying = false, onRetry, shareable = false, threadId = "", groupShare, messageId = "", copyLink }: MessageActionsProps) {
-  const [feedback, setFeedback] = useState<{ kind: "content" | "link"; success: boolean }>();
-  const site = window.location.origin;
-  const showLink = copyLink !== undefined && !groupShare && /^https?:\/\//.test(site);
-  const path = showLink && copyLink ? chatUrl({ threadId, messageId }) : undefined;
-  const target = path ? new URL(devicePath(path), site) : undefined;
-  if (target) {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('thread') === threadId) {
-      for (const key of ['agent', 'conversation', 'employee', 'employeeId', 'archived', 'details', 'view', 'task']) {
-        const value = params.get(key);
-        if (value) target.searchParams.set(key, value);
-      }
-    }
-  }
-  const link = target?.href || "";
-  const label = (kind: "content" | "link", normal: string) => feedback?.kind === kind
-    ? (feedback.success ? (kind === "link" ? "已复制消息链接" : "已复制") : "复制失败") : normal;
+export function MessageActions({ children, onSelect, selectDisabled = false, onQuote, quoteDisabled = false, text, forkable = false, forkDisabled = false, forking = false, onFork, editable = false, editDisabled = false, editing = false, onEdit, retryable = false, retrying = false, onRetry, shareable = false, threadId = "", groupShare, messageId = "" }: MessageActionsProps) {
+  const [feedback, setFeedback] = useState<boolean>();
+  const label = (normal: string) => feedback === undefined ? normal : (feedback ? "已复制" : "复制失败");
   const resetTimerRef = useRef<number | null>(null);
 
   useEffect(() => () => {
     if (resetTimerRef.current !== null) window.clearTimeout(resetTimerRef.current);
   }, []);
 
-  const handleCopy = async (kind: "content" | "link", value: string) => {
+  const handleCopy = async (value: string) => {
     if (!value.trim()) return;
     if (resetTimerRef.current !== null) window.clearTimeout(resetTimerRef.current);
     try {
       await copyWithFallback(value);
-      setFeedback({ kind, success: true });
+      setFeedback(true);
     } catch {
-      setFeedback({ kind, success: false });
+      setFeedback(false);
     }
     resetTimerRef.current = window.setTimeout(() => setFeedback(undefined), 1600);
   };
@@ -72,17 +54,13 @@ export function MessageActions({ children, onSelect, selectDisabled = false, onQ
       <button
         className={styles.button}
         type="button"
-        aria-label={label("content", "复制内容")}
-        title={label("content", "复制内容")}
+        aria-label={label("复制内容")}
+        title={label("复制内容")}
         disabled={!text.trim()}
-        onClick={() => void handleCopy("content", text)}
+        onClick={() => void handleCopy(text)}
       >
-        {feedback?.kind === "content" && feedback.success ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+        {feedback === true ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
       </button>
-      {showLink ? <button disabled={!link} className={styles.button} type="button" aria-label={label("link", "复制消息链接")}
-        title={label("link", "复制消息链接")} onClick={() => void handleCopy("link", link)}>
-        {feedback?.kind === "link" && feedback.success ? <Check aria-hidden="true" /> : <Link2 aria-hidden="true" />}
-      </button> : null}
       {editable && onEdit ? (
         <button
           className={styles.button}

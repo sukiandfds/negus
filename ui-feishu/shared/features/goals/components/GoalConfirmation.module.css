@@ -1,5 +1,4 @@
 .dialog { composes: ui-modal from global; }
-.dialog::backdrop { background: rgb(0 0 0 / 45%); }
 .dialog h2 { font-size: var(--text-heading); margin: 0 0 12px; }
 .dialog p, .dialog blockquote { font-size: var(--text-small); line-height: 1.6; }
 .dialog blockquote { margin: 12px 0; max-height: 150px; overflow: auto; white-space: pre-wrap; }

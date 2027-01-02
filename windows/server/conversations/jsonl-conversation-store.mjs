@@ -116,6 +116,7 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
             const header = {
               file, revision,
               cwd: item.payload?.cwd || "",
+              historyBase: item.payload?.history_base,
               historyMode: item.payload?.history_mode || "legacy",
               copiedAt: !item.payload?.history_mode && item.payload?.originator === "negus" ? item.timestamp : null,
               cliVersion: item.payload?.cli_version || "",
@@ -264,6 +265,7 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
     const stat = await fsp.stat(header.file);
     let size = stat.size;
     if (header.file.endsWith(".zst")) { const handle = await openRollout(header.file); size = (await handle.stat()).size; await handle.close(); }
+    if (request.endByte !== undefined) size = Math.min(size, request.endByte);
     let state = request.transient ? null : sessionCache.get(header.file) || recentPreviews.get(header.file);
     if (!request.transient) recentPreviews.delete(header.file);
     const revision = conversationSourceRevision(stat);
@@ -276,7 +278,7 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
     if (!state || (changed && !append)) {
       state = createSessionState(header);
       if (plain) state.sourceHash = createHash("sha256");
-      if (canLocateMessages(header)) {
+      if (request.endByte === undefined && canLocateMessages(header)) {
         state.location = { safe: true, turns: new Set(), windows: new WeakMap(), complete: 0 };
       }
     }
@@ -345,6 +347,7 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
       parentThreadId: header.parentThreadId || null,
       messages: state.messages,
       ...(request.transient && { located }),
+      ...(request.endByte !== undefined && { userMessageEvents: [...state.userMessageEvents.values()] }),
     };
   };
 
@@ -454,7 +457,15 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
       }
       cold = await readSessionData(header, { transient: true });
     }
-    const parts = cold ? [cold] : await Promise.all(ordered.map(({ header }) => readSession(header)));
+    const parts = cold ? [cold] : await Promise.all(ordered.map(({ header }, index) => {
+      // A paginated edit keeps the old file intact. Parse only the inherited
+      // bytes, without poisoning the full-file session or position caches.
+      const base = ordered[index + 1]?.header.historyBase;
+      const endByte = base?.end_byte_offset;
+      return base?.thread_id === threadId && Number.isSafeInteger(endByte) && endByte >= 0
+        ? readSessionData(header, { transient: true, endByte })
+        : readSession(header);
+    }));
     const after = await Promise.all(files.map(file => fsp.stat(file).then(conversationSourceRevision)));
     if (after.join('|') !== sourceRevision) throw Object.assign(new Error("对话更新中，请重试同步"), { statusCode: 409 });
     const messages = mergeMessages(parts.flatMap(part => part.messages));
@@ -466,7 +477,7 @@ export const createJsonlConversationStore = ({ sessionRoot, fallbackSessionRoots
       messages: session.messages.filter(message => message.id === messageId),
     };
     delete session.located;
-    if (includeEventTimes) session = { ...session, userMessageEvents: ordered.flatMap(({ header }) => [...sessionCache.get(header.file).userMessageEvents.values()]) };
+    if (includeEventTimes) session = { ...session, userMessageEvents: ordered.flatMap(({ header }, index) => parts[index].userMessageEvents ?? [...sessionCache.get(header.file).userMessageEvents.values()]) };
     return paginateRolloutSession(session, { before, beforeMessageId, cursor, limit });
   });
 

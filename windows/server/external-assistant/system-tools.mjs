@@ -88,6 +88,9 @@ export function registerSystemTools({ deps, register, id, select, workError }) {
     return {modelProviderId:a.modelProviderId,count:result.count};
   },true);
   const channel = '/api/model-channels';
+  admin('channel_network','读取或设置配置的连接方式和最近请求结果',
+    {modelProviderId:id,mode:z.enum(['direct','proxy']).optional()},
+    a=>invoke(channelRoutes,channel,{body:{action:'network',modelProviderId:a.modelProviderId,mode:a.mode}}),true);
   const sharedId = id.regex(/^ccswitch_.+/);
   admin('channel_catalog_refresh','刷新指定或全部已连接渠道的模型目录',{modelProviderId:id.optional()},async a=>{
     const {results}=await invoke(channelRoutes,channel+'/catalog',{body:{action:'refresh',providerId:a.modelProviderId}});

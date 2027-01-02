@@ -1,3 +1,4 @@
+import { noticeAuthor } from '../execution/progress-notice.mjs';
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { codexMessageId, isRestartContinuationMessage, submissionIdOf } from "./message-identity.mjs";
@@ -117,7 +118,7 @@ export const processLine = (state, line, registerMedia, observe) => {
     message.id = itemId && turnId ? codexMessageId(state.currentTurnId || turnId, itemId)
       : `jsonl:${encodeURIComponent(state.threadId)}:${encodeURIComponent(String(turnId || "unknown"))}:${encodeURIComponent(String(identity))}`;
     const event = state.userMessageEvents.get(JSON.stringify([turnId, itemId]));
-    if (message.role === 'user' && event) Object.assign(message, { createdAt: event.createdAt, ...(event.submissionId ? { submissionId: event.submissionId } : {}) });
+    if (message.role === 'user' && event) Object.assign(message, { createdAt: event.createdAt, ...(event.submissionId ? { submissionId: event.submissionId, ...noticeAuthor(event.submissionId) } : {}) });
     const previous = state.messages.at(-1);
     const logicalKey = `${message.role}:${turnId}:${identity}:${item.timestamp || ""}`;
     if (previous?.role === message.role && previous.text === message.text && state.lastKey.startsWith(`${logicalKey}:`)) {

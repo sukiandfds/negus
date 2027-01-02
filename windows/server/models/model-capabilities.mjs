@@ -1,26 +1,25 @@
 import { catalogReasoningEfforts } from './model-catalog.mjs';
+import { isReasoningEffort, protocolEfforts } from './reasoning-efforts.mjs';
 
-// GPT: Codex 0.165.0-alpha.1.2 model/list (2026-10-29), shared across providers.
-// https://docs.x.ai/developers/model-capabilities/text/reasoning
-// https://api-docs.deepseek.com/guides/thinking_mode (Responses API)
-const standard = ['low', 'medium', 'high', 'xhigh'];
-const extended = [...standard, 'max', 'ultra'];
-const presets = {
-  ...Object.fromEntries(['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-sol', 'gpt-6-astra',
-    'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-daybreak-blue-latest', 'gpt-daybreak-red-latest'].map(model => [model, extended])),
-  'gpt-6-luna': [...standard, 'max'],
-  'gpt-5.6-luna': [...standard, 'max'],
-  'gpt-5.5': standard,
-  'codex-auto-review': [...standard, 'max'],
-  'grok-4.5': ['low', 'medium', 'high'],
-  'grok-4.6': standard,
-  'grok-4.7': standard,
-  'grok-4.20-multi-agent': standard,
-  ...Object.fromEntries(['deepseek-flash', 'deepseek-v4-pro', 'deepseek-v4-flash',
-    'deepseek-v4-flash-vision-exp'].map(model => [model, ['none', 'low', 'high', 'max']])),
-};
-export const withVerifiedReasoning = (entry) => {
-  if (entry.supportedReasoningEfforts?.length) return entry;
-  return { ...entry, supportedReasoningEfforts: catalogReasoningEfforts(entry.model) ?? (presets[entry.model] || [])
-    .map(reasoningEffort => ({ reasoningEffort, description: '' })) };
+// Import only structured hints, never provider prompts, URLs or arbitrary configuration.
+export function providerHints(row) {
+  const levels = row.supported_reasoning_levels ?? row.supportedReasoningEfforts
+    ?? row.supported_reasoning_efforts ?? row.reasoning_efforts;
+  const values = Array.isArray(levels) ? levels.map(item => typeof item === 'string'
+    ? item : item?.effort ?? item?.reasoningEffort).filter(value => value && isReasoningEffort(value)) : [];
+  const context = row.context_window ?? row.context_length ?? row.contextWindow;
+  const modes = row.input_modalities ?? row.architecture?.input_modalities;
+  return {
+    supportedReasoningEfforts: [...new Set(values)].map(reasoningEffort => ({ reasoningEffort, description: '' })),
+    contextWindow: Number.isSafeInteger(context) && context > 0 ? context : undefined,
+    inputModalities: Array.isArray(modes) ? [...new Set(modes.filter(mode => typeof mode === 'string'
+      && /^[a-z][a-z0-9_-]{0,31}$/u.test(mode)))].slice(0, 16) : undefined,
+  };
+}
+
+export const withVerifiedReasoning = entry => {
+  const supportedReasoningEfforts = entry.supportedReasoningEfforts?.length
+    ? entry.supportedReasoningEfforts : catalogReasoningEfforts(entry.model) ?? [];
+  return { ...entry, supportedReasoningEfforts,
+    ...(!supportedReasoningEfforts.length && { manualEfforts: protocolEfforts }) };
 };

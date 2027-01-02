@@ -28,7 +28,7 @@ export interface SessionMessage {
   deliveryError?: string;
   sendModelSettings?: SubmissionModelSettings;
   modelSwitch?: string;
-  modelSwitchState?: "switching" | "failed";
+  modelSwitchState?: "switching" | "selected" | "confirmed" | "failed";
   submissionId?: string;
   queueSubmissionId?: string;
   blocks?: ContentBlock[];

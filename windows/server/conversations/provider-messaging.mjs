@@ -37,6 +37,7 @@ export function createProviderMessaging({ index, models, providers, ready, save,
         const { turnId, ...settings } = route.attemptSettings;
         route.lastSuccessfulSettings = settings;
         providers.executionRecords?.rememberSuccess(params.threadId, settings);
+        if (method !== 'turn/completed') providers.executionRecords?.markOutput?.(id, turnId);
         route.attemptSettings.recorded = true;
         if (method !== "turn/completed") return save();
       }

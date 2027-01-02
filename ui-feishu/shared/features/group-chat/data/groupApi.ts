@@ -1,5 +1,5 @@
 import { fetchJson, patchJson, postJson } from "../../../shared/api/http";
-import type { GroupAgent, GroupInterruptResponse, GroupMessage, GroupMessagePage, GroupRoom, GroupRoomListResponse, GroupSendResponse, GroupSnapshot, StoredMember } from "../model/types";
+import type { GroupAgent, GroupInterruptResponse, GroupMessage, GroupMessagePage, GroupRoom, GroupRoomListResponse, GroupSendResponse, GroupSharedUpdateResponse, GroupSnapshot, StoredMember } from "../model/types";
 
 import { PAGE_SIZE } from "../../conversations/data/conversationSnapshot";
 const messageQuery = (roomId: string, params: Record<string, string | number | undefined>) => {
@@ -58,5 +58,9 @@ export const groupApi = {
     "/api/group/interrupt",
     { roomId },
     signal,
+  ),
+  setHold: (member: StoredMember, roomId: string, active: boolean, reason: string) => postJson<GroupSharedUpdateResponse>(
+    "/api/group/shared",
+    { memberId: member.id, roomId, action: active ? "hold" : "clear_hold", active, reason },
   ),
 };

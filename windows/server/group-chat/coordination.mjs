@@ -14,10 +14,20 @@ export const publicTaskFailure = task => {
 export function createGroupCoordination({ room, modelProviders, getKernel, closing, log }) {
   const roomId = room.info().id;
   const finalizingOwners = new Set();
+  let statusQueue = Promise.resolve();
   const coordinationFor = source => {
     if (!source || source.parentTaskId || source.resultOf
       || ['continuation', 'delegation', 'followup'].includes(source.kind)) return null;
     return source.source?.coordination || null;
+  };
+  const publicDescendants = (kernel, rootId) => {
+    const visible = new Set([rootId]);
+    return kernel.descendants([rootId]).filter(task => {
+      const parentId = task.parentTaskId || task.resultOf;
+      if (task.background || !visible.has(parentId)) return false;
+      visible.add(task.id);
+      return true;
+    });
   };
   const rootTaskOf = task => {
     if (!task) return null;
@@ -34,7 +44,8 @@ export function createGroupCoordination({ room, modelProviders, getKernel, closi
   };
   const isDelegatedOwner = task => Boolean(task && !task.parentTaskId && !task.resultOf
     && task.publication?.role !== 'owner-final'
-    && (task.source?.coordination?.assignments?.length || getKernel().hasChildren(task.id)));
+    && (task.source?.coordination?.assignments?.length
+      || getKernel().children(task.id).some(child => !child.background)));
   const statusTextFor = (task, text) => String(text || `${room.getAgent(task.agentId)?.name || task.agentId}正在执行任务。`).trim();
   const writeOwnerStatus = async (task, text, { failure = false, attachments } = {}) => {
     const root = rootTaskOf(task);
@@ -58,19 +69,25 @@ export function createGroupCoordination({ room, modelProviders, getKernel, closi
     return value;
   };
   const workerName = task => room.getAgent(task.agentId)?.name || task.agentId;
-  const publishWorkStatus = async taskId => {
+  const refreshWorkStatus = async taskId => {
     const kernel = getKernel();
     const task = kernel?.get(taskId);
     const owner = rootTaskOf(task);
     if (!owner || !isDelegatedOwner(owner) || ['failed', 'interrupted'].includes(owner.state)) return;
     if (task.id === owner.id) return;
+    // A same-agent handoff background task is an internal continuation, not
+    // a public child in the owner's coordinated delivery. Its lifecycle must
+    // not replace the owner's final answer with a child failure.
+    if (task.background) return;
     if (task.publication?.role === 'owner-final') {
       if (task.state === 'running') return writeOwnerStatus(owner, '负责人正在核对最终交付。');
       if (['queued', 'starting'].includes(task.state))
         return writeOwnerStatus(owner, '子任务和复验已结束，等待负责人核对交付。');
       return;
     }
-    const children = kernel.descendants([owner.id]).filter(row => row.publication?.role !== 'owner-final');
+    const children = publicDescendants(kernel, owner.id)
+      .filter(row => row.publication?.role !== 'owner-final');
+    if (!children.length) return;
     const states = [
       ['排队等待', children.filter(row => ['queued', 'starting', 'paused'].includes(row.state))],
       ['正在执行', children.filter(row => row.state === 'running')],
@@ -82,6 +99,13 @@ export function createGroupCoordination({ room, modelProviders, getKernel, closi
     const blocked = children.filter(row => ['failed', 'interrupted'].includes(row.state));
     for (const row of blocked) states.push(workerName(row) + publicTaskFailure(row));
     if (states.length) return writeOwnerStatus(owner, states.join(''), { failure: Boolean(blocked.length) });
+  };
+  const publishWorkStatus = taskId => {
+    // Kernel events arrive independently and in bursts. Reading and writing
+    // status in arrival order lets an older async read overwrite newer state.
+    const job = statusQueue.catch(() => {}).then(() => refreshWorkStatus(taskId));
+    statusQueue = job;
+    return job;
   };
   const coordinationInstructions = task => {
     const plan = task.source?.coordination;
@@ -103,7 +127,7 @@ export function createGroupCoordination({ room, modelProviders, getKernel, closi
     finalizingOwners.add(root.id);
     try {
       const currentRoot = getKernel().get(root.id);
-      const descendants = getKernel().descendants([root.id]);
+      const descendants = publicDescendants(getKernel(), root.id);
       if (!descendants.length || descendants.some(task => task.state !== 'completed')) return;
       if (currentRoot?.state !== 'completed') return;
       const descendantIds = new Set(descendants.map(task => task.id));

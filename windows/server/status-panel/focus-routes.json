@@ -1,0 +1,4 @@
+{
+  "conversation": { "modelProviderId": "OpenKodo", "model": "deepseek-v4.1-flash-1214", "reasoningEffort": "none" },
+  "group": { "model": "deepseek-flash", "reasoningEffort": "low" }
+}

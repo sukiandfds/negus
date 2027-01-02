@@ -4,8 +4,7 @@
   min-height:0;
   overflow:hidden;
   padding:8px 9px;
-  background:color-mix(in srgb,var(--color-rail) 94%,transparent);
-  backdrop-filter:var(--material-blur);
+  background:var(--color-rail);
   border-radius:var(--radius-card);
 }
 .app-rail.expanded { position:fixed; visibility:hidden; }
@@ -100,6 +99,11 @@
   .rail-themes button { min-height:32px; }
 }
 @media(max-width:760px), (max-width:1100px) and (orientation:portrait) {
+  /* Expose the toggle alone on narrow screens, or the toggle and title. */
+  .feishu-app { --rail-width:min(304px,100vw - 112px); }
+  @media (max-width:359px) {
+    .feishu-app { --rail-width:calc(100vw - 68px); }
+  }
   .app-rail:not(.expanded) {
     grid-row:2;
     display:grid;
@@ -108,22 +112,39 @@
     border-top:1px solid var(--color-border);
   }
   .app-rail:not(.expanded) :is(nav,.rail-bottom) { display:contents; }
-  .app-rail:not(.expanded) :is(.rail-plugins,.rail-profile,.rail-more,.rail-secondary,.rail-appearance) { display:none; }
+  .app-rail:not(.expanded) :is(.rail-plugins,.rail-profile,.rail-more,.rail-appearance) { display:none; }
   .app-rail:not(.expanded) .rail-item { flex-direction:column; gap:4px; min-height:52px; padding:6px 2px; }
   .app-rail:not(.expanded) .rail-item span { font-size:var(--text-caption); font-weight:var(--weight-medium); }
   .app-rail:not(.expanded) .rail-item svg { width:21px; height:21px; }
   .app-rail.expanded {
     visibility:visible;
     inset:0 auto 0 0;
-    z-index:41;
-    width:min(280px,84vw);
+    z-index:42;
+    background:var(--color-rail);
+    width:var(--rail-width);
     padding:env(safe-area-inset-top) 10px max(8px,env(safe-area-inset-bottom));
     border-radius:0 var(--radius-dialog) var(--radius-dialog) 0;
     box-shadow:var(--shadow-panel-right);
   }
-  .expanded .rail-profile { margin-left:60px; margin-bottom:2px; }
-  .expanded .rail-item { min-height:44px; padding-inline:12px; }
+  .expanded .rail-profile {
+    height:76px;
+    margin:0 15px 5px;
+    gap:9px;
+  }
+  .expanded .rail-avatar .avatar { width:30px; height:30px; }
+  .expanded .rail-profile strong { font-size:var(--text-title); min-width:0; }
+  .expanded .rail-profile small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .expanded .rail-item { min-height:48px; padding-inline:12px; gap:20px; }
+  .expanded .rail-plugins { margin-block:14px 6px; }
+  .expanded .rail-plugins h3 { margin:18px 12px 6px; }
+  .expanded .rail-bottom { padding-top:12px; }
+  .expanded .rail-item,.expanded .rail-themes button { -webkit-tap-highlight-color:transparent; }
+  .expanded .rail-item:active:not(:disabled,.selected) { background:var(--color-control-hover); }
   .rail-themes button { min-height:42px; gap:4px; font-size:var(--text-label); }
   .rail-themes button:first-child { flex:1.4; }
   .rail-themes span { display:inline; }
 }
+.rail-alias,.rail-plugins small,.rail-more p { color:var(--color-text-muted); font-size:var(--text-caption); font-weight:var(--weight-normal); }
+.rail-alias,.rail-plugins small { display:block; margin-top:3px; font-size:var(--text-badge); }
+.rail-more p { margin:8px 12px; }
+@media(max-width:1100px){.app-rail:not(.expanded) .rail-alias{display:none}}

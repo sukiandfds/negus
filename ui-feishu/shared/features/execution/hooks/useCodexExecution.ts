@@ -1,3 +1,4 @@
+import { HttpError } from "../../../shared/api/http";
 import type { SubmissionModelSettings } from "../../conversations/model/types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createSubmissionId } from "../../conversations/state/optimisticMessage";
@@ -155,19 +156,8 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
       if (!isCurrent() || targetThreadId !== threadId) return accepted.status === "pending"
         ? { outcome: "uncertain", result: null }
         : { outcome: "accepted", result: accepted };
-      if (accepted.status === "pending") {
-        if (sendRevision !== stateRevisionRef.current) return { outcome: "uncertain", result: null };
-        stateRevisionRef.current += 1;
-        setStatus((current) => ({
-          ...current,
-          phase: "unknown",
-          label: "正在确认指令是否已送达",
-          detail: "服务端尚未确认这条指令，不会重复提交",
-          active: true,
-          updatedAt: new Date().toISOString(),
-        }));
-        return { outcome: "uncertain", result: null };
-      }
+      // The optimistic row owns receipt progress. A pending receipt is not a running turn.
+      if (accepted.status === "pending") return { outcome: "uncertain", result: null };
       if (accepted.status === "accepted" || accepted.threadId !== targetThreadId) return { outcome: "accepted", result: accepted };
       if (accepted.turnId && sendRevision === stateRevisionRef.current) {
         currentTurnIdRef.current = accepted.turnId;
@@ -185,25 +175,15 @@ export function useCodexExecution(threadId: string, store: ConversationStore) {
     } catch (reason) {
       const receipt = await executionApi.submissionStatus(targetThreadId, acceptedSubmissionId, undefined, conversationId).catch(() => null);
       if (receipt?.status === "accepted") return { outcome: "accepted", result: { threadId: receipt.threadId, turnId: receipt.turnId || "", status: "accepted", modelProviderId: receipt.modelProviderId } };
-      const uncertain = receipt?.status !== "failed" && (!receipt || receipt.status === "pending" || controller.signal.aborted || reason instanceof TypeError);
-      const detail = uncertain
-        ? "发送确认超时，未重复提交；请确认任务状态后重试"
-        : receipt?.error || (reason instanceof Error ? reason.message : String(reason));
-      if (sendRevision !== stateRevisionRef.current) return uncertain ? { outcome: "uncertain", result: null } : { outcome: "failed", result: null, error: detail };
-      if (steering) {
-        setStatus((current) => uncertain
-          ? { ...current, phase: "unknown", label: "正在确认指令是否已送达", detail }
-          : { ...current, detail });
-      } else {
-        setStatus({
-          ...idleStatus(threadId),
-          phase: uncertain ? "unknown" : "failed",
-          label: uncertain ? "正在确认指令是否已送达" : "指令发送失败",
-          detail,
-          updatedAt: new Date().toISOString(),
-        });
+      const rejected = reason instanceof HttpError && reason.status >= 400 && reason.status < 500 && reason.status !== 408;
+      if (receipt?.status === "pending" || (receipt?.status !== "failed" && (!rejected || receipt?.turnId))) {
+        return { outcome: "uncertain", result: null };
       }
-      return uncertain ? { outcome: "uncertain", result: null } : { outcome: "failed", result: null, error: detail };
+      const detail = receipt?.error || (reason instanceof Error ? reason.message : String(reason));
+      if (sendRevision === stateRevisionRef.current && targetThreadId === threadId && !steering) {
+        setStatus({ ...idleStatus(threadId), phase: "failed", label: "指令发送失败", detail, updatedAt: new Date().toISOString() });
+      }
+      return { outcome: "failed", result: null, error: detail };
     } finally {
       sendingThreads.delete(targetThreadId);
       window.clearTimeout(timeout);

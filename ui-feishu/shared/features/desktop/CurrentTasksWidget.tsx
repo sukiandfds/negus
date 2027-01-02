@@ -1,6 +1,7 @@
-import { usePresence } from "../../shared/hooks/useMotion";
+import { TaskDialogHeader } from "./TaskDialogHeader";
+import { useTaskDialog } from "./useTaskDialog";
 import { recordUse } from "../../shared/api/recordUse";
-import { Activity, ArrowLeft, ArrowUpRight, CheckCircle2, List, Maximize2, RefreshCw, X } from "lucide-react";
+import { Activity, ArrowLeft, ArrowUpRight, CheckCircle2, List, Maximize2, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { useProjectDirectory } from "../project-directory/hooks/useProjectDirectory";
 import { openAgentConversation } from "../agent-sharing/navigation/openAgentConversation";
@@ -28,14 +29,9 @@ export function CurrentTasksWidget({ directory, active, connected, onSelect, cac
   const [view, setView] = useState<"expanded" | "list" | null>(null);
   const [filter, setFilter] = useState<Filter>("running");
   const [openError, setOpenError] = useState("");
-  const { shown, exitProps } = usePresence(view);
-  const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const { shown, dialog, exitProps } = useTaskDialog(view, trigger);
   useEffect(() => { if (!active) setView(null); }, [active]);
-  useEffect(() => {
-    if (shown && !dialog.current?.open) dialog.current?.showModal();
-    if (!shown && dialog.current?.open) { dialog.current.close(); trigger.current?.focus(); }
-  }, [shown]);
   const open = (task: CurrentTask) => {
     setOpenError("");
     if (task.project.employeeId) {
@@ -77,9 +73,10 @@ export function CurrentTasksWidget({ directory, active, connected, onSelect, cac
     </section>
     <dialog {...exitProps} ref={dialog} className={styles.dialog} aria-labelledby="current-tasks-title" onCancel={event => { event.preventDefault(); setView(null); }} onClick={(event) => { if (event.target === event.currentTarget) setView(null); }}>
       <div className={styles.panel}>
-        <header className={styles.dialogHeader}>{shown === "list" && <button type="button" aria-label="返回任务概览" onClick={() => setView("expanded")}><ArrowLeft size={18} /></button>}
-          <h2 id="current-tasks-title">{shown === "list" ? "任务列表" : "当前任务"}</h2><button type="button" aria-label="刷新当前任务" title="刷新当前任务" disabled={directory.loading || checking} onClick={refreshTasks}><RefreshCw size={17} aria-hidden="true" /></button><button type="button" aria-label="关闭当前任务" onClick={() => setView(null)}><X size={20} /></button>
-        </header>
+        <TaskDialogHeader name="当前任务" titleId="current-tasks-title" title={shown === "list" ? "任务列表" : "当前任务"}
+          busy={directory.loading || checking} refresh={refreshTasks} close={() => setView(null)}>
+          {shown === "list" && <button type="button" aria-label="返回任务概览" onClick={() => setView("expanded")}><ArrowLeft size={18} /></button>}
+        </TaskDialogHeader>
         {warning && <p className={styles.caption} role="status">正在重新连接{tasks.length ? " · 保留上次更新的任务" : ""}</p>}
         <div className={styles.body}>
           {shown === "list" ? <>

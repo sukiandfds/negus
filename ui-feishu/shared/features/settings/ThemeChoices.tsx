@@ -14,7 +14,7 @@ export function ThemeChoices({ appearance, className, icons }: {
   return <>
     <div className={className} role="group" aria-label="主题">
       {choices.map(({ mode, label, Icon }) =>
-        <button key={mode} type="button" title={label} aria-label={label}
+        <button key={mode} type="button" data-mode={mode} title={label} aria-label={label}
           aria-pressed={appearance.mode === mode} onClick={() => appearance.save([mode])}>
           {icons && <Icon size={17} aria-hidden="true" />}<span>{label}</span>
         </button>)}

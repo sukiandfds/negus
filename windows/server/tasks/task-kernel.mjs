@@ -1,7 +1,7 @@
 import { hasRecoveryEvidence, maxReconciliationFailures, pendingDelivery, reconcileState, recoverTasks } from './task-recovery.mjs';
 import { taskSourceActor } from './employee-task-access.mjs';
 import { createTaskTree } from './task-tree.mjs';
-import { taskModelSettings } from './task-startup.mjs';
+import { taskModelSettings, startupConfirmed } from './task-startup.mjs';
 import { turnOutcomes as terminalStates } from "../execution/protocol.mjs";
 import { createStateWriter, readJsonFile } from '../persistence/json-file.mjs';
 import { randomUUID } from 'node:crypto';
@@ -248,6 +248,43 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
       .finally(() => { running.delete(id); schedule(); });
     return entry.promise;
   };
+  const acknowledgeDelivery = async (deliveryId, task, receipt, late = false) => {
+    const nativeOnlyFollowup = task.kind === 'followup' && !task.assistantFollowup && task.runtime.turnId
+      && receipt?.nativeTurnId === task.runtime.turnId;
+    // close() drains in-flight deliveries. Acknowledge them before detaching.
+    const acknowledged = await writer.update(data => {
+      const item = data.deliveries.find(item => item.id === deliveryId);
+      // A late receipt must not overwrite a newer attempt or run continuation twice.
+      if (!item || (late && item.state !== 'failed') || item.state === 'delivered') return false;
+      const current = requireTask(data, task.id);
+      if (nativeOnlyFollowup) {
+        item.nativeOnlyFollowup = true;
+        if (resumeFollowup(current, item)) return false;
+      }
+      item.state = 'delivered'; item.receipt = receipt ?? null; item.error = '';
+      // Result continuation is committed with delivery acknowledgment, with no parent/child lock held.
+      const sourceStopped = data.tasks.find(candidate => candidate.id === task.parentTaskId)?.cancelRequested;
+      if (task.replyTo && !current.cancelRequested && !current.suppressContinuation && !sourceStopped) {
+        const key = `continuation:${task.id}`;
+        if (!data.tasks.some(candidate => candidate.requestKey === key)) {
+          data.tasks.push(newTask({ ...task.replyTo, parentTaskId: task.parentTaskId, resultOf: task.id,
+            title: task.title, instructions: `交接任务结果（这是已有任务的反馈，请先核验再决定后续处理）：\n${task.title}\n状态：${task.state}\n${task.error || task.result}`,
+            attachments: [], kind: 'continuation' }, key));
+        }
+      }
+      return true;
+    });
+    if (!acknowledged) return;
+    onDeliveryState(task,'delivery_complete');
+    emit({ event: 'task_result_delivered', taskId: task.id, deliveryId });
+    if (late) schedule();
+  };
+  const confirmLateDelivery = async (id, receipt) => {
+    const delivery = state.deliveries.find(item => item.id === id);
+    if (closed || delivery?.state !== 'failed') return;
+    const task = find(delivery.taskId);
+    if (task) await acknowledgeDelivery(id, task, receipt, true);
+  };
   const dispatch = async deliveryId => {
     delivering.add(deliveryId);
     let task;
@@ -262,32 +299,7 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
       task = snapshot;
       onDeliveryState(task,'delivery_start');
       const receipt = await deliver({ ...delivery, task });
-      const nativeOnlyFollowup = task.kind === 'followup' && !task.assistantFollowup && task.runtime.turnId
-        && receipt?.nativeTurnId === task.runtime.turnId;
-      // close() drains in-flight deliveries. Acknowledge them before detaching.
-      const acknowledged = await writer.update(data => {
-        const item = data.deliveries.find(item => item.id === deliveryId);
-        const current = requireTask(data, task.id);
-        if (nativeOnlyFollowup) {
-          item.nativeOnlyFollowup = true;
-          if (resumeFollowup(current, item)) return false;
-        }
-        item.state = 'delivered'; item.receipt = receipt ?? null; item.error = '';
-        // Result continuation is committed with delivery acknowledgment, with no parent/child lock held.
-        const sourceStopped = data.tasks.find(candidate => candidate.id === task.parentTaskId)?.cancelRequested;
-        if (task.replyTo && !current.cancelRequested && !current.suppressContinuation && !sourceStopped) {
-          const key = `continuation:${task.id}`;
-          if (!data.tasks.some(candidate => candidate.requestKey === key)) {
-            data.tasks.push(newTask({ ...task.replyTo, parentTaskId: task.parentTaskId, resultOf: task.id,
-              title: task.title, instructions: `交接任务结果（这是已有任务的反馈，请先核验再决定后续处理）：\n${task.title}\n状态：${task.state}\n${task.error || task.result}`,
-              attachments: [], kind: 'continuation' }, key));
-          }
-        }
-        return true;
-      });
-      if (!acknowledged) return;
-      onDeliveryState(task,'delivery_complete');
-      emit({ event: 'task_result_delivered', taskId: task.id, deliveryId });
+      await acknowledgeDelivery(deliveryId, task, receipt);
     } catch (error) {
       if (closed) return; // The next instance recovers the in-flight delivery.
       await mutate(data => { const item = data.deliveries.find(item => item.id === deliveryId); item.state = 'failed'; item.error = error.message; });
@@ -367,7 +379,7 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
   const waitForStart = async (id, timeoutMs = 15000, waitForResult = false) => {
     const current = find(id);
     if (!current) throw fail('任务不存在', 404);
-    const settled = task => (!waitForResult && task.state === 'running') || terminalStates.has(task.state);
+    const settled = task => (!waitForResult && startupConfirmed(task)) || terminalStates.has(task.state);
     if (settled(current)) return copy(current);
     await new Promise(resolve => {
       const finish = () => {
@@ -394,9 +406,10 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
     delete target.requestId;
     return enqueue(target);
   }
-  const cancel = async (id, { suppressContinuation = false, skipNativeInterrupt = false, actor } = {}) => {
+  const cancel = async (id, { suppressContinuation = false, skipNativeInterrupt = false, actor, expectedTurn } = {}) => {
     const task = await mutate(data => {
       const task = requireTask(data, id);
+      if (expectedTurn && (task.runtime?.turnId !== expectedTurn || terminalStates.has(task.state))) throw fail('当前轮次已变化，请重新核对');
       if (terminalStates.has(task.state)) {
         if (skipNativeInterrupt) task.cancelRequested = true;
         return task;
@@ -519,6 +532,27 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
     releaseTurns: () => copy(state.tasks.filter(eligible).map(task => task.runtime)),
     enqueue, delegate, waitForStart, recordInput, recordProgress, acceptInput, cancelInput, linkInput, attributeFollowup, cancel,
     onTaskCommit: notify => {commitListeners.add(notify);return ()=>commitListeners.delete(notify);},
+    deletionGuard(threadId) {
+      const tasks = state.tasks.filter(t => t.kind !== 'external' &&
+        (t.runtime?.threadId === threadId || t.source?.threadId === threadId || t.assistantFollowup?.source?.threadId === threadId));
+      const ids = new Set(tasks.map(t => t.id));
+      return {
+        ids,
+        // A terminal employee task can retain an old accepted input with no turn.
+        // Live submissions and pending queue items are checked at the thread lock.
+        unfinished: tasks.some(t => !terminalStates.has(t.state)) ||
+          state.tasks.some(t => ids.has(t.parentTaskId) && !terminalStates.has(t.state)),
+        pending: state.deliveries.some(d => {
+          if (!ids.has(d.taskId) || d.state === 'delivered') return false;
+          const t = find(d.taskId);
+          // A stop notice is not an undelivered work product. Its durable task
+          // and queue entry survive chat deletion and keep their own receipt.
+          return !(t.runtime?.threadId === threadId && t.cancelRequested &&
+            t.state === 'interrupted' && !t.result && t.source?.threadId !== threadId);
+        }),
+        protected: tasks.some(t => t.source?.roomId || t.artifacts?.length),
+      };
+    },
     summaries, tasksForThread, creatorForThread, backgroundForThread, hasFollowup,
     pendingFollowups: () => copy(state.tasks.filter(task => task.background && task.kind !== 'followup'
       && task.runtime.threadId && !task.cancelRequested && task.inputs?.some(pendingFollowup))),
@@ -527,6 +561,7 @@ export async function createTaskKernel({ stateFile, runtime, deliver, prepareTas
     descendants: (roots, includeResults) => taskTree().descendants(roots, includeResults),
     list: () => copy(state.tasks), deliveries: () => copy(state.deliveries), get: id => copy(find(id)),
     hasPendingWork: () => state.tasks.some(task => !terminalStates.has(task.state)),
+    confirmLateDelivery,
     retryDelivery: async id => { await mutate(data => {
       const delivery = data.deliveries.find(item => item.id === id);
       if (!delivery) throw fail('结果通知不存在', 404);

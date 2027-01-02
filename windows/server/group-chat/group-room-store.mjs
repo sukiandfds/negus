@@ -3,6 +3,11 @@ import { createMessageHistory, safeSequence } from "./message-history.mjs";
 import { randomUUID } from "node:crypto";
 import { loadEmployeeDefinitions } from "../employees/employee-definitions.mjs";
 import { createAgentContext } from "./agent-context.mjs";
+import {
+  applyCollaborationChange,
+  collaborationView,
+  normalizeCollaborationState,
+} from "./collaboration-state.mjs";
 import { actorName } from "../external-assistant/access.mjs";
 import { maxFiles } from "../media/attachment-limits.mjs";
 import { CURRENT_MODEL_PROVIDER_ID } from "../models/model-provider-service.mjs";
@@ -57,6 +62,7 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
     definition.id, initialAgent(definition, savedAgents.get(definition.id), defaultModelSettings),
   ]));
   const agentContextSequences = new Map(Object.entries(storedContextSequences).map(([id, seq]) => [id, safeSequence(seq)]));
+  let shared = normalizeCollaborationState(stored.shared);
   const messages = (Array.isArray(stored.messages) ? stored.messages : [])
     .filter((message) => message?.id && message?.createdAt
       && (message?.text
@@ -125,13 +131,14 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
         else receipts.delete(id);
       }
       await writeJsonFileAtomic(stateFile, {
-        version: 5,
+        version: 6,
         projectId: linkedProjectId,
         roomId: linkedRoomId,
         messages,
         agents: [...savedAgents.values()].filter(agent => !agents.has(agent.id)).map(publicAgent).concat(listAgents()),
         agentContextSequences: Object.fromEntries(sequences),
         acceptedGroupInputs: Object.fromEntries([...receipts].map(([id, ids]) => [id, [...ids]])),
+        shared,
       });
       if (advance) {
         agentContextSequences.set(advance.id, sequences.get(advance.id));
@@ -166,6 +173,8 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
     agents: listAgents(),
     members: activeMembers(),
     activeWorks: [...activeWorks.values()],
+    shared: collaborationView(shared),
+    readProgress: contextProgress(),
   });
 
   const beginAgentWork = ({ workId, agentId, agentName, startedAt }) => {
@@ -200,7 +209,7 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
     type = "human",
     authorId,
     authorName,
-    sharedBy, shareSource,
+    sharedBy, shareSource, messageSender,
     agentId = null,
     targetAgentIds = [],
     text,
@@ -253,6 +262,7 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
     const replyMessage = replyId ? history.get(replyId) : null;
     const reply = replyMessage ? {
       id: replyMessage.id,
+      authorId: replyMessage.messageSender?.id || replyMessage.authorId,
       authorName: cleanText(replyMessage.authorName, 40) || "成员",
       text: replyExcerpt(replyMessage),
       sequence: replyMessage.sequence,
@@ -267,6 +277,7 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
       type,
       authorId: cleanAuthorId,
       authorName: cleanText(authorName, 40),
+      ...(messageSender && {messageSender}),
       ...(sharedBy?.id && { sharedBy }),
       ...(shareSource && { shareSource }),
       agentId: agentId || targets[0] || null,
@@ -300,6 +311,42 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
   const getAgent = (agentId) => agents.get(agentId) || null;
   const getMessage = history.get;
   const getAgentContext = createAgentContext({ history, agents, agentContextSequences, acceptedByAgent });
+  const isUserMessage = message => Boolean(message?.type === "human"
+    && message.authorId && message.authorId !== "system"
+    && !message.authorId.startsWith("external:")
+    && !agents.has(message.authorId));
+
+  function contextProgress() {
+    return [...agents.keys()].map(agentId => {
+      const readSequence = agentContextSequences.get(agentId) || 0;
+      const accepted = acceptedByAgent.get(agentId);
+      const unread = history.after(readSequence)
+        .filter(message => message.type !== "system"
+          && !(message.type === "agent" && (message.agentId === agentId || message.authorId === agentId))
+          && !accepted?.has(message.id))
+        .sort((left, right) => left.sequence - right.sequence);
+      return {
+        agentId,
+        name: agents.get(agentId)?.name || agentId,
+        readSequence,
+        latestSequence: nextMessageSequence,
+        pendingCount: unread.length,
+        nextSequence: unread[0]?.sequence || null,
+      };
+    });
+  }
+
+  async function updateShared(change, actor) {
+    const outcome = applyCollaborationChange(shared, change, { actor, messageFor: getMessage, isUserMessage });
+    shared = outcome.state;
+    await persist();
+    emit({ type: "group_shared_updated", shared: collaborationView(shared), readProgress: contextProgress() });
+    return outcome.result;
+  }
+
+  async function recordTaskOutcome(outcome) {
+    return updateShared({ action: "task_outcome", ...outcome }, { id: "negus:group", name: "群聊任务" });
+  }
 
   const advanceAgentContext = async (agentId, sequence, messageIds = []) => {
     if (!agents.has(agentId)) throw Object.assign(new Error("Agent does not exist"), { statusCode: 404 });
@@ -307,6 +354,7 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
     const next = Math.max(current, safeSequence(sequence));
     if (next === current && !messageIds.length) return current;
     await persist({ id: agentId, sequence: next, messageIds });
+    emit({ type: "group_shared_updated", shared: collaborationView(shared), readProgress: contextProgress() });
     return agentContextSequences.get(agentId);
   };
 
@@ -375,6 +423,12 @@ export const createGroupRoomStore = async ({ stateFile, project, projectId = "",
     getMessagePage: history.page,
     getAgentContext,
     advanceAgentContext,
+    sharedState: () => collaborationView(shared),
+    updateShared,
+    recordTaskOutcome,
+    isHeld: goalId => Boolean(shared.holds.find(row => row.active
+      && (!goalId || !row.goalId || row.goalId === goalId))),
+    contextProgress,
     beginAgentWork,
     finishAgentWork,
     attachArtifact,

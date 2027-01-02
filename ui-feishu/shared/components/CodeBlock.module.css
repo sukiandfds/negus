@@ -14,3 +14,21 @@
 .diagram svg { display: block; max-width: none !important; height: auto; margin: auto; }
 .block pre.body { margin: 0; padding: 10px; max-height: 360px; overflow: auto; border: 0; border-radius: 0; white-space: pre; }
 .block pre.body code { display: block; padding: 0; border: 0; background: transparent; color: var(--color-text-secondary); font: var(--text-label)/1.5 var(--font-mono); white-space: pre; overflow-wrap: normal; }
+
+/* Mermaid embeds ID-scoped defaults in the SVG. Keep explicit diagram colors. */
+:is(.diagram, .viewerSvg) :global(.node .label-container):not([style*="fill"]) {
+  fill: var(--color-surface-active) !important;
+}
+:is(.diagram, .viewerSvg) :global(.node .label-container):not([style*="stroke"]) {
+  stroke: var(--color-border-focus) !important;
+}
+:is(.diagram, .viewerSvg) :global(.node text):not([style*="fill"]) {
+  fill: var(--color-text) !important;
+}
+:is(.diagram, .viewerSvg) :global(.flowchart-link):not([style*="stroke:"]),
+:is(.diagram, .viewerSvg) :global(.arrowMarkerPath) {
+  stroke: var(--color-text-secondary) !important;
+}
+:is(.diagram, .viewerSvg) :global(.arrowMarkerPath) {
+  fill: var(--color-text-secondary) !important;
+}

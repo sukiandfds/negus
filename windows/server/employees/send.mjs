@@ -1,3 +1,4 @@
+import { currentSender } from '../execution/message-sender.mjs';
 import { randomUUID } from "node:crypto";
 import { clean, statusError } from "../models/model-provider-config.mjs";
 import { clearEarlyEvents, replayEarlyEvents } from "../execution/early-events.mjs";
@@ -5,7 +6,7 @@ import { steerTurn } from "../execution/protocol.mjs";
 import { turnExecutionPolicy } from "../execution/execution-policy.mjs";
 import { inputFromAttachments } from "../conversations/attachment-input.mjs";
 import { startDirectTurn } from "../conversations/conversation-provider-handoff.mjs";
-import { conversationPrompt, modelContext } from "../conversations/conversation-prompt.mjs";
+import { conversationPrompt } from "../conversations/conversation-prompt.mjs";
 import { nativeThreadId, routeForEmployee } from "./employee-model.mjs";
 import { modelFailure } from "../models/model-execution-records.mjs";
 import { idleStatus } from "./events.mjs";
@@ -90,7 +91,6 @@ export function employeeSender({
       developerInstructions: conversationPrompt(employee.instructions),
       ...(employee.model ? { model: employee.model } : {}),
       ...(employee.reasoningEffort ? { effort: employee.reasoningEffort } : {}),
-      additionalContext: modelContext(employee.model),
     }, {
       topics: topicRecords, nativeThreadId: nativeThreadId(employee), assertExecution,
       onDispatch: () => latency?.markOperation(threadId,attempted.submissionId,"dispatch"),
@@ -101,7 +101,7 @@ export function employeeSender({
   async function acceptTurn(submission, employee, result, fallbackTurnId) {
     const { attempted, requestMethod, threadId, conversationId } = submission;
     const { submissionId: requestId, text } = attempted;
-    if (growthService?.suggestFromMessage) {
+    if (currentSender(requestId).kind === 'user' && growthService?.suggestFromMessage) {
       void Promise.resolve().then(() => growthService.suggestFromMessage(employee.id, text, requestId))
         .catch(error => console.warn(`[employee-runtime] memory suggestion failed: ${String(error?.message || error)}`));
     }
@@ -207,7 +207,7 @@ export function employeeSender({
     const route = pending || employee;
     const attempted = {
       ...routeForEmployee(route), threadId: employee.mainThreadId, reasoningEffort: route.reasoningEffort,
-      submissionId: clean(requestId, 120) || randomUUID(), text: cleanText, attachments,
+      submissionId: clean(requestId, 160) || randomUUID(), text: cleanText, attachments,
     };
     Object.assign(attempted, modelProviders?.channelContext?.(attempted.modelProviderId)
       || modelProviders?.channelAvailability?.(attempted.modelProviderId));

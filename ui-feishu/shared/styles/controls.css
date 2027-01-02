@@ -103,28 +103,36 @@
     display: grid;
     place-items: center;
     padding: 20px;
-    background: rgb(0 0 0 / 56%);
+    background: var(--scrim);
   }
-  .ui-dialog, .ui-modal { border-radius: var(--radius-dialog); box-shadow: var(--shadow-dialog); }
-  .ui-dialog {
+  dialog::backdrop { background: var(--scrim); }
+  dialog, .ui-dialog, .ui-modal {
     border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-dialog);
+    box-shadow: var(--material-highlight), var(--shadow-dialog);
+    color: var(--color-text);
+    background: var(--color-surface);
+    overscroll-behavior: contain;
+  }
+  .ui-dialog {
     background: var(--color-surface-soft);
   }
   .ui-dialog header { display: flex; align-items: flex-start; gap: 12px; }
   .ui-dialog header h2 { margin: 0; color: var(--color-text); font-size: var(--text-title); font-weight: var(--weight-semibold); }
   .ui-dialog header p { margin: 5px 0 0; color: var(--color-text-muted); font-size: var(--text-label); }
-  .ui-sheet { width: min(var(--sheet-width), 100%); }
+  .ui-sheet {
+    width: min(var(--sheet-width), 100%);
+    max-height: calc(var(--app-viewport-height, 100dvh) - 40px);
+    overflow-y: auto;
+  }
   @media (max-width: 560px) {
     .ui-backdrop { align-items: end; padding: 0; }
-    .ui-sheet { width: 100%; border-width: 1px 0 0; border-radius: var(--radius-dialog) var(--radius-dialog) 0 0; padding-bottom: env(safe-area-inset-bottom); }
+    .ui-sheet { width: 100%; max-height: var(--app-viewport-height, 100dvh); border-width: 1px 0 0; border-radius: var(--radius-dialog) var(--radius-dialog) 0 0; padding-bottom: env(safe-area-inset-bottom); }
   }
 
   .ui-modal {
     width: min(420px, calc(100vw - 32px));
     padding: 20px;
-    border: 1px solid var(--color-border-strong);
-    background: var(--color-surface);
-    color: var(--color-text);
   }
   .ui-modal button {
     border: 1px solid var(--color-border);
@@ -142,5 +150,49 @@
     padding: 10px;
     background: var(--color-surface);
     color: var(--color-text);
+  }
+}
+
+@layer controls {
+  .ui-spinner { animation: ui-spin .9s linear infinite; }
+  .ui-card {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface-soft);
+    box-shadow: var(--material-highlight), var(--soft-shadow);
+  }
+  .ui-fields :where(input, select, textarea):focus-visible,
+  .ui-input:focus-visible {
+    border-color: transparent;
+    outline: 2px solid transparent;
+    box-shadow: var(--field-focus);
+  }
+  :where(input, select, textarea) { accent-color: var(--color-accent); }
+  :where(input, textarea)::placeholder { color: var(--color-text-muted); opacity: 1; }
+  :where([role=alert]) { color: var(--color-danger-text); overflow-wrap: anywhere; }
+  .ui-state {
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 12px;
+    min-height: min(180px, 50dvh);
+    color: var(--color-text-muted);
+    font-size: var(--text-label);
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+  .ui-state[aria-busy=true]::before {
+    content: "";
+    width: 16px;
+    height: 16px;
+    border: 2px solid var(--color-border-strong);
+    border-top-color: var(--color-accent);
+    border-radius: 50%;
+    animation: ui-spin 900ms linear infinite;
+  }
+  .ui-state button { min-height: 36px; padding: 0 14px; border: 1px solid var(--color-border); color: var(--color-text); background: var(--color-surface); }
+  .ui-plugin { grid-column: 2 / -1; min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; }
+  @media (max-width: 760px), (max-width: 1100px) and (orientation: portrait) {
+    .ui-plugin { grid-column: 1; }
   }
 }

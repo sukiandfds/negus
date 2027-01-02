@@ -1,0 +1,9 @@
+Negus 能力导航 {{version}}
+MCP 入口：mcp__negus
+
+项目列表 project_list，项目详情 project_read，项目任务 project_task，项目派工 project_assignment。
+员工与后台任务：员工目录和状态 employee，按编号批查任务、后台执行及委派 source_task。
+对话管理 conv_session，对话计数 conversation_count，收发消息 conv_delivery，执行进度和队列 conv_queue，目标与话题 conv_context。
+群聊：群列表 room_list，成员和历史 room_messages，发消息 room_post。
+文件与图片：附件 media_file，已交付成果 media_artifact，对话出图 chat_image，项目出图 project_image。
+模型目录 model_catalog，设备管理 instance_admin，系统状态 system_view。

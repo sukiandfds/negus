@@ -1,3 +1,4 @@
+import type { BodyPreview } from "../../conversations/model/types";
 import type { MediaFile } from "../../../shared/model/media";
 
 export interface GroupMember {
@@ -73,7 +74,93 @@ export interface GroupRoom {
   messageCount?: number;
   archived?: boolean;
   lastActivityAt?: string;
-  latestMessage?: Pick<GroupMessage, "id" | "sequence" | "text">;
+  latestMessage?: Pick<GroupMessage, "id" | "sequence"> & BodyPreview;
+}
+
+export interface GroupGoal {
+  id: string;
+  title: string;
+  constraints: string;
+  ended: boolean;
+  inferred: boolean;
+  sourceMessageId: string | null;
+  sourceSequence: number;
+  sourceQuote: string;
+  createdAt: string;
+  updatedAt: string;
+  actor: { id: string; name: string };
+}
+
+export interface GroupDecision {
+  id: string;
+  text: string;
+  sourceMessageId: string;
+  sourceSequence: number;
+  confirmedBy: { id: string; name: string };
+  recordedBy: { id: string; name: string };
+  status: "active" | "superseded" | "withdrawn";
+  supersedesId?: string | null;
+  supersededById?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GroupRisk {
+  id: string;
+  text: string;
+  kind: "risk" | "blocker" | "question";
+  status: "open" | "resolved";
+  sourceMessageId?: string | null;
+  sourceSequence?: number;
+  recordedBy: { id: string; name: string };
+  createdAt: string;
+}
+
+export interface GroupHold {
+  id: string;
+  goalId: string;
+  active: boolean;
+  reason: string;
+  sourceMessageId?: string | null;
+  sourceSequence?: number;
+  createdBy: { id: string; name: string };
+  createdAt: string;
+  interrupted: Array<{ taskId: string; agentId: string; agentName: string; state: string; title: string; detail: string; stopVerified?: boolean | null; stopDetail?: string }>;
+}
+
+export interface GroupTaskOutcome {
+  taskId: string;
+  agentId: string;
+  agentName: string;
+  state: string;
+  title: string;
+  summary: string;
+  messageId?: string | null;
+  updatedAt: string;
+}
+
+export interface GroupSharedState {
+  revision: number;
+  updatedAt: string;
+  currentGoalId: string;
+  goal: GroupGoal | null;
+  goals: GroupGoal[];
+  decisions: GroupDecision[];
+  activeDecisions: GroupDecision[];
+  risks: GroupRisk[];
+  openRisks: GroupRisk[];
+  hold: GroupHold | null;
+  holds: GroupHold[];
+  taskOutcomes: GroupTaskOutcome[];
+}
+
+export interface GroupReadProgress {
+  agentId: string;
+  name: string;
+  readSequence: number;
+  latestSequence: number;
+  pendingCount: number;
+  nextSequence: number | null;
 }
 
 export interface GroupSnapshot {
@@ -84,6 +171,8 @@ export interface GroupSnapshot {
   agents: GroupAgent[];
   members: GroupMember[];
   activeWorks?: GroupActiveWork[];
+  shared?: GroupSharedState;
+  readProgress?: GroupReadProgress[];
   history?: GroupMessageHistory;
 }
 
@@ -133,6 +222,12 @@ export interface GroupInterruptResponse {
   cancelledDiscussionCount: number;
 }
 
+export interface GroupSharedUpdateResponse {
+  result: unknown;
+  shared: GroupSharedState;
+  readProgress: GroupReadProgress[];
+}
+
 export type GroupEvent =
   | { type: "connected"; roomId?: string }
   | { type: "group_room_updated"; roomId: string; room: GroupRoom; agents: GroupAgent[] }
@@ -140,5 +235,6 @@ export type GroupEvent =
   | { type: "group_message_updated"; roomId?: string; message: GroupMessage }
   | { type: "group_agent_updated"; roomId?: string; agent: GroupAgent }
   | { type: "group_members_changed"; roomId?: string; members: GroupMember[] }
+  | { type: "group_shared_updated"; roomId?: string; shared: GroupSharedState; readProgress: GroupReadProgress[] }
   | { type: "group_agent_started"; roomId?: string; agentId: string; agentName: string; workId: string; startedAt: string }
   | { type: "group_agent_delta"; roomId?: string; agentId: string; workId?: string; itemId: string; delta: string };

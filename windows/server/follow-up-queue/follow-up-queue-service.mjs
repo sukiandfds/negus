@@ -1,3 +1,4 @@
+import { systemSender } from '../execution/message-sender.mjs';
 import { submitGoal } from "../goals/submit-goal.mjs";
 import { acceptedInputEvent, assertTurnReady, deliverInput } from "../conversations/conversation-input.mjs";
 import { assertSameRequest } from "../http/request-fingerprint.mjs";
@@ -24,13 +25,32 @@ export const createFollowUpQueueService = ({
   const delivery = {topicRecords, execution, conversations, museMessages, publishThreadEvent, latency, submissionStore, modelProviders};
   const actorFor = item => sourceActorFor(item.threadId, item.submissionId)
     || (item.stableDispatchId ? sourceActorFor(item.threadId, item.stableDispatchId) : null);
-  const publicItem = ({ goalRequest, fingerprint, resumeStopped, receipt, modelPolicy, steerTurnId, restartTurnId, ...item }) => ({ ...item,
+  const publicItem = ({ messageSender, goalRequest, fingerprint, resumeStopped, receipt, modelPolicy, steerTurnId, restartTurnId, ...item }) => ({ ...item,
     attachments: (item.attachments || []).map(attachment => ({ ...attachment })),
     ...(goalRequest?.author || actorFor(item) || {}),
   });
 
   const list = threadId => store.list(threadId).filter(item => !item.receipt && !item.restartTurnId).map(publicItem);
+  // Wait for queue transitions, not a delivery deadline. Periodically recheck
+  // source cancellation, which does not necessarily change the queue.
+  const queueWaiters = new Map();
+  function waitForChange(threadId) {
+    if (closed) return Promise.resolve();
+    return new Promise(resolve => {
+      const listeners = queueWaiters.get(threadId) || new Set();
+      queueWaiters.set(threadId, listeners);
+      const wake = () => {
+        clearTimeout(timer);
+        listeners.delete(wake);
+        if (!listeners.size) queueWaiters.delete(threadId);
+        resolve();
+      };
+      const timer = setTimeout(wake, 5000);
+      listeners.add(wake);
+    });
+  }
   const broadcastQueue = (threadId, reason) => {
+    queueWaiters.get(threadId)?.forEach(wake => wake());
     publishThreadEvent(threadId, {
       type: "queue_changed",
       threadId,
@@ -104,10 +124,15 @@ export const createFollowUpQueueService = ({
         return { ...item, state: "accepted" };
       }
       for (const entry of items) compactWaits.get(entry.id)?.mark('queue_dispatch',{id:entry.id});
+      const actor = actorFor(item);
+      const legacy = !item.submissionId.startsWith('muse-') && !item.messageSender &&
+        (actor || /^(result|progress|handoff):/.test(item.stableDispatchId || ''));
       receipt = await deliverInput(delivery, status, {
         threadId, submissionId, text: parts.map(part => part.text).join("\n\n"), attachments,
+        messageSender:item.restartTurnId ? systemSender('restart') : item.messageSender ||
+          (legacy ? {kind:'unknown', source:'legacy', id:actor?.authorId, name:actor?.authorName} : undefined),
         parts, publicFiles: item.attachments,
-        createdAt:item.sentAt, queueSubmissionId:item.submissionId, actor:actorFor(item),
+        createdAt:item.sentAt, queueSubmissionId:item.submissionId, actor,
         modelSettings:item.modelSettings, modelPolicy:item.modelPolicy || { queueSteer:true, allowRetired:true, requireContinue:true },
       });
     } catch (error) {
@@ -256,7 +281,7 @@ export const createFollowUpQueueService = ({
     const group = item => JSON.stringify([item.modelSettings?.model, item.modelSettings?.reasoningEffort,
       item.modelSettings?.continueCurrent, item.modelSettings?.initialOnly]);
     const first = ready[0];
-    const separate = item => item.goalRequest || item.restartTurnId || item.submissionId.startsWith("muse-") || actorFor(item);
+    const separate = item => item.messageSender || /^(result|progress|handoff):/.test(item.stableDispatchId || "") || item.goalRequest || item.restartTurnId || item.submissionId.startsWith("muse-") || actorFor(item);
     const boundary = ready.findIndex(item => separate(item) || group(item) !== group(first));
     const selected = boundary < 0 ? ready : ready.slice(0, Math.max(1, boundary));
     const items = selected.map(item => store.claim(threadId, item.id));
@@ -439,11 +464,12 @@ export const createFollowUpQueueService = ({
     move,
     retry,
     sendNow,
-    withThreadLock,
+    withThreadLock, waitForChange,
     handleTurnTerminal,
     start,
     close() {
       closed = true;
+      for (const listeners of queueWaiters.values()) listeners.forEach(wake => wake());
       retries.forEach(clearTimeout);
       return store.close();
     },

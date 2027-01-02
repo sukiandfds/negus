@@ -8,6 +8,7 @@ export interface CodexModel {
   displayName: string;
   description: string;
   isDefault: boolean;
+  manualEfforts?: string[];
   supportedReasoningEfforts: Array<{
     reasoningEffort: string;
     description: string;

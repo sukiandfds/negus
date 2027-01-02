@@ -3,7 +3,7 @@ import { changeSchema as focusChange, isForeground, projectFocusRows } from '../
 import { searchConversations } from '../conversations/routes/conversation-history-routes.mjs';
 import { versionFor } from './approval-tools.mjs';
 import { z } from 'zod';
-import { denied } from './access.mjs';
+import { denied, localActor } from './access.mjs';
 import { maxUploadBytes, maxFiles } from '../media/attachment-limits.mjs';
 import { attachmentInput, prepareUpload } from './file-tools.mjs';
 import { canSend } from './messages.mjs';
@@ -115,6 +115,17 @@ export function registerConversationTools({ deps, register, thread, select, id, 
     (a,ctx)=>({model:a.model,reasoningEffort:a.effort,requestId:ctx.callId}));
   command('conversation_effort_set','调整当前会话推理强度',{effort:id.refine(isReasoningEffort)},
     'reasoning-effort',a=>({reasoningEffort:a.effort}));
+  register('conversation_delete','按编号永久删除已授权的对话，非归档。返回逐条结果，保留运行中、待回传及关联成果的对话。',
+    {threads:z.array(id).min(1).max(100),permanent:z.literal(true),stopTurnId:id.optional().describe('仅本人明确要求停止并删除单条后台时，传首次删除返回的轮次编号')},async(a,p,_,ctx)=>{
+      if (!ctx.runtime && ctx.actor!==localActor) throw workError('外部接入请使用 data_delete_request 提交本人处理');
+      const rows = new Map(p.conversations.map(row=>[row.threadId,row]));
+      if (a.threads.some(t=>!rows.has(t))) for (const row of await archived(p)) rows.set(row.threadId,row);
+      const targets = a.threads.map(t=>{
+        if (!rows.has(t) || ctx.threadIds.includes(t)) throw workError('请核对项目内的目标编号，排除当前对话');
+        return binding(p,rows.get(t));
+      });
+      return invoke(conversationRoutes,'/api/session/delete',{body:{targets,permanent:a.permanent,stopTurnId:a.stopTurnId},externalActor:ctx.actor});
+    },false,true);
   command('conversation_archive_set','归档或恢复普通会话，按回执 threadId、archived 核验',{archived:z.boolean()},'archive');
   command('context_policy_set','设置自动压缩阈值，null 恢复默认',{threshold:z.int().positive().nullable()},
     'context/settings',a=>({autoCompactThreshold:a.threshold}));

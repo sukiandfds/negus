@@ -1,3 +1,4 @@
+import { withSender, webSender } from '../execution/message-sender.mjs';
 import { recoverSubmission, submissionReceipt } from "./submission-recovery.mjs";
 import { applySubmissionModel } from "./submission-model-settings.mjs";
 import { isRestartContinuation, optimisticMessageId } from "./message-identity.mjs";
@@ -9,7 +10,7 @@ export function submissionIdFor(value, threadId, actor, messages) {
     return value;
   }
   const id = String(value || "").trim().slice(0, 160);
-  if (id.startsWith("muse-")) throw Object.assign(Error("提交编号已保留"), { statusCode: 400 });
+  if (/^(?:muse-|restart:|result:|progress:|handoff:)/.test(id)) throw Object.assign(Error("提交编号已保留"), { statusCode: 400 });
   return id;
 }
 
@@ -83,10 +84,14 @@ export async function deliverInput(context, status, input) {
     return submitThreadInput(conversations, status, threadId, text, attachments, submissionId,
       ...(input.answerTurnId ? [{answerTurnId:input.answerTurnId}] : []));
   };
-  const receipt = await submitWithReceipt(execution, threadId, submissionId, status, send);
+  const sender = input.messageSender || (external
+    ? museMessages.senderFor?.(threadId, submissionId) || {kind:'unknown',source:'mcp'}
+    : webSender);
+  const receipt = await withSender(submissionId, sender,
+    () => submitWithReceipt(execution, threadId, submissionId, status, send));
   if (input.answerTurnId) publishParts();
   // Analyze only accepted user input. Model latency must never delay the receipt.
-  context.topicRecords?.focus?.submitted(receipt.body.threadId, parts);
+  if (sender.kind === "user") context.topicRecords?.focus?.submitted(receipt.body.threadId, parts);
   if (appliedSettings?.modelProvider) receipt.body.modelProviderId = appliedSettings.modelProvider;
   latency?.bindOperation(threadId,submissionId,receipt.body.turnId);
   latency?.markOperation(threadId,submissionId,"runtime_ack");

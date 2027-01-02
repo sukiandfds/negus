@@ -17,5 +17,5 @@
 .actions button:hover:not(:disabled) { background: var(--color-surface-hover); color: var(--color-text); }
 .actions button:disabled { cursor: default; opacity: .55; }
 .actions svg, .spinner { width: 13px; height: 13px; }
-.spinner { animation: var(--spin-animation) .9s linear infinite; color: var(--color-text-muted); }
+.spinner { composes: ui-spinner from global; color: var(--color-text-muted); }
 @media (max-width: 760px) { .panel { width: calc(100% - 30px); max-height: 180px; margin-bottom: 10px; } }

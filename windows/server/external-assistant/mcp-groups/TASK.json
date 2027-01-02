@@ -35,7 +35,7 @@
     {
       "name": "source_task",
       "web": "消息→员工→后台任务",
-      "description": "另开后台任务直接用 create_background_task，省略 project。要求沿用当前对话模型和强度传 inheritModel=true。外部 HTTP 无来源对话时请指定 model 和 modelProviderId。等结果传 waitForResult=true。简短交办。原样转达时只输出 result 字符串本身。仅 startup.confirmed=true 报已启动。重试沿用 requestId，新单换号。",
+      "description": "/skill dispatch：已授权后台执行用 create_background_task，省略 project；委派用 delegate_task，追加用原编号 followup_background_task。批查进度用 list_tasks，区分执行与送达。要求沿用当前对话模型和强度传 inheritModel=true。外部 HTTP 无来源对话时请指定 model 和 modelProviderId。等结果传 waitForResult=true。简短交办。原样转达时只输出 result 字符串本身。仅 startup.confirmed=true 报已启动。重试沿用 requestId，新单换号。",
       "actions": [
         {
           "name": "create_background_task",
@@ -90,7 +90,7 @@
     {
       "name": "project_task",
       "web": "项目→任务",
-      "description": "登记和查询项目任务，查看进度与修复差异，核对状态、重新投递结果或停止任务",
+      "description": "task_list 返回执行与回传状态、最新进展、来源和执行链接；includeBrief 附原始要求，excludeRooms 排除群任务。task_get 查完整进度。另可登记、查修复差异、重新投递或停止任务。",
       "actions": [
         {
           "name": "repair_diff",

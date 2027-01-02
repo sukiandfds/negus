@@ -141,8 +141,8 @@ export function UsageSummaryControl({ snapshot, loading, error, onRefresh, curre
                 ))}
               </div>
             </>
-          ) : <p className={styles.empty}>{loading ? "正在读取真实用量..." : "点击右上角刷新用量。"}</p>}
-          {error ? <p className={styles.error}>{error}</p> : null}
+          ) : <p className={styles.empty} role="status" aria-busy={loading}>{loading ? "正在读取真实用量..." : "点击右上角刷新用量。"}</p>}
+          {error ? <p className={styles.error} role="alert">{error}</p> : null}
         </ModelInfoDialog>
       ) : null}
     </div>

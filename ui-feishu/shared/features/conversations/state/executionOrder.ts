@@ -1,4 +1,4 @@
-import { terminalPhases } from "../../../../../windows/server/execution/protocol.mjs";
+import { terminalPhases } from "../../../../../windows/server/execution/turn-phases.mjs";
 import type { ExecutionStatus } from "../../execution/model/types";
 
 // FEAT-002: body revisions are not evidence that execution is newer.

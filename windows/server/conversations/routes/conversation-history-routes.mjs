@@ -11,6 +11,7 @@ import { paginationFrom, readJson, sendJson } from "../../http/request-utils.mjs
 export async function searchConversations({ conversations, museMessages }, term, archived, signal) {
   const result = await conversations.searchThreads(term, archived, signal);
   for (const id of museMessages?.search?.(term) || []) result.matches.add(id);
+  for (const id of result.matches) if (conversations.isDeleted?.(id)) result.matches.delete(id);
   return result;
 }
 
@@ -35,6 +36,7 @@ export const createConversationHistoryRoutes = options => {
     const conversationId = String(url.searchParams.get("conversationId") || "").trim();
     if (conversationId && agentConversationStore) {
       const binding = await agentConversationStore.resolve({ conversationId });
+      if (conversations.isDeleted?.(binding.runtimeSessionId)) { sendJson(response, []); return true; }
       if (binding.conversationKind !== "direct" && binding.conversationKind !== "group"
         && !(binding.conversationKind === "task" && agentTasks?.ownsThread(binding.runtimeSessionId))) {
         sendJson(response, { error: "该 Agent 对话不是独立单聊" }, 409);

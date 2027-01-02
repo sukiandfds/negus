@@ -16,4 +16,4 @@
 .button:disabled { cursor: default; opacity: .55; }
 .button svg { width: 17px; height: 17px; stroke-width: 1.7; }
 
-.spinning { animation: var(--spin-animation) .9s linear infinite; }
+.spinning { composes: ui-spinner from global; }

@@ -1,4 +1,3 @@
-import { motionDuration, reduced } from "../../../shared/hooks/useMotion";
 import { useLayoutEffect, useRef, useState, type TouchEvent } from 'react';
 import type { ConversationFilter } from '../model/workspaceTypes';
 
@@ -8,65 +7,65 @@ const index = (id: ConversationFilter) => categories.findIndex(([key]) => key ==
 export function useFilterSwipe(filter: ConversationFilter, change: (filter: ConversationFilter) => void, enabled: boolean) {
   const root = useRef<HTMLElement>(null);
   const gesture = useRef<{x:number; y:number; dx:number; horizontal:boolean} | null>(null);
-  const [neighbor, preview] = useState<ConversationFilter>();
-  const [settling, settle] = useState(false);
+  const indicator = useRef<HTMLSpanElement>(null);
+  const track = useRef<HTMLDivElement>(null);
   const active = index(filter);
-  const direction = neighbor ? Math.sign(index(neighbor) - active) : 0;
-  const pending = useRef<ConversationFilter | undefined>(undefined);
+  const [neighbor, preview] = useState<ConversationFilter>();
+  const [motion, setMotion] = useState<{ target: ConversationFilter; low: number; high: number }>();
+  const settling = !!motion;
   const blockClick = useRef(0);
-  const distance = useRef(0);
 
-  function position(dx: number, target?: ConversationFilter) {
-    const node = root.current;
-    if (!node) return;
-    distance.current = dx;
-    node.style.setProperty('--offset', dx * 100 + '%');
-    const ratio = target ? Math.abs(dx) * (index(target) - active) : 0;
-    node.style.setProperty('--indicator', (active + ratio) * 100 + '%');
+  function position(page: number) {
+    // Keep position changes local to the two moving layers, outside the list cascade.
+    if (indicator.current) indicator.current.style.transform = 'translateX(' + page * 100 + '%)';
+    if (track.current) track.current.style.transform = 'translateX(' + page * -100 + '%)';
   }
   useLayoutEffect(() => {
     gesture.current = null;
-    pending.current = undefined;
     preview(undefined);
-    settle(false);
-    position(0);
+    setMotion(undefined);
+    position(active);
   }, [filter, enabled]);
 
-  function finish(target?: ConversationFilter) {
+  function finish(target = filter) {
     gesture.current = null;
-    if (!target && !distance.current) { preview(undefined); return; }
-    if (target) preview(target);
-    settle(true);
-    destination.current = target;
+    const page = index(target);
+    const start = neighbor ? index(neighbor) : active;
+    // Keep every page still in flight mounted when the transition reverses.
+    setMotion(previous => ({
+      target,
+      low: Math.min(previous?.low ?? active, start, page),
+      high: Math.max(previous?.high ?? active, start, page),
+    }));
+    preview(undefined);
   }
-  const destination = useRef<ConversationFilter | undefined>(undefined);
-  useLayoutEffect(() => {
-    const node = root.current;
-    if (!node || !settling) return;
-    const target = destination.current;
-    function complete() {
-      settle(false);
-      preview(undefined);
-      position(0);
-      if (target) change(target);
-      const next = pending.current;
-      pending.current = undefined;
-      if (next && next !== (target || filter)) requestAnimationFrame(() => finish(next));
-    }
-    if (reduced()) { complete(); return; }
-    // Lay out the incoming rows at the drag position before transitioning both pages.
-    node.getBoundingClientRect();
-    position(target ? -Math.sign(index(target) - active) : 0, target);
-    const duration = motionDuration(node, '--duration-overlay');
-    const timer = window.setTimeout(complete, duration + 16);
-    return () => window.clearTimeout(timer);
-  }, [settling, filter, enabled]);
 
+  useLayoutEffect(() => {
+    if (!motion || !track.current) return;
+    const { target } = motion;
+    position(index(target));
+    const [transition] = track.current.getAnimations();
+    let current = true;
+    function complete() {
+      if (!current) return;
+      setMotion(undefined);
+      if (target !== filter) change(target);
+    }
+    if (transition) transition.finished.then(complete, complete);
+    else complete();
+    return () => { current = false; };
+  }, [motion, filter, enabled]);
+
+  const selected = motion?.target ?? filter;
   return {
-    root, neighbor, direction, settling,
+    root, track, indicator, settling, selected,
+    showPage(id: ConversationFilter) {
+      if (!motion) return id === filter || id === neighbor;
+      const page = index(id);
+      return page >= motion.low && page <= motion.high;
+    },
     select(next: ConversationFilter) {
-      if (settling) pending.current = next;
-      else if (next !== filter) finish(next);
+      if (next !== selected) finish(next);
     },
     events: !enabled ? {} : {
       onTouchStartCapture(e: TouchEvent) {
@@ -91,7 +90,7 @@ export function useFilterSwipe(filter: ConversationFilter, change: (filter: Conv
         const next = categories[active - Math.sign(dx)]?.[0];
         g.dx = Math.max(-1, Math.min(1, dx / (root.current?.clientWidth || innerWidth)));
         preview(next);
-        position(next ? g.dx : g.dx * .12, next);
+        position(active - (next ? g.dx : g.dx * .12));
       },
       onTouchEndCapture() {
         const g = gesture.current;
@@ -102,7 +101,7 @@ export function useFilterSwipe(filter: ConversationFilter, change: (filter: Conv
       },
       onTouchCancelCapture() { if (gesture.current) finish(); },
       onClickCapture(e: React.MouseEvent) {
-        if (e.detail && performance.now() < blockClick.current) { e.preventDefault(); e.stopPropagation(); }
+        if (e.detail && performance.now() < blockClick.current && e.target instanceof Element && !e.target.closest('.filter-track')) { e.preventDefault(); e.stopPropagation(); }
       },
     },
   };

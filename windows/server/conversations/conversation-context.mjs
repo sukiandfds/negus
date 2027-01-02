@@ -122,17 +122,16 @@ export function conversationContext(root) {
         if (topic && topic.记录要求 === previous?.topicGuidance && topicRecall === previous.topicRecall) {
           additionalContext["negus.topics"] = { kind: "application", value: JSON.stringify({
             本轮话题草稿路径: topic.本轮话题草稿路径,
-            记录要求: "沿用本会话此前的完整话题记录要求；本轮使用上面的草稿路径。",
           }) };
         }
         if (topicRecall && topicRecall === previous?.topicRecall) delete additionalContext["negus.topicRecall"];
-        const model = additionalContext["negus.model"]?.value;
-        if (model && previous?.model === model) delete additionalContext["negus.model"];
+        const goal = additionalContext["negus.currentGoal"]?.value;
+        if (goal && previous?.goal === goal) delete additionalContext["negus.currentGoal"];
         const { additionalContext: _, ...rest } = params;
         const result = await submit(method, Object.keys(additionalContext).length ? { ...rest, additionalContext } : rest);
         if (revisions.get(id) === pending && !last?.pending) {
           remember(id, { sessionId:last?.sessionId, developerInstructions, cwd, profile: version, profileLength: content.length,
-            employee, model, topicRecall, topicGuidance: topic?.记录要求 });
+            employee, goal, topicRecall, topicGuidance: topic?.记录要求 });
         }
         return result;
       } finally {

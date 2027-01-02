@@ -1,15 +1,18 @@
 import { tasksWithDelivery } from '../tasks/task-routes.mjs';
 import { taskThreadIds } from '../status-panel/resources.mjs';
 import { z } from 'zod';
+import { chatUrl } from '../conversations/links.mjs';
 
 const taskFields = ['id','title','state','agentId','agentName','employeeId','createdAt','updatedAt',
-  'startedAt','completedAt','parentTaskId','result','error','artifactIds','stoppedBy'];
+  'startup','startedAt','completedAt','parentTaskId','result','error','artifactIds','stoppedBy'];
 
 export function registerTaskQueries({ deps, register, select, id, threadFields, services, workError }) {
-  function* taskRows(project, detailId) {
+  function* taskRows(project, detailId, includeBrief = false, excludeRooms = false) {
     for (const { service, allows, roomId } of services(project)) {
+      if (excludeRooms && roomId) continue;
       const room = roomId ? deps.roomDirectory.require(roomId) : undefined;
       for (const task of tasksWithDelivery(service, room)) {
+        if (excludeRooms && task.source?.roomId) continue;
         if (detailId && task.id !== detailId && task.parentTaskId !== detailId) continue;
         if (!allows(task)) continue;
         const row = select(task, taskFields);
@@ -26,7 +29,14 @@ export function registerTaskQueries({ deps, register, select, id, threadFields, 
         if (source.callId) row.callId = source.callId;
         row.url = task.url;
         if (roomId) row.roomId = roomId;
-        else if (task.id === detailId) row.brief = task.instructions;
+        else {
+          if (task.id === detailId || includeBrief) row.brief = task.instructions;
+          const latest = task.progress?.at(-1);
+          if (latest) row.latestProgress = select(latest, ['text','phase','createdAt']);
+          if (source.threadId && !source.roomId) row.sourceUrl = chatUrl({
+            threadId:source.threadId, agentId:source.agentId, conversationId:source.conversationId,
+          });
+        }
         if (receipt) row.delivery = select(receipt, ['id','state','attempts','error','target','threadId','projectId','eventId']);
         if (task.taskRouting) row.route = select(task.taskRouting, ['selectedModel','selectedProviderId','selectedProviderName','reason']);
         if (failure) {
@@ -45,11 +55,12 @@ export function registerTaskQueries({ deps, register, select, id, threadFields, 
 
   register('task_list', '只读项目任务；thread筛来源或执行对话，也可筛群、消息、任务编号。delivery回传，url原链。齐即答，缺详情按编号查task_get。', {
     thread: id.optional(), room: id.optional(), message: id.optional(), task: id.optional(),
+    includeBrief: z.boolean().optional(), excludeRooms: z.boolean().optional(),
     cursor: z.int().nonnegative().default(0), limit: z.int().min(1).max(100).optional(),
   }, async (a, p) => {
     const tasks = [];
     let skipped = 0;
-    for (const row of taskRows(p)) {
+    for (const row of taskRows(p, undefined, a.includeBrief, a.excludeRooms)) {
       if (a.thread && !taskThreadIds(row.sourceThreadId, row.threadId).includes(a.thread)) continue;
       if (a.room && row.roomId !== a.room) continue;
       if (a.message && row.messageId !== a.message) continue;

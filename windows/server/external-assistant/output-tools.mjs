@@ -51,21 +51,27 @@ export function registerOutputTools({ deps, register, id, records, media, protec
   }
   write('artifact_record', '登记项目文件或为本助手的成果提交新版，可关联本人在本项目群发布的消息。', {
     task: id.optional(), file: id.optional(), attachment: textInput.optional(),
-    message: id.optional(), previous: id.optional(), expectedVersion: z.int().positive().optional(),
+    groupMessageId: id.optional().describe('仅关联本人已发的群消息，普通登记省略'),
+    message: id.optional().describe('旧版群消息编号，非成果说明，请改用 groupMessageId'),
+    previous: id.optional(), expectedVersion: z.int().positive().optional(),
   }, async (a, p, _, ctx) => {
     if (Boolean(a.file) === Boolean(a.attachment)) throw workError('请选择已有文件编号或直接提交文本附件');
+    if (a.groupMessageId && a.message && a.groupMessageId !== a.message)
+      throw workError('群消息编号不一致，请只传 groupMessageId。');
+    const requestedMessage = a.groupMessageId ?? a.message;
     const previous = a.previous && find(p, a.previous);
     const { roomId, task } = outputTask(p, a.task ?? previous?.taskId ?? ctx.taskId);
     const identity = author(p, task.id, ctx.actor);
     if (previous && (previous.taskId !== task.id || previous.createdByAgent !== identity.createdByAgent
-      || (a.message && previous.messageId && previous.messageId !== a.message))) throw denied();
-    const messageId = a.message || previous?.messageId;
+      || (requestedMessage && previous.messageId && previous.messageId !== requestedMessage))) throw denied();
+    const messageId = requestedMessage || previous?.messageId;
     let room;
     if (messageId) {
+      const invalidMessage = () => workError('群消息关联无效。普通登记省略 groupMessageId 和旧字段 message，不填成果说明；关联时仅传本人在本项目群已发的消息编号。');
       const possible = roomId ? [{ id: roomId }] : rooms(p);
       room = possible.map(r => deps.roomDirectory.require(r.id))
         .find(r => r.getMessage(messageId)?.authorId === identity.createdByAgent);
-      if (!room) throw denied();
+      if (!room) throw invalidMessage();
     }
     let mediaId = a.file;
     if (a.attachment) {
@@ -293,9 +299,15 @@ export async function executeOutput(deps, { projectId, actor, params, operation,
       let bytes;
       if (output.path) bytes = await fs.readFile(output.path);
       else if (/^https?:\/\//u.test(output.url || '')) {
-        const response = await fetch(output.url);
-        if (!response.ok) throw workError(`供应商结果下载失败：HTTP ${response.status}`);
-        bytes = Buffer.from(await response.arrayBuffer());
+        const signal = AbortSignal.timeout(30000);
+        try {
+          const response = await fetch(output.url, { signal });
+          if (!response.ok) throw workError(`供应商结果下载失败：HTTP ${response.status}`);
+          bytes = Buffer.from(await response.arrayBuffer());
+        } catch (error) {
+          if (signal.aborted) throw workError('下载结果超过 30 秒，请按原生成记录核对，勿重复生成');
+          throw error;
+        }
       } else throw workError('成片没有保存在本机，也没有可下载的供应商地址');
       const file = await saveImage(deps, p, bytes, `image-${files.length + 1}`);
       const artifact = await deps.artifacts.publish({ ...author(p, task, actor), mediaId: file.file });

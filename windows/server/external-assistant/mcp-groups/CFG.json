@@ -5,6 +5,7 @@
       "web": "设置→模型渠道",
       "description": "新建渠道、刷新渠道目录，发现、探测和测试渠道，设置渠道标签、模型及默认值",
       "actions": [
+        {"name":"channel_network","tool":"channel_network"},
         {
           "name": "channel_catalog_refresh",
           "tool": "channel_catalog_refresh"
@@ -107,7 +108,7 @@
     {
       "name": "cfg_cloudflare",
       "web": "设置→Cloudflare",
-      "description": "查看 Cloudflare 连接状态，发现并调用可用工具",
+      "description": "/skill cloudflare：管理已连接的 Cloudflare 资源，查看连接状态、发现工具或执行操作。未连接时入口：设置 → 账号连接 → Cloudflare。",
       "actions": [
         {
           "name": "cloudflare_call",

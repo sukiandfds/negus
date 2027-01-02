@@ -104,7 +104,7 @@
     {
       "name": "computer_control",
       "web": "对话→电脑操控",
-      "description": "查看电脑控制权限、截图、打开网址、点击、按键、滚动和输入文字",
+      "description": "/skill computer：查看电脑控制权限、截图、打开网址、点击、按键、滚动和输入文字",
       "actions": [
         {
           "name": "computer_click",

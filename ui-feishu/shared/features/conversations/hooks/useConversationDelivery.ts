@@ -1,7 +1,8 @@
+import { currentConversationId } from "../../../shared/api/conversationScope";
 import { beginLatencySend } from "../realtime/latencyReceipts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaFile } from "../../../shared/model/media";
-import { switchingTo, switchedTo, settleSwitch } from "../model/providerSwitch";
+import { switchingTo, selectedForSend, settleSwitch } from "../model/providerSwitch";
 import { optimisticMessageId, isOptimisticId } from "../../../../../windows/server/conversations/message-identity.mjs";
 import { moveSentImages } from "../../attachments/data/sentImagePreviews";
 import { executionApi } from "../../execution/data/executionApi";
@@ -58,7 +59,7 @@ export function useConversationDelivery(
     (event: ProjectEvent, acceptedQueueItem?: FollowUpQueueItem | null) => {
       if (event.type === "employee_model_switched") {
         selection.updateCurrentSession(event.threadId, current => ({ ...current, modelProviderId: event.modelProviderId }));
-        selection.updateOptimisticMessage(event.threadId, optimisticMessageId(event.submissionId), switchedTo(event.model));
+        selection.updateOptimisticMessage(event.threadId, optimisticMessageId(event.submissionId), selectedForSend(event.model));
       }
       if (event.type === "user_message_accepted") {
         if (acceptedQueueItem) {
@@ -73,7 +74,7 @@ export function useConversationDelivery(
         selection.updateOptimisticMessage(event.threadId, optimisticMessageId(event.submissionId), {
           ...deliveryPatch(undefined, undefined, event.turnId),
           protocolTurnId: event.turnId,
-          ...(event.modelSwitch ? switchedTo(event.modelSwitch) : {}),
+          ...(event.modelSwitch ? selectedForSend(event.modelSwitch) : {}),
         });
       }
       if (event.type === "user_message_submitted") {
@@ -89,7 +90,7 @@ export function useConversationDelivery(
           sequence: event.sequence,
           deliveryState: reconciledSubmissionsRef.current.has(event.submissionId) ? undefined : ("pending" as const),
           serverTimestamp: true,
-          ...(event.displaySourceAgentId
+          ...(event.displaySourceAgentId || event.authorId === "negus-system"
             ? { authorId: event.authorId, authorName: event.authorName, displaySourceAgentId: event.displaySourceAgentId }
             : {}),
         };
@@ -128,13 +129,20 @@ export function useConversationDelivery(
             await selection.loadSession(threadId, { retry: false, recovery: true, conversationId: scope });
             return;
           }
-          await new Promise(resolve => window.setTimeout(resolve, 2000));
+          if (attempt < 29) await new Promise(resolve => window.setTimeout(resolve, 2000));
+        }
+        // Keep the original submission ID. Reconfirm only; never repost an unknown delivery.
+        if (!reconciledSubmissionsRef.current.has(submissionId)) {
+          selection.updateOptimisticMessage(threadId, messageId, {
+            deliveryError: "确认超时，未重复发送。请点“重新确认指令”查询原提交。",
+            modelSwitchState: undefined,
+          });
         }
       } finally {
         reconcilingSubmissionsRef.current.delete(submissionId);
       }
     },
-    [selection.store, selection.updateCurrentSession, selection.loadSession, catalog.updateSessionSummary]
+    [selection.store, selection.updateOptimisticMessage, selection.updateCurrentSession, selection.loadSession, catalog.updateSessionSummary]
   );
 
   const sendDirectMessage = async (
@@ -164,7 +172,6 @@ export function useConversationDelivery(
     const switchingProvider = Boolean(
       provider && modelSettings?.model && !current.executionStatus.active && provider !== providerOf(modelSettings.model)
     );
-    const scope = requestedThreadId === selection.selectedId ? conversationScope : "";
     let threadId = requestedThreadId;
     const submissionId = existingSubmissionId || createSubmissionId();
     beginLatencySend(requestedThreadId,submissionId);
@@ -184,7 +191,7 @@ export function useConversationDelivery(
           ...(switchingProvider || (retryUnaccepted && retryModel)
             ? switchingTo(modelSettings?.model || retryModel)
             : retryModel
-              ? switchedTo(retryModel)
+              ? selectedForSend(retryModel)
               : {}),
         };
         selection.addOptimisticMessage(threadId, row);
@@ -234,6 +241,7 @@ export function useConversationDelivery(
       }
       if (modelSettings && !modelSettings.whenIdle) markSubmitted(threadId, modelSettings);
       selection.updateOptimisticMessage(threadId, optimisticMessage.id, { deliveryState: "sending" });
+      const scope = currentConversationId(threadId);
       const attempt = await execution.sendMessage(
         messageText,
         attachments.map(file => file.id),
@@ -285,7 +293,7 @@ export function useConversationDelivery(
     if (!threadId || isPendingThread(threadId)) return;
     for (const message of selection.session?.messages || []) {
       if (message.source !== "native-goal" && isOptimisticId(message.id) && message.submissionId && !checkedSubmissionsRef.current.has(message.submissionId) && message.deliveryState === "pending") {
-        void reconcileMessage(threadId, message.id, message.submissionId, conversationScope);
+        void reconcileMessage(threadId, message.id, message.submissionId, currentConversationId(threadId));
       }
     }
   }, [selection.selectedId, selection.session, conversationScope, reconcileMessage]);
@@ -296,12 +304,13 @@ export function useConversationDelivery(
     try {
       if (message.deliveryState === "pending") {
         const threadId = selection.selectedIdRef.current;
-        const result = await executionApi.submissionStatus(threadId, message.submissionId, undefined, conversationScope).catch(() => null);
+        const scope = currentConversationId(threadId);
+        const result = await executionApi.submissionStatus(threadId, message.submissionId, undefined, scope).catch(() => null);
         if (!result || selection.selectedIdRef.current !== threadId) return false;
         if (reconciledSubmissionsRef.current.has(message.submissionId)) return true;
-        if (result.status === "unknown" && result.turnId) return false;
+        if (result.status === "unknown") return false;
         if (result.status === "accepted" || result.status === "pending") {
-          void reconcileMessage(threadId, message.id, message.submissionId, conversationScope, result);
+          void reconcileMessage(threadId, message.id, message.submissionId, scope, result);
           return result.status === "accepted";
         }
         if (result.status === "failed") message = { ...message, deliveryState: "failed", turnId: result.turnId || message.turnId, sendModelSettings: result.modelSettings || message.sendModelSettings };

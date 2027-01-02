@@ -1,11 +1,8 @@
-// App-server and multi-agent execution streams use the same terminal phases.
-// Keep this contract in one place so a new terminal state cannot leave one
-// surface polling forever while the other considers it finished.
-export const turnOutcomes = new Set(["completed", "failed", "interrupted"]);
-export const terminalPhases = new Set([...turnOutcomes, "systemError"]);
+import { startWithSender, steerWithSender } from '../execution/message-sender.mjs';
+export { terminalPhases, turnOutcomes } from './turn-phases.mjs';
 export const waitingPhaseFor = method => method?.endsWith("/requestApproval") ? "waitingOnApproval"
   : method === "item/tool/requestUserInput" ? "waitingOnUserInput" : "";
-export const startTurn = (client, params, ...options) => client.request("turn/start", params, ...options);
+export const startTurn = (client, params, ...options) => client.request("turn/start", startWithSender(params), ...options);
 export const steerTurn = async (client, params, expectedTurnId, { latency, publicThreadId = params.threadId } = {}) => {
   if (!expectedTurnId) throw Object.assign(new Error("缺少要插入的轮次编号"), { statusCode: 409 });
   const submission = params.clientUserMessageId;
@@ -15,7 +12,7 @@ export const steerTurn = async (client, params, expectedTurnId, { latency, publi
     latency?.markOperation(publicThreadId,submission,"dispatch");
   }
   try {
-    return await client.request("turn/steer", { ...params, expectedTurnId }, { onNativeRejected:release });
+    return await client.request("turn/steer", { ...steerWithSender(params), expectedTurnId }, { onNativeRejected:release });
   } catch (error) {
     const rejected = error.nativeRejectedMethod === "turn/steer"
       || (error.statusCode >= 400 && error.statusCode < 500 && error.statusCode !== 408);

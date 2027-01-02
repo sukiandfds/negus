@@ -15,6 +15,8 @@ import type { ChatRoom } from '../hooks/useGroupChats';
 import type { Conversation } from '../../project-directory/model/workspaceTypes';
 import { DetailsDrawer, DetailStats, ProfileCard } from '../../status-panel/DetailsDrawer';
 import { ChatFrame } from '../../conversations/components/ChatFrame';
+import { GroupCoordinationPanel, holdLabel } from './GroupCoordinationPanel';
+import type { GroupActiveWork, GroupReadProgress, GroupSharedState } from '../model/types';
 
 const feishuGroupComposerCopy: Partial<GroupComposerCopy> = {
   placeholder: '发送群消息，也可以 @ 指定员工',
@@ -37,6 +39,12 @@ function GroupDetails({
   agents,
   members,
   messageCount,
+  shared,
+  readProgress,
+  activeWorks = [],
+  holdBusy = false,
+  onHold,
+  onReveal,
   onClose,
 }: {
   actions: React.ReactNode;
@@ -47,6 +55,12 @@ function GroupDetails({
   agents: GroupAgent[];
   members: GroupMember[];
   messageCount: number;
+  shared?: GroupSharedState;
+  readProgress?: GroupReadProgress[];
+  activeWorks?: GroupActiveWork[];
+  holdBusy?: boolean;
+  onHold: (active: boolean) => void;
+  onReveal: (messageId?: string | null, sequence?: number) => void;
   onClose: () => void;
 }) {
   return (
@@ -60,6 +74,15 @@ function GroupDetails({
         { icon: <UserRound size={15} />, label: '成员', value: members.length },
         { icon: <MessageCircle size={15} />, label: '消息', value: messageCount },
       ]} />
+      <GroupCoordinationPanel
+        shared={shared}
+        readProgress={readProgress}
+        agents={agents}
+        activeWorks={activeWorks}
+        holdBusy={holdBusy}
+        onHold={onHold}
+        onReveal={onReveal}
+      />
     </DetailsDrawer>
   );
 }
@@ -88,6 +111,7 @@ export function GroupWorkspace({
   const [renameBusy, setRenameBusy] = useState(false);
   const [renameError, setRenameError] = useState('');
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [holdBusy, setHoldBusy] = useState(false);
   const drawer = usePresence(detailsOpen);
   const [editingMessage, setEditingMessage] = useState<GroupMessage | null>(null);
   const {
@@ -169,11 +193,25 @@ export function GroupWorkspace({
       setRenameBusy(false);
     }
   };
+  const setHold = async (active: boolean) => {
+    if (holdBusy) return;
+    setHoldBusy(true);
+    try {
+      await group.setHold(active, active ? '用户手动暂停当前目标' : '');
+    } finally {
+      setHoldBusy(false);
+    }
+  };
+  const revealSharedSource = (messageId?: string | null, sequence?: number) => {
+    if (!messageId) return;
+    setDetailsOpen(false);
+    void group.revealMessage({ id: messageId, sequence });
+  };
   return (
     <ChatFrame
       header={{
         label: '群聊', avatar: <GroupAvatar />, onBack,
-        subtitle: snapshot ? [projectName, `${snapshot.agents.length} 位员工`].filter(Boolean).join(' · ') : '',
+        subtitle: snapshot ? [projectName, `${snapshot.agents.length} 位员工`, holdLabel(snapshot.shared?.hold)].filter(Boolean).join(' · ') : '',
         controls: {
           name: roomName, details: detailsOpen, disabled: !snapshot,
           running: Boolean(snapshot?.agents.some(agent => agent.active)),
@@ -234,6 +272,12 @@ export function GroupWorkspace({
           agents={snapshot.agents}
           members={snapshot.members}
           messageCount={snapshot.room.messageCount ?? snapshot.messages.length}
+          shared={snapshot.shared}
+          readProgress={snapshot.readProgress}
+          activeWorks={snapshot.activeWorks}
+          holdBusy={holdBusy}
+          onHold={active => void setHold(active)}
+          onReveal={revealSharedSource}
           onClose={() => setDetailsOpen(false)}
         />
       )}

@@ -1,3 +1,4 @@
+import { actorSender } from '../execution/message-sender.mjs';
 import { containsSubmittedInput } from "../conversations/message-identity.mjs";
 import { createHash } from 'node:crypto';
 
@@ -24,7 +25,7 @@ export async function followupTask({ kernel, source, target, input, queue, execu
     if (pending && !pending.held) return { taskId: target.id, threadId, submissionId, status: pending.state };
   }
   if (!prior) await kernel.recordInput(target.id, { requestId: input.requestId, submissionId, text: input.instructions, sourceTaskId: source.id, source: sourceOrigin || source.source, actor, attachmentIds });
-  const held = await queue.enqueue({ threadId, submissionId, stableDispatchId: submissionId, text: input.instructions, attachmentIds, attachments, held: true });
+  const held = await queue.enqueue({ messageSender:actorSender(actor,'handoff'), threadId, submissionId, stableDispatchId: submissionId, text: input.instructions, attachmentIds, attachments, held: true });
   await kernel.acceptInput(target.id, input.requestId);
   let receipt = await queue.release(threadId, held.id);
   const status = execution.getStatus(threadId);

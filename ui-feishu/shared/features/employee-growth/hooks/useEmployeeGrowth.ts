@@ -1,3 +1,4 @@
+import { growthInfo } from "../../status-panel/employeeInfo";
 import { observeProjectStream } from "../../../shared/api/projectEvents";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { hasAccessToken } from "../../../shared/api/http";
@@ -21,10 +22,11 @@ const normalize = (payload: EmployeeGrowthResponse | null | undefined): GrowthPr
     .map(normalizeProposal) : []
 );
 
+const factsOf = (result?: EmployeeGrowthResponse) => Array.isArray(result?.facts) ? result.facts.filter(item => item?.id && item.text) : [];
 export function useEmployeeGrowth(employeeId: string) {
-  const [facts, setFacts] = useState<GrowthFact[]>([]);
-  const [proposals, setProposals] = useState<GrowthProposal[]>([]);
-  const [loading, setLoading] = useState(Boolean(employeeId));
+  const [facts, setFacts] = useState<GrowthFact[]>(() => factsOf(growthInfo.peek(employeeId)));
+  const [proposals, setProposals] = useState<GrowthProposal[]>(() => normalize(growthInfo.peek(employeeId)));
+  const [loading, setLoading] = useState(Boolean(employeeId && !growthInfo.peek(employeeId)));
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState("");
   const requestVersionRef = useRef(0);
@@ -35,9 +37,9 @@ export function useEmployeeGrowth(employeeId: string) {
     const requestVersion = ++requestVersionRef.current;
     if (!employeeId) { setFacts([]); setProposals([]); setLoading(false); return null; }
     try {
-      const result = await employeeGrowthApi.list(employeeId, signal);
+      const result = await growthInfo.refresh(employeeId);
       if (signal?.aborted || requestVersion !== requestVersionRef.current) return null;
-      setFacts(Array.isArray(result?.facts) ? result.facts.filter((item) => item?.id && item.text) : []);
+      setFacts(factsOf(result));
       const current = normalize(result);
       setProposals(current);
       setError("");
@@ -54,7 +56,7 @@ export function useEmployeeGrowth(employeeId: string) {
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(Boolean(employeeId));
+    setLoading(Boolean(employeeId && !growthInfo.peek(employeeId)));
     void refresh(controller.signal);
     if (!employeeId) return () => controller.abort();
     const timer = window.setInterval(() => void refresh(controller.signal), refreshIntervalMs);
@@ -77,7 +79,7 @@ export function useEmployeeGrowth(employeeId: string) {
   const decide = useCallback(async (proposalId: string, action: "approve" | "reject") => {
     if (!employeeId || busyId) return false;
     const previousStatus = proposals.find(item => item.id === proposalId)?.status || "ready";
-    requestVersionRef.current += 1;
+    growthInfo.invalidate(employeeId); requestVersionRef.current += 1;
     setBusyId(proposalId);
     setProposalStatus(proposalId, "pending");
     try {
@@ -100,7 +102,7 @@ export function useEmployeeGrowth(employeeId: string) {
     const requestKey = `${employeeId}:${id}:${action}`;
     const requestId = ruleRequestIdsRef.current.get(requestKey) || createClientId("growth");
     ruleRequestIdsRef.current.set(requestKey, requestId);
-    requestVersionRef.current += 1; setBusyId(id);
+    growthInfo.invalidate(employeeId); requestVersionRef.current += 1; setBusyId(id);
     try {
       const result = normalizeProposal(await employeeGrowthApi.change(employeeId, id, action, requestId));
       ruleRequestIdsRef.current.delete(requestKey);
@@ -125,7 +127,7 @@ export function useEmployeeGrowth(employeeId: string) {
   };
   const add = async (text: string) => {
     if (!employeeId || busyId) return false;
-    requestVersionRef.current += 1; setBusyId("new");
+    growthInfo.invalidate(employeeId); requestVersionRef.current += 1; setBusyId("new");
     try {
       const result = normalizeProposal(await employeeGrowthApi.add(employeeId, text));
       setProposals(current => [...current.filter(item => item.id !== result.id), result]); setError(""); return result.status === "approved";

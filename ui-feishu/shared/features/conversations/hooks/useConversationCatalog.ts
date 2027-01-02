@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { useConversationSession } from "./useConversationSession";
 import { mergeListRow } from "../data/conversationSnapshot";
+import { projectDirectoryApi } from '../../project-directory/data/projectDirectoryApi';
 import { conversationApi } from "../data/conversationApi";
 import type { ProjectInfo, SessionDetail, SessionSummary } from "../model/types";
 import type { InitialConversationState } from "../state/initialConversation";
@@ -306,6 +307,21 @@ export function useConversationCatalog(
     return true;
   }, [beginArchiveOperation, finishArchiveOperation, refreshSessions, selection.store, selection.clearSelection, selection.selectedIdRef]);
 
+  const deleteSessions = async (ids:string[],stopTurnId?:string) => {
+    const {results} = await conversationApi.deleteSessions(ids,stopTurnId);
+    const removed = new Set(results.filter(r=>r.deleted).map(r=>r.threadId));
+    for (const id of removed) {
+      selection.store.cancelContextNotification(id);
+      transientSessionsRef.current.delete(id);
+    }
+    if (removed.has(selection.selectedIdRef.current)) selection.clearSelection();
+    viewCacheRef.current.clear();
+    sessionsRef.current = sessionsRef.current.filter(row=>!removed.has(row.threadId));
+    setSessions(sessionsRef.current);
+    void refreshSessions(true);
+    void projectDirectoryApi.list(undefined,true).catch(()=>setArchiveError('请刷新对话列表'));
+    return results;
+  };
   const archiveSession = useCallback((id: string) => setSessionArchived(id, true), [setSessionArchived]);
   const unarchiveSession = useCallback((id: string) => setSessionArchived(id, false), [setSessionArchived]);
 
@@ -342,7 +358,7 @@ export function useConversationCatalog(
     setArchiveViewMode,
     createSession,
     forkSession,
-    archiveSession,
+    deleteSessions, archiveSession,
     unarchiveSession,
   };
 }

@@ -16,6 +16,7 @@ export function ReasoningEffortSelect({
   currentModel, currentEffort, disabled, loading, changing, error, onChange,
 }: ReasoningEffortSelectProps) {
   const options = currentModel?.supportedReasoningEfforts || [];
+  const manual = currentModel?.manualEfforts || [];
   const selected = currentEffort;
 
   return (
@@ -24,13 +25,14 @@ export function ReasoningEffortSelect({
       aria-label="调整推理强度"
       title={error || `推理强度：${formatReasoningEffort(selected) || "可选档位尚未确认"}`}
       value={selected}
-      disabled={disabled || loading || changing || !options.length}
+      disabled={disabled || loading || changing || (!options.length && !manual.length)}
       onChange={(event) => void onChange(event.target.value)}
     >
-      {!selected ? <option value="">{options.length ? "推理强度" : "强度未确认"}</option> : null}
-      {selected && !options.some(entry => entry.reasoningEffort === selected) && (
-        <option disabled value={selected}>{formatReasoningEffort(selected)}</option>
+      <option value="">{loading ? "加载中…" : options.length ? "自动" : "自动（档位未确认）"}</option>
+      {selected && !manual.includes(selected) && !options.some(entry => entry.reasoningEffort === selected) && (
+        <option value={selected}>{formatReasoningEffort(selected)} · 未确认</option>
       )}
+      {manual.map(value => <option key={value} value={value}>{formatReasoningEffort(value)} · 未确认</option>)}
       {options.map((entry) => {
         const description = reasoningEffortDescription(entry.reasoningEffort);
         return (

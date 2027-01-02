@@ -1,3 +1,5 @@
+import { submissionIdOf as nativeSubmission } from '../conversations/message-identity.mjs';
+import { noticeAuthor } from '../execution/progress-notice.mjs';
 import { textFromItem } from "../conversations/content-blocks.mjs";
 import { isRestartContinuation } from "../conversations/message-identity.mjs";
 import fs from "node:fs/promises";
@@ -348,6 +350,7 @@ export const createAgentConversationStore = async ({ stateFile, groupRoom, roomD
       turnId: event.params?.turnId || item.turnId,
       itemId: item.id,
       ...(item.type === "userMessage" && item.clientId ? { submissionId: item.clientId } : {}),
+      ...noticeAuthor(nativeSubmission(item)),
       ...(attribution.authorId ? { authorId: attribution.authorId } : {}),
       ...(attribution.authorName ? { authorName: attribution.authorName } : {}),
       ...(attribution.displaySourceAgentId ? { displaySourceAgentId: attribution.displaySourceAgentId } : {}),

@@ -36,12 +36,13 @@
 .cardMain { color: var(--model-color); font-size: clamp(19px, 2.25vw, 29px); line-height: 1; font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
 .cardMeta { display: grid; gap: 2px; color: var(--color-text-secondary); font-size: var(--text-badge); line-height: 1.15; text-align: right; font-variant-numeric: tabular-nums; }
 .cardMeta span { overflow-wrap: anywhere; }
-.state, .empty { display: grid; min-height: 180px; place-items: center; align-content: center; gap: 12px; color: var(--color-text-muted); font-size: var(--text-label); }
+.state { composes: ui-state from global; }
+.empty { composes: ui-state from global; }
 .state p { margin: 0; }
 .state button { min-height: 30px; padding: 0 12px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-button); background: var(--color-surface-hover); color: var(--color-text); }
 .footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; padding: 0 14px; color: var(--color-text-muted); font-size: var(--text-badge); }
 .footer a { color: var(--color-accent); text-decoration: none; }
-.spinning { animation: var(--spin-animation) .8s linear infinite; }
+.spinning { composes: ui-spinner from global; }
 @media (hover: hover) { .filterButton:hover, .textButton:hover { background: var(--color-surface-hover); color: var(--color-text); } .card:hover { filter: brightness(1.08); } }
 @media (max-width: 900px) {
   .header { padding: 11px 11px 8px; }

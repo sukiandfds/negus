@@ -98,7 +98,7 @@ function ImageGallery({ blocks, submissionId, offset }: { blocks: ImageBlock[]; 
     <div className={styles.imageGallery}>
       {blocks.map((block, index) => (
         <RenderedImage
-          key={submissionId ? offset + index : block.id}
+          key={offset + index}
           submissionId={submissionId}
           imageIndex={offset + index}
           source={block.source}
@@ -214,7 +214,7 @@ const MessageBody = memo(function MessageBody({ threadId, conversation, id, role
       images.push(blocks[index] as ImageBlock);
       index += 1;
     }
-    content.push(<ImageGallery key={`gallery-${role === 'user' && submissionId ? imageOffset : images[0].id}`} blocks={images} submissionId={role === "user" ? submissionId : undefined} offset={imageOffset} />);
+    content.push(<ImageGallery key={`gallery-${imageOffset}`} blocks={images} submissionId={role === "user" ? submissionId : undefined} offset={imageOffset} />);
     imageOffset += images.length;
   }
   return <FileLinkContext.Provider value={linkContext}><div className={styles.content}>{content}</div></FileLinkContext.Provider>;

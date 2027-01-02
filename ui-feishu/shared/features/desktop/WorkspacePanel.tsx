@@ -10,8 +10,8 @@ import { useProjectConversations } from "../conversations/hooks/useProjectConver
 import dialogStyles from "../conversations/components/ConversationActions.module.css";
 import styles from "../settings/SettingsPage.module.css";
 
-export function WorkspacePanel({ onClose, source, directory, onThread }: {
-  onClose: () => void; source: ConversationState; directory: DirectoryState; onThread: (id: string) => void;
+export function WorkspacePanel({ onTasks, onClose, source, directory, onThread }: {
+  onTasks: () => void; onClose: () => void; source: ConversationState; directory: DirectoryState; onThread: (id: string) => void;
 }) {
   const conversations = useProjectConversations(source);
   useEffect(() => {
@@ -63,9 +63,10 @@ export function WorkspacePanel({ onClose, source, directory, onThread }: {
   };
   return <div className={styles.featurePanel}>
     <header className={styles.featureHeader}>
-      <div><h1>工作台</h1><p>管理桌面组件、当前任务和定期任务。数据与原工作台共用。</p></div>
+      <div><h1>工作台</h1><p>查看当前任务与自动化，编辑布局可调整组件和时钟。</p></div>
       <div className={styles.featureActions}>
         <button type="button" onClick={() => setEditing((value) => !value)} disabled={!ready || sending || discussing}>{editing ? "完成编辑" : "编辑布局"}</button>
+        <button type="button" onClick={onTasks}>全部后台任务</button>
         <button type="button" onClick={onClose}>返回消息</button>
       </div>
     </header>

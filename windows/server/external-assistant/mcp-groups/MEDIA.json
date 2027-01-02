@@ -26,7 +26,7 @@
     {
       "name": "media_artifact",
       "web": "项目→成果",
-      "description": "查交付文件先用 artifact_list，按文件名匹配当前版本，sourceMediaId 可直接用于 file_read。交付文本用 artifact_record 的 attachment（name、mimeType、text），已有文件传 file。自包含 HTML 登记后按 htmlPreview.url、expiresAt 和 downloadUrl 交付公网预览、到期时间及下载。修订带 previous 和 expectedVersion。登记及网页报告省略 task 时沿用原成果或当前任务。",
+      "description": "查交付文件先用 artifact_list，按文件名匹配当前版本，sourceMediaId 可直接用于 file_read。交付文本用 artifact_record 的 attachment（name、mimeType、text），已有文件传 file。普通登记不填消息字段；仅关联本人已发群消息传 groupMessageId，旧字段 message 也只接受群消息编号。自包含 HTML 登记后按 htmlPreview.url、expiresAt 和 downloadUrl 交付公网预览、到期时间及下载。修订带 previous 和 expectedVersion。登记及网页报告省略 task 时沿用原成果或当前任务。",
       "actions": [
         {
           "name": "artifact_list",
@@ -64,7 +64,7 @@
     {
       "name": "chat_image",
       "web": "对话→生图",
-      "description": "在当前对话或后台任务直接出图。改图时 image_paths 传本次出图返回的 file 编号，单图省略参考序号，多图从 1 开始。加白边和读取直接传 file，省略 project。新建项目图片成果用 project_image。",
+      "description": "/image：按用户要求生成或修改图片，沿用图片设置，默认一张。仅讨论时不出图，避免重复付费提交。改图时 image_paths 传本次出图返回的 file 编号，单图省略参考序号，多图从 1 开始。加白边和读取直接传 file，省略 project。新建项目图片成果用 project_image。",
       "actions": [
         {
           "name": "edit_image",

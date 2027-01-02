@@ -35,7 +35,7 @@ export function registerConnectionTools(register, connection, openSecret = reque
     if (response.isError) throw Object.assign(Error('Cloudflare 工具执行失败，请核对工具名称、参数及账号权限。'), { publicWorkError: true });
     return { result: response.structuredContent ?? response.content };
   }, true);
-  native('request_secret_input', '在当前 Negus 对话打开私密凭据输入框，请只描述所需凭据。', {
+  native('request_secret_input', '/skill secret-input：在当前对话打开私密凭据输入框。描述凭据用途、获取位置和格式，不填真实值。用户保存后写入主机钥匙串；发起请求不等于已保存。', {
     thread: z.string().regex(/^[\w-]{1,128}$/u),
     kind: z.enum(['google', 'resend']),
     label: z.string().trim().min(1).max(80),

@@ -19,6 +19,7 @@ import { ContentRenderer } from '../rendering/ContentRenderer';
 import { ChatFrame } from './ChatFrame';
 import { ConversationOrigin } from '../../project-directory/components/ConversationOrigin';
 import { Avatar } from '../../../components/Avatar';
+import { useWarmEmployeeInfo } from '../../status-panel/employeeInfo';
 import { useWarmPanelCache } from '../../status-panel/panelCache';
 import { ConversationDetails } from './ConversationDetails';
 import { compactTime, conversationHeaderStatus } from '../../project-directory/model/presentation';
@@ -67,7 +68,6 @@ export function ChatWorkspace({
   targets,
   onOpenTarget,
 }: Props) {
-  useWarmPanelCache(c.selectedId, agentId ? conversationId : undefined);
   const composers = useRef(new Map<string, { threadId: string; state: ConversationState }>());
   const composerRefs = useRef(new Map<string, ConversationComposerHandle>());
   const viewRef = useRef<ConversationViewHandle>(null);
@@ -86,6 +86,14 @@ export function ChatWorkspace({
   const canFocus = visible && c.selectedId && !isPendingThread(c.selectedId) && c.session?.threadId === c.selectedId
     && !c.session.readOnly && !c.session.archived && !selected?.nativeSubagent && c.session.conversationKind !== 'task'
     && (!agentId || conversationId) && !/^(task|handoff)-/.test(conversationId || '');
+  const panelThread = (visible || details) && !inactive && !isPendingThread(c.selectedId) && (!agentId || conversationId) ? c.selectedId : '';
+  // Message count and last successful settings live in the conversation snapshot.
+  useEffect(() => {
+    if (details && panelThread && c.store.synced.has(panelThread) && !c.store.dirty.has(panelThread))
+      c.store.invalidate(panelThread);
+  }, [details, panelThread, c.store]);
+  useWarmEmployeeInfo(panelThread ? agentId : '');
+  useWarmPanelCache(panelThread, agentId ? conversationId : undefined, Boolean(canFocus));
   const {
     selectedIds,
     toggleSelection,
@@ -249,6 +257,7 @@ export function ChatWorkspace({
           <div className="panel-title">
             <Files size={22} />
             <h2>对话文件</h2>
+            <span>{files.length} 条消息</span>
           </div>
           {files.length ? (
             files.map(m => (
@@ -261,7 +270,7 @@ export function ChatWorkspace({
             <div className="files-empty">
               <Files size={40} />
               <strong>此对话暂无附件</strong>
-              <span>聊天中发送或生成的文件会显示在这里</span>
+              <span>在消息输入框添加文件，发送后可在这里查看</span>
             </div>
           )}
         </div>

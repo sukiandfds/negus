@@ -1,3 +1,4 @@
+import { networkState, proxyFor } from './provider-network.mjs';
 import { fetchProviderModels } from "./provider-model-catalog.mjs";
 import { randomUUID } from "node:crypto";
 import { createModelDefaultsStore } from "./model-defaults-store.mjs";
@@ -38,7 +39,7 @@ export const createModelChannelRoutes = ({ modelProviders, fushengUsage, project
     await modelProviders.refreshShared?.({ force });
     const shared = await modelProviders.sharedConfig.list(includePricing ? entries => fushengUsage?.readChannelRatios(entries, { force }) || {} : undefined, { force });
     const providers = modelProviders.providers?.() || [];
-    const rows = shared.map(entry => ({ ...entry, owner: "shared", codexInUse: Boolean(modelProviders.isInUse?.("ccswitch_" + entry.id) || modelProviders.usesDefaultHome?.("ccswitch_" + entry.id)) }));
+    const rows = shared.map(entry => ({ ...entry, owner: "shared", codexInUse: Boolean(modelProviders.isInUse?.("ccswitch_" + entry.id, { editing: true }) || modelProviders.usesDefaultHome?.("ccswitch_" + entry.id)) }));
     await Promise.all(providers.filter(entry => !entry.id.startsWith("ccswitch_") &&
       entry.id !== "current").map(async provider => {
       const configured = await modelProviders.isProviderConfigured?.(provider.id);
@@ -54,24 +55,27 @@ export const createModelChannelRoutes = ({ modelProviders, fushengUsage, project
       (!providerId || providerIdOf(entry) === providerId));
     if (providerId && !targets.length) throw Object.assign(new Error("此配置没有可查询的供应商目录"), { statusCode: 400 });
     for (const [key, ticket] of emptyTickets) if (ticket.expires < Date.now()) emptyTickets.delete(key);
-    const results = [];
-    for (let i = 0; i < targets.length; i += 5) {
-      results.push(...await Promise.all(targets.slice(i, i + 5).map(async entry => {
-        const id = providerIdOf(entry);
-        const result = { id, name: entry.name, owner: entry.owner };
-        try {
-          const { count, version } = await modelProviders.refreshProviderModels(id);
-          if (count !== 0) return { ...result, count };
-          const reason = protection(entry);
-          if (reason || !version) return { ...result, count, protected: reason || "缺少配置版本，请重新刷新" };
-          const ticket = randomUUID();
-          emptyTickets.set(ticket, { id, version, expires: Date.now() + 300000 });
-          return { ...result, count, ticket };
-        } catch (error) {
-          return { ...result, error: error.message };
-        }
-      })));
-    }
+    const refresh = async entry => {
+      const id = providerIdOf(entry);
+      const result = { id, name: entry.name, owner: entry.owner };
+      try {
+        const { count, version } = await modelProviders.refreshProviderModels(id);
+        if (count !== 0) return { ...result, count };
+        const reason = protection(entry);
+        if (reason || !version) return { ...result, count, protected: reason || "缺少配置版本，请重新刷新" };
+        const ticket = randomUUID();
+        emptyTickets.set(ticket, { id, version, expires: Date.now() + 300000 });
+        return { ...result, count, ticket };
+      } catch (error) {
+        return { ...result, error: error.message };
+      }
+    };
+    // A slow provider occupies only its own slot, not the entire batch.
+    const results = new Array(targets.length);
+    const pending = targets.entries();
+    await Promise.all(Array.from({ length: Math.min(5, targets.length) }, async () => {
+      for (const [index, entry] of pending) results[index] = await refresh(entry);
+    }));
     return results;
   };
   const removeChannel = async (id, version, requireEmpty = false) => {
@@ -113,6 +117,24 @@ export const createModelChannelRoutes = ({ modelProviders, fushengUsage, project
       }
       if (request.method === 'POST') {
         const body = await readJson(request, 16384);
+        if (body.action === 'network') {
+          const id = body.modelProviderId;
+          if (!(await listChannels(false,false)).some(entry=>providerIdOf(entry)===id))
+            throw Object.assign(new Error('请选择已有配置'),{statusCode:400});
+          const previous = networkState(id);
+          if (body.mode && body.mode !== previous.mode) {
+            networkState(id,body.mode);
+            try {
+              proxyFor(id);
+              await modelProviders.applyNetwork?.(id);
+            } catch(error) {
+              networkState(id,previous.mode);
+              throw error;
+            }
+          }
+          sendJson(response,networkState(id));
+          return true;
+        }
         if (body.action === 'discover' || body.action === 'test') {
           if (!probe) throw new Error('配置测试暂不可用');
           sendJson(response, await probe(body));
@@ -125,7 +147,7 @@ export const createModelChannelRoutes = ({ modelProviders, fushengUsage, project
         if (body.id) {
           await modelProviders.refreshShared?.({ force: true });
           if ((body.action !== "saveDefaultModel" || body.reasoningEffort !== undefined)
-            && (modelProviders.isInUse?.("ccswitch_" + body.id) || modelProviders.usesDefaultHome?.("ccswitch_" + body.id))) {
+            && (modelProviders.isInUse?.("ccswitch_" + body.id, { editing: true }) || modelProviders.usesDefaultHome?.("ccswitch_" + body.id))) {
             throw Object.assign(new Error("Codex 正在使用此配置"), { statusCode: 409 });
           }
         }

@@ -86,7 +86,7 @@ export function StatusPanel({agentId,subtitle,actions,exitProps,thread,conversat
   }
   const profile = <ProfileCard name={name} avatar={<Avatar name={name} agentId={agentId} size="large"/>}>
     {tab === 'info' && subtitle}
-    <span className="sp-connection"><Bolt size={15} color={connected ? '#55b947' : undefined}/>{connected ? '已连接' : '正在连接'}</span>
+    <span className="sp-connection"><Bolt size={15} color={connected ? 'var(--color-success)' : undefined}/>{connected ? '已连接' : '正在连接'}</span>
   </ProfileCard>;
   return <DetailsDrawer label="对话详情" exitProps={exitProps} tab={tab} actions={actions} onClose={onClose}
     navigation={Object.entries({activity:'活动',schedule:'日程',info:'会话信息'}).map(([key,label])=>
@@ -100,10 +100,10 @@ export function StatusPanel({agentId,subtitle,actions,exitProps,thread,conversat
       {goal?.threadId===thread && <p><Badge kind="goal" label={goalStatusLabels[goal.status]}/> {goal.displayObjective||goal.objective}</p>}
       {schedules.data && <details className="sp-section sp-schedules" data-empty={!schedules.data.length} open><summary>{schedules.data.length} 项日程<ChevronDown size={16}/></summary>{schedules.data.map(s=><div className="sp-entry" key={s.id}><i><CalendarClock size={17}/></i><div>{s.name}<small>{scheduleLabel(s.schedule)}</small></div></div>)}<button className="sp-all" onClick={()=>select('schedule')}>查看全部日程</button></details>}
       {(tasks.error||stopError) && <p role="alert">{tasks.error||stopError}</p>}
-      {tasks.data?.map(t=><details key={t.id}><summary><Badge kind="dispatch" label="后台任务"/><strong>{t.title}</strong>{t.check && t.state==='running' && <small>最迟 {timeOfDay(t.check.next)} 确认后台任务状态</small>}</summary>
+      {tasks.data?.map(t=><details className="sp-task" key={t.id}><summary><Badge kind="dispatch" label="后台任务"/><strong>{t.title}</strong>{t.check && t.state==='running' && <small>最迟 {timeOfDay(t.check.next)} 确认后台任务状态</small>}</summary>
         <p>{({queued:'等待派发',starting:'正在启动',running:'已派发后台任务',completed:'已完成',failed:'失败',interrupted:'已中断'} as Record<string,string>)[t.state]||t.state}</p>
         {['queued','starting','running','paused','recovering','needs-reconciliation'].includes(t.state)&&<button type="button" disabled={!connected} onClick={()=>void stopTask(t)}>停止此任务</button>}{t.result&&<p>{t.result}</p>}{t.check && t.state==='running' && <p>{t.check.error||t.check.text}{t.check.last?' · '+timeOfDay(t.check.last)+' 已检查':''}</p>}</details>)}
-      {history.error?<p role="alert">{history.error}</p>:!topics.data&&!topics.error?<p>正在读取话题…</p>:topics.data&&!groups.size?<p>暂无话题总结</p>:null}
+      {history.error?<p role="alert">{history.error}</p>:!topics.data&&!topics.error?<div aria-busy="true" className="sp-pending"/>:topics.data&&!groups.size?<p>暂无话题总结</p>:null}
       {!!groups.size && <h3 className="sp-history-heading">话题记录</h3>}
       {[...groups].map(([day,group])=><details className="sp-section" open key={day}><summary>{day}<ChevronDown size={16}/></summary>{group.map(w=>{
         if(!w.kind)return matter(w,w.id,w.turnIds||[w.id]);
@@ -118,10 +118,10 @@ export function StatusPanel({agentId,subtitle,actions,exitProps,thread,conversat
           </>}
         </ExpandableMatter>;})}</details>)}
       {hasMore&&<button onClick={()=>more(limit+30)}>查看更多活动 <ChevronRight size={14}/></button>}
-    </FocusActivity>:tab==='schedule'?<section><h3>当前对话的日程</h3>{schedules.error&&<p role="alert">{schedules.error}</p>}{schedules.warnings.map(w=><p key={w}>{w}</p>)}
-      {!schedules.error&&!schedules.data?<p>正在读取日程…</p>:null}
-      {schedules.data&&!schedules.data.length&&!schedules.warnings.length&&<p>暂无日程</p>}
-      {schedules.data?.map(s=><details key={s.id}><summary>{s.name}</summary><p>{scheduleLabel(s.schedule)} · {s.status==='ACTIVE'?'已启用':s.status==='PAUSED'?'已暂停':s.status}</p>
+    </FocusActivity>:tab==='schedule'?<section className="sp-calendar"><h3><CalendarClock size={16}/>当前对话的日程</h3>{schedules.error&&<p role="alert">{schedules.error}</p>}{schedules.warnings.map(w=><p key={w}>{w}</p>)}
+      {!schedules.error&&!schedules.data&&<div aria-busy="true" className="sp-pending"/>}
+      {schedules.data&&!schedules.data.length&&!schedules.warnings.length&&<p className="sp-empty">暂无日程</p>}
+      {schedules.data?.map(s=><details key={s.id}><summary>{s.name}<ChevronDown size={16}/></summary><p>{scheduleLabel(s.schedule)} · {s.status==='ACTIVE'?'已启用':s.status==='PAUSED'?'已暂停':s.status}</p>
         <p>下次运行：{s.nextRunAt&&s.status==='ACTIVE'?new Date(s.nextRunAt).toLocaleString():'未安排'}</p><h4>运行历史</h4>{s.runs.length?s.runs.map((r,i)=><p key={i}>{new Date(r.createdAt).toLocaleString()} · {r.status}</p>):<p>暂无运行记录</p>}</details>)}</section>:<section aria-label="会话信息">{controls}</section>}
   </DetailsDrawer>;
 }

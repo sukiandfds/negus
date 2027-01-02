@@ -1,3 +1,5 @@
+import { createProgressWatch } from './progress-watch.mjs';
+import { homeProvider, proxyFor, recordRoute } from '../models/provider-network.mjs';
 import { noteNativeSource } from '../ops-latency/compaction.mjs';
 import { nativeInput } from './input-questions.mjs';
 import { conversationContext } from "../conversations/conversation-context.mjs";
@@ -52,12 +54,22 @@ export const createAppServerClient = ({
   workingDirectory = process.cwd(),
 } = {}) => {
   let closed = false;
+  let networkId, launchedProxy;
+  const activeTurns = new Set();
   let child;
   let nextId = 1;
   let initializePromise;
   let restartPromise;
   let probeFailures = 0;
   const pending = new Map();
+  const watch = createProgressWatch({
+    client:{request(method,params) {
+      if (!child || closed || !activeTurns.has(params.expectedTurnId)) throw Error('轮次已结束');
+      return requestRaw(method,params,requestTimeoutMs,child);
+    }},
+    requests:(thread,at)=>[...pending.values()].filter(r=>r.thread===thread)
+      .map(r=>({method:r.method,waitMs:at-r.at})),
+  });
   const pendingUserInputs = new Map();
   function clearInputs() {
     for (const message of pendingUserInputs.values()) message[nativeInput]?.cancel?.();
@@ -104,6 +116,7 @@ export const createAppServerClient = ({
   const rejectPending = (reason) => {
     for (const request of pending.values()) request.reject(reason);
     pending.clear();
+    watch.clear();
   };
 
   const start = catalogArgs => {
@@ -114,14 +127,18 @@ export const createAppServerClient = ({
     console.log(`${logPrefix} using ${selected.entrypoint} (${selected.version})`);
     const effectiveHome = codexHome || environment.CODEX_HOME || process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
     const providers = providerSettings(effectiveHome);
-    const noProxy = [...new Set([
-      environment.NO_PROXY, environment.no_proxy, process.env.NO_PROXY, process.env.no_proxy,
-      ...modelProviderNoProxyHosts(effectiveHome, providers),
-    ].filter(Boolean).flatMap((value) => String(value).split(",")).map((value) => value.trim()).filter(Boolean))].join(",");
+    networkId = homeProvider(effectiveHome);
+    launchedProxy = proxyFor(networkId);
+    const useProxy = Boolean(launchedProxy);
+    const noProxy = ['localhost','127.0.0.1','::1',...(useProxy ? [] : modelProviderNoProxyHosts(effectiveHome,providers))].join(',');
     const spawned = spawn(selected.command, [...selected.prefixArgs, "app-server", ...streamRetryArguments(effectiveHome, providers), ...catalogArgs], {
       cwd: workingDirectory,
       env: buildAppServerEnvironment({
-        environment: noProxy ? { ...environment, NO_PROXY: noProxy, no_proxy: noProxy } : environment,
+        environment: {
+          ...environment,
+          ...(useProxy && { HTTPS_PROXY: launchedProxy, https_proxy: launchedProxy }),
+          ...((noProxy || useProxy) && { NO_PROXY: noProxy, no_proxy: noProxy }),
+        },
         codexHome,
         sanitizeEnvironment,
       }),
@@ -152,6 +169,12 @@ export const createAppServerClient = ({
         if (!line) continue;
         try {
           const message = JSON.parse(line);
+          if (message.method === 'turn/started') activeTurns.add(message.params.turn.id);
+          if (message.method === 'turn/completed') {
+            activeTurns.delete(message.params.turn.id);
+            if (message.params.turn.status === 'completed') recordRoute(networkId,launchedProxy,true,'对话');
+          }
+          if (spawned === child && message.method) watch.observe(message);
           if (message?.method) noteNativeSource(message, effectiveHome, readLatestTurn);
           if (message.method && message.id !== undefined) {
             if (message.method === "item/tool/requestUserInput") {
@@ -234,7 +257,7 @@ export const createAppServerClient = ({
         reject(new Error(`Codex app-server request timed out: ${method}`));
       }, timeoutMs);
       timer.unref?.();
-      pending.set(id, { resolve, reject, timer, method, onNativeRejected });
+      pending.set(id, { thread:params.threadId, at:Date.now(), resolve, reject, timer, method, onNativeRejected });
       try { writeMessage({ method, id, params }); }
       catch (error) {
         clearTimeout(timer);
@@ -260,6 +283,7 @@ export const createAppServerClient = ({
 
   const neutralThreads = new Set();
   const request = async (method, params = {}, options = {}) => {
+    if (method === 'turn/interrupt') watch.stop(params.threadId,params.turnId);
     if (restartPromise) await restartPromise;
     await initializeTransport(initialize);
     return promptContext.send(method, params, (method, params, reportContinuity) => {
@@ -375,6 +399,11 @@ export const createAppServerClient = ({
   };
 
   return {
+    async applyNetwork() {
+      if (!child || launchedProxy === proxyFor(networkId)) return;
+      if (activeTurns.size || pending.size) throw Object.assign(new Error('该配置仍有任务，请结束后再切换'),{statusCode:409});
+      await restart('network changed');
+    },
     request, probe, restart, subscribe, subscribeHealth, listLoadedThreadIds,
     getPendingUserInput, respondToUserInput, close,
   };

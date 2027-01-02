@@ -41,6 +41,7 @@ export function registerTaskCommands({
     const repair = action === 'repair_task_create';
     const parentId = followup ? a.task : a.parent;
     const parent = parentId && employeeTask(p, parentId);
+    if (followup && deps.conversations.isDeleted?.(parent.runtime?.threadId)) throw workError('任务对话已删除');
     const origin = { ...assistantSource(p, ctx), action, repair: repair || Boolean(parent?.source?.repair) };
     if (repair) origin.apply = a.apply;
     else if (parent?.source?.apply) origin.apply = true;

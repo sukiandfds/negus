@@ -1,3 +1,4 @@
+import { submissionIdFor } from "../conversations/conversation-input.mjs";
 import { readJson, sendJson } from "../http/request-utils.mjs";
 
 const employeeIdFrom = (url, body = {}) => String(
@@ -19,7 +20,7 @@ export const createEmployeeRoutes = ({ employeeRuntime }) => async (request, res
     sendJson(response, await employeeRuntime.sendMessage({
       employeeId: employeeIdFrom(url, body),
       text: body.text,
-      requestId: body.requestId,
+      requestId: submissionIdFor(body.requestId),
     }), 202);
     return true;
   }
